@@ -65,6 +65,109 @@ const inTx = (fn: (r: Repositories) => Promise<void>): Promise<{ ok: true }> =>
     return { ok: true };
   });
 
+const claimBatch = (limit: number, owner = 'batch'): Promise<ClaimOutcome[]> =>
+  uow
+    .transaction(async (r) => ({ ok: true, claims: await r.jobs.claimBatch(owner, 30_000, limit) }))
+    .then((x) => x.claims);
+
+describe('batch claims', () => {
+  it('REQ-645: claims distinct eligible runs up to the limit', async () => {
+    const first = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -90_000 });
+    const second = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -60_000 });
+    const third = await insertQueuedRun(db.pool, { workflowId: wf });
+    const gated = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -120_000 });
+    const early = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -120_000 });
+    await db.pool.query("UPDATE runs SET required_features = '{secret_refs}' WHERE id = $1", [
+      gated,
+    ]);
+    await db.pool.query('UPDATE jobs SET priority_ms = 3600000 WHERE run_id = $1', [early]);
+    expect((await claimBatch(2)).map((c) => c.lease.runId)).toEqual([first, second]);
+    expect(await readRun(db.pool, first)).toMatchObject({ status: 'running', reclaimCount: 0 });
+    expect(await readRun(db.pool, second)).toMatchObject({ status: 'running', reclaimCount: 0 });
+    expect(await readJob(db.pool, third)).toMatchObject({ state: 'ready' });
+    expect((await claimBatch(3)).map((c) => c.lease.runId)).toEqual([third]);
+  });
+
+  it('REQ-645: fills from expired leases in expiry order before taking due ready jobs', async () => {
+    const newerExpiry = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -60_000 });
+    const olderExpiry = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -50_000 });
+    await claimLease('old', 30_000);
+    await claimLease('old', 30_000);
+    const ready = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -120_000 });
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() -
+        (CASE WHEN run_id = $1 THEN interval '2 seconds' ELSE interval '1 second' END)
+        WHERE run_id IN ($1, $2)`,
+      [olderExpiry, newerExpiry],
+    );
+    const results = await claimBatch(3);
+    expect(
+      results.map(({ lease, reclaimCount }) => [lease.runId, lease.reclaimed, reclaimCount]),
+    ).toEqual([
+      [olderExpiry, true, 1],
+      [newerExpiry, true, 1],
+      [ready, false, 0],
+    ]);
+  });
+
+  it('REQ-645: concurrent batch claimers skip jobs locked by the other transaction', async () => {
+    const ids = await Promise.all(
+      Array.from({ length: 4 }, () => insertQueuedRun(db.pool, { workflowId: wf })),
+    );
+    await inTx(async (r) => {
+      const first = await r.jobs.claimBatch('first', 30_000, 2);
+      // Keep the first claim uncommitted while the second worker claims.
+      const second = await claimBatch(2, 'second');
+      expect(first).toHaveLength(2);
+      expect(second).toHaveLength(2);
+      expect(new Set([...first, ...second].map((c) => c.lease.runId))).toEqual(new Set(ids));
+    });
+  });
+
+  it('REQ-645: reclaiming one batch member fences its old lease independently', async () => {
+    const first = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -60_000 });
+    await insertQueuedRun(db.pool, { workflowId: wf });
+    const [old, other] = await claimBatch(2);
+    if (old === undefined || other === undefined) throw new Error('expected two leases');
+    await db.pool.query(
+      "UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1",
+      [first],
+    );
+    const [reclaimed] = await claimBatch(2, 'another');
+    if (reclaimed === undefined) throw new Error('expected a reclaim');
+    expect(reclaimed.lease).toMatchObject({ runId: first, leaseVersion: 2, reclaimed: true });
+    await expect(inTx((r) => r.jobs.fence(old.lease))).rejects.toEqual(
+      new LeaseLostError(first, 1),
+    );
+    await inTx(async (r) => {
+      await r.jobs.fence(other.lease);
+      await r.jobs.fence(reclaimed.lease);
+    });
+  });
+
+  it.each([false, true])(
+    'REQ-645: limit one chooses what claimNext chooses with an expired lease present=%s',
+    async (expired) => {
+      const first = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -60_000 });
+      await insertQueuedRun(db.pool, { workflowId: wf });
+      if (expired) {
+        await claimLease();
+        await db.pool.query(
+          "UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1",
+          [first],
+        );
+        await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -120_000 });
+      }
+      const { choice } = await uow.transaction(async (r) => ({
+        ok: false,
+        choice: (await r.jobs.claimNext('single', 30_000))?.lease.runId,
+      }));
+      expect(choice).toBe(first);
+      expect((await claimBatch(1)).map((c) => c.lease.runId)).toEqual([choice]);
+    },
+  );
+});
+
 describe('job repository', () => {
   it('REQ-643: counts due and leased jobs, including expired leases, and excludes other jobs', async () => {
     await insertQueuedRun(db.pool, { workflowId: wf });

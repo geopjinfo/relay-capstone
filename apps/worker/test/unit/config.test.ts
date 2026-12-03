@@ -28,7 +28,14 @@ describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
     expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
-    expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000, auditSealMs: 10_000 });
+    expect(c.runner).toEqual({
+      pollMs: 500,
+      concurrency: 1,
+      drainMs: 30_000,
+      auditSealMs: 10_000,
+      wakeJitterMs: 0,
+      claimBatch: 1,
+    });
     expect(c.database).toMatchObject({
       max: 10,
       applicationName: 'relay-worker:w1',
@@ -44,6 +51,27 @@ describe('worker config', () => {
     });
     expect(c.lease.maxReclaims).toBe(10);
     expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-645: accepts bounded jitter and a batch up to worker concurrency', () => {
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        WORKER_CONCURRENCY: '4',
+        RELAY_WAKE_JITTER_MS: '50',
+        RELAY_CLAIM_BATCH: '4',
+      }).runner,
+    ).toMatchObject({ wakeJitterMs: 50, claimBatch: 4 });
+    for (const jitter of ['-1', '51', '1.5']) {
+      expect(errorFor({ ...BASE, RELAY_WAKE_JITTER_MS: jitter }).variables).toEqual([
+        'RELAY_WAKE_JITTER_MS',
+      ]);
+    }
+    for (const batch of ['0', '5', '1.5']) {
+      expect(
+        errorFor({ ...BASE, WORKER_CONCURRENCY: '4', RELAY_CLAIM_BATCH: batch }).variables,
+      ).toEqual(['RELAY_CLAIM_BATCH']);
+    }
   });
 
   it('REQ-070: WORKER_METRICS_PORT defaults to 9464, and 0 asks for a free port', () => {

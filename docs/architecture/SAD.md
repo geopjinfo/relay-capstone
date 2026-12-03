@@ -1536,6 +1536,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `WORKER_HEARTBEAT_MS` | int, below `WORKER_LEASE_MS / 2` | 5000 ([D-025](../../DECISIONS.md)) | no | worker | default |
 | `WORKER_POLL_MS` | int, positive | 500 | no | worker | default |
 | `WORKER_CONCURRENCY` | int, at least 1 | 1 | no | worker | 1 |
+| `RELAY_WAKE_JITTER_MS` | int, 0 to 50. Upper bound of the random delay after a NOTIFY wake when `RELAY_NOTIFY_WAKE` is on (REQ-645) | 0 | no | worker | default |
+| `RELAY_CLAIM_BATCH` | int, 1 to `WORKER_CONCURRENCY`. A batch claims up to this many jobs or the free slot count, whichever is lower (REQ-645) | 1 | no | worker | default |
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
 | `AUDIT_SEAL_MS` | int, 1000 to 3600000 | 10000 | no | worker | default; how often a worker tries to seal finished audit rows (REQ-215) |
 | `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |

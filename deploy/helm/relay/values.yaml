@@ -70,6 +70,9 @@ worker:
   # additional LISTEN connection per worker.
   poolMax: null
   # Set WORKER_DRAIN_MS here to override the default of 30000 ms used by the drain guard.
+  # Optional REQ-645 settings in env. Defaults are shown for reference.
+  #   RELAY_WAKE_JITTER_MS: "0"  # Up to 50 ms with RELAY_NOTIFY_WAKE enabled.
+  #   RELAY_CLAIM_BATCH: "1"     # Up to worker.concurrency.
   env: {}
   metricsPort: 9464
   resources:

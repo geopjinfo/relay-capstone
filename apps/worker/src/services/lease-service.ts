@@ -1,4 +1,4 @@
-import type { Repositories, UnitOfWork } from '@relay/db';
+import type { ClaimOutcome, Repositories, UnitOfWork } from '@relay/db';
 import {
   DomainError,
   LeaseLostError,
@@ -46,6 +46,8 @@ export interface LeaseService {
    * ended in the claim transaction and never returned.
    */
   claim(): Promise<Lease | null>;
+  /** Claims up to limit runs and ends any that are past the reclaim cap in the same transaction. */
+  claimMany(limit: number): Promise<Lease[]>;
   /** Throws LeaseLostError when another claim owns the run or the job was released. */
   heartbeat(lease: Lease): Promise<void>;
   /**
@@ -73,53 +75,80 @@ export function createLeaseService(
   settings: LeaseSettings,
   deps: LeaseServiceDeps,
 ): LeaseService {
-  // One transaction: claim, and if the run is past the cap, end it before anything runs.
-  const claimOnce = () =>
-    uow.transaction(async (repos) => {
-      const claimed = await repos.jobs.claimNext(
+  async function endIfCapped(repos: Repositories, claim: ClaimOutcome): Promise<boolean> {
+    const { lease, reclaimCount, lastError } = claim;
+    if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) return false;
+    const error = maxReclaimsError(settings.maxReclaims, lastError);
+    // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
+    await repos.steps.closeOpen(lease, 'failed', error);
+    await repos.runs.advance(lease, { status: 'failed', error });
+    await repos.jobs.finish(lease);
+    return true;
+  }
+
+  function recordClaim({ lease, reclaimCount, waitedMs }: ClaimOutcome, capped: boolean): void {
+    deps.metrics?.claimed({ reclaimed: lease.reclaimed, waitedMs });
+    if (!capped) return;
+    deps.metrics?.runEnded('failed');
+    deps.log.error(
+      { run_id: lease.runId, lease_version: lease.leaseVersion, reclaim_count: reclaimCount },
+      'run ended: max_reclaims_exceeded',
+    );
+  }
+
+  /** The leases to run, or null when every claimed job was past the cap. */
+  async function claimBatchOnce(limit: number): Promise<Lease[] | null> {
+    const { batch } = await uow.transaction(async (repos) => {
+      const claims = await repos.jobs.claimBatch(
         settings.owner,
         settings.leaseMs,
+        limit,
         settings.features ?? [],
       );
-      if (claimed === null) return { ok: true, lease: null, capped: null, waitedMs: 0 };
-      const { lease, reclaimCount, lastError, waitedMs } = claimed;
-      if (!reclaimCapExceeded(reclaimCount, settings.maxReclaims)) {
-        return { ok: true, lease, capped: null, waitedMs };
+      const batch: { claim: ClaimOutcome; capped: boolean }[] = [];
+      for (const claim of claims) {
+        batch.push({ claim, capped: await endIfCapped(repos, claim) });
       }
-      const error = maxReclaimsError(settings.maxReclaims, lastError);
-      // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
-      await repos.steps.closeOpen(lease, 'failed', error);
-      await repos.runs.advance(lease, { status: 'failed', error });
-      await repos.jobs.finish(lease);
-      return { ok: true, lease: null, capped: { lease, reclaimCount }, waitedMs };
+      return { ok: true, batch };
     });
+    const leases: Lease[] = [];
+    for (const { claim, capped } of batch) {
+      recordClaim(claim, capped);
+      if (!capped) leases.push(claim.lease);
+    }
+    return batch.length > 0 && leases.length === 0 ? null : leases;
+  }
 
   return {
     settings,
     async claim() {
       for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
-        const result = await claimOnce();
-        if (result.capped === null) {
-          if (result.lease !== null) {
-            deps.metrics?.claimed({ reclaimed: result.lease.reclaimed, waitedMs: result.waitedMs });
-          }
-          return result.lease;
-        }
-        deps.metrics?.claimed({
-          reclaimed: result.capped.lease.reclaimed,
-          waitedMs: result.waitedMs,
+        const { claimed, capped } = await uow.transaction(async (repos) => {
+          const claimed = await repos.jobs.claimNext(
+            settings.owner,
+            settings.leaseMs,
+            settings.features ?? [],
+          );
+          return {
+            ok: true,
+            claimed,
+            capped: claimed !== null && (await endIfCapped(repos, claimed)),
+          };
         });
-        deps.metrics?.runEnded('failed');
-        deps.log.error(
-          {
-            run_id: result.capped.lease.runId,
-            lease_version: result.capped.lease.leaseVersion,
-            reclaim_count: result.capped.reclaimCount,
-          },
-          'run ended: max_reclaims_exceeded',
-        );
+        if (claimed === null) return null;
+        recordClaim(claimed, capped);
+        if (!capped) return claimed.lease;
       }
       return null;
+    },
+    async claimMany(limit) {
+      // Like claim(): a batch of only capped jobs made progress, so try again rather than idle
+      // a poll interval while runnable jobs wait behind them.
+      for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
+        const leases = await claimBatchOnce(limit);
+        if (leases !== null) return leases;
+      }
+      return [];
     },
     async heartbeat(lease) {
       await uow.transaction(async (repos) => {

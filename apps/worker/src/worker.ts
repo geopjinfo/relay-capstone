@@ -36,6 +36,8 @@ export function startWorker(config: WorkerConfig, deps: WorkerDeps): RunningWork
   const loop = startPollLoop(
     {
       pollMs: config.runner.pollMs,
+      wakeJitterMs: config.runner.wakeJitterMs,
+      claimBatch: config.runner.claimBatch,
       concurrency: config.runner.concurrency,
       retry: deps.retry,
     },

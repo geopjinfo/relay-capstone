@@ -76,6 +76,23 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result:** `PASS REQ-641 seed=641 runs=32 per pass workers=1→3→10→1 hash=06c4c049…d069e0 duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=10`. About 10 minutes end to end, including the image build.
 - **Against target:** met. The scaled pass's ledger hash equals the one-worker pass, `duplication_check.py` found no duplicates, the killed worker's lease was reclaimed once, and the drain wave reclaimed nothing: all 10 leases the stopped workers held went back to the ready queue.
 
+## E-017 Wake-up jitter and batch claims (REQ-645)
+
+- **Question:** How do claim p95, completed runs per second, and duplicate side effects change with wake-up jitter and batch claims?
+- **Setup:** `feature/claim-batch` at c0d04e3 (main with 0037 merged in). 2 apis (`RELAY_PROFILE=production`, limits off as in E-013) and 3 workers at `WORKER_CONCURRENCY=4`, lease 20 s, poll 500 ms, `RELAY_NOTIFY_WAKE=true`, run from source on the same 8-core, 15 GB laptop as Postgres 16 and the mock world in Docker. Each arm starts from a fresh, fully migrated and seeded database. Claim p95 is taken from Postgres statement durations of the worker claim SQL inside the stage windows, empty polls included, with `log_min_duration_statement = 0` on the arm's database only.
+- **Command:** for each arm, `pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds 60 --latency-ms 200`.
+- **Result:**
+
+  | Batch | Jitter | Claim p95 | Claims logged | Sustained | Peak completed | Schedule-to-start p95 at 20 / 35 / 50 runs/s | Duplication check |
+  |---|---|---|---|---|---|---|---|
+  | 1 | 0 ms | 0.41 ms | 23,987 | 50 | 53.0 runs/s | 10 / 8 / 10 ms | PASS, 10,200 executed once |
+  | 4 | 0 ms | 0.48 ms | 23,866 | 50 | 52.7 runs/s | 9 / 8 / 11 ms | PASS, 10,200 executed once |
+  | 1 | 25 ms | 0.41 ms | 23,335 | 50 | 52.9 runs/s | 23 / 22 / 24 ms | PASS, 10,200 executed once |
+  | 4 | 25 ms | 0.47 ms | 23,016 | 50 | 52.8 runs/s | 23 / 22 / 25 ms | PASS, 10,200 executed once |
+
+  No arm kept up at 65 runs/s. Twelve slots against 200 ms of upstream latency cap throughput near 60 runs/s, so the upstream sets the ceiling, not the claim. Batching cut claim statements by about 0.5% and made each one slower. Jitter added its expected 12 to 15 ms to schedule-to-start and bought nothing, because claims never contended at this size. No arm duplicated a side effect.
+- **Decision:** keep `RELAY_CLAIM_BATCH=1` and `RELAY_WAKE_JITTER_MS=0`. Revisit when claim p95 nears the ADR-0008 20 ms trigger or many more workers share one NOTIFY, which this host can't reproduce.
+
 ## E-014 Point-in-time recovery and rollback drills
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
