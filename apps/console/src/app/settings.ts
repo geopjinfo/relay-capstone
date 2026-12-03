@@ -1,3 +1,16 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+export const API_KEY_CREATION = { mutationKey: ['api-keys', 'create'] } as const;
+
+export function confirmLeavingDuringKeyCreation(cache: QueryClient): boolean {
+  return (
+    cache.isMutating(API_KEY_CREATION) === 0 ||
+    window.confirm(
+      'An API key is still being created. If you leave now, it may become active without you seeing its full value. Leave anyway?',
+    )
+  );
+}
+
 export const SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',

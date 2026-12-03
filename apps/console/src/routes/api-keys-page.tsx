@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useRouter } from '@tanstack/react-router';
 import type { ApiKey, ApiKeyScope, CreateApiKeyRequest } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../api/endpoints.js';
+import { API_KEY_CREATION, confirmLeavingDuringKeyCreation } from '../app/settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { CopyButton } from '../components/copy-button.js';
@@ -28,25 +30,77 @@ function isScope(value: string): value is ApiKeyScope {
 export function ApiKeysPage(): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
+  const { history } = useRouter();
   const queryKey = queryKeys.apiKeys();
   const keys = useQuery({ queryKey, queryFn: ({ signal }) => listApiKeys(client, signal) });
   const [issued, setIssued] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ApiKey | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
-  const done = useRef<HTMLButtonElement>(null);
+  const notice = useRef<HTMLHeadingElement>(null);
+  const visit = useRef<symbol | null>(null);
   useEffect(() => {
-    if (issued !== null) done.current?.focus();
+    if (issued !== null) notice.current?.focus();
   }, [issued]);
+  useEffect(() => {
+    function startVisit(): void {
+      visit.current ??= Symbol();
+    }
+    function leaveDocument(): void {
+      // A cached document may return on Back, but its one-time key belongs to the old visit.
+      visit.current = null;
+      setIssued(null);
+    }
+    startVisit();
+    window.addEventListener('pagehide', leaveDocument);
+    window.addEventListener('pageshow', startVisit);
+    return () => {
+      visit.current = null;
+      window.removeEventListener('pagehide', leaveDocument);
+      window.removeEventListener('pageshow', startVisit);
+    };
+  }, []);
+  useEffect(() => {
+    const unblock = history.block({
+      blockerFn: ({ currentLocation, nextLocation }) =>
+        currentLocation.href !== nextLocation.href && !confirmLeavingDuringKeyCreation(cache),
+      enableBeforeUnload: () => cache.isMutating(API_KEY_CREATION) > 0,
+    });
+    function followHashLink(event: MouseEvent): void {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        cache.isMutating(API_KEY_CREATION) === 0
+      )
+        return;
+      const link = event.target instanceof Element ? event.target.closest('a[href^="#/"]') : null;
+      if (!(link instanceof HTMLAnchorElement) || (link.target !== '' && link.target !== '_self'))
+        return;
+      // Bare hash links change the address before the router can block them.
+      event.preventDefault();
+      history.push(link.hash.slice(1));
+    }
+    document.addEventListener('click', followHashLink);
+    return () => {
+      unblock();
+      document.removeEventListener('click', followHashLink);
+    };
+  }, [cache, history]);
   const revokeTarget = useRef<HTMLButtonElement>(null);
   const refresh = () => {
     void cache.invalidateQueries({ queryKey });
     void cache.invalidateQueries({ queryKey: queryKeys.audit() });
   };
   const create = useMutation({
+    ...API_KEY_CREATION,
     mutationFn: async (body: CreateApiKeyRequest) => {
+      const startedDuring = visit.current;
       const created = await createApiKey(client, body);
       // Keep the one-time value out of React Query and browser storage.
-      setIssued(created.key);
+      if (startedDuring !== null && startedDuring === visit.current) setIssued(created.key);
     },
     onSuccess: refresh,
   });
@@ -104,16 +158,23 @@ export function ApiKeysPage(): JSX.Element {
           aria-labelledby="issued-key"
           className="grid gap-2 rounded-control border border-border-strong bg-surface p-3"
         >
-          <h2 id="issued-key" className="m-0">
+          <h2
+            id="issued-key"
+            ref={notice}
+            tabIndex={-1}
+            aria-describedby="issued-key-warning"
+            className="m-0"
+          >
             API key created
           </h2>
-          <p className="m-0">Copy this key now. You can only view it here once.</p>
+          <p id="issued-key-warning" className="m-0">
+            Copy this key now. You can only view it here once.
+          </p>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <code className="break-all">{issued}</code>
             <CopyButton value={issued} label="Copy API key" />
           </div>
           <Button
-            ref={done}
             className="justify-self-start"
             onClick={() => {
               setIssued(null);

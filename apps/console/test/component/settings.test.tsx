@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const KEY = {
   id: 'key_1',
@@ -24,7 +25,7 @@ afterEach(() => {
   delete document.documentElement.dataset.view;
 });
 
-it('REQ-252: the account menu opens settings and Escape returns focus', async () => {
+it('REQ-252, REQ-084: the keyboard account menu opens an accessible Members and roles page', async () => {
   const user = userEvent.setup();
   renderSignedIn({ hash: '#/workflows' });
   const account = await screen.findByRole('button', { name: 'Ops' });
@@ -41,9 +42,35 @@ it('REQ-252: the account menu opens settings and Escape returns focus', async ()
     'href',
     '#/settings/audit?area=members',
   );
+  await waitFor(() => {
+    expect(screen.queryByRole('menu', { hidden: true })).not.toBeInTheDocument();
+  });
+  expect(await axeViolations(document.body)).toEqual([]);
 });
 
-it('REQ-252: API keys can be created, copied once, audited and revoked', async () => {
+it.each(['', ' \t '])('REQ-252: the account menu uses email for display name %j', async (name) => {
+  const user = userEvent.setup();
+  renderSignedIn({
+    hash: '#/settings/appearance',
+    routes: {
+      'GET /auth/session': () =>
+        json(
+          200,
+          { ...TEST_SESSION, user: { ...TEST_SESSION.user, display_name: name } },
+          {
+            'x-relay-event-session': 'a'.repeat(64),
+          },
+        ),
+    },
+  });
+  const account = await screen.findByRole('button', { name: TEST_SESSION.user.email });
+  expect(account).toHaveTextContent(TEST_SESSION.user.email);
+  account.focus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
+});
+
+it('REQ-252, REQ-084: API keys can be created, copied once by keyboard, audited and revoked', async () => {
   const user = userEvent.setup();
   let keys: (typeof KEY | (Omit<typeof KEY, 'revoked_at'> & { revoked_at: string }))[] = [];
   const { calls, queryClient } = renderSignedIn({
@@ -61,6 +88,7 @@ it('REQ-252: API keys can be created, copied once, audited and revoked', async (
     },
   });
   expect(await screen.findByText('No API keys yet.')).toBeInTheDocument();
+  expect(await axeViolations(document.body)).toEqual([]);
   await user.type(screen.getByLabelText('Key name'), 'Deploy');
   await user.click(screen.getByRole('button', { name: 'Create API key' }));
   expect(screen.getByRole('alert')).toHaveTextContent('choose at least one scope');
@@ -68,7 +96,10 @@ it('REQ-252: API keys can be created, copied once, audited and revoked', async (
   await user.click(screen.getByLabelText('runs:read'));
   await user.click(screen.getByRole('button', { name: 'Create API key' }));
   expect(await screen.findByText('rly_test_one_time_value')).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Copy API key' }));
+  expect(screen.getByRole('heading', { name: 'API key created' })).toHaveFocus();
+  await user.tab();
+  expect(screen.getByRole('button', { name: 'Copy API key' })).toHaveFocus();
+  await user.keyboard('{Enter}');
   expect(await navigator.clipboard.readText()).toBe('rly_test_one_time_value');
   expect(
     JSON.stringify(
@@ -99,6 +130,81 @@ it('REQ-252: API keys can be created, copied once, audited and revoked', async (
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
 });
 
+it('REQ-252: leaving while key creation is pending requires confirmation and discards a late key', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    release = () => {
+      resolve(json(201, { ...KEY, key: 'rly_test_late_value' }));
+    };
+  });
+  let keys: (typeof KEY)[] = [];
+  const { calls, queryClient } = renderSignedIn({
+    hash: '#/settings/appearance',
+    routes: {
+      'GET /api-keys': () => json(200, { api_keys: keys }),
+      'POST /api-keys': async () => {
+        const created = await response;
+        keys = [KEY];
+        return created;
+      },
+    },
+  });
+  const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  await user.click(await screen.findByRole('button', { name: 'Ops' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+  expect(await screen.findByLabelText('Key name')).toBeInTheDocument();
+  expect(reload()).toBe(true);
+  await user.type(screen.getByLabelText('Key name'), 'Deploy');
+  await user.click(screen.getByLabelText('runs:read'));
+  const create = screen.getByRole('button', { name: 'Create API key' });
+  await user.click(create);
+  expect(create).toBeDisabled();
+
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    const workflows = screen.getByRole('link', { name: 'Workflows' });
+    await user.click(workflows);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/settings/api-keys');
+    expect(create).toBeInTheDocument();
+    expect(reload()).toBe(false);
+
+    window.history.back();
+    await waitFor(() => {
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(window.location.hash).toBe('#/settings/api-keys');
+    });
+    expect(create).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(calls.some((call) => call.path === '/auth/logout')).toBe(false);
+    await waitFor(() => {
+      expect(screen.queryByRole('menu', { hidden: true })).not.toBeInTheDocument();
+    });
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Members and roles' }));
+    expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(4);
+    expect(reload()).toBe(true);
+
+    release();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+    expect(await screen.findByText(KEY.prefix)).toBeInTheDocument();
+    expect(screen.queryByText('rly_test_late_value')).not.toBeInTheDocument();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
 it('REQ-252: a viewer sees why API keys are unavailable', async () => {
   renderSignedIn({
     hash: '#/settings/api-keys',
@@ -116,10 +222,12 @@ it('REQ-252: a token tab makes no settings API calls', async () => {
   expect(calls).toHaveLength(0);
 });
 
-it('REQ-252: Appearance applies and restores theme, motion and view', async () => {
+it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view with accessible controls', async () => {
   const user = userEvent.setup();
   const { unmount } = renderSignedIn({ hash: '#/settings/appearance' });
-  await user.selectOptions(await screen.findByLabelText('Theme'), 'dark');
+  const theme = await screen.findByLabelText('Theme');
+  expect(await axeViolations(document.body)).toEqual([]);
+  await user.selectOptions(theme, 'dark');
   await user.selectOptions(screen.getByLabelText('Motion'), 'reduced');
   await user.selectOptions(screen.getByLabelText('View'), 'simple');
   expect(document.documentElement).toHaveAttribute('data-theme', 'dark');

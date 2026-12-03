@@ -20,6 +20,7 @@ import { useCurrentRoute } from './current-route.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
+import { confirmLeavingDuringKeyCreation } from './settings.js';
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -155,9 +156,15 @@ export function Shell(): JSX.Element {
       </>
     ) : session.status === 'signed_in' ? (
       <UserMenu
-        name={session.session.user.display_name ?? session.session.user.email}
+        name={session.session.user.display_name?.trim() || session.session.user.email}
         signingOut={signingOut}
         onSignOut={() => {
+          if (
+            route.name === 'settings' &&
+            route.page === 'api-keys' &&
+            !confirmLeavingDuringKeyCreation(queryClient)
+          )
+            return;
           const methods = session.methods;
           setSigningOut(true);
           setSignOutFailed(false);

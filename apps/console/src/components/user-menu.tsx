@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
+import { Link } from '@tanstack/react-router';
 import type { JSX } from 'react';
-import { hrefFor } from '../app/router.js';
 import { SETTINGS_PAGES, isSettingsPage } from '../app/settings.js';
 import { buttonClass } from './button.js';
 
@@ -26,7 +26,8 @@ export function UserMenu(props: {
                 <Menu.LinkItem
                   key={page}
                   className={ITEM}
-                  href={hrefFor({ name: 'settings', page })}
+                  render={<Link to="/settings/$page" params={{ page }} />}
+                  closeOnClick
                 >
                   {SETTINGS_PAGES[page]}
                 </Menu.LinkItem>
