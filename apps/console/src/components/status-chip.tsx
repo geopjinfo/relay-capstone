@@ -57,11 +57,8 @@ export function StatusChip(props: {
       {SPINS.has(status) ? (
         <>
           {/* Turns in eight steps, like the brand's plotter; still under reduced motion. */}
-          <Icon
-            {...ICON}
-            className="motion-safe:animate-[spin_1.6s_steps(8)_infinite] motion-reduce:hidden"
-          />
-          <CircleDot {...ICON} className="motion-safe:hidden" />
+          <Icon {...ICON} className="animate-[spin_1.6s_steps(8)_infinite] motion-cut:hidden" />
+          <CircleDot {...ICON} className="hidden motion-cut:inline" />
         </>
       ) : (
         <Icon {...ICON} />

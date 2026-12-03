@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signed-in console settings, part one (REQ-252, D-646) adds an account menu, workspace role guidance with member audit history, API key creation and revocation, and browser preferences for theme, motion and view. The full API key is shown once after creation.
 - Scale-determinism drill (REQ-641) runs the same seeded pack workload with one worker and across local Compose scales of 1 → 3 → 10 → 1. `pnpm drill:scale` checks the ledger hash and the pack duplication checker, and verifies that a killed worker’s lease is reclaimed while drained workers relinquish their leases.
 - Failure routing, part one (REQ-238, D-510–D-512). Opt in with `RELAY_FAILURE_ROUTING` in production. A workflow can name an `on_failure` handler, which the change feed queues once per failed run. `GET /stats/failures` groups failures by error code and reports how many got a handler run. Migration `0036_failure_routing.sql` and the `relay_failure_routes_total{outcome}` counter track routing.
 - Due-work monitoring (REQ-643) exposes the capped KEDA job count as `relay_jobs_due_or_leased`, alerts when workers at their replica ceiling fall further behind, and adds a Prometheus trigger option for KEDA.

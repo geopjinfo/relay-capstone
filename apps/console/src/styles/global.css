@@ -388,6 +388,10 @@
  * Brand C's signature 16 px dotted grid, behind graphs and empty states (REQ-303). The Simple
  * view drops it (REQ-359), so non-technical screens stay plain.
  */
+:root[data-view='simple'] .developer-grid {
+  display: none;
+}
+
 @utility dot-grid {
   background-image: radial-gradient(var(--border) 1px, transparent 1px);
   background-size: 16px 16px;

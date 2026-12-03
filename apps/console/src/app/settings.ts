@@ -1,0 +1,44 @@
+export const SETTINGS_PAGES = {
+  members: 'Members and roles',
+  'api-keys': 'API keys',
+  appearance: 'Appearance',
+} as const;
+
+export type SettingsPageId = keyof typeof SETTINGS_PAGES;
+
+export function isSettingsPage(value: string | undefined): value is SettingsPageId {
+  return value !== undefined && Object.hasOwn(SETTINGS_PAGES, value);
+}
+
+export const APPEARANCE = {
+  theme: { system: 'System', light: 'Light', dark: 'Dark' },
+  motion: { system: 'System', reduced: 'Reduced', full: 'Full' },
+  view: { developer: 'Developer', simple: 'Simple' },
+} as const;
+
+export type Preference = keyof typeof APPEARANCE;
+const DEFAULTS = { theme: 'system', motion: 'system', view: 'developer' } as const;
+
+export function readPreference(name: Preference): string {
+  try {
+    const value = window.localStorage.getItem(`relay.appearance.${name}`);
+    if (value !== null && Object.hasOwn(APPEARANCE[name], value)) return value;
+  } catch {
+    // Storage may be unavailable in a restricted browser.
+  }
+  return DEFAULTS[name];
+}
+
+export function applyPreference(name: Preference, value: string): void {
+  document.documentElement.dataset[name] = value;
+}
+
+export function savePreference(name: Preference, value: string): void {
+  if (!Object.hasOwn(APPEARANCE[name], value)) return;
+  applyPreference(name, value);
+  try {
+    window.localStorage.setItem(`relay.appearance.${name}`, value);
+  } catch {
+    // Apply the choice for this visit even when the browser blocks storage.
+  }
+}

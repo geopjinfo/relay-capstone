@@ -6,6 +6,7 @@ import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { UserMenu } from '../components/user-menu.js';
 import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { useProfile } from '../hooks/use-profile.js';
@@ -153,41 +154,31 @@ export function Shell(): JSX.Element {
         </Button>
       </>
     ) : session.status === 'signed_in' ? (
-      <>
-        <span className="text-sm text-fg-muted">
-          {session.session.user.display_name ?? session.session.user.email}
-        </span>
-        <Button
-          variant="secondary"
-          disabled={signingOut}
-          onClick={() => {
-            const methods = session.methods;
-            setSigningOut(true);
-            setSignOutFailed(false);
-            // Polls stop first, so a late 401 can't read as the session having ended.
-            void queryClient.cancelQueries();
-            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-            // or the next person at this browser would be let back in on a reload.
-            client
-              .request('/auth/logout', { method: 'POST', cookieOnly: true })
-              .then(() => {
-                sessions.set({ status: 'signed_out', methods, ended: false });
-                notifyRunEventSignOut(session.runEventSession);
-              })
-              .catch(() => {
-                setSignOutFailed(true);
-              })
-              .finally(() => {
-                setSigningOut(false);
-              });
-          }}
-        >
-          Sign out{' '}
-          <span className="visually-hidden">
-            {session.session.user.display_name ?? session.session.user.email}
-          </span>
-        </Button>
-      </>
+      <UserMenu
+        name={session.session.user.display_name ?? session.session.user.email}
+        signingOut={signingOut}
+        onSignOut={() => {
+          const methods = session.methods;
+          setSigningOut(true);
+          setSignOutFailed(false);
+          // Polls stop first, so a late 401 can't read as the session having ended.
+          void queryClient.cancelQueries();
+          // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+          // or the next person at this browser would be let back in on a reload.
+          client
+            .request('/auth/logout', { method: 'POST', cookieOnly: true })
+            .then(() => {
+              sessions.set({ status: 'signed_out', methods, ended: false });
+              notifyRunEventSignOut(session.runEventSession);
+            })
+            .catch(() => {
+              setSignOutFailed(true);
+            })
+            .finally(() => {
+              setSigningOut(false);
+            });
+        }}
+      />
     ) : null;
 
   const section = sectionOf(route);

@@ -2150,3 +2150,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-645, ADR-0008. Add a random delay on NOTIFY wakes bounded by `RELAY_WAKE_JITTER_MS` (0 to 50). When `RELAY_CLAIM_BATCH` exceeds 1, claim up to that many free slots in one job query, filling from expired leases first. Update runs in run id order after locking jobs. Each job keeps its own lease and reclaim-cap check.
 - **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
 - **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.
+
+## D-646 Console settings use the existing session and management routes
+- **Date:** 2026-12-04
+- **Decision:** REQ-252 part one. The signed-in account menu opens three lazy settings pages. API keys use the existing Zod-validated management routes and audit filters. Members and roles explains the permission model and links to member audit events until REQ-435 provides member routes. Theme, motion and view are local browser preferences applied on the root element.
+- **Why:** The session API returns identity but exposes no roster or role mutations. Appearance applies before sign-in on a return visit without requiring an account settings API.
+- **Trade-off:** Preferences are shared by accounts in the same browser profile. The one-time API key stays in the create screen's component state. Secrets, inbound workflow hooks, outbound webhooks and per-workflow schedules come in part two.

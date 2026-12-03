@@ -135,7 +135,7 @@ describe('motion performance (REQ-356)', () => {
         const frame = (): Promise<unknown> => new Promise((r) => requestAnimationFrame(r));
         // A real CSS animation from the console's own stylesheet: the skeleton pulse.
         const pulse = document.createElement('span');
-        pulse.className = 'motion-safe:animate-pulse';
+        pulse.className = 'animate-pulse motion-cut:animate-none';
         document.body.append(pulse);
         const scripted = document.body.animate([{ opacity: 1 }, { opacity: 0.99 }], {
           duration: 1000,
@@ -156,7 +156,7 @@ describe('motion performance (REQ-356)', () => {
         flip(true);
         // A CSS animation that starts while hidden is held too.
         const late = document.createElement('span');
-        late.className = 'motion-safe:animate-pulse';
+        late.className = 'animate-pulse motion-cut:animate-none';
         document.body.append(late);
         await frame();
         const whileHidden = [css(pulse), scripted.playState, css(late)];
