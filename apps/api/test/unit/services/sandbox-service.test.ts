@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { SimulationEvent } from '@relay/contract';
-import { loadCatalog, validateDefinition } from '@relay/engine';
+import { loadCatalog, validateDefinition, type NodeType } from '@relay/engine';
 import { buildApi } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { createSandboxController } from '../../../src/controllers/sandbox-controller.js';
@@ -25,19 +25,15 @@ const definition = {
     { id: 'n', type: 'notify', params: { channel: 'chat', to: '#x', message: 'hi' }, next: null },
   ],
 };
+const invalidDefinition = {
+  ...definition,
+  nodes: [{ id: 'n', type: 'notify', params: { extra: true }, next: 'ghost' }],
+};
 
 describe('sandbox service (REQ-333)', () => {
   it('REQ-333: the API answers while a backtracking schema runs and ends the simulation at five seconds', async () => {
     const token = 't'.repeat(43);
-    const service = createSandboxService({
-      catalog,
-      workflows: {
-        validate(input) {
-          const result = validateDefinition(input, catalog);
-          return { errors: result.ok ? [] : result.errors, warnings: [], lint: [] };
-        },
-      },
-    });
+    const service = createSandboxService({ catalog });
     const api = buildApi(
       loadApiConfig({
         NODE_ENV: 'test',
@@ -125,47 +121,62 @@ describe('sandbox service (REQ-333)', () => {
     }
   }, 35_000);
 
-  it('REQ-333: refuses past its concurrency limit with rate_limited and Retry-After, then frees the slot', async () => {
+  it('REQ-333: returns 429 without validating an over-limit request, then frees the slot', async () => {
+    const node = vi.fn((type: NodeType) => catalog.node(type));
     const service = createSandboxService({
-      catalog,
-      workflows: { validate: () => ({ errors: [], warnings: [], lint: [] }) },
+      catalog: { ...catalog, node },
       concurrency: 1,
     });
     const first = service.simulate({ definition }, log);
-    // Let the first reach its own turn of the event loop, as a separate request would.
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const second = await service.simulate({ definition }, log);
+    // The API thread only reads the catalog to send its snapshot to the admitted worker.
+    expect(node.mock.calls).toEqual(catalog.nodeTypes.map((type) => [type]));
+    node.mockClear();
+    const second = await createSandboxController(service).simulate(
+      { definition: invalidDefinition },
+      log,
+    );
     expect(second).toMatchObject({
-      ok: false,
-      error: { code: 'rate_limited', retryAfterSeconds: 1 },
+      status: 429,
+      headers: { 'retry-after': '1' },
+      body: { error: { code: 'rate_limited' } },
     });
+    expect(node).not.toHaveBeenCalled();
     expect((await first).ok).toBe(true);
     expect((await service.simulate({ definition }, log)).ok).toBe(true);
   });
 
-  it("REQ-333: a definition publish would refuse gets publish's first error and every detail", async () => {
-    const errors = [
-      { code: 'dangling_reference' as const, path: 'nodes.0.next', message: 'no node ghost' },
-      { code: 'unknown_param' as const, path: 'nodes.0.params.x', message: 'x' },
-    ];
-    const service = createSandboxService({
-      catalog,
-      workflows: { validate: () => ({ errors, warnings: [], lint: [] }) },
-    });
-    expect(await service.simulate({ definition }, log)).toEqual({
-      ok: false,
-      error: { code: 'dangling_reference', message: 'no node ghost', details: errors },
+  it("REQ-333: an admitted invalid definition gets publish's 422 with every detail", async () => {
+    const checked = validateDefinition(invalidDefinition, catalog);
+    if (checked.ok) throw new Error('the definition should fail publish validation');
+    const [first] = checked.errors;
+    const service = createSandboxService({ catalog });
+    const response = await createSandboxController(service).simulate(
+      { definition: invalidDefinition },
+      log,
+    );
+    expect(response).toMatchObject({
+      status: 422,
+      body: { error: { code: first.code, message: first.message, details: checked.errors } },
     });
   });
 
   it('REQ-333: a stop_after that names no node is 400 rather than silently running to the end', async () => {
-    const service = createSandboxService({
-      catalog,
-      workflows: { validate: () => ({ errors: [], warnings: [], lint: [] }) },
-    });
+    const service = createSandboxService({ catalog });
     expect(await service.simulate({ definition, stop_after: 'ghost' }, log)).toMatchObject({
       ok: false,
       error: { code: 'invalid_request' },
     });
+  });
+
+  it('REQ-333: worker validation honors the publish feature flags', async () => {
+    const service = createSandboxService({
+      catalog,
+      validation: { workflowUsage: true },
+    });
+    const response = await createSandboxController(service).simulate(
+      { definition: { ...definition, usage: { when_to_use: 'Send a chat notification' } } },
+      log,
+    );
+    expect(response.status).toBe(200);
   });
 });

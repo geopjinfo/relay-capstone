@@ -1,5 +1,5 @@
 import type { SimulateRequest } from '@relay/contract';
-import type { Catalog } from '@relay/engine';
+import type { Catalog, ValidateOptions } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import {
   DEFAULT_BUDGET,
@@ -7,8 +7,7 @@ import {
   type SimulationEvent,
 } from '../sandbox/simulator.js';
 import { runSimulationWorker } from '../sandbox-worker.js';
-import { fail, ok, type Result } from './result.js';
-import type { WorkflowService } from './workflow-service.js';
+import type { Result } from './result.js';
 
 export type { SimulationEvent } from '../sandbox/simulator.js';
 
@@ -21,7 +20,7 @@ export interface SandboxService {
 
 export function createSandboxService(deps: {
   readonly catalog: Catalog;
-  readonly workflows: Pick<WorkflowService, 'validate'>;
+  readonly validation?: ValidateOptions;
   readonly concurrency?: number;
   readonly budget?: SimulationBudget;
 }): SandboxService {
@@ -29,20 +28,6 @@ export function createSandboxService(deps: {
   let running = 0;
   return {
     async simulate(req, log) {
-      // Publish's own checks first: the planner assumes a definition that would publish.
-      const { errors } = deps.workflows.validate(req.definition);
-      const [first] = errors;
-      if (first !== undefined) return fail(first.code, first.message, errors);
-      const stop = req.stop_after;
-      if (stop !== undefined && !req.definition.nodes.some((n) => n.id === stop)) {
-        return fail('invalid_request', `stop_after names no node: ${stop.slice(0, 200)}`, [
-          {
-            code: 'invalid_request',
-            path: 'stop_after',
-            message: 'names no node of the definition',
-          },
-        ]);
-      }
       if (running >= limit) {
         return {
           ok: false,
@@ -55,14 +40,17 @@ export function createSandboxService(deps: {
       }
       running += 1;
       try {
-        const events = await runSimulationWorker(
+        const result = await runSimulationWorker(
           deps.catalog,
           req,
+          deps.validation ?? {},
           deps.budget ?? DEFAULT_BUDGET,
           (err) => {
             log.error({ err }, 'simulation stopped on an unexpected error');
           },
         );
+        if (!result.ok) return result;
+        const events = result.value;
         const end = events.at(-1);
         // Counts only: the events carry the trigger body and outputs, which stay out of logs.
         log.info(
@@ -72,7 +60,7 @@ export function createSandboxService(deps: {
           },
           'workflow simulated',
         );
-        return ok(events);
+        return result;
       } finally {
         running -= 1;
       }

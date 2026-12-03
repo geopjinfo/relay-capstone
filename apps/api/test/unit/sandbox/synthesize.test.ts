@@ -51,7 +51,9 @@ const SCHEMAS: Record<string, unknown> = {
   exclusive_upper_only: { type: 'number', exclusiveMaximum: -1 },
   adjacent_floats: { type: 'number', exclusiveMinimum: 1, maximum: 1 + Number.EPSILON },
   nullable: { type: ['null', 'boolean'] },
+  null_only: { type: ['null'] },
   array: { type: 'array', minItems: 2, items: { type: 'integer', minimum: 1 } },
+  large_array: { type: 'array', minItems: 101, items: { type: 'boolean' } },
   closed_object: {
     type: 'object',
     properties: {

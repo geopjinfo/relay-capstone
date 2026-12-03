@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDefinition as DefinitionSchema } from '@relay/contract';
 import { loadCatalog, type WorkflowDefinition } from '@relay/engine';
+import { compileOutputSchema } from '../../../../../packages/engine/src/schema/json-schema.js';
 import {
   DEFAULT_BUDGET,
   SIMULATED_WORLD_URL,
@@ -9,6 +10,8 @@ import {
   type SimulationEvent,
   type SimulationInput,
 } from '../../../src/sandbox/simulator.js';
+
+vi.mock('../../../../../packages/engine/src/schema/json-schema.js', { spy: true });
 
 const readPack = (name: string): unknown =>
   JSON.parse(readFileSync(new URL(`../../../../../pack/data/${name}`, import.meta.url), 'utf8'));
@@ -203,18 +206,72 @@ describe('simulate (REQ-333)', () => {
     expect(steps(events).map((s) => s.status)).toEqual(['failed']);
   });
 
-  it('REQ-333: the runaway seed hits its step cap and the end names it', async () => {
-    const events = await run(seed('wf_runaway'), {
-      http: { check_order: { status: 200, body: { status: 'processing' } } },
+  it('REQ-333: the slow fulfillment seed creates a shipment without an HTTP fixture', async () => {
+    const events = await run(seed('wf_slow_fulfillment'), {
+      triggerBody: { order_id: 'ord_2002', customer_email: 'arjun@example.com' },
     });
+    const shipment = steps(events).find((step) => step.node_id === 'create_shipment');
+    const shipmentId: unknown = expect.stringMatching(/^shp_[\da-f]{10}$/);
+    expect(shipment?.output).toEqual({
+      status: 201,
+      body: {
+        shipment_id: shipmentId,
+        order_id: 'ord_2002',
+        status: 'created',
+      },
+    });
+    const notice = steps(events).find((step) => step.node_id === 'shipped_notice');
+    const trackingMessage: unknown = expect.stringMatching(/Tracking: shp_/);
+    expect(notice).toMatchObject({
+      status: 'succeeded',
+      at_ms: 20_000,
+      input: { message: trackingMessage },
+    });
+    expect(endOf(events)).toMatchObject({ status: 'succeeded', steps_executed: 4 });
+  });
+
+  it('REQ-333: the runaway seed polls the mock-world order and hits its step cap without a fixture', async () => {
+    const events = await run(seed('wf_runaway'));
+    const polls = steps(events).filter((step) => step.node_id === 'check_order');
+    expect(polls).toHaveLength(4);
+    for (const poll of polls) {
+      expect(poll.output).toEqual({
+        status: 200,
+        body: {
+          order_id: 'ord_2001',
+          status: 'processing',
+          amount_usd: 89,
+          customer_email: 'maya@example.com',
+          item: 'Wireless earbuds',
+        },
+      });
+    }
     const end = endOf(events);
-    expect(end.status).toBe('failed');
+    expect(end).toMatchObject({ status: 'failed', steps_executed: 12 });
     expect(end.error?.message).toMatch(/max_steps|cap/i);
-    expect(
-      steps(events)
-        .filter((s) => s.node_type === 'delay')
-        .every((s) => s.status !== 'failed'),
-    ).toBe(true);
+  });
+
+  it('REQ-333: a loop compiles its AI output schema once and repairs each visit', async () => {
+    const definition = seed('wf_support_triage');
+    const classify = definition.nodes.find((node) => node.id === 'classify');
+    if (classify === undefined) throw new Error('missing classify node');
+    vi.mocked(compileOutputSchema).mockClear();
+    const events = await run(
+      {
+        ...definition,
+        entry: classify.id,
+        nodes: [{ ...classify, next: classify.id }],
+        limits: { ...definition.limits, max_steps: 3 },
+      },
+      { ai: { classify: { malformed_once: true } } },
+    );
+    expect(steps(events).map((step) => [step.status, step.ai_calls?.length])).toEqual([
+      ['succeeded', 2],
+      ['succeeded', 2],
+      ['succeeded', 2],
+    ]);
+    expect(endOf(events)).toMatchObject({ status: 'failed', steps_executed: 3 });
+    expect(compileOutputSchema).toHaveBeenCalledTimes(1);
   });
 
   it('REQ-333: a pin replaces a step, but a pin on a condition is ignored', async () => {
@@ -276,6 +333,7 @@ describe('simulate (REQ-333)', () => {
     const events = await run(definition);
     const [call] = steps(events);
     expect(call?.sent[0]?.headers).toEqual({ Authorization: '[secret API_TOKEN]' });
+    expect(call?.output).toEqual({ status: 200, body: {} });
     // The step input keeps the reference as written in the definition.
     expect(call?.input).toMatchObject({ headers: { Authorization: { $secret: 'API_TOKEN' } } });
     expect(endOf(events).status).toBe('succeeded');

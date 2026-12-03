@@ -23,6 +23,7 @@ import {
   type NodeExecutor,
   type NodeType,
   type OutboundRequest,
+  type OutboundResponse,
   type PlannedStep,
   type RetryPolicy,
   type SideEffectClient,
@@ -33,6 +34,8 @@ import { synthesize } from './synthesize.js';
 
 /** Where simulated notify and order_action calls "go"; never resolved, never dialled. */
 export const SIMULATED_WORLD_URL = 'https://mock-world.simulated';
+const SEED_WORLD_URL = 'http://localhost:9210';
+const SEED_ORDER_IDS = new Set(['ord_2001', 'ord_2002', 'ord_2003']);
 const RUN_ID = 'sim';
 
 /** The worker's defaults (HTTP_MAX_RETRIES 5, RETRY_BASE_MS, RETRY_CAP_MS, ENGINE_MAX_STEPS_CEILING). */
@@ -105,6 +108,20 @@ export type SimulationEnd = Extract<SimulationEvent, { type: 'end' }>;
 type EndStatus = SimulationEnd['status'];
 type EndDetails = Pick<SimulationEnd, 'node_id' | 'error'>;
 
+function httpResponse(status: number, body: unknown): Promise<OutboundResponse> {
+  if (status < 200 || status > 299) {
+    return Promise.reject(
+      new UpstreamError(
+        'upstream_http',
+        classifyHttpStatus(status),
+        `simulated upstream answered ${String(status)}`,
+        { status, body },
+      ),
+    );
+  }
+  return Promise.resolve({ status, body: body === undefined ? {} : body, replayed: false });
+}
+
 /** Records every send and answers the way the mock world does, or with the node's fixture. */
 function recordingClient(
   sent: OutboundRequest[],
@@ -118,21 +135,7 @@ function recordingClient(
       counter.n += 1;
       const ref = `sim_${String(counter.n)}`;
       if (fixture !== undefined) {
-        if (fixture.status < 200 || fixture.status > 299) {
-          return Promise.reject(
-            new UpstreamError(
-              'upstream_http',
-              classifyHttpStatus(fixture.status),
-              `simulated upstream answered ${String(fixture.status)}`,
-              { status: fixture.status, body: fixture.body },
-            ),
-          );
-        }
-        return Promise.resolve({
-          status: fixture.status,
-          body: fixture.body === undefined ? {} : fixture.body,
-          replayed: false,
-        });
+        return httpResponse(fixture.status, fixture.body);
       }
       if (type === 'order_action') {
         const replacement = request.url.endsWith('/replacement');
@@ -156,14 +159,41 @@ function recordingClient(
           replayed: false,
         });
       }
-      return Promise.resolve({ status: 200, body: {}, replayed: false });
+      // These are the literal mock-world URLs used by the shipped workflows.
+      if (request.method === 'GET' && request.url === `${SEED_WORLD_URL}/orders/ord_2001`) {
+        return httpResponse(200, {
+          order_id: 'ord_2001',
+          status: 'processing',
+          amount_usd: 89,
+          customer_email: 'maya@example.com',
+          item: 'Wireless earbuds',
+        });
+      }
+      if (request.method === 'POST' && request.url === `${SEED_WORLD_URL}/shipments`) {
+        const body = request.body;
+        const orderId =
+          typeof body === 'object' && body !== null && 'order_id' in body
+            ? body.order_id
+            : undefined;
+        if (typeof orderId !== 'string' || orderId === '') {
+          return httpResponse(400, { error: { message: "Missing field 'order_id'" } });
+        }
+        if (!SEED_ORDER_IDS.has(orderId)) {
+          return httpResponse(404, { error: { message: `Unknown order ${orderId}` } });
+        }
+        return httpResponse(201, {
+          shipment_id: `shp_${counter.n.toString(16).padStart(10, '0')}`,
+          order_id: orderId,
+          status: 'created',
+        });
+      }
+      return httpResponse(200, {});
     },
   };
 }
 
 /** Answers from the node's fixture, or synthesises one from its output_schema. */
 function simulatedModel(
-  outputSchema: unknown,
   fixture: { readonly answer?: unknown; readonly malformed_once?: boolean | undefined } | undefined,
 ): AiProvider {
   let calls = 0;
@@ -174,7 +204,7 @@ function simulatedModel(
         fixture?.malformed_once === true && calls === 1
           ? 'Simulated reply that is not JSON, so the repair path runs.'
           : JSON.stringify(
-              fixture?.answer === undefined ? synthesize(outputSchema) : fixture.answer,
+              fixture?.answer === undefined ? synthesize(request.outputSchema) : fixture.answer,
             );
       const prompt = request.messages.reduce((n, m) => n + m.content.length, 0);
       return Promise.resolve({
@@ -187,8 +217,26 @@ function simulatedModel(
   };
 }
 
+function simulatedAiExecutor(fixtures: SimulationInput['ai']): NodeExecutor {
+  let model: AiProvider;
+  const executor = aiExecutor({
+    provider: { complete: (request, signal) => model.complete(request, signal) },
+    model: 'simulated',
+    maxTokens: 1_024,
+    timeoutMs: 5_000,
+  });
+  return {
+    type: 'ai',
+    execute(step, context) {
+      // Execution is sequential. Each visit starts a fresh repair script and shares the cache.
+      model = simulatedModel(own(fixtures, step.node.id));
+      return executor.execute(step, context);
+    },
+  };
+}
+
 function executorFor(
-  type: NodeType,
+  type: Exclude<NodeType, 'ai'>,
   step: PlannedStep,
   input: SimulationInput,
   sent: OutboundRequest[],
@@ -210,13 +258,6 @@ function executorFor(
       return delayExecutor;
     case 'approval':
       return approvalExecutor;
-    case 'ai':
-      return aiExecutor({
-        provider: simulatedModel(step.input['output_schema'], own(input.ai, step.node.id)),
-        model: 'simulated',
-        maxTokens: 1_024,
-        timeoutMs: 5_000,
-      });
   }
 }
 
@@ -312,6 +353,7 @@ export async function simulate(
   let latestGate: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
   const counter = { n: 0 };
+  const ai = simulatedAiExecutor(input.ai);
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
@@ -382,13 +424,12 @@ export async function simulate(
         if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
         else if (refused !== undefined) result = refused;
         else if (isNodeType(node.type)) {
-          result = await executorFor(node.type, planned, input, sent, counter).execute(
-            withSecretMarks(planned),
-            {
-              attempt,
-              signal: AbortSignal.timeout(budget.maxMs),
-            },
-          );
+          const executor =
+            node.type === 'ai' ? ai : executorFor(node.type, planned, input, sent, counter);
+          result = await executor.execute(withSecretMarks(planned), {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+          });
         } else {
           return end('failed', { error: { code: 'internal_error', message: node.type } });
         }

@@ -351,17 +351,21 @@ export function wireApi(w: Wiring): WiredApi {
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  const publishFlags = {
+    secrets: secretsOn,
+    webhookDedupe: idempotencyKeys,
+    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
+    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
+    priority: priorityOn,
+  };
+  const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   const workflows = createWorkflowService({
     uow,
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
-    secrets: secretsOn,
-    webhookDedupe: idempotencyKeys,
+    ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
-    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
-    enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
-    priority: priorityOn,
+    enforceLimits,
     // Only production serves validate, so graded's start-up never derives the builder catalog.
     ...(flags.profile !== 'production' || w.catalogFiles === undefined
       ? {}
@@ -721,7 +725,15 @@ export function wireApi(w: Wiring): WiredApi {
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
       sandboxRoutes(
-        createSandboxController(createSandboxService({ catalog: w.catalog, workflows })),
+        createSandboxController(
+          createSandboxService({
+            catalog: w.catalog,
+            validation: {
+              ...publishFlags,
+              enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
+            },
+          }),
+        ),
       ),
       workflowRoutes(workflowController),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),

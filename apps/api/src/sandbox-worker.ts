@@ -1,6 +1,13 @@
 import { Worker } from 'node:worker_threads';
-import type { SimulateRequest } from '@relay/contract';
-import type { Catalog, NodeSpec, NodeType, TriggerSpec, TriggerType } from '@relay/engine';
+import { ErrorBody, type SimulateRequest } from '@relay/contract';
+import type {
+  Catalog,
+  NodeSpec,
+  NodeType,
+  TriggerSpec,
+  TriggerType,
+  ValidateOptions,
+} from '@relay/engine';
 import {
   budgetError,
   simulationEnd,
@@ -8,23 +15,33 @@ import {
   type SimulationEnd,
   type SimulationEvent,
 } from './sandbox/simulator.js';
+import { fail, ok, type Result, type ServiceFailure } from './services/result.js';
 
 interface SimulationJob {
   readonly input: SimulateRequest;
+  readonly validation: ValidateOptions;
   readonly budget: SimulationBudget;
   readonly nodes: ReadonlyMap<NodeType, NodeSpec>;
   readonly triggers: ReadonlyMap<TriggerType, TriggerSpec>;
 }
 
+interface RejectedRequest {
+  readonly type: 'rejected_request';
+  readonly error: ServiceFailure;
+}
+
 export type SimulationMessage =
-  SimulationEvent | { readonly type: 'unexpected_error'; readonly error: unknown };
+  | SimulationEvent
+  | RejectedRequest
+  | { readonly type: 'unexpected_error'; readonly error: unknown };
 
 export async function runSimulationWorker(
   catalog: Catalog,
   input: SimulateRequest,
+  validation: ValidateOptions,
   budget: SimulationBudget,
   onError: (err: unknown) => void,
-): Promise<readonly SimulationEvent[]> {
+): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
   const events: SimulationEvent[] = [];
   let stepsExecuted = 0;
@@ -35,6 +52,7 @@ export async function runSimulationWorker(
   try {
     const workerData: SimulationJob = {
       input,
+      validation,
       budget,
       nodes: new Map(catalog.nodeTypes.map((type) => [type, catalog.node(type)])),
       triggers: new Map(catalog.triggerTypes.map((type) => [type, catalog.trigger(type)])),
@@ -54,32 +72,38 @@ export async function runSimulationWorker(
       },
     );
     worker = thread;
-    const end = await new Promise<SimulationEnd | undefined>((resolve, reject) => {
-      timer = setTimeout(
-        () => {
-          resolve(undefined);
-        },
-        Math.max(0, deadline - performance.now()),
-      );
-      thread.on('message', (message: SimulationMessage) => {
-        if (performance.now() >= deadline) {
-          resolve(undefined);
-        } else if (message.type === 'unexpected_error') {
-          onError(message.error);
-        } else if (message.type === 'end') {
-          resolve(message);
-        } else {
-          if (message.type === 'step') stepsExecuted = message.seq;
-          clock = message.at_ms;
-          events.push(message);
-        }
-      });
-      thread.once('error', reject);
-      thread.once('messageerror', reject);
-      thread.once('exit', (code) => {
-        reject(new Error(`Simulation worker exited (${String(code)})`));
-      });
-    });
+    const end = await new Promise<SimulationEnd | RejectedRequest | undefined>(
+      (resolve, reject) => {
+        timer = setTimeout(
+          () => {
+            resolve(undefined);
+          },
+          Math.max(0, deadline - performance.now()),
+        );
+        thread.on('message', (message: SimulationMessage) => {
+          if (performance.now() >= deadline) {
+            resolve(undefined);
+          } else if (message.type === 'unexpected_error') {
+            onError(message.error);
+          } else if (message.type === 'end' || message.type === 'rejected_request') {
+            resolve(message);
+          } else {
+            if (message.type === 'step') stepsExecuted = message.seq;
+            clock = message.at_ms;
+            events.push(message);
+          }
+        });
+        thread.once('error', reject);
+        thread.once('messageerror', reject);
+        thread.once('exit', (code) => {
+          reject(new Error(`Simulation worker exited (${String(code)})`));
+        });
+      },
+    );
+    if (end?.type === 'rejected_request') {
+      const { code, message, details } = ErrorBody.shape.error.parse(end.error);
+      return fail(code, message, details);
+    }
     events.push(
       end ??
         simulationEnd('budget_exceeded', stepsExecuted, clock, budget.maxBytes, {
@@ -99,5 +123,5 @@ export async function runSimulationWorker(
     await worker?.terminate();
   }
 
-  return events;
+  return ok(events);
 }

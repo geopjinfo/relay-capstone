@@ -6,7 +6,12 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' ? v : und
 function firstType(schema: Record<string, unknown>): string | undefined {
   const t = schema['type'];
   if (typeof t === 'string') return t;
-  if (Array.isArray(t)) return t.find((x): x is string => typeof x === 'string' && x !== 'null');
+  if (Array.isArray(t)) {
+    return (
+      t.find((x): x is string => typeof x === 'string' && x !== 'null') ??
+      (t.includes('null') ? 'null' : undefined)
+    );
+  }
   return undefined;
 }
 
@@ -125,9 +130,9 @@ function build(schema: unknown, depth: number, budget: Budget): unknown {
       return Object.fromEntries(entries);
     }
     case 'array': {
-      const length = Math.min(num(schema['minItems']) ?? 0, 100);
+      const length = Math.floor(num(schema['minItems']) ?? 0);
       const items: unknown[] = [];
-      for (let i = 0; i < Math.floor(length) && budget.left > 0; i += 1) {
+      for (let i = 0; i < length && budget.left > 0; i += 1) {
         items.push(build(schema['items'], depth + 1, budget));
       }
       return items;
