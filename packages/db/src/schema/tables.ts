@@ -192,7 +192,10 @@ export interface ApiKeysTable {
 export interface UserCredentialsTable {
   user_id: string;
   password_hash: string;
-  totp_secret: Buffer;
+  /** The raw secret, or null when it is sealed (REQ-276). */
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
   totp_last_step: ColumnType<string, number | string | undefined, number | string>;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
@@ -357,6 +360,29 @@ export interface SchedulesTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** Builder metadata keyed by node id (REQ-313); version 0 is the editor's copy. */
+export interface WorkflowUiTable {
+  workspace_id: string;
+  workflow_id: string;
+  version: Defaulted<number>;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** The builder's autosave copy of a workflow (REQ-314, D-534); only a commit makes it real. */
+export interface WorkflowBuilderDraftsTable {
+  workspace_id: string;
+  workflow_id: string;
+  definition: Json;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  base_sha256: string;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -478,6 +504,8 @@ export interface Database {
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
+  workflow_ui: WorkflowUiTable;
+  workflow_builder_drafts: WorkflowBuilderDraftsTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

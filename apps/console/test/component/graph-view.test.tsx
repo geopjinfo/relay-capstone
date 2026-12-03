@@ -33,7 +33,7 @@ describe('graph view', () => {
       'aria-label',
       'route, condition step, goes to Yes: refund_gate, No: notify_support',
     );
-    const zoom = within(region).getByRole('toolbar', { name: 'Zoom' });
+    const zoom = within(region).getByRole('toolbar', { name: 'Canvas' });
     for (const name of ['Zoom in', 'Zoom out', 'Fit'])
       expect(within(zoom).getByRole('button', { name })).toBeEnabled();
     // Read only: no card can be dragged, and no handle starts a connection.
@@ -41,7 +41,9 @@ describe('graph view', () => {
     expect(container.querySelector('.react-flow__handle.connectable')).toBeNull();
     // Tab reaches the cards in definition order, starting at the trigger.
     const user = userEvent.setup();
-    const cards = [...container.querySelectorAll<HTMLElement>('.react-flow__node')];
+    const cards = [...container.querySelectorAll<HTMLElement>('.react-flow__node')].filter(
+      (c) => c.querySelector('.graph-card') !== null,
+    );
     expect(cards).toHaveLength(7);
     cards[0]?.focus();
     await user.tab();
@@ -159,5 +161,21 @@ describe('graph view', () => {
     });
     const back = container.querySelector('.graph-edge-back');
     expect(back?.textContent).toContain('No');
+  });
+
+  it('REQ-315: the graph view shows the End pills and says where a loop stops', async () => {
+    const triage = render(
+      <WorkflowGraph definition={workflowFor('wf_support_triage').definition} />,
+    );
+    expect(await within(triage.container).findAllByText('End')).toHaveLength(2);
+    triage.unmount();
+    const runaway = workflowFor('wf_runaway').definition;
+    const { container } = render(<WorkflowGraph definition={runaway} />);
+    await waitFor(() => {
+      expect(container.querySelector('.graph-loop-label')).not.toBeNull();
+    });
+    expect(container.querySelector('.graph-loop-label')).toHaveTextContent(
+      `Loop: the run stops at ${String(runaway.limits.max_steps)} steps`,
+    );
   });
 });

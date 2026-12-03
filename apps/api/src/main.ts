@@ -20,7 +20,7 @@ import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
 import { createOidcProvider } from './lib/oidc-client.js';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
@@ -94,6 +94,16 @@ const weakLogin =
   config.profile === 'production' ? weakDatabaseCredential(config.database.connectionString) : null;
 if (weakLogin !== null) {
   logger.warn({ reason: weakLogin }, 'DATABASE_URL uses a default or weak login; set your own');
+}
+// Local login without a secrets KEK stores TOTP secrets raw (REQ-276, D-409).
+if (
+  config.profile === 'production' &&
+  flagOn(config.flags, 'RELAY_LOCAL_LOGIN') &&
+  config.secrets === null
+) {
+  logger.warn(
+    'local login stores TOTP secrets unsealed; turn on RELAY_SECRETS with RELAY_SECRETS_KEK, then run secrets-rewrap',
+  );
 }
 const pool = createPool(config.database, {
   onIdleClientError: (err) => {
@@ -176,10 +186,15 @@ const wired = wireApi({
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
-  ...(config.oidc === null ? {} : { oidc: createOidcProvider(config.oidc) }),
+  ...(config.oidc === null
+    ? {}
+    : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
   ...(config.secrets === null
     ? {}
-    : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+    : {
+        secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
+      }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
   ...compilerFor(config.compilerAi, catalog),

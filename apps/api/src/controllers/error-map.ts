@@ -39,6 +39,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_already_decided: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
+  revision_conflict: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
@@ -102,6 +103,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
+  revision_conflict:
+    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -131,7 +134,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   secrets_unavailable:
-    "The workspace key can't be unwrapped: its KEK is not configured or the key service is down",
+    "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',
   database_busy:
     'A run row lock wait timed out, or a run to erase is in use; retry after Retry-After',

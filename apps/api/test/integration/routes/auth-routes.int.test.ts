@@ -1,3 +1,4 @@
+import { base32Decode } from '../../support/base32.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { ErrorBody, SessionView } from '@relay/contract';
@@ -54,12 +55,7 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       workspaceRole: 'owner',
     });
     if (!res.ok) throw new Error(res.error.message);
-    const row = await h.db
-      .selectFrom('user_credentials')
-      .select('totp_secret')
-      .where('user_id', '=', res.value.userId)
-      .executeTakeFirstOrThrow();
-    return { email, secret: row.totp_secret, id: res.value.userId };
+    return { email, secret: base32Decode(res.value.totpSecretBase32), id: res.value.userId };
   }
 
   function login(body: unknown, headers: Record<string, string> = JSON_CSRF) {
@@ -334,6 +330,15 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
       password: 'elevenchars',
     });
     expect(short.ok ? null : short.error.message).toBe('password: must be 12 to 256 characters');
+    // REQ-276: a password made of the person's own email or the product's name is refused.
+    const guessable = await admin.create({
+      ...base,
+      email: 'guessable@example.com',
+      password: 'Guessable-2026-passphrase',
+    });
+    expect(guessable.ok ? null : guessable.error.message).toBe(
+      'password: must not contain the product name, "workflow", or part of the email address',
+    );
     const u = await user();
     const taken = await admin.create({ ...base, email: u.email.toUpperCase(), password: PASSWORD });
     expect(taken.ok ? null : taken.error.message).toBe('email: a user with it exists');

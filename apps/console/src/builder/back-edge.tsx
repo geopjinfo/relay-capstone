@@ -17,13 +17,16 @@ export function BackEdge(props: EdgeProps<GraphEdge>): JSX.Element {
     `V ${String(targetY)}`,
     `H ${String(targetX)}`,
   ].join(' ');
-  // A branch that loops keeps its Yes or No, halfway up the lane.
+  // The label runs along the stretch under the source's row, ending at the lane: that strip is
+  // the gap between ranks, so no card covers it, and it stays inside the graph's width.
   return (
-    <BaseEdge
-      id={id}
-      path={path}
-      {...(markerEnd === undefined ? {} : { markerEnd })}
-      {...(label === undefined ? {} : { label, labelX: lane, labelY: (below + targetY) / 2 })}
-    />
+    <>
+      <BaseEdge id={id} path={path} {...(markerEnd === undefined ? {} : { markerEnd })} />
+      {typeof label === 'string' ? (
+        <text className="graph-loop-label" x={lane - 6} y={below + 14} textAnchor="end">
+          {label}
+        </text>
+      ) : null}
+    </>
   );
 }

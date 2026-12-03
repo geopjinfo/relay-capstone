@@ -56,7 +56,13 @@ export {
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
-export { lintDefinition, type LintCode, type LintFinding } from './validate/lint-definition.js';
+export {
+  lintDefinition,
+  type LintCode,
+  type LintFinding,
+  type LintOptions,
+} from './validate/lint-definition.js';
+export { approvalWitness, type ApprovalWarningCode } from './validate/graph.js';
 export {
   definitionSecretNames,
   isSecretRef,

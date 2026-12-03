@@ -104,6 +104,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_grants: ['SELECT'],
     // A version is inserted at publish and read at trigger; never changed or removed (REQ-220).
     workflow_versions: ['INSERT', 'SELECT'],
+    // Builder metadata (REQ-313): written as the editor saves, never deleted by the api.
+    workflow_ui: ['INSERT', 'SELECT', 'UPDATE'],
+    // The builder's autosave (REQ-314): commit and discard delete it.
+    workflow_builder_drafts: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_memberships: ['SELECT'],

@@ -9,6 +9,7 @@ export type Route =
   | { name: 'overview' }
   | { name: 'workflows' }
   | { name: 'workflow'; workflowId: string }
+  | { name: 'builder'; workflowId: string }
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
   | { name: 'approvals' }
@@ -31,12 +32,15 @@ export function parseHash(hash: string): Route {
   const notFound: Route = { name: 'not_found', hash };
   if (parts.length === 0) return { name: 'workflows' };
   const [head, id, ...rest] = parts;
-  if (rest.length > 0) return notFound;
+  // `#/workflows/:id/builder` (REQ-315) is the only address with a third segment.
+  const builder = head === 'workflows' && rest.length === 1 && rest[0] === 'builder';
+  if (rest.length > 0 && !builder) return notFound;
   switch (head) {
     case 'workflows': {
       if (id === undefined) return { name: 'workflows' };
       const workflowId = decode(id);
-      return workflowId === null ? notFound : { name: 'workflow', workflowId };
+      if (workflowId === null) return notFound;
+      return builder ? { name: 'builder', workflowId } : { name: 'workflow', workflowId };
     }
     case 'runs': {
       if (id === undefined) {
@@ -71,6 +75,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/workflows';
     case 'workflow':
       return `#/workflows/${encodeURIComponent(route.workflowId)}`;
+    case 'builder':
+      return `#/workflows/${encodeURIComponent(route.workflowId)}/builder`;
     case 'runs':
       return route.workflowId === null
         ? '#/runs'

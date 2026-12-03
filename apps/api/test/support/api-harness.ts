@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
 import {
@@ -95,6 +95,9 @@ export async function startApi(
     RELAY_DEMO_TOKEN: TOKEN,
     // The test login owns the database, so it may act as relay_purge, as a purge login would.
     ...(opts.purgeLogin === false ? {} : { DATABASE_PURGE_URL: asPurgeRole(tdb.url) }),
+    // Production turns the demo token off by default (REQ-276); the tests drive the api with it
+    // unless they say otherwise.
+    ...(opts.env?.['RELAY_PROFILE'] === 'production' ? { RELAY_DEMO_TOKEN_DISABLED: 'false' } : {}),
     ...opts.env,
   });
   const pool = createPool(config.database, { onIdleClientError: () => undefined });
@@ -133,10 +136,12 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
+    ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.secrets === null
       ? {}
       : {
           secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          totpSealer: createLocalKekSealer(config.secrets.current, config.secrets.previous),
         }),
   });
   const app = buildApi(config, {

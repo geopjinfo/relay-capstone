@@ -17,11 +17,10 @@ import {
 } from '../../../src/routes/route-scopes.js';
 import { wireApi } from '../../../src/wiring.js';
 
-const catalog = loadCatalog(
-  JSON.parse(
-    readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
-  ),
+const packFile: unknown = JSON.parse(
+  readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
 );
+const catalog = loadCatalog(packFile);
 
 const ENV = {
   NODE_ENV: 'test',
@@ -52,7 +51,8 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
-    catalogFiles: catalogFilesFor({}, false),
+    // The real file: production derives the builder catalog from it (REQ-311).
+    catalogFiles: catalogFilesFor(packFile, false),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}
@@ -102,10 +102,17 @@ describe('route scopes', () => {
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
       'GET /catalog': 'workflows:read',
+      'GET /catalog/workflows': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
+      'GET /workflows/:workflowId/builder': 'workflows:read',
       'POST /workflows': 'workflows:write',
       'PUT /workflows/:workflowId': 'workflows:write',
+      'PUT /workflows/:workflowId/builder/ui': 'workflows:write',
+      'GET /workflows/:workflowId/builder/draft': 'workflows:read',
+      'PUT /workflows/:workflowId/builder/draft': 'workflows:write',
+      'POST /workflows/:workflowId/builder/draft/commit': 'workflows:write',
+      'DELETE /workflows/:workflowId/builder/draft': 'workflows:write',
       'POST /workflows/:workflowId/publish': 'workflows:write',
       'POST /workflows/:workflowId/schedule/pause': 'workflows:write',
       'POST /workflows/:workflowId/schedule/resume': 'workflows:write',
