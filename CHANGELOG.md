@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- [ADR-0009](docs/adr/0009-failed-run-recovery.md) (REQ-580, D-643) proposes the invariants for failed-run recovery and records draft REQ-581 acceptance criteria for cold review.
 - Scale-determinism drill (REQ-641) runs the same seeded pack workload with one worker and across local Compose scales of 1 → 3 → 10 → 1. `pnpm drill:scale` checks the ledger hash and the pack duplication checker, and verifies that a killed worker’s lease is reclaimed while drained workers relinquish their leases.
 - Failure routing, part one (REQ-238, D-510–D-512). Opt in with `RELAY_FAILURE_ROUTING` in production. A workflow can name an `on_failure` handler, which the change feed queues once per failed run. `GET /stats/failures` groups failures by error code and reports how many got a handler run. Migration `0036_failure_routing.sql` and the `relay_failure_routes_total{outcome}` counter track routing.
 - Due-work monitoring (REQ-643) exposes the capped KEDA job count as `relay_jobs_due_or_leased`, alerts when workers at their replica ceiling fall further behind, and adds a Prometheus trigger option for KEDA.

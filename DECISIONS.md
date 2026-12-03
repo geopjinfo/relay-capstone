@@ -2150,3 +2150,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-645, ADR-0008. Add a random delay on NOTIFY wakes bounded by `RELAY_WAKE_JITTER_MS` (0 to 50). When `RELAY_CLAIM_BATCH` exceeds 1, claim up to that many free slots in one job query, filling from expired leases first. Update runs in run id order after locking jobs. Each job keeps its own lease and reclaim-cap check.
 - **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
 - **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.
+
+## D-643 Recover in a new run with its committed prefix
+
+- **Date:** 2026-12-04
+- **Decision:** Proposed in REQ-580 and [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. In one transaction create at most one child per failed source with the source's snapshot, input, version, pins and successful prefix. Count carried rows toward the cap. Re-ask the latest unconsumed gate as a new approval in the child. Refuse an ambiguous prior dispatch and require the recovery engine feature through REQ-223b.
+- **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
+- **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
