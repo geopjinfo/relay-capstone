@@ -71,6 +71,18 @@ function stream(body: (sink: EventSink) => void, fail = false): StartResult {
 }
 
 describe('event routes', () => {
+  it('REQ-253b: a session-bound stream request cannot use a bearer credential', async () => {
+    const { app, seen } = build(() => Promise.resolve({ ok: false, reason: 'full' }));
+    const res = await app.inject({
+      method: 'GET',
+      url: '/events',
+      headers: { ...AUTH, 'x-relay-event-session': 'a'.repeat(64) },
+    });
+    expect(res.statusCode).toBe(401);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('unauthorized');
+    expect(seen).toEqual([]);
+  });
+
   it('REQ-235: a database error at start answers 503 with retry-after', async () => {
     const { app } = build(() => Promise.reject(new Error('db down')));
     const res = await app.inject({ method: 'GET', url: '/events', headers: AUTH });

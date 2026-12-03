@@ -10,6 +10,7 @@ export {
   type ApiKeyEnv,
 } from './api-keys.js';
 export { EVENT_ID_PATTERN, EVENT_TYPES, EventId, EventsQuery, RunEventMessage } from './events.js';
+export { RUN_EVENT_SESSION_HEADER } from './event-stream.js';
 export {
   AuthMethods,
   CSRF_HEADER,

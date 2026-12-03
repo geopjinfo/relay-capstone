@@ -1,3 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The event-stream entry point uses Zod Mini under the console CSP.
+import { RUN_EVENT_SESSION_HEADER, RunEventSession } from '@relay/contract/event-stream';
 import type { TokenStore } from './token-store.js';
 
 /** One constant, not env: the console has no config surface (SAD 5.3). */
@@ -57,9 +59,11 @@ export interface RequestOptions {
 export interface ApiResponse<T> {
   status: number;
   body: T;
+  runEventSession?: string;
 }
 
 export interface ApiClient {
+  openRunEvents(lastEventId: string, signal: AbortSignal, session?: string): Promise<Response>;
   request<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
 }
 
@@ -96,6 +100,27 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
 
   return {
+    async openRunEvents(lastEventId, signal, session) {
+      const response = await deps.fetch('/events', {
+        credentials: 'same-origin',
+        headers: {
+          accept: 'text/event-stream',
+          'x-request-id': newRequestId(),
+          'x-relay-csrf': '1',
+          ...(lastEventId === '' ? {} : { 'last-event-id': lastEventId }),
+          ...(session === undefined ? {} : { [RUN_EVENT_SESSION_HEADER]: session }),
+        },
+        signal,
+      });
+      if (response.status === 401) {
+        // A proxy can return its own 401. Only Relay's auth error ends the session.
+        const body: unknown = await response.json().catch(() => undefined);
+        if (!signal.aborted && contractError(body)?.code === 'unauthorized') {
+          deps.onSessionEnded?.();
+        }
+      }
+      return response;
+    },
     async request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
       const requestId = newRequestId();
       const headers: Record<string, string> = {
@@ -144,8 +169,15 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       const body = parseBody(text);
       if (response.ok && body.kind !== 'not_json') {
         const value = body.kind === 'json' ? body.value : undefined;
+        const header = response.headers.get(RUN_EVENT_SESSION_HEADER);
+        const session = header === null ? undefined : RunEventSession.safeParse(header);
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the console imports contract types only, so this is the one place a body takes its contract type; the api's contract tests (REQ-085) hold the shape.
-        return { status: response.status, body: value as T };
+        const result = value as T;
+        return {
+          status: response.status,
+          body: result,
+          ...(session?.success === true ? { runEventSession: session.data } : {}),
+        };
       }
 
       // Only the token this request sent is cleared; a late 401 mustn't wipe a newer one.

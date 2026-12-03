@@ -1,11 +1,32 @@
 import { createContext, useContext, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
+import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
+import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, type StepNode } from './graph-model.js';
 import { CARD } from './layout.js';
 
 /** How a card links to a step on a run. Null on a workflow's graph, where there's no step. */
 export const StepHrefContext = createContext<((seq: number) => string) | null>(null);
+
+type FoldAction = 'Collapse' | 'Expand';
+
+export interface FoldControls {
+  isPointerPressed(): boolean;
+  toggle(key: string, action: FoldAction, keyboard: boolean): void;
+  restoreFocus(key: string, action: FoldAction, button: HTMLButtonElement | null): void;
+}
+
+/** Collapses or expands a condition's branch in the builder. Null where nothing collapses. */
+export const FoldContext = createContext<FoldControls | null>(null);
+
+// `nodrag` and `nopan` so pressing one neither drags the card nor pans the canvas.
+const FOLD_BUTTON = 'nodrag nopan px-1.5! py-0! text-xs';
+
+// The node selects itself on Enter or Space; a button inside it shouldn't select it too.
+const keepKeys = (e: { stopPropagation: () => void }): void => {
+  e.stopPropagation();
+};
 
 const BASE =
   'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm';
@@ -14,12 +35,12 @@ const BASE =
 export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);
+  const fold = useContext(FoldContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
   const store = useStoreApi();
-  // React Flow pans to a card that takes focus itself; a run card's focus is its link, so do
-  // the same here or Tab would land on a link outside the visible canvas.
+  // React Flow pans to a focused card. Do the same for its links and buttons.
   const showCard = (): void => {
     const width = props.width ?? CARD.width;
     const height = props.height ?? CARD.height;
@@ -41,6 +62,37 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         },
       );
   };
+  const branchControl = (
+    condition: string,
+    branch: Branch,
+    name: string,
+    steps?: number,
+  ): JSX.Element => {
+    const key = branchKey(condition, branch);
+    const action = steps === undefined ? 'Expand' : 'Collapse';
+    const count = steps === undefined ? '' : `, ${String(steps)} ${steps === 1 ? 'step' : 'steps'}`;
+    return (
+      <Button
+        key={key}
+        ref={(button) => {
+          fold?.restoreFocus(key, action, button);
+        }}
+        variant="secondary"
+        className={FOLD_BUTTON}
+        aria-label={`${action} the ${branch} branch of ${name}${count}`}
+        onFocus={(event) => {
+          if (fold?.isPointerPressed() === false && event.currentTarget.matches(':focus-visible'))
+            showCard();
+        }}
+        onKeyDown={keepKeys}
+        onClick={(event) => {
+          fold?.toggle(key, action, event.detail === 0);
+        }}
+      >
+        {action === 'Expand' ? action : `${action} ${branch}`}
+      </Button>
+    );
+  };
   if (data.kind === 'end') {
     return (
       <div className="graph-pill flex h-full w-full items-center justify-center rounded-full border text-xs">
@@ -49,6 +101,27 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  if (data.kind === 'collapsed') {
+    const condition = data.of ?? '';
+    const branch = data.branch ?? 'Yes';
+    return (
+      <div className="graph-chip flex h-full w-full items-center justify-between gap-2 rounded-control border border-dashed px-3 text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        <span>{data.label}</span>
+        {fold !== null && branchControl(condition, branch, data.after ?? '')}
+        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
+        <Handle type="source" position={Position.Bottom} isConnectable={false} />
+        <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
+      </div>
+    );
+  }
+  const foldable =
+    fold === null
+      ? []
+      : (['Yes', 'No'] as const).flatMap((branch) => {
+          const steps = data.foldable?.[branch];
+          return steps === undefined ? [] : [{ branch, steps }];
+        });
   return (
     <div
       className={BASE}
@@ -73,6 +146,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}
       {visit === null && <span className="text-xs text-fg-subtle">Not reached</span>}
+      {foldable.length > 0 && fold !== null && (
+        <span className="flex gap-1">
+          {foldable.map(({ branch, steps }) => branchControl(props.id, branch, data.label, steps))}
+        </span>
+      )}
       {visit != null && (
         <span className="flex flex-wrap items-center gap-2 text-xs">
           <StatusChip status={visit.status} />

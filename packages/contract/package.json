@@ -12,6 +12,11 @@
       "@relay/source": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./event-stream": {
+      "@relay/source": "./src/event-stream.ts",
+      "types": "./dist/event-stream.d.ts",
+      "default": "./dist/event-stream.js"
     }
   },
   "dependencies": {

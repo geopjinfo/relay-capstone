@@ -16,8 +16,9 @@ export interface Visit {
 }
 
 export interface StepCardData extends Record<string, unknown> {
-  readonly kind: 'trigger' | 'step' | 'missing' | 'end';
-  /** The node id, the trigger's name, the id a missing card stands for, or "End". */
+  readonly kind: 'trigger' | 'step' | 'missing' | 'end' | 'collapsed';
+  /** The node id, the trigger's name, the id a missing card stands for, "End", or a collapsed
+   * branch's step count. */
   readonly label: string;
   readonly type: string | null;
   /** Where the card goes, in words, for its accessible name. */
@@ -32,6 +33,13 @@ export interface StepCardData extends Record<string, unknown> {
   readonly openSeq?: number;
   /** A second node with an id already used: publish refuses the definition. */
   readonly duplicate?: boolean;
+  /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
+  readonly branch?: 'Yes' | 'No';
+  readonly of?: string;
+  /** How many steps a collapsed branch's chip stands for. */
+  readonly hidden?: number;
+  /** On a condition card in the builder: the open branches that can collapse, by step count. */
+  readonly foldable?: { readonly Yes?: number; readonly No?: number };
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {

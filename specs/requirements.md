@@ -1177,6 +1177,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - One polite, atomic aria-live region for polled changes. Per subject, at most one announcement in 5 s; later ones wait and only the newest is said. Run detail says "Run status: X" when the status changes (not on the first load); the runs list says how many runs are new or changed status after a poll; losing and regaining the connection is said once.
 - No new api call and no new dependency.
 
+### REQ-253b Live updates via SSE with polling fallback (v2 Should, G4b)
+- One signed-in console tab per browser origin holds the `relay-run-events` Web Lock and opens a same-origin fetch stream to `GET /events` with its session cookie. It relays run events, refresh signals and feed status to other signed-in tabs through a BroadcastChannel. Followers apply the same updates and queue for the lock. Tabs without an available leader or without Web Locks or BroadcastChannel use REQ-253a polling, as do token tabs.
+- The client parses SSE across chunks, joins multi-line data and recognizes heartbeat comments. It validates run messages and remembers the id of the last complete, accepted run event.
+- After disconnecting, the client reconnects with `Last-Event-ID` and jittered exponential back-off capped at 30 s. It reconciles with current run data when it opens without a cursor or receives `reset`.
+- A 404, 401, 403, `revoked` event or three consecutive stream failures switches to REQ-253a polling. The freshness line identifies the fallback, and the leader probes SSE again within 60 s. Adaptive polling continues until the probe receives a heartbeat or a validated event.
+- Run events invalidate the matching run detail and applicable first-page runs lists in 250 ms batches. A read already in flight finishes, with events received during the read coalesced into one follow-up. Tabs receiving a healthy feed use a 60 s safety poll for these queries.
+- The Live toggle pauses updates in that tab and releases the lock if it owns the stream. On resume the tab rejoins the channel and, if it acquires the lock, reconnects from its last accepted event id.
+- The REQ-253a live region remains polite and announces at most once every 5 s per subject.
+
 ### REQ-257 Audit log page (v2 Must, G1)
 - `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
 - A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.
@@ -1602,7 +1611,8 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An End pill marks where every path ends: after a step with no `next`, and on a condition's empty branch, labelled Yes or No. Pills aren't tab stops and can't be moved.
 - A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
 - The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
-- In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.
+- In edit mode, a card's screen-reader help says how to select and move it.
+- In edit mode a condition card offers "Collapse Yes" and "Collapse No" for each branch that holds at least one step. A collapsed branch folds into one chip naming how many steps it hides ("3 steps"), with an Expand button. The branch hides only the cards every path to them runs through it: a card the other branch also reaches, or a loop's target above the condition, stays drawn and is linked from the chip (a loop still dashed). A branch folded inside another counts toward the outer chip. Collapse is page state until the sidecar (REQ-313) keeps it, and the canvas lays itself out again on each collapse. The read-only graph view never collapses.
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.

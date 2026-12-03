@@ -338,7 +338,7 @@ On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 s
 
 ## Known limitations
 
-- One api process, and the console polls instead of getting pushed updates. <!-- v2: Closed; REQ-270, REQ-235, REQ-253b -->
+- Under `RELAY_PROFILE=graded`, one api process, and the console polls instead of getting pushed updates. Under `production` several api replicas share the change feed, and a signed-in console gets run updates over one SSE stream per browser, falling back to polling when the stream fails (REQ-253b). <!-- v2: Closed; REQ-270, REQ-235, REQ-253b; updated -->
 - After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once. <!-- v2: Reduced; REQ-236, REQ-575 -->
 - An `ai` step that was in flight during a crash runs again, so its tokens are spent twice. <!-- v2: Reduced (gateway path); REQ-570 -->
 - The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart. <!-- v2: Closed for showcases; REQ-574, REQ-480 -->
