@@ -47,6 +47,13 @@ export interface JobRepository {
     leaseMs: number,
     features?: readonly string[],
   ): Promise<ClaimOutcome | null>;
+  /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
+  claimBatch(
+    owner: string,
+    leaseMs: number,
+    limit: number,
+    features?: readonly string[],
+  ): Promise<ClaimOutcome[]>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
   /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
@@ -267,6 +274,95 @@ export function createJobRepository(
         lastError: row.last_error,
         waitedMs: row.waited_ms,
       };
+    },
+
+    async claimBatch(owner, leaseMs, limit, features = []) {
+      const feats = [...features];
+      const { rows } = await sql<{
+        run_id: string;
+        lease_version: string;
+        reclaimed: boolean;
+        last_error: string | null;
+        waited_ms: number;
+      }>`
+        WITH expired AS (
+          SELECT j.run_id, true AS reclaimed, j.lease_expires_at AS claim_order,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+           ORDER BY j.lease_expires_at
+           LIMIT ${limit}
+             FOR UPDATE OF j SKIP LOCKED
+        ), ready AS (
+          SELECT j.run_id, false AS reclaimed, j.run_at AS claim_order,
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'ready' AND j.run_at <= now()
+             AND ${dueWithCredit}
+             AND ${claimableRun(feats)}
+           ORDER BY j.run_at
+           LIMIT (${limit} - (SELECT count(*) FROM expired))
+             FOR UPDATE OF j SKIP LOCKED
+        ), next AS (
+          SELECT * FROM expired UNION ALL SELECT * FROM ready
+        ), claimed AS (
+          UPDATE jobs j
+             SET state = 'leased',
+                 lease_owner = ${owner},
+                 lease_expires_at = now() + ${leaseMs} * interval '1 millisecond',
+                 lease_version = j.lease_version + 1,
+                 claims = j.claims + 1,
+                 updated_at = now()
+            FROM next
+           WHERE j.run_id = next.run_id
+          RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error,
+                    next.waited_ms, next.claim_order
+        )
+        SELECT run_id, lease_version, reclaimed, last_error, waited_ms
+          FROM claimed ORDER BY reclaimed DESC, claim_order`.execute(db);
+      if (rows.length === 0) return [];
+
+      // D-037: all job locks precede run locks, whose order must be independent of claim priority.
+      const runIds = rows.map((row) => row.run_id);
+      const reclaims = rows.map((row) => row.reclaimed);
+      const { rows: runs } = await sql<{ id: string; reclaim_count: number }>`
+        UPDATE runs r
+           SET status = 'running',
+               started_at = coalesce(r.started_at, now()),
+               reclaim_count = r.reclaim_count + locked.reclaimed::integer
+          FROM (
+            SELECT r.id, batch.reclaimed
+              FROM unnest(${runIds}::text[], ${reclaims}::boolean[]) AS batch(id, reclaimed)
+              JOIN runs r ON r.id = batch.id
+             ORDER BY r.id
+               FOR NO KEY UPDATE OF r
+          ) AS locked
+         WHERE r.id = locked.id
+        RETURNING r.id, r.reclaim_count`.execute(db);
+      const counts = new Map(runs.map((run) => [run.id, run.reclaim_count]));
+      return rows.map((row) => {
+        const reclaimCount = counts.get(row.run_id);
+        if (reclaimCount === undefined) {
+          throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
+        }
+        return {
+          kind: 'claimed',
+          lease: {
+            runId: row.run_id,
+            leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+            owner,
+            leaseMs,
+            reclaimed: row.reclaimed,
+          },
+          reclaimCount,
+          lastError: row.last_error,
+          waitedMs: row.waited_ms,
+        };
+      });
     },
 
     async depthByState() {

@@ -78,6 +78,23 @@ async function readFailed(runId: string) {
 }
 
 describe('reclaim cap', () => {
+  it('REQ-645: checks the cap for both reclaimed and ready jobs in a batch', async () => {
+    const expired = await runAtCap(null);
+    const released = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query('UPDATE runs SET reclaim_count = 11 WHERE id = $1', [released]);
+    const allowed = await insertQueuedRun(db.pool, { workflowId: wf });
+    expect((await leases.claimMany(3)).map((lease) => lease.runId)).toEqual([allowed]);
+    for (const runId of [expired, released]) {
+      const after = await readFailed(runId);
+      expect(after.run).toMatchObject({
+        status: 'failed',
+        reclaim_count: 11,
+        error: { code: 'max_reclaims_exceeded' },
+      });
+      expect(after.job.state).toBe('done');
+    }
+  });
+
   it('REQ-058: a claim that takes the run past MAX_RECLAIMS ends it failed and runs nothing', async () => {
     const runId = await runAtCap(null);
     expect(await leases.claim()).toBeNull();

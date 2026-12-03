@@ -2136,3 +2136,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-315. Every control on a builder card scales with canvas zoom, including Collapse and Expand. At any zoom, Tab to the card, press Enter to select it, then Tab to Collapse and press Enter. Focus moves to the branch's Expand button, where Enter reopens it. The canvas zoom toolbar lets pointer users enlarge the same controls.
 - **Why:** Scaling keeps the controls aligned with the cards and preserves the space available to show the graph when zoomed out. The keyboard path works at the minimum 0.2 zoom, and the toolbar can enlarge pointer targets.
 - **Trade-off:** A scaled card control can be smaller than the console's 24 CSS px pointer target minimum. Zooming in through the toolbar takes an extra action when a target is too small to hit comfortably.
+
+## D-640 Worker wake-up jitter and batch claims are opt-in
+- **Date:** 2026-12-03
+- **Decision:** REQ-645, ADR-0008. Add a random delay on NOTIFY wakes bounded by `RELAY_WAKE_JITTER_MS` (0 to 50). When `RELAY_CLAIM_BATCH` exceeds 1, claim up to that many free slots in one job query, filling from expired leases first. Update runs in run id order after locking jobs. Each job keeps its own lease and reclaim-cap check.
+- **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
+- **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.

@@ -55,6 +55,8 @@ export const WORKER_ENV_SCHEMA = z
     WORKER_HEARTBEAT_MS: int().default(5_000),
     WORKER_POLL_MS: int().default(500),
     WORKER_CONCURRENCY: int().default(1),
+    RELAY_WAKE_JITTER_MS: int(0, 50).default(0),
+    RELAY_CLAIM_BATCH: int().default(1),
     WORKER_DRAIN_MS: int().default(30_000),
     // REQ-215: how often a worker tries to seal finished audit rows; one wins the lock per pass.
     AUDIT_SEAL_MS: int(1_000, 3_600_000).default(10_000),
@@ -119,6 +121,9 @@ export const WORKER_ENV_SCHEMA = z
     if (env.DATABASE_POOL_MAX < env.WORKER_CONCURRENCY + 1) {
       issue('DATABASE_POOL_MAX', 'must be at least WORKER_CONCURRENCY + 1');
     }
+    if (env.RELAY_CLAIM_BATCH > env.WORKER_CONCURRENCY) {
+      issue('RELAY_CLAIM_BATCH', 'must be at most WORKER_CONCURRENCY');
+    }
     if (env.RETRY_CAP_MS < env.RETRY_BASE_MS)
       issue('RETRY_CAP_MS', 'must be at least RETRY_BASE_MS');
     if (env.AI_PROVIDER === 'direct' && env.AI_MODEL.endsWith('-latest')) {
@@ -145,6 +150,8 @@ export interface WorkerConfig {
   readonly runner: {
     readonly pollMs: number;
     readonly concurrency: number;
+    readonly wakeJitterMs: number;
+    readonly claimBatch: number;
     readonly drainMs: number;
     /** AUDIT_SEAL_MS: the audit sealer's interval (REQ-215). */
     readonly auditSealMs: number;
@@ -292,6 +299,8 @@ export function loadWorkerConfig(
     runner: {
       pollMs: e.WORKER_POLL_MS,
       concurrency: e.WORKER_CONCURRENCY,
+      wakeJitterMs: e.RELAY_WAKE_JITTER_MS,
+      claimBatch: e.RELAY_CLAIM_BATCH,
       drainMs: e.WORKER_DRAIN_MS,
       auditSealMs: e.AUDIT_SEAL_MS,
     },

@@ -1,7 +1,7 @@
 import { CommitFailedError } from '@relay/db';
 import { LeaseLostError, retryPolicy, type Lease } from '@relay/engine';
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DrainDeadlineError, startPollLoop } from '../../../src/runner/poll-loop.js';
 import type { LeaseService } from '../../../src/services/lease-service.js';
 
@@ -18,6 +18,7 @@ const lease = (runId: string): Lease => ({
 
 interface FakeLeases extends LeaseService {
   claims: number;
+  readonly batchLimits: number[];
   readonly released: string[];
   /** Each poison release: run, message, and the backoff for reclaim counts 1 and 3. */
   readonly poisoned: { runId: string; message: string; backoff: [number, number] }[];
@@ -32,6 +33,13 @@ function fakeLeases(queue: (Lease | Error)[]): FakeLeases {
   const fake: FakeLeases = {
     settings: { owner: 'w', leaseMs: 1_000, heartbeatMs: 1_000, maxReclaims: 10 },
     claims: 0,
+    batchLimits: [],
+    claimMany: (limit: number) => {
+      fake.batchLimits.push(limit);
+      return Promise.resolve(
+        queue.splice(0, limit).filter((entry): entry is Lease => !(entry instanceof Error)),
+      );
+    },
     released,
     poisoned,
     events: [],
@@ -84,6 +92,92 @@ describe('poll loop', () => {
     expect(seen).toEqual(['run_a', 'run_b', 'run_c']);
     expect(peak).toBe(2);
   });
+
+  it('REQ-645: a batch fills only free slots, including when a single slot frees', async () => {
+    const leases = fakeLeases([lease('a'), lease('b'), lease('c'), lease('d')]);
+    const finish = new Map<string, () => void>();
+    const loop = startPollLoop(
+      { pollMs: 60_000, concurrency: 3, claimBatch: 2, retry },
+      {
+        leases,
+        logger: log,
+        runHandler: (l, { signal }) =>
+          new Promise<void>((resolve) => {
+            finish.set(l.runId, resolve);
+            signal.addEventListener(
+              'abort',
+              () => {
+                resolve();
+              },
+              { once: true },
+            );
+          }),
+      },
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(loop.active()).toBe(3);
+      });
+      expect(leases.batchLimits).toEqual([2, 1]);
+      finish.get('a')?.();
+      await vi.waitFor(() => {
+        expect(finish.has('d')).toBe(true);
+      });
+      expect(leases.batchLimits).toEqual([2, 1, 1]);
+      expect(loop.active()).toBe(3);
+      expect(leases.claims).toBe(0);
+    } finally {
+      await loop.stop();
+    }
+  });
+
+  it('REQ-645: stop returns every lease from an in-flight batch', async () => {
+    const leases = fakeLeases([]);
+    let returnBatch: ((leases: Lease[]) => void) | undefined;
+    leases.claimMany = () =>
+      new Promise((resolve) => {
+        returnBatch = resolve;
+      });
+    const handler = vi.fn(() => Promise.resolve());
+    const loop = startPollLoop(
+      { pollMs: 60_000, concurrency: 3, claimBatch: 3, retry },
+      { leases, logger: log, runHandler: handler },
+    );
+    const stopped = loop.stop();
+    returnBatch?.([lease('a'), lease('b'), lease('c')]);
+    await stopped;
+    expect(leases.released).toEqual(['a', 'b', 'c']);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it.each([0, 50])(
+    'REQ-645: a NOTIFY wake with %i ms jitter uses the injected random only when enabled',
+    async (wakeJitterMs) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const leases = fakeLeases([]);
+      const random = vi.fn(() => 0.5);
+      const loop = startPollLoop(
+        { pollMs: 60_000, concurrency: 1, wakeJitterMs, retry },
+        { leases, logger: log, random, runHandler: () => Promise.resolve() },
+      );
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        loop.wake();
+        if (wakeJitterMs > 0) {
+          await vi.advanceTimersByTimeAsync(24);
+          expect(leases.claims).toBe(1);
+          await vi.advanceTimersByTimeAsync(1);
+        } else {
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        expect(leases.claims).toBe(2);
+        expect(random).toHaveBeenCalledTimes(wakeJitterMs > 0 ? 1 : 0);
+      } finally {
+        await loop.stop();
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it('REQ-074: a failed claim backs off instead of spinning, then recovers', async () => {
     const leases = fakeLeases([

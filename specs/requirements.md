@@ -1366,6 +1366,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - With the Prometheus trigger enabled, Helm refuses to render without `keda.prometheus.serverAddress`.
 - The runbook's Workers saturated entry names raising `keda.maxReplicas` within the REQ-642 connection budget as the first fix and links the ADR-0008 scale ladder.
 
+### REQ-645 Wake-up jitter and batch claim (v2 Could, G5)
+- The worker accepts `RELAY_WAKE_JITTER_MS` as an integer from 0 to 50 and `RELAY_CLAIM_BATCH` as an integer from 1 to `WORKER_CONCURRENCY`. The defaults are 0 and 1, which keep immediate NOTIFY wake-ups and single-job claims while E-017 measures the effect.
+- An enabled NOTIFY wake waits for a random delay up to the configured maximum. Polling, slot release, and claim-error backoff keep their existing timing.
+- With batching enabled, the worker claims at most the batch size or the number of free slots, whichever is lower. One job query fills from expired leases in expiry order, then from due ready jobs in `run_at` order, using `FOR UPDATE OF j SKIP LOCKED` and the same job eligibility as the single claim.
+- Each job gets its own lease and fencing version. The same transaction updates runs in run id order after locking the jobs and increments the reclaim count only for expired leases. The worker checks the reclaim cap for every claimed job before starting its handler.
+- Tests cover the NOTIFY delay, the slot limit, claim ordering, disjoint concurrent batches, independent fencing, and the single-claim choice at a limit of one.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)

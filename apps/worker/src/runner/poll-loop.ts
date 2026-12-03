@@ -17,6 +17,8 @@ import type { RunHandler } from './run-handler.js';
 export interface PollLoopSettings {
   readonly pollMs: number;
   readonly concurrency: number;
+  readonly wakeJitterMs?: number;
+  readonly claimBatch?: number;
   /** Longest wait between claims after repeated claim errors. */
   readonly maxBackoffMs?: number;
   /** The step retry policy; a poison release backs off with the same shape (SAD 9g). */
@@ -27,7 +29,7 @@ export interface PollLoopDeps {
   readonly leases: LeaseService;
   readonly runHandler: RunHandler;
   readonly logger: Logger;
-  /** A number in [0, 1) for the poison-release jitter; injectable for tests. */
+  /** A number in [0, 1) for wake and poison-release jitter; injectable for tests. */
   readonly random?: () => number;
   readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost'>;
 }
@@ -77,6 +79,7 @@ export function poisonMessage(err: unknown): string {
 export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): PollLoop {
   const { leases, runHandler, logger } = deps;
   const random = deps.random ?? Math.random;
+  const { wakeJitterMs = 0, claimBatch = 1 } = settings;
   const stopping = new AbortController();
   // A function, not a property read: the flag changes while the loop awaits.
   const isStopping = (): boolean => stopping.signal.aborted;
@@ -85,6 +88,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   // Set by wake() between a claim and the idle after it, so that idle doesn't sleep.
   let woken = false;
   let claimErrors = 0;
+  let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function runOne(lease: Lease, controller: AbortController): Promise<void> {
     const log = logger.child({ run_id: lease.runId, lease_version: lease.leaseVersion });
@@ -212,10 +216,15 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         await idle(settings.pollMs);
         continue;
       }
-      let lease: Lease | null;
+      let claimed: readonly Lease[];
       woken = false;
       try {
-        lease = await leases.claim();
+        if (claimBatch > 1) {
+          claimed = await leases.claimMany(Math.min(claimBatch, settings.concurrency - held.size));
+        } else {
+          const lease = await leases.claim();
+          claimed = lease === null ? [] : [lease];
+        }
         claimErrors = 0;
       } catch (err) {
         claimErrors += 1;
@@ -228,28 +237,43 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         await idle(backoff);
         continue;
       }
-      if (isStopping() && lease !== null) {
-        // Claimed while stopping: hand it straight back so it isn't held past shutdown.
-        await leases.release(lease, 0).catch((err: unknown) => {
-          logger.warn({ err, run_id: lease.runId }, 'release on stop failed');
-        });
+      if (isStopping() && claimed.length > 0) {
+        // Claims that raced shutdown are returned before any handler starts.
+        for (const lease of claimed) {
+          await leases.release(lease, 0).catch((err: unknown) => {
+            logger.warn({ err, run_id: lease.runId }, 'release on stop failed');
+          });
+        }
         break;
       }
-      if (lease === null) await idle(settings.pollMs);
-      else track(lease);
+      if (claimed.length === 0) await idle(settings.pollMs);
+      else for (const lease of claimed) track(lease);
     }
   })();
+
+  function signalWake(): void {
+    // A failing claim keeps its backoff: new jobs don't make the database answer sooner.
+    if (claimErrors > 0) return;
+    woken = true;
+    wake.abort();
+  }
 
   return {
     active: () => held.size,
     wake: () => {
-      // A failing claim keeps its backoff: new jobs don't make the database answer sooner.
-      if (claimErrors > 0) return;
-      woken = true;
-      wake.abort();
+      if (wakeJitterMs === 0) {
+        signalWake();
+        return;
+      }
+      if (isStopping() || claimErrors > 0 || wakeTimer !== undefined) return;
+      wakeTimer = setTimeout(() => {
+        wakeTimer = undefined;
+        signalWake();
+      }, random() * wakeJitterMs);
     },
     async stop(drainMs = 0) {
       stopping.abort();
+      clearTimeout(wakeTimer);
       await loop;
       const settled = Promise.all([...held.values()].map((h) => h.done));
       const deadline = new AbortController();

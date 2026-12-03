@@ -76,6 +76,12 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result:** `PASS REQ-641 seed=641 runs=32 per pass workers=1→3→10→1 hash=06c4c049…d069e0 duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=10`. About 10 minutes end to end, including the image build.
 - **Against target:** met. The scaled pass's ledger hash equals the one-worker pass, `duplication_check.py` found no duplicates, the killed worker's lease was reclaimed once, and the drain wave reclaimed nothing: all 10 leases the stopped workers held went back to the ready queue.
 
+## E-017 Wake-up jitter and batch claims (REQ-645)
+
+- **Question:** How do claim p95, completed runs per second, and duplicate side effects change with wake-up jitter and batch claims?
+- **Setup:** Use `pnpm load --scenario 5` (`scripts/load.mjs`) with `RELAY_NOTIFY_WAKE=true`, multiple workers and `WORKER_CONCURRENCY=4` or higher. Repeat the same load with all four combinations of `RELAY_CLAIM_BATCH` at 1 and 4 and `RELAY_WAKE_JITTER_MS` at 0 and 25. Hold worker count, rate stages, stage duration, and upstream latency fixed. Time worker claim transactions for claim p95, and use the load summary for throughput and the duplication check.
+- **Result:** Pending.
+
 ## E-014 Point-in-time recovery and rollback drills
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
