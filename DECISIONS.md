@@ -2053,6 +2053,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Sharing the stream preserves HTTP/1.1 connections for API calls even with several console tabs open. A 60 s safety poll still refreshes fields such as the step trace, and polling continues for approvals and aggregate stats.
 - **Trade-off:** A burst of transitions can share the same visible snapshot. The existing announcer still reports changes at most once per subject every 5 s.
 
+## D-635 The due-work cap is pinned by the chart test, not by seeding 100,001 jobs
+- **Date:** 2026-12-03
+- **Decision:** REQ-643. The integration test for `countDueOrLeased` checks the predicate on a handful of jobs. The 100,000 cap is proved by the unit test that requires the repository statement and the KEDA trigger query to be identical and to contain `LIMIT 100000`.
+- **Why:** Seeding 100,001 runs and jobs took about 24 s and starved the other `db:int` files sharing the database, which then hit their 5 s timeouts. A test that only re-proves PostgreSQL's `LIMIT` is not worth that.
+- **Trade-off:** No test runs the capped statement against more than 100,000 rows. A change that moved the cap out of the SQL text would fail the chart test instead.
+
 ## D-533 Builder layout: one sidecar row per workflow, saved compare-and-set on a revision
 - **Date:** 2026-12-01
 - **Decision:** REQ-313, ADR-0004. The builder's layout lives in `workflow_ui`, keyed (`workspace_id`, `workflow_id`, `version`), with version 0 as the editor's copy. `PUT /workflows/{id}/builder/ui` replaces the whole layout and must send `If-Match` with the revision it read (quoted or bare, 0 when nothing is stored); the UPDATE checks `revision` in its WHERE clause, and a first save is an insert that does nothing on conflict. A miss is 409 `revision_conflict`. A missing or malformed `If-Match` is a 400, not a 428, so the error catalogue gains one code only. The layout schema is strict (`schema: 1`, bounded counts and sizes, notes are plain text) and a stored copy that no longer parses opens as empty rather than failing the read.

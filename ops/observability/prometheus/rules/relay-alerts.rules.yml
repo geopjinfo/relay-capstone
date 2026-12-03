@@ -101,6 +101,20 @@ groups:
         annotations:
           summary: "p95 schedule-to-start is over 5 s"
           description: "RUNBOOK: Queue backlog."
+      - alert: RelayWorkersSaturated
+        # KEDA names its HPA keda-hpa-<deployment>; worker scrapes carry the Deployment's labels.
+        expr: >-
+          (max by (namespace, deployment) (kube_deployment_spec_replicas)
+          == on (namespace, deployment) max by (namespace, deployment) (label_replace(
+          kube_horizontalpodautoscaler_spec_max_replicas{horizontalpodautoscaler=~"keda-hpa-.+"},
+          "deployment", "$1", "horizontalpodautoscaler", "keda-hpa-(.+)")))
+          and on (namespace, deployment)
+          max by (namespace, deployment) (deriv(relay_jobs_due_or_leased[15m])) > 0
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: 'Workers are at their replica ceiling and due work is growing'
+          description: 'RUNBOOK: Workers saturated.'
       - alert: RelayReclaimStorm
         expr: sum(increase(relay_lease_reclaims_total[10m])) > 3
         labels: { severity: page }

@@ -1327,6 +1327,19 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Helm refuses to render when the calculated connections exceed `postgres.maxConnections`. The error gives both counts and names settings to adjust.
 - Helm refuses to render when `worker.terminationGracePeriodSeconds` is at or below `worker.env.WORKER_DRAIN_MS` (default 30000) converted to seconds plus 5 s. The error gives the grace period and drain interval.
 
+### REQ-643 Due-work gauge and saturation alert (v2 Should, G5)
+- The worker exposes `relay_jobs_due_or_leased` as a gauge whose help names the KEDA query.
+- The gauge refreshes on every scrape alongside `relay_queue_depth`.
+- A count error is logged and the scrape omits that sample.
+- The repository and KEDA PostgreSQL trigger use the same predicate and cap of 100,000 jobs.
+- The count includes every leased job and every ready job due on the database clock after restoring its priority credit.
+- `RelayWorkersSaturated` fires after 15 minutes with Deployment replicas equal to the KEDA HPA maximum and a positive 15-minute derivative of the due-work gauge for that Deployment.
+- `keda.prometheusRule.enabled` defaults to false and enables the saturation PrometheusRule when KEDA is on.
+- `keda.trigger` defaults to `postgresql`, preserving the existing rendered PostgreSQL trigger.
+- `keda.trigger=prometheus` scales on the maximum gauge sample across the release's workers at the existing jobs-per-replica threshold.
+- With the Prometheus trigger enabled, Helm refuses to render without `keda.prometheus.serverAddress`.
+- The runbook's Workers saturated entry names raising `keda.maxReplicas` within the REQ-642 connection budget as the first fix and links the ADR-0008 scale ladder.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
