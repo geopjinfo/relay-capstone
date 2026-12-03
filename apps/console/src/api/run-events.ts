@@ -4,6 +4,7 @@ import {
   RunEventMessage,
   RunEventRelayMessage,
   RunEventReset,
+  type RunEventTarget,
 } from '@relay/contract/event-stream';
 import { API_TIMEOUT_MS, type ApiClient } from './api-fetch.js';
 import { createSseParser } from './sse-parser.js';
@@ -31,6 +32,7 @@ export function followRunEvents(
   client: ApiClient,
   cursor: { id: string },
   callbacks: FeedCallbacks,
+  session?: string,
 ): () => void {
   let stopped = false;
   let failures = 0;
@@ -54,7 +56,7 @@ export function followRunEvents(
     }
 
     try {
-      const response = await client.openRunEvents(cursor.id, signal);
+      const response = await client.openRunEvents(cursor.id, signal, session);
       const mime = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
       denied = [401, 403, 404].includes(response.status);
       const body = response.body;
@@ -63,7 +65,6 @@ export function followRunEvents(
         return;
       }
 
-      const opened = Date.now();
       const reader = body.getReader();
       const cancel = (): void => {
         void reader.cancel().catch(() => undefined);
@@ -79,9 +80,9 @@ export function followRunEvents(
         if (cursor.id === '') callbacks.onRefresh();
       }
 
-      function confirmProbe(): boolean {
-        if (!fallback) return false;
+      function recordActivity(): boolean {
         failures = 0;
+        if (!fallback) return false;
         markStreaming();
         return true;
       }
@@ -94,23 +95,22 @@ export function followRunEvents(
             controller.abort();
           } else if (event === 'reset') {
             RunEventReset.parse(JSON.parse(data));
-            confirmProbe();
+            recordActivity();
             cursor.id = '';
             callbacks.onRefresh();
           } else if (event === 'run') {
             const message = RunEventMessage.parse(JSON.parse(data));
             const nextId = EventId.parse(id);
-            if (confirmProbe()) refreshAtHead();
+            if (recordActivity()) refreshAtHead();
             if (nextId !== cursor.id) {
               cursor.id = nextId;
               callbacks.onRun(message, nextId);
-              failures = 0;
             }
           }
         },
         () => {
           if (signal.aborted) return;
-          if (confirmProbe()) refreshAtHead();
+          if (recordActivity()) refreshAtHead();
           callbacks.onHeartbeat?.();
         },
       );
@@ -126,7 +126,6 @@ export function followRunEvents(
           signal.throwIfAborted();
           if (done) break;
           watchBody();
-          if (Date.now() - opened >= HEARTBEAT_MS) failures = 0;
           parser.push(decoder.decode(value, { stream: true }));
         }
       } finally {
@@ -162,18 +161,37 @@ export function followRunEvents(
   };
 }
 
+interface SharedFeedCallbacks extends Omit<FeedCallbacks, 'onRun'> {
+  session: string | undefined;
+  onRun: (event: RunEventTarget, id: string) => void;
+  onSessionEnded?: () => void;
+}
+
+function sessionChannel(session: string): BroadcastChannel {
+  return new BroadcastChannel(`${CHANNEL_NAME}:${session}`);
+}
+
+export function notifyRunEventSignOut(session: string | undefined): void {
+  if (session === undefined || typeof BroadcastChannel === 'undefined') return;
+  const channel = sessionChannel(session);
+  channel.postMessage('signed-out');
+  channel.close();
+}
+
 /** One signed-in tab per origin holds the stream. The others queue for the same Web Lock. */
 export function followSharedRunEvents(
   client: ApiClient,
   cursor: { id: string },
-  callbacks: FeedCallbacks,
+  callbacks: SharedFeedCallbacks,
 ): () => void {
   callbacks.onStatus('polling');
   const browser: { locks?: LockManager } = navigator;
   const { locks } = browser;
-  if (locks === undefined || typeof BroadcastChannel === 'undefined') return () => {};
+  const { session } = callbacks;
+  if (session === undefined || locks === undefined || typeof BroadcastChannel === 'undefined')
+    return () => {};
 
-  const channel = new BroadcastChannel(CHANNEL_NAME);
+  const channel = sessionChannel(session);
   const queued = new AbortController();
   let stopStream: (() => void) | undefined;
   let leaderStatus: RunFeedStatus = 'connecting';
@@ -198,9 +216,15 @@ export function followSharedRunEvents(
   }
 
   channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+    if (queued.signal.aborted) return;
     const parsed = RunEventRelayMessage.safeParse(data);
     if (!parsed.success) return;
     const message = parsed.data;
+    if (message === 'signed-out') {
+      stop();
+      callbacks.onSessionEnded?.();
+      return;
+    }
     if (stopStream !== undefined) {
       if (message === 'hello') publish(leaderStatus);
       return;
@@ -234,24 +258,30 @@ export function followSharedRunEvents(
       clearTimeout(leaderTimeout);
       callbacks.onStatus(leaderStatus);
       publish(leaderStatus);
-      stopStream = followRunEvents(client, cursor, {
-        onRun: (event, id) => {
-          callbacks.onRun(event, id);
-          publish({ event, id });
+      stopStream = followRunEvents(
+        client,
+        cursor,
+        {
+          onRun: ({ run_id, workflow_id, from_status, to_status }, id) => {
+            const event = { run_id, workflow_id, from_status, to_status };
+            callbacks.onRun(event, id);
+            publish({ event, id });
+          },
+          onRefresh: () => {
+            callbacks.onRefresh();
+            publish('refresh');
+          },
+          onStatus: (status) => {
+            leaderStatus = status;
+            callbacks.onStatus(status);
+            publish(status);
+          },
+          onHeartbeat: () => {
+            publish(leaderStatus);
+          },
         },
-        onRefresh: () => {
-          callbacks.onRefresh();
-          publish('refresh');
-        },
-        onStatus: (status) => {
-          leaderStatus = status;
-          callbacks.onStatus(status);
-          publish(status);
-        },
-        onHeartbeat: () => {
-          publish(leaderStatus);
-        },
-      });
+        session,
+      );
       await new Promise<void>((resolve) => {
         queued.signal.addEventListener(
           'abort',

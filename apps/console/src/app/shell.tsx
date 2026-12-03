@@ -2,6 +2,7 @@ import { Outlet, useRouter } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
+import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
@@ -118,8 +119,13 @@ export function Shell(): JSX.Element {
           methods={session.methods}
           ended={session.ended}
           error={route.name === 'sign_in' ? route.error : null}
-          onSignedIn={(view) => {
-            sessions.set({ status: 'signed_in', methods: session.methods, session: view });
+          onSignedIn={(view, runEventSession) => {
+            sessions.set({
+              status: 'signed_in',
+              methods: session.methods,
+              session: view,
+              runEventSession,
+            });
             if (route.name === 'sign_in') void router.navigate({ to: '/', replace: true });
           }}
           onUseToken={() => {
@@ -166,6 +172,7 @@ export function Shell(): JSX.Element {
               .request('/auth/logout', { method: 'POST', cookieOnly: true })
               .then(() => {
                 sessions.set({ status: 'signed_out', methods, ended: false });
+                notifyRunEventSignOut(session.runEventSession);
               })
               .catch(() => {
                 setSignOutFailed(true);
@@ -231,7 +238,11 @@ export function Shell(): JSX.Element {
   );
   // Adaptive polling, the pause and the announcer are v2's; a token tab polls exactly like v1.
   return signedIn ? (
-    <LiveProvider>
+    <LiveProvider
+      key={session.runEventSession}
+      session={session.runEventSession}
+      onSessionEnded={sessions.ended}
+    >
       <AnnouncerProvider>{shell}</AnnouncerProvider>
     </LiveProvider>
   ) : (

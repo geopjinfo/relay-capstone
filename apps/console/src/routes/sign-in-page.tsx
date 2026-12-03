@@ -32,7 +32,7 @@ export function SignInPage(props: {
   methods: AuthMethods;
   ended: boolean;
   error: string | null;
-  onSignedIn: (session: SessionView) => void;
+  onSignedIn: (session: SessionView, runEventSession: string | undefined) => void;
   onUseToken: () => void;
 }): JSX.Element {
   const { client } = useApi();
@@ -55,7 +55,7 @@ export function SignInPage(props: {
     client
       .request<SessionView>('/auth/login', { method: 'POST', body, cookieOnly: true })
       .then((res) => {
-        props.onSignedIn(res.body);
+        props.onSignedIn(res.body, res.runEventSession);
       })
       .catch((err: unknown) => {
         setFailure(err instanceof ApiError ? err.message : "Couldn't sign in. Try again.");

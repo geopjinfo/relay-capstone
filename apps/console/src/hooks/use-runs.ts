@@ -83,7 +83,7 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
   ]);
   const live = useLive();
   const first = useQuery({
-    queryKey: queryKeys.runList(workflowId, filterKey),
+    queryKey: queryKeys.runList(workflowId, params),
     queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
     // A page of finished runs only changes when a new run arrives, so it polls slower.
     refetchInterval: (query) =>

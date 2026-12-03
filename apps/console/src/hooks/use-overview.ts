@@ -11,7 +11,7 @@ import {
   pollInterval,
   runPollInterval,
 } from './polling.js';
-import { queryKeys } from './query-keys.js';
+import { ATTENTION_RUN_STATUSES, queryKeys } from './query-keys.js';
 
 export interface OverviewStats {
   stats: Stats;
@@ -76,7 +76,7 @@ export function useAttentionRuns(range: OverviewRange): UseQueryResult<RunList> 
         {
           workflowId: null,
           cursor: null,
-          status: ['failed', 'cancelled'],
+          status: ATTENTION_RUN_STATUSES,
           createdFrom: overviewFrom(range, Date.now()),
         },
         signal,

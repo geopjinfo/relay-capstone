@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApiClient } from '../../../src/api/api-fetch.js';
 import { createTokenStore } from '../../../src/api/token-store.js';
 import { createSseParser } from '../../../src/api/sse-parser.js';
-import { followRunEvents, followSharedRunEvents } from '../../../src/api/run-events.js';
+import {
+  followRunEvents,
+  followSharedRunEvents,
+  notifyRunEventSignOut,
+} from '../../../src/api/run-events.js';
 import { fakeFetch, memoryStorage } from '../../support/fake-api.js';
 
 const run = {
@@ -16,6 +20,13 @@ const run = {
   error_code: null,
   at: '2026-12-03T10:00:00Z',
 };
+const target = {
+  run_id: run.run_id,
+  workflow_id: run.workflow_id,
+  from_status: run.from_status,
+  to_status: run.to_status,
+};
+const session = 'a'.repeat(64);
 
 function stream(text = '') {
   let writer: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -180,6 +191,52 @@ describe('run feed', () => {
     }
   });
 
+  it('REQ-253b: delayed partial and malformed frames count toward polling fallback', async () => {
+    const connections = [stream(), stream(), stream()];
+    const pending = [...connections];
+    const feed = setup(() => pending.shift()?.response ?? new Response(null, { status: 404 }));
+    const stop = feed.start();
+    try {
+      for (const [i, connection] of connections.entries()) {
+        await vi.advanceTimersByTimeAsync(15_000);
+        connection.send(i === 1 ? 'event: run\ndata: {}\n\n' : 'event: run\ndata:');
+        connection.end();
+        await vi.advanceTimersByTimeAsync(0);
+        if (i < 2) await vi.advanceTimersByTimeAsync(3_000 * 2 ** i);
+      }
+      expect(feed.calls).toHaveLength(3);
+      expect(feed.onStatus).toHaveBeenLastCalledWith('polling');
+    } finally {
+      stop();
+    }
+  });
+
+  it.each([
+    { name: 'a heartbeat', frame: ': ping\n\n' },
+    {
+      name: 'a duplicate run event',
+      frame: `id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`,
+    },
+    { name: 'a reset event', frame: 'event: reset\ndata: {"reason":"replay_limit"}\n\n' },
+  ])('REQ-253b: $name resets consecutive failures', async ({ frame }) => {
+    const first = stream();
+    first.end();
+    const next = stream(frame);
+    next.end();
+    const final = stream();
+    const responses = [first.response, next.response, final.response];
+    const feed = setup(() => responses.shift() ?? new Response(null, { status: 404 }));
+    feed.cursor.id = '1-2';
+    const stop = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(feed.calls).toHaveLength(3);
+      expect(feed.onStatus).toHaveBeenLastCalledWith('streaming');
+    } finally {
+      stop();
+    }
+  });
+
   it('REQ-253b: reset refreshes run queries and clears a stale resume id', async () => {
     const first = stream('event: reset\ndata: {"reason":"unknown_last_event_id"}\n\n');
     first.end();
@@ -222,7 +279,7 @@ describe('run feed', () => {
 });
 
 describe('run feed ownership', () => {
-  it('REQ-253b: a follower receives run events and takes over from the departing leader', async () => {
+  it('REQ-253b: only same-session followers receive minimal run metadata and resume on takeover', async () => {
     // Serialize the two lock callbacks like the browser's exclusive lock queue.
     let lock = Promise.resolve();
     const request = vi.fn((_name: string, options: LockOptions, hold: () => Promise<void>) => {
@@ -234,14 +291,31 @@ describe('run feed ownership', () => {
     });
     vi.stubGlobal('navigator', { locks: { request } });
     vi.stubGlobal('BroadcastChannel', NodeBroadcastChannel);
+    const close = vi.spyOn(NodeBroadcastChannel.prototype, 'close');
     const first = stream();
     const second = stream();
     const leader = setup(() => first.response);
     const follower = setup(() => second.response);
+    const other = setup(() => stream().response);
+    const onSessionEnded = vi.fn();
     // Use real timers for delivery over the native BroadcastChannel.
     vi.useRealTimers();
-    const stopLeader = followSharedRunEvents(leader.client, leader.cursor, leader);
-    const stopFollower = followSharedRunEvents(follower.client, follower.cursor, follower);
+    const stopLeader = followSharedRunEvents(leader.client, leader.cursor, {
+      ...leader,
+      session,
+    });
+    const stopFollower = followSharedRunEvents(follower.client, follower.cursor, {
+      ...follower,
+      session,
+      onSessionEnded,
+    });
+    const stopOther = followSharedRunEvents(other.client, other.cursor, {
+      ...other,
+      session: 'b'.repeat(64),
+    });
+    const unscoped = new NodeBroadcastChannel('relay-run-events');
+    const onUnscoped = vi.fn();
+    unscoped.onmessage = onUnscoped;
     try {
       expect(follower.onStatus).toHaveBeenLastCalledWith('polling');
       await vi.waitFor(() => {
@@ -250,29 +324,43 @@ describe('run feed ownership', () => {
       expect(request.mock.calls.map(([name]) => name)).toEqual([
         'relay-run-events',
         'relay-run-events',
+        'relay-run-events',
       ]);
       expect(leader.calls).toHaveLength(1);
       expect(follower.calls).toHaveLength(0);
       first.send(`id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`);
       await vi.waitFor(() => {
-        expect(follower.onRun).toHaveBeenCalledWith(run, '1-2');
+        expect(follower.onRun).toHaveBeenCalledWith(target, '1-2');
       });
+      expect(leader.calls[0]?.headers.get('x-relay-event-session')).toBe(session);
+      expect(other.onRun).not.toHaveBeenCalled();
+      expect(other.onStatus).toHaveBeenLastCalledWith('polling');
+      expect(onUnscoped).not.toHaveBeenCalled();
       stopLeader();
       await vi.waitFor(() => {
         expect(follower.calls).toHaveLength(1);
       });
       expect(leader.calls[0]?.signal?.aborted).toBe(true);
       expect(follower.calls[0]?.headers.get('last-event-id')).toBe('1-2');
+      const closedBeforeSignOut = close.mock.calls.length;
+      notifyRunEventSignOut(session);
+      await vi.waitFor(() => {
+        expect(onSessionEnded).toHaveBeenCalledOnce();
+      });
+      expect(follower.calls[0]?.signal?.aborted).toBe(true);
+      expect(close).toHaveBeenCalledTimes(closedBeforeSignOut + 2);
     } finally {
       stopLeader();
       stopFollower();
+      stopOther();
+      unscoped.close();
     }
   });
 
   it('REQ-253b: without Web Locks a tab polls without opening a stream', () => {
     vi.stubGlobal('navigator', {});
     const feed = setup(() => stream().response);
-    const stop = followSharedRunEvents(feed.client, feed.cursor, feed);
+    const stop = followSharedRunEvents(feed.client, feed.cursor, { ...feed, session });
     try {
       expect(feed.onStatus).toHaveBeenLastCalledWith('polling');
       expect(feed.calls).toHaveLength(0);

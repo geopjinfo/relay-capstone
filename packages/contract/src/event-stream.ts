@@ -26,7 +26,18 @@ export const RunEventReset = z.strictObject({
   reason: z.enum(['replay_limit', 'unknown_last_event_id']),
 });
 
+export const RUN_EVENT_SESSION_HEADER = 'x-relay-event-session';
+export const RunEventSession = z.string().check(z.regex(/^[a-f0-9]{64}$/));
+
+const RunEventTarget = z.pick(RunEventMessage, {
+  run_id: true,
+  workflow_id: true,
+  from_status: true,
+  to_status: true,
+});
+export type RunEventTarget = z.infer<typeof RunEventTarget>;
+
 export const RunEventRelayMessage = z.union([
-  z.enum(['hello', 'refresh', 'connecting', 'streaming', 'polling']),
-  z.strictObject({ id: EventId, event: RunEventMessage }),
+  z.enum(['hello', 'refresh', 'connecting', 'streaming', 'polling', 'signed-out']),
+  z.strictObject({ id: EventId, event: RunEventTarget }),
 ]);
