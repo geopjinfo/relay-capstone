@@ -50,7 +50,7 @@ export function followRunEvents(
     let watchdog = setTimeout(abort, API_TIMEOUT_MS);
     let denied = false;
 
-    function watchBody(): void {
+    function resetWatchdog(): void {
       clearTimeout(watchdog);
       watchdog = setTimeout(abort, IDLE_TIMEOUT_MS);
     }
@@ -81,6 +81,7 @@ export function followRunEvents(
       }
 
       function recordActivity(): boolean {
+        resetWatchdog();
         failures = 0;
         if (!fallback) return false;
         markStreaming();
@@ -120,12 +121,11 @@ export function followRunEvents(
           refreshAtHead();
         }
         const decoder = new TextDecoder();
-        watchBody();
+        resetWatchdog();
         for (;;) {
           const { done, value } = await reader.read();
           signal.throwIfAborted();
           if (done) break;
-          watchBody();
           parser.push(decoder.decode(value, { stream: true }));
         }
       } finally {

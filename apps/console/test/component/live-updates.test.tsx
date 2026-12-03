@@ -274,6 +274,81 @@ describe('live updates', () => {
     });
   });
 
+  it('REQ-253b: resuming during a list read waits and fetches fresh data exactly once', async () => {
+    allowRunEventStream();
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let finishInitial: (response: Response) => void = () => undefined;
+    const initial = new Promise<Response>((resolve) => {
+      finishInitial = resolve;
+    });
+    let listReads = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                streams.push(controller);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () => {
+          listReads += 1;
+          return listReads === 1
+            ? initial
+            : json(200, {
+                runs: [summaryOf(runOf('wf_expense_approval', { status: 'running' }))],
+                next_cursor: null,
+              });
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(listReads).toBe(1);
+      expect(streams).toHaveLength(1);
+    });
+    const stream = streams[0];
+    if (stream === undefined) throw new Error('missing stream');
+    await act(async () => {
+      stream.enqueue(
+        new TextEncoder().encode(
+          `id: 1-2\nevent: run\ndata: ${JSON.stringify({
+            run_id: 'run_1',
+            workflow_id: 'wf_expense_approval',
+            seq: 2,
+            from_status: 'queued',
+            to_status: 'running',
+            current_node_id: null,
+            error_code: null,
+            at: '2026-12-03T10:00:00Z',
+          })}\n\n`,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    const firstRead = calls.find((call) => call.path === '/runs');
+    fireEvent.click(liveButton());
+    fireEvent.click(liveButton());
+    await waitFor(() => {
+      const eventCalls = calls.filter((call) => call.path === '/events');
+      expect(eventCalls).toHaveLength(2);
+      expect(eventCalls[1]?.headers.get('last-event-id')).toBe('1-2');
+    });
+    expect(listReads).toBe(1);
+    expect(firstRead?.signal?.aborted).toBe(false);
+
+    act(() => {
+      finishInitial(json(200, { runs: [], next_cursor: null }));
+    });
+    await screen.findByRole('table');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    expect(listReads).toBe(2);
+  });
+
   it('REQ-253a: a signed-in tab shows Live with a fresh stamp, and pausing stops the poll until resumed', async () => {
     let n = 0;
     const { calls } = renderSignedIn({

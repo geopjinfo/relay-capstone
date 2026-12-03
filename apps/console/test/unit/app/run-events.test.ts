@@ -211,6 +211,33 @@ describe('run feed', () => {
     }
   });
 
+  it('REQ-253b: unrecognized stream traffic expires and falls back to polling', async () => {
+    const connections = [stream(), stream(), stream()];
+    const pending = [...connections];
+    const feed = setup(() => pending.shift()?.response ?? new Response(null, { status: 404 }));
+    const stop = feed.start();
+    try {
+      for (const [index, connection] of connections.entries()) {
+        await vi.advanceTimersByTimeAsync(15_000);
+        connection.send(': proxy keepalive\n\n');
+        await vi.advanceTimersByTimeAsync(15_000);
+        connection.send('event: unknown\ndata: {}\n\nevent: run\ndata:');
+        await vi.advanceTimersByTimeAsync(14_999);
+        connection.send(JSON.stringify(run));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(connection.cancel).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(connection.cancel).toHaveBeenCalledOnce();
+        if (index < 2) await vi.advanceTimersByTimeAsync(3_000 * 2 ** index);
+      }
+      expect(feed.calls).toHaveLength(3);
+      expect(feed.onRun).not.toHaveBeenCalled();
+      expect(feed.onStatus).toHaveBeenLastCalledWith('polling');
+    } finally {
+      stop();
+    }
+  });
+
   it.each([
     { name: 'a heartbeat', frame: ': ping\n\n' },
     {
@@ -218,18 +245,23 @@ describe('run feed', () => {
       frame: `id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`,
     },
     { name: 'a reset event', frame: 'event: reset\ndata: {"reason":"replay_limit"}\n\n' },
-  ])('REQ-253b: $name resets consecutive failures', async ({ frame }) => {
+  ])('REQ-253b: $name resets the watchdog and consecutive failures', async ({ frame }) => {
     const first = stream();
     first.end();
-    const next = stream(frame);
-    next.end();
+    const next = stream();
     const final = stream();
     const responses = [first.response, next.response, final.response];
     const feed = setup(() => responses.shift() ?? new Response(null, { status: 404 }));
     feed.cursor.id = '1-2';
     const stop = feed.start();
     try {
-      await vi.advanceTimersByTimeAsync(6_000);
+      await vi.advanceTimersByTimeAsync(33_000);
+      next.send(frame);
+      await vi.advanceTimersByTimeAsync(44_999);
+      expect(next.cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(next.cancel).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(3_000);
       expect(feed.calls).toHaveLength(3);
       expect(feed.onStatus).toHaveBeenLastCalledWith('streaming');
     } finally {

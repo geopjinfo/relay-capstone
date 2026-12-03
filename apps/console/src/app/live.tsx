@@ -67,12 +67,16 @@ export function LiveProvider(props: {
   const [paused, setPausedState] = useState(false);
   const [feed, setFeed] = useState<RunFeedStatus>('connecting');
   const cursor = useRef({ id: '' });
+  const wasPaused = useRef(false);
   const { client } = useApi();
   const queryClient = useQueryClient();
   const { session, onSessionEnded } = props;
 
   useEffect(() => {
-    if (paused) return;
+    if (paused) {
+      wasPaused.current = true;
+      return;
+    }
     const pending = new Set<Query>();
     const waiting = new Set<Query>();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -87,7 +91,7 @@ export function LiveProvider(props: {
           ready.add(query);
           continue;
         }
-        // Join the current read. Events for this query share one follow-up when it settles.
+        // Join the current read so resuming and incoming events share one follow-up.
         waiting.add(query);
         const predicate = (candidate: Query): boolean => candidate === query;
         void queryClient
@@ -116,6 +120,17 @@ export function LiveProvider(props: {
       if (pending.size > 0) timer ??= setTimeout(flush, REFRESH_BATCH_MS);
     }
 
+    if (wasPaused.current) {
+      wasPaused.current = false;
+      for (const query of cache.findAll({
+        type: 'active',
+        predicate: (query) => query.meta?.['polled'] === true,
+      })) {
+        pending.add(query);
+      }
+      flush();
+    }
+
     const stop = followSharedRunEvents(client, cursor.current, {
       session,
       onSessionEnded,
@@ -142,16 +157,10 @@ export function LiveProvider(props: {
       feed,
       setPaused: (next) => {
         setPausedState(next);
-        if (!next) {
-          setFeed('connecting');
-          void queryClient.refetchQueries(
-            { type: 'active', predicate: (query) => query.meta?.['polled'] === true },
-            { cancelRefetch: false },
-          );
-        }
+        if (!next) setFeed('connecting');
       },
     }),
-    [feed, paused, queryClient],
+    [feed, paused],
   );
   return <LiveContext value={live}>{props.children}</LiveContext>;
 }
