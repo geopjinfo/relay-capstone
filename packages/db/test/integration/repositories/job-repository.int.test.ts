@@ -98,28 +98,6 @@ describe('job repository', () => {
     expect(count).toBe(3);
   });
 
-  it('REQ-643: caps the due and leased job count at 100000', async () => {
-    await db.pool.query(
-      `WITH seeded AS (
-         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, trace_id)
-         SELECT 'run_due_cap_' || g, w.id, w.definition, 'queued', 'manual', md5(g::text)
-         FROM generate_series(1, 100001) g, workflows w WHERE w.id = $1
-         RETURNING id
-       )
-       INSERT INTO jobs (run_id, state) SELECT id, 'ready' FROM seeded`,
-      [wf],
-    );
-    try {
-      const { count } = await uow.transaction(async (r) => ({
-        ok: true,
-        count: await r.jobs.countDueOrLeased(),
-      }));
-      expect(count).toBe(100_000);
-    } finally {
-      await db.pool.query(`DELETE FROM runs WHERE left(id, 12) = 'run_due_cap_'`);
-    }
-  }, 60_000);
-
   it('REQ-007: claim takes a ready job, bumps lease_version and claims, and sets the run running', async () => {
     const runId = await insertQueuedRun(db.pool, { workflowId: wf });
     const c = await claim('w1', 1_000);

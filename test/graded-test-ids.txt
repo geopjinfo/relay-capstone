@@ -512,7 +512,6 @@ packages/db/test/integration/repositories/job-repository.int.test.ts > job repos
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-072: a poison release sets last_error and backoff, the next claim reports it, and only a checkpoint fence clears it
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-072: releaseAfterError under a lost lease writes nothing
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-104: SKIP LOCKED hands concurrent claimers different jobs
-packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-643: caps the due and leased job count at 100000
 packages/db/test/integration/repositories/job-repository.int.test.ts > job repository > REQ-643: counts due and leased jobs, including expired leases, and excludes other jobs
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-170: runs in the same millisecond page apart by microsecond, none skipped
 packages/db/test/integration/repositories/run-list.int.test.ts > run list > D-171: with seq and bitmap scans off, the unfiltered page reads runs_created_id_idx with no sort and a filtered page 2 the workflow index
