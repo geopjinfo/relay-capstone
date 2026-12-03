@@ -1,16 +1,35 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody, JsonObject, SimulationEvent } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, seedsJson, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 
 let prod: ApiHarness;
 let graded: ApiHarness;
+let prodHeaders: Record<string, string>;
+
+async function keyHeaders(id: string, scopes: string[]): Promise<Record<string, string>> {
+  const minted = mintApiKey('test');
+  await createApiKeyRepository(prod.db, DEFAULT_SCOPE).create({
+    id,
+    name: 'simulator test',
+    prefix: minted.prefix,
+    secretSha256: minted.secretSha256,
+    scopes,
+    createdByUserId: null,
+    expiresAt: null,
+  });
+  return { 'content-type': 'application/json', authorization: `Bearer ${minted.key}` };
+}
+
 beforeAll(async () => {
   [prod, graded] = await Promise.all([
-    startApi({ env: { RELAY_PROFILE: 'production' } }),
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_DEMO_TOKEN_DISABLED: 'true' } }),
     startApi(),
   ]);
+  prodHeaders = await keyHeaders('key_sim000001', ['workflows:read']);
 });
 afterAll(async () => {
   await Promise.all([prod.close(), graded.close()]);
@@ -24,7 +43,11 @@ function seed(id: string): Record<string, unknown> {
   return found;
 }
 
-const simulate = (h: ApiHarness, body: unknown, headers: Record<string, string> = JSON_HEADERS) =>
+const simulate = (
+  h: ApiHarness,
+  body: unknown,
+  headers: Record<string, string> = h === prod ? prodHeaders : JSON_HEADERS,
+) =>
   h.app.inject({
     method: 'POST',
     url: '/sandbox/simulate',
@@ -108,6 +131,13 @@ describe('POST /sandbox/simulate (REQ-333)', () => {
       { 'content-type': 'application/json' },
     );
     expect(res.statusCode).toBe(401);
+  });
+
+  it('REQ-333: production requires workflows:read from an API key when the demo token is disabled', async () => {
+    const body = { definition: seed('wf_runaway') };
+    const runsReader = await keyHeaders('key_sim000002', ['runs:read']);
+    expect((await simulate(prod, body, JSON_HEADERS)).statusCode).toBe(401);
+    expect((await simulate(prod, body, runsReader)).statusCode).toBe(403);
   });
 
   it('REQ-333: the runaway seed stops at its step cap inside one call', async () => {
