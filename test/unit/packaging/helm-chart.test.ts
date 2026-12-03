@@ -61,6 +61,42 @@ describe('Helm due-work scaling (REQ-643)', () => {
     expect(rule).toContain('alert: RelayWorkersSaturated');
     expect(rule).toContain('for: 15m');
   });
+
+  it('REQ-643: the chart uses the standalone saturation expression scoped to the release', () => {
+    const readPrometheus = (path: string) =>
+      readFileSync(`${root}ops/observability/prometheus/${path}`, 'utf8');
+    const expressions = (yaml: string) =>
+      Array.from(
+        yaml
+          .replaceAll(/^( *)- expr: >-$/gm, '$1  expr: >-')
+          .matchAll(/^( *)expr: >-\n((?:\1 +\S[^\n]*\n)+)/gm),
+        (match) => match[2]?.trim().replace(/\s+/g, ' '),
+      );
+    const chartExpr = expressions(read('templates/worker-prometheus-rule.yaml'))[0]
+      ?.replaceAll('{{ .Release.Namespace | quote }}', '"default"')
+      .replaceAll('{{ $name | quote }}', '"relay-worker"')
+      .replaceAll('{{ printf "keda-hpa-%s" $name | quote }}', '"keda-hpa-relay-worker"');
+    const standalone = readPrometheus('rules/relay-alerts.rules.yml')
+      .split('alert: RelayWorkersSaturated\n')[1]
+      ?.split('      - alert:')[0];
+    expect(standalone).toBeDefined();
+    const scopedExpr = expressions(standalone ?? '')[0]
+      ?.replace(
+        'kube_deployment_spec_replicas',
+        'kube_deployment_spec_replicas{namespace="default",deployment="relay-worker"}',
+      )
+      .replace(
+        'horizontalpodautoscaler=~"keda-hpa-.+"',
+        'namespace="default",horizontalpodautoscaler="keda-hpa-relay-worker"',
+      )
+      .replace(
+        'relay_jobs_due_or_leased',
+        'relay_jobs_due_or_leased{namespace="default",deployment="relay-worker"}',
+      );
+    expect(chartExpr).toBeDefined();
+    expect(chartExpr).toBe(scopedExpr);
+    expect(expressions(readPrometheus('tests/relay-rules.test.yml'))).toContain(chartExpr);
+  });
 });
 
 /** Rendering and schema checks need Docker and live in `pnpm helm:check`; these hold the defaults. */

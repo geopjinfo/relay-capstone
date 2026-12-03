@@ -7,6 +7,28 @@ rule_files:
 evaluation_interval: 30s
 
 tests:
+  # REQ-643: the Helm expression matches the documented default/relay-worker scrape labels.
+  - interval: 1m
+    input_series:
+      - series: 'relay_jobs_due_or_leased{namespace="default",deployment="relay-worker",job="relay-worker",instance="worker-1"}'
+        values: '10+2x20'
+      - series: 'kube_deployment_spec_replicas{namespace="default",deployment="relay-worker",job="kube-state-metrics"}'
+        values: '10x20'
+      - series: 'kube_horizontalpodautoscaler_spec_max_replicas{namespace="default",horizontalpodautoscaler="keda-hpa-relay-worker",job="kube-state-metrics"}'
+        values: '10x20'
+    promql_expr_test:
+      - expr: >-
+          (max by (namespace, deployment) (kube_deployment_spec_replicas{namespace="default",deployment="relay-worker"})
+          == on (namespace, deployment) max by (namespace, deployment) (label_replace(
+          kube_horizontalpodautoscaler_spec_max_replicas{namespace="default",horizontalpodautoscaler="keda-hpa-relay-worker"},
+          "deployment", "$1", "horizontalpodautoscaler", "keda-hpa-(.+)")))
+          and on (namespace, deployment)
+          max by (namespace, deployment) (deriv(relay_jobs_due_or_leased{namespace="default",deployment="relay-worker"}[15m])) > 0
+        eval_time: 16m
+        exp_samples:
+          - labels: '{namespace="default",deployment="relay-worker"}'
+            value: 10
+
   # REQ-643: only the matching worker Deployment at its own HPA ceiling with rising work fires.
   - interval: 1m
     input_series:
