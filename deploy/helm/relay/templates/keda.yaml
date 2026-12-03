@@ -2,12 +2,17 @@
 {{- $name := printf "%s-worker" (include "relay.fullname" .) -}}
 {{- $maxReplicas := include "relay.kedaMaxReplicas" . -}}
 {{- $per := .Values.keda.jobsPerReplica | default .Values.worker.concurrency -}}
+{{- $trigger := .Values.keda.trigger | default "postgresql" -}}
+{{- if not (has $trigger (list "postgresql" "prometheus")) }}
+{{- fail "keda.trigger must be postgresql or prometheus" }}
+{{- end }}
 {{- if lt (int .Values.keda.minReplicas) 1 }}
 {{- fail "keda.minReplicas must be at least 1: a worker also seals the audit log" }}
 {{- end }}
 {{- if lt (atoi $maxReplicas) (int .Values.keda.minReplicas) }}
 {{- fail "keda.maxReplicas must be at least keda.minReplicas" }}
 {{- end }}
+{{- if eq $trigger "postgresql" }}
 apiVersion: keda.sh/v1alpha1
 kind: TriggerAuthentication
 metadata:
@@ -21,6 +26,7 @@ spec:
       name: {{ required "keda.secret is required: an existing Secret with a `connection` key" .Values.keda.secret }}
       key: connection
 ---
+{{- end }}
 # Scales workers on the work they would hold (REQ-270): runs a worker holds now plus jobs due
 # to be claimed, the claim's own due rule with priority credit (REQ-265). Parked runs (a delay,
 # an approval) wait for no worker and don't count. One replica per jobsPerReplica.
@@ -45,6 +51,7 @@ spec:
         scaleDown:
           stabilizationWindowSeconds: {{ .Values.keda.scaleDownStabilizationSeconds }}
   triggers:
+    {{- if eq $trigger "postgresql" }}
     - type: postgresql
       authenticationRef:
         name: {{ $name }}-queue
@@ -56,4 +63,14 @@ spec:
           LIMIT 100000) AS work
         targetQueryValue: {{ $per | quote }}
         activationTargetQueryValue: "0"
+    {{- else }}
+    - type: prometheus
+      metadata:
+        serverAddress: {{ required "keda.prometheus.serverAddress is required" (get (.Values.keda.prometheus | default dict) "serverAddress" | trim) | quote }}
+        # Every worker reports the same jobs table count. Taking the maximum avoids counting it once per replica.
+        query: >-
+          max(relay_jobs_due_or_leased{namespace={{ .Release.Namespace | quote }},deployment={{ $name | quote }}})
+        threshold: {{ $per | quote }}
+        ignoreNullValues: "false"
+    {{- end }}
 {{- end }}
