@@ -96,6 +96,29 @@ export function createLeaseService(
     );
   }
 
+  /** The leases to run, or null when every claimed job was past the cap. */
+  async function claimBatchOnce(limit: number): Promise<Lease[] | null> {
+    const { batch } = await uow.transaction(async (repos) => {
+      const claims = await repos.jobs.claimBatch(
+        settings.owner,
+        settings.leaseMs,
+        limit,
+        settings.features ?? [],
+      );
+      const batch: { claim: ClaimOutcome; capped: boolean }[] = [];
+      for (const claim of claims) {
+        batch.push({ claim, capped: await endIfCapped(repos, claim) });
+      }
+      return { ok: true, batch };
+    });
+    const leases: Lease[] = [];
+    for (const { claim, capped } of batch) {
+      recordClaim(claim, capped);
+      if (!capped) leases.push(claim.lease);
+    }
+    return batch.length > 0 && leases.length === 0 ? null : leases;
+  }
+
   return {
     settings,
     async claim() {
@@ -119,25 +142,13 @@ export function createLeaseService(
       return null;
     },
     async claimMany(limit) {
-      const { batch } = await uow.transaction(async (repos) => {
-        const claims = await repos.jobs.claimBatch(
-          settings.owner,
-          settings.leaseMs,
-          limit,
-          settings.features ?? [],
-        );
-        const batch: { claim: ClaimOutcome; capped: boolean }[] = [];
-        for (const claim of claims) {
-          batch.push({ claim, capped: await endIfCapped(repos, claim) });
-        }
-        return { ok: true, batch };
-      });
-      const leases: Lease[] = [];
-      for (const { claim, capped } of batch) {
-        recordClaim(claim, capped);
-        if (!capped) leases.push(claim.lease);
+      // Like claim(): a batch of only capped jobs made progress, so try again rather than idle
+      // a poll interval while runnable jobs wait behind them.
+      for (let i = 0; i < MAX_CAPPED_PER_CLAIM; i += 1) {
+        const leases = await claimBatchOnce(limit);
+        if (leases !== null) return leases;
       }
-      return leases;
+      return [];
     },
     async heartbeat(lease) {
       await uow.transaction(async (repos) => {

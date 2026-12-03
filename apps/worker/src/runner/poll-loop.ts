@@ -239,11 +239,14 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       }
       if (isStopping() && claimed.length > 0) {
         // Claims that raced shutdown are returned before any handler starts.
-        for (const lease of claimed) {
-          await leases.release(lease, 0).catch((err: unknown) => {
-            logger.warn({ err, run_id: lease.runId }, 'release on stop failed');
-          });
-        }
+        // Concurrently: one slow release mustn't let the others' leases expire into reclaims.
+        await Promise.all(
+          claimed.map((lease) =>
+            leases.release(lease, 0).catch((err: unknown) => {
+              logger.warn({ err, run_id: lease.runId }, 'release on stop failed');
+            }),
+          ),
+        );
         break;
       }
       if (claimed.length === 0) await idle(settings.pollMs);

@@ -95,6 +95,18 @@ describe('reclaim cap', () => {
     }
   });
 
+  it('REQ-645: a batch of only capped jobs claims again instead of idling', async () => {
+    const expired = await runAtCap(null);
+    const released = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query('UPDATE runs SET reclaim_count = 11 WHERE id = $1', [released]);
+    const allowed = await insertQueuedRun(db.pool, { workflowId: wf });
+    // The first batch of two takes exactly the capped pair, so the runnable job needs a retry.
+    expect((await leases.claimMany(2)).map((lease) => lease.runId)).toEqual([allowed]);
+    for (const runId of [expired, released]) {
+      expect((await readFailed(runId)).job.state).toBe('done');
+    }
+  });
+
   it('REQ-058: a claim that takes the run past MAX_RECLAIMS ends it failed and runs nothing', async () => {
     const runId = await runAtCap(null);
     expect(await leases.claim()).toBeNull();
