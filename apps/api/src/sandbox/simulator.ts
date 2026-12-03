@@ -35,12 +35,17 @@ import { synthesize } from './synthesize.js';
 /** Where simulated notify and order_action calls "go"; never resolved, never dialled. */
 export const SIMULATED_WORLD_URL = 'https://mock-world.simulated';
 const SEED_WORLD_URL = 'http://localhost:9210';
-const SEED_ORDER_IDS = new Set(['ord_2001', 'ord_2002', 'ord_2003']);
+// The seed totals in pack/scripts/mock_world.py.
+const SEED_ORDER_TOTALS = new Map([
+  ['ord_2001', 89],
+  ['ord_2002', 45.5],
+  ['ord_2003', 210],
+]);
 const RUN_ID = 'sim';
 
-/** The worker's defaults (HTTP_MAX_RETRIES 5, RETRY_BASE_MS, RETRY_CAP_MS, ENGINE_MAX_STEPS_CEILING). */
+/** The worker's default retry policy (HTTP_MAX_RETRIES 5, RETRY_BASE_MS, RETRY_CAP_MS). */
 export const SIMULATED_RETRY: RetryPolicy = { maxAttempts: 6, baseMs: 2_000, capMs: 30_000 };
-export const SIMULATED_STEP_CEILING = 1_000;
+export const DEFAULT_STEP_CEILING = 1_000;
 
 export interface SimulationBudget {
   readonly maxEvents: number;
@@ -56,6 +61,7 @@ export const DEFAULT_BUDGET: SimulationBudget = {
 export interface SimulationInput {
   readonly definition: WorkflowDefinition;
   readonly triggerBody: Readonly<Record<string, unknown>>;
+  readonly stepCeiling?: number;
   /** Per AI node: the answer to return, or `malformed_once` to drive the repair path. */
   readonly ai?: Readonly<
     Record<string, { readonly answer?: unknown; readonly malformed_once?: boolean | undefined }>
@@ -122,28 +128,54 @@ function httpResponse(status: number, body: unknown): Promise<OutboundResponse> 
   return Promise.resolve({ status, body: body === undefined ? {} : body, replayed: false });
 }
 
+function orderActionResponse(
+  request: OutboundRequest,
+  ref: string,
+  refundedOrders: Set<string>,
+): Promise<OutboundResponse> {
+  const path = request.url.slice(SIMULATED_WORLD_URL.length);
+  const orderId = path.split('/')[2] ?? '';
+  const total = SEED_ORDER_TOTALS.get(orderId);
+  const fail = (status: number, message: string) => httpResponse(status, { error: { message } });
+  if (total === undefined) return fail(404, `Unknown order ${orderId}`);
+  if (path.endsWith('/replacement')) {
+    return httpResponse(201, {
+      status: 'replacement_created',
+      reference_id: ref,
+      order_id: orderId,
+    });
+  }
+  if (refundedOrders.has(orderId)) return fail(409, `Order ${orderId} is already refunded`);
+  const body = request.body;
+  const amount =
+    typeof body === 'object' && body !== null && 'amount_usd' in body ? body.amount_usd : total;
+  if (typeof amount !== 'number' || amount <= 0) {
+    return fail(400, 'amount_usd must be a positive number');
+  }
+  if (amount > total) {
+    return fail(400, `Refund of $${String(amount)} exceeds order total $${String(total)}`);
+  }
+  refundedOrders.add(orderId);
+  return httpResponse(200, { status: 'refunded', reference_id: ref, amount_usd: amount });
+}
+
 /** Records every send and answers the way the mock world does, or with the node's fixture. */
 function recordingClient(
   sent: OutboundRequest[],
   fixture: { readonly status: number; readonly body?: unknown } | undefined,
-  counter: { n: number },
+  world: { sends: number; refundedOrders: Set<string> },
   type: NodeType,
 ): SideEffectClient {
   return {
     send(request) {
       sent.push(request);
-      counter.n += 1;
-      const ref = `sim_${String(counter.n)}`;
+      world.sends += 1;
+      const ref = `sim_${String(world.sends)}`;
       if (fixture !== undefined) {
         return httpResponse(fixture.status, fixture.body);
       }
       if (type === 'order_action') {
-        const replacement = request.url.endsWith('/replacement');
-        return Promise.resolve({
-          status: replacement ? 201 : 200,
-          body: { status: replacement ? 'replacement_created' : 'refunded', reference_id: ref },
-          replayed: false,
-        });
+        return orderActionResponse(request, ref, world.refundedOrders);
       }
       if (request.url.startsWith(`${SIMULATED_WORLD_URL}/orders/`)) {
         return Promise.resolve({
@@ -163,8 +195,8 @@ function recordingClient(
       if (request.method === 'GET' && request.url === `${SEED_WORLD_URL}/orders/ord_2001`) {
         return httpResponse(200, {
           order_id: 'ord_2001',
-          status: 'processing',
-          amount_usd: 89,
+          status: world.refundedOrders.has('ord_2001') ? 'refunded' : 'processing',
+          amount_usd: SEED_ORDER_TOTALS.get('ord_2001'),
           customer_email: 'maya@example.com',
           item: 'Wireless earbuds',
         });
@@ -178,11 +210,11 @@ function recordingClient(
         if (typeof orderId !== 'string' || orderId === '') {
           return httpResponse(400, { error: { message: "Missing field 'order_id'" } });
         }
-        if (!SEED_ORDER_IDS.has(orderId)) {
+        if (!SEED_ORDER_TOTALS.has(orderId)) {
           return httpResponse(404, { error: { message: `Unknown order ${orderId}` } });
         }
         return httpResponse(201, {
-          shipment_id: `shp_${counter.n.toString(16).padStart(10, '0')}`,
+          shipment_id: `shp_${world.sends.toString(16).padStart(10, '0')}`,
           order_id: orderId,
           status: 'created',
         });
@@ -240,11 +272,11 @@ function executorFor(
   step: PlannedStep,
   input: SimulationInput,
   sent: OutboundRequest[],
-  counter: { n: number },
+  world: { sends: number; refundedOrders: Set<string> },
 ): NodeExecutor {
   // An http fixture answers only an http_request step, as the request documents.
   const fixture = type === 'http_request' ? own(input.http, step.node.id) : undefined;
-  const client = recordingClient(sent, fixture, counter, type);
+  const client = recordingClient(sent, fixture, world, type);
   switch (type) {
     case 'http_request':
       return httpRequestExecutor({ client });
@@ -352,7 +384,7 @@ export async function simulate(
   let lastSensitive: number | null = null;
   let latestGate: GateRow | null = null;
   const outputs: Record<string, { readonly output: unknown }> = {};
-  const counter = { n: 0 };
+  const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
 
   // Leaves room for the end event, so a budget stop always says why.
@@ -390,7 +422,7 @@ export async function simulate(
         openStep: null,
         scope: { trigger: { body: input.triggerBody }, nodes: { ...outputs } },
         latestGate,
-        stepCeiling: SIMULATED_STEP_CEILING,
+        stepCeiling: input.stepCeiling ?? DEFAULT_STEP_CEILING,
         lastSensitiveStepSeq: lastSensitive,
       });
       if (outcome.kind === 'finished') return end('succeeded');
@@ -425,7 +457,7 @@ export async function simulate(
         else if (refused !== undefined) result = refused;
         else if (isNodeType(node.type)) {
           const executor =
-            node.type === 'ai' ? ai : executorFor(node.type, planned, input, sent, counter);
+            node.type === 'ai' ? ai : executorFor(node.type, planned, input, sent, world);
           result = await executor.execute(withSecretMarks(planned), {
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),

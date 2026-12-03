@@ -110,6 +110,7 @@ export async function startApi(
   const wired = wireApi({
     db,
     catalog: loadCatalog(catalogJson),
+    stepCeiling: config.stepCeiling,
     catalogFiles: catalogFilesFor(catalogJson, false),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },

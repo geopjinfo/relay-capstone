@@ -157,6 +157,7 @@ export const READY_PING_TIMEOUT_MS = 1_000;
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
@@ -728,6 +729,7 @@ export function wireApi(w: Wiring): WiredApi {
         createSandboxController(
           createSandboxService({
             catalog: w.catalog,
+            ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
             validation: {
               ...publishFlags,
               enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],

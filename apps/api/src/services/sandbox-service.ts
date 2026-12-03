@@ -3,6 +3,7 @@ import type { Catalog, ValidateOptions } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import {
   DEFAULT_BUDGET,
+  DEFAULT_STEP_CEILING,
   type SimulationBudget,
   type SimulationEvent,
 } from '../sandbox/simulator.js';
@@ -20,6 +21,7 @@ export interface SandboxService {
 
 export function createSandboxService(deps: {
   readonly catalog: Catalog;
+  readonly stepCeiling?: number;
   readonly validation?: ValidateOptions;
   readonly concurrency?: number;
   readonly budget?: SimulationBudget;
@@ -45,6 +47,7 @@ export function createSandboxService(deps: {
           req,
           deps.validation ?? {},
           deps.budget ?? DEFAULT_BUDGET,
+          deps.stepCeiling ?? DEFAULT_STEP_CEILING,
           (err) => {
             log.error({ err }, 'simulation stopped on an unexpected error');
           },

@@ -33,6 +33,7 @@ const Job = z.object({
     enforcedLimits: z.array(z.enum(['max_ai_tokens', 'timeout_seconds'])).default([]),
   }),
   budget: z.object({ maxEvents: z.int(), maxMs: z.int(), maxBytes: z.int() }),
+  stepCeiling: z.int().min(51),
   nodes: z.map(
     z.enum(NODE_TYPES),
     z.object({
@@ -56,7 +57,7 @@ const Job = z.object({
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, input, validation } = Job.parse(workerData);
+const { nodes, triggers, budget, stepCeiling, input, validation } = Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
   if (spec === undefined) throw new Error(`Missing catalog spec for ${String(type)}`);
@@ -98,6 +99,7 @@ if (!checked.ok) {
     {
       definition: input.definition,
       triggerBody: input.trigger?.body ?? {},
+      stepCeiling,
       ...(input.ai === undefined ? {} : { ai: input.ai }),
       ...(input.http === undefined ? {} : { http: input.http }),
       ...(input.approvals === undefined ? {} : { approvals: input.approvals }),

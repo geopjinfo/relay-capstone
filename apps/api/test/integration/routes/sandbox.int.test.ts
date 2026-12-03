@@ -86,7 +86,7 @@ describe('POST /sandbox/simulate (REQ-333)', () => {
       const res = await simulate(h, {
         definition: seed('wf_support_triage'),
         trigger: {
-          body: { message: 'refund please', order_id: 'ord_1001', customer_email: 'a@b.test' },
+          body: { message: 'refund please', order_id: 'ord_2001', customer_email: 'a@b.test' },
         },
         ai: {
           classify: {

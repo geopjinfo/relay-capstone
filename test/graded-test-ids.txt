@@ -167,7 +167,7 @@ apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: run
 apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: stop_after ends right after that node
 apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the budget stops a long simulation and still ends with an end event
 apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the byte budget counts UTF-8 bytes, so wide characters stop it sooner
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the runaway seed hits its step cap and the end names it
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the runaway seed polls the mock-world order and hits its step cap without a fixture
 apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the time budget stops a simulation on the wall clock
 apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv
 apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: a schema it cannot meet still gets an answer, and the AI step fails it
@@ -183,9 +183,9 @@ apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-073: draining wins and skips the database
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: concurrent checks share one ping
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: probes after a timed-out check reuse the query still running, not a new one
-apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: a definition publish would refuse gets publish's first error and every detail
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: an admitted invalid definition gets publish's 422 with every detail
 apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: a stop_after that names no node is 400 rather than silently running to the end
-apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: refuses past its concurrency limit with rate_limited and Retry-After, then frees the slot
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: returns 429 without validating an over-limit request, then frees the slot
 apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: the API answers while a backtracking schema runs and ends the simulation at five seconds
 apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: a definition that changed under the trigger is read again once
 apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: two changes in a row give up with 409 workflow_changed

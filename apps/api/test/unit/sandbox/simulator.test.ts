@@ -30,7 +30,7 @@ function seed(id: string): WorkflowDefinition {
   return DefinitionSchema.parse(found);
 }
 
-const TICKET = { message: 'Please refund me', order_id: 'ord_1001', customer_email: 'a@b.test' };
+const TICKET = { message: 'Please refund me', order_id: 'ord_2001', customer_email: 'a@b.test' };
 
 const run = (definition: WorkflowDefinition, extra: Partial<SimulationInput> = {}) =>
   simulate(catalog, { definition, triggerBody: TICKET, ...extra });
@@ -61,7 +61,7 @@ describe('simulate (REQ-333)', () => {
     ]);
     const asked = events.find((e) => e.type === 'approval');
     expect(asked).toMatchObject({ node_id: 'refund_gate', decision: 'approve' });
-    expect(asked?.message).toContain('ord_1001');
+    expect(asked?.message).toContain('ord_2001');
     const refund = steps(events).find((s) => s.node_id === 'issue_refund');
     expect(refund?.sent).toHaveLength(1);
     expect(refund?.sent[0]?.url.startsWith(SIMULATED_WORLD_URL)).toBe(true);
@@ -84,6 +84,74 @@ describe('simulate (REQ-333)', () => {
     expect(steps(events).find((step) => step.node_id === 'issue_refund')?.output).toMatchObject({
       status,
     });
+  });
+
+  it.each([
+    { action: 'refund', orderId: 'ord_1001', amount: 1, status: 404 },
+    { action: 'replacement', orderId: 'ord_1001', amount: 1, status: 404 },
+    { action: 'refund', orderId: 'ord_2002', amount: 45.51, status: 400 },
+    { action: 'refund', orderId: 'ord_2003', amount: 0, status: 400 },
+  ])(
+    'REQ-333: $action on $orderId with amount $amount fails with $status',
+    async ({ action, orderId, amount, status }) => {
+      const definition = seed('wf_support_triage');
+      const events = await run(
+        {
+          ...definition,
+          nodes: definition.nodes.map((node) =>
+            node.id === 'issue_refund'
+              ? { ...node, params: { ...node.params, action, amount_usd: amount } }
+              : node,
+          ),
+        },
+        { triggerBody: { ...TICKET, order_id: orderId } },
+      );
+      const actions = steps(events).filter((step) => step.node_id === 'issue_refund');
+      expect(actions).toMatchObject([
+        {
+          status: 'failed',
+          attempt: 1,
+          error: {
+            code: 'upstream_http',
+            message: `simulated upstream answered ${String(status)}`,
+          },
+        },
+      ]);
+      expect(steps(events).map((step) => step.node_id)).not.toContain('notify_customer');
+      expect(endOf(events)).toMatchObject({ status: 'failed', node_id: 'issue_refund' });
+    },
+  );
+
+  it('REQ-333: a second refund fails with 409 and a new simulation starts with fresh orders', async () => {
+    const definition = seed('wf_support_triage');
+    const gate = definition.nodes.find((node) => node.id === 'refund_gate');
+    const refund = definition.nodes.find((node) => node.id === 'issue_refund');
+    if (gate === undefined || refund === undefined) throw new Error('missing refund path');
+    const approval = { ...gate, params: { message: 'Approve refund?' } };
+    const twice = {
+      ...definition,
+      entry: gate.id,
+      nodes: [
+        approval,
+        { ...refund, next: 'second_gate' },
+        { ...approval, id: 'second_gate', next: 'second_refund' },
+        { ...refund, id: 'second_refund', next: null },
+      ],
+    };
+    for (let i = 0; i < 2; i += 1) {
+      const events = await run(twice);
+      expect(steps(events)).toMatchObject([
+        { node_id: 'refund_gate', status: 'succeeded' },
+        { node_id: 'issue_refund', status: 'succeeded' },
+        { node_id: 'second_gate', status: 'succeeded' },
+        {
+          node_id: 'second_refund',
+          status: 'failed',
+          attempt: 1,
+          error: { code: 'upstream_http', message: 'simulated upstream answered 409' },
+        },
+      ]);
+    }
   });
 
   it('REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals', async () => {

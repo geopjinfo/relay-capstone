@@ -21,6 +21,7 @@ interface SimulationJob {
   readonly input: SimulateRequest;
   readonly validation: ValidateOptions;
   readonly budget: SimulationBudget;
+  readonly stepCeiling: number;
   readonly nodes: ReadonlyMap<NodeType, NodeSpec>;
   readonly triggers: ReadonlyMap<TriggerType, TriggerSpec>;
 }
@@ -40,6 +41,7 @@ export async function runSimulationWorker(
   input: SimulateRequest,
   validation: ValidateOptions,
   budget: SimulationBudget,
+  stepCeiling: number,
   onError: (err: unknown) => void,
 ): Promise<Result<readonly SimulationEvent[]>> {
   const deadline = performance.now() + budget.maxMs;
@@ -54,6 +56,7 @@ export async function runSimulationWorker(
       input,
       validation,
       budget,
+      stepCeiling,
       nodes: new Map(catalog.nodeTypes.map((type) => [type, catalog.node(type)])),
       triggers: new Map(catalog.triggerTypes.map((type) => [type, catalog.trigger(type)])),
     };
