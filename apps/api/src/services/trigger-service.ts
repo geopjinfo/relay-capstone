@@ -145,6 +145,11 @@ const noWebhook = (id: string): ServiceFailure => ({
   message: `No webhook for workflow ${id}`,
 });
 
+function checkManual(wf: TriggerTarget | null): ServiceFailure | null {
+  if (wf?.definition.trigger.type !== FAILURE_TRIGGER) return null;
+  return { code: 'invalid_request', message: `Workflow ${wf.id} requires failure routing` };
+}
+
 /**
  * Checks a webhook request against the definition that would run: the serving version, or the
  * draft when none serves. Secret first, then status (9a).
@@ -573,6 +578,10 @@ export function createTriggerService(deps: {
     if (workflowVersion === null) {
       return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
     }
+    if (original.triggerType !== FAILURE_TRIGGER) {
+      const refused = checkManual(target);
+      if (refused !== null) return { ok: false, error: refused };
+    }
     const id = runId();
     const res = await within(runTrace(original.workflowId), (trace) =>
       queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
@@ -654,21 +663,7 @@ export function createTriggerService(deps: {
         });
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
-      trigger(
-        workflowId,
-        'manual',
-        input,
-        (wf) =>
-          wf?.definition.trigger.type === FAILURE_TRIGGER
-            ? {
-                code: 'invalid_request',
-                message: `Workflow ${workflowId} requires failure routing`,
-              }
-            : null,
-        log,
-        source,
-        idempotencyKey,
-      ),
+      trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
       // limiter's connection never holds one the run insert needs. A short read checks

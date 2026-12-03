@@ -25,7 +25,7 @@ const workflow: TriggerTarget = {
 };
 
 /** Fake repositories: createQueued answers from `outcomes` in order; commits are recorded. */
-function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
+function fakeUow(outcomes: CreateRunOutcome['kind'][], serving = workflow, original = stub) {
   const committed: string[] = [];
   const created: NewRun[] = [];
   const audit = fakeAudit();
@@ -34,11 +34,11 @@ function fakeUow(outcomes: CreateRunOutcome['kind'][]) {
     workflows: {
       getTriggerTarget: () => {
         reads += 1;
-        return Promise.resolve(workflow);
+        return Promise.resolve(serving);
       },
     },
     runs: {
-      load: (id) => Promise.resolve({ ...stub, id, status: 'failed', workflowVersion: 1 }),
+      load: (id) => Promise.resolve({ ...original, id, status: 'failed', workflowVersion: 1 }),
       createQueued: (run) => {
         created.push(run);
         const kind = outcomes.shift() ?? 'created';
@@ -129,6 +129,51 @@ describe('trigger service', () => {
     expect(f.reads()).toBe(0);
     expect(f.created).toHaveLength(0);
     expect(f.committed).toHaveLength(0);
+  });
+
+  it('REQ-238: a manual run cannot be re-run against a serving handler version', async () => {
+    const serving: TriggerTarget = {
+      ...workflow,
+      version: 2,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    };
+    const f = fakeUow([], serving);
+    const svc = createTriggerService({ uow: f.uow, ...ids });
+    const res = await svc.rerun(
+      'run_old',
+      { version: 'current', input: { caller: true } },
+      log,
+      TEST_SOURCE,
+    );
+    expect(res).toEqual(await svc.manual(workflow.id, {}, log, TEST_SOURCE));
+    expect(res).toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    expect(f.created).toHaveLength(0);
+
+    expect(await svc.rerun('run_old', { version: 'original' }, log, TEST_SOURCE)).toMatchObject({
+      ok: true,
+      value: { workflowVersion: 1 },
+    });
+  });
+
+  it('REQ-238: only a run triggered by failure routing can be re-run against its original handler version', async () => {
+    const snapshot = { ...workflow.definition, trigger: { type: 'on_failure' } } as const;
+    const manual = fakeUow([], workflow, { ...stub, snapshot });
+    const handler = fakeUow([], workflow, { ...stub, snapshot, triggerType: 'on_failure' });
+    const rerun = (uow: typeof manual.uow) =>
+      createTriggerService({ uow, ...ids }).rerun(
+        'run_old',
+        { version: 'original' },
+        log,
+        TEST_SOURCE,
+      );
+
+    expect(await rerun(manual.uow)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(manual.created).toHaveLength(0);
+    expect(await rerun(handler.uow)).toMatchObject({ ok: true });
+    expect(handler.created[0]).toMatchObject({ triggerType: 'manual', snapshot });
   });
 
   it('REQ-230: a re-run of the current version is read again once when a publish lands in between', async () => {

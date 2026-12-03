@@ -21,6 +21,7 @@ import {
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { canonicalJson } from '../lib/canonical-json.js';
+import { decide, denialMessage, type Actor } from '../lib/permissions.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
@@ -121,7 +122,12 @@ export interface WorkflowService {
    * The one publish path: validates the stored draft and freezes it as the next version (REQ-220).
    * Rollback (REQ-221) and audit (REQ-215) go through here too.
    */
-  publish(id: string, log: Logger, source: AuditSource): Promise<Result<PublishedWorkflow>>;
+  publish(
+    id: string,
+    log: Logger,
+    source: AuditSource,
+    actor: Actor | undefined,
+  ): Promise<Result<PublishedWorkflow>>;
   /** A workflow's versions, newest first (REQ-221). */
   listVersions(
     id: string,
@@ -139,6 +145,7 @@ export interface WorkflowService {
     version: number,
     log: Logger,
     source: AuditSource,
+    actor: Actor | undefined,
   ): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): ValidationView;
@@ -198,6 +205,7 @@ const DISCOVERY_LIST = 'workflow-discovery';
 
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
+  readonly workspaceId: string;
   readonly catalog: Catalog;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
@@ -281,6 +289,7 @@ export function createWorkflowService(deps: {
     id: string,
     log: Logger,
     source: AuditSource,
+    actor: Actor | undefined,
     /** Set for a rollback: the version whose definition this publishes again. */
     fromVersion?: number,
   ): Promise<Result<PublishedWorkflow>> => {
@@ -291,6 +300,17 @@ export function createWorkflowService(deps: {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
+    }
+    const handler = wf.definition.on_failure;
+    if (handler !== undefined) {
+      if (actor === undefined)
+        return fail('forbidden', 'Failure handler binding needs a platform actor');
+      const action = 'runs:trigger';
+      const verdict = decide(actor, action, {
+        workspaceId: deps.workspaceId,
+        workflowId: handler.workflow_id,
+      });
+      if (!verdict.allowed) return fail('forbidden', denialMessage(verdict, action));
     }
     const res = await repos.workflows.publish(id, wf.definition);
     if (res.kind === 'not_found') return notFound(id);
@@ -421,7 +441,8 @@ export function createWorkflowService(deps: {
       };
     },
 
-    publish: (id, log, source) => uow.transaction((repos) => publishIn(repos, id, log, source)),
+    publish: (id, log, source, actor) =>
+      uow.transaction((repos) => publishIn(repos, id, log, source, actor)),
 
     listVersions: (id, page) =>
       uow.transaction(async (repos) => {
@@ -466,7 +487,7 @@ export function createWorkflowService(deps: {
         return ok({ from: a.value, to: b.value });
       }),
 
-    rollback: (id, version, log, source) =>
+    rollback: (id, version, log, source, actor) =>
       uow.transaction(async (repos) => {
         const v = await repos.workflows.getVersion(id, version);
         if (v === null) {
@@ -476,7 +497,7 @@ export function createWorkflowService(deps: {
         const res = await repos.workflows.update(id, v.definition, { keepPublished: true });
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
-        return publishIn(repos, id, log, source, version);
+        return publishIn(repos, id, log, source, actor, version);
       }),
   };
 }

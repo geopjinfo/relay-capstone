@@ -43,6 +43,8 @@ export interface ChangeFeedRelayOptions<R> {
 }
 
 export interface ChangeFeedRelay {
+  /** Creates the named cursor at the head if missing, without consuming any events. */
+  initializeCursor(name: string): Promise<void>;
   /**
    * One pass: each consumer takes batches until it is caught up or `maxBatches` is reached.
    * Returns the number of events handled. A consumer another process holds is skipped.
@@ -168,6 +170,12 @@ export function createChangeFeedRelay<R extends { readonly runEvents: RunEventRe
   }
 
   return {
+    async initializeCursor(name) {
+      await opts.uow.transaction(async (repos) => {
+        await repos.runEvents.lockCursor(name);
+        return { ok: true };
+      });
+    },
     tick,
     sweep,
     start() {

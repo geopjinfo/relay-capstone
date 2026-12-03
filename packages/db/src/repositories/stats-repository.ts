@@ -258,9 +258,8 @@ export function createStatsRepository(
       const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
       const inWf =
         workflowId === undefined ? sql<boolean>`true` : sql<boolean>`r.workflow_id = ${workflowId}`;
-      // One statement keeps counts and samples on the same snapshot. The created_at fallback
-      // includes older failed rows with no finish time.
-      const failedAt = sql`coalesce(r.finished_at, r.created_at)`;
+      // Keep both branches in one snapshot. The finished branch can use runs_finished_idx,
+      // and older failed rows without a finish time use the created_at range.
       const rows = await sql<{
         code: string | null;
         n: string;
@@ -269,21 +268,29 @@ export function createStatsRepository(
         workflow_ids: string[];
         run_ids: string[];
       }>`
-        WITH f AS (
-          SELECT r.id, r.workflow_id, ${failedAt} AS failed_at, r.error->>'code' AS code,
-                 EXISTS (SELECT 1 FROM runs h
-                          WHERE h.workspace_id = r.workspace_id AND h.failure_of = r.id) AS routed
+        WITH failed AS (
+          SELECT r.id, r.workspace_id, r.workflow_id, r.finished_at AS failed_at, r.error->>'code' AS code
           FROM runs r
           WHERE r.status = 'failed'
-            AND ${failedAt} >= ${from}::timestamptz AND ${failedAt} < ${to}::timestamptz
+            AND r.finished_at >= ${from}::timestamptz AND r.finished_at < ${to}::timestamptz
+            AND ${inWs} AND ${inWf}
+          UNION ALL
+          SELECT r.id, r.workspace_id, r.workflow_id, r.created_at AS failed_at, r.error->>'code' AS code
+          FROM runs r
+          WHERE r.status = 'failed'
+            AND r.finished_at IS NULL
+            AND r.created_at >= ${from}::timestamptz AND r.created_at < ${to}::timestamptz
             AND ${inWs} AND ${inWf})
-        SELECT code, count(*) AS n, count(*) FILTER (WHERE routed) AS routed,
+        SELECT code, count(*) AS n,
+               count(*) FILTER (WHERE EXISTS (
+                 SELECT 1 FROM runs h WHERE h.workspace_id = f.workspace_id AND h.failure_of = f.id
+               )) AS routed,
                max(failed_at) AS last,
                (array_agg(DISTINCT workflow_id ORDER BY workflow_id))[1:${FAILURE_GROUP_SAMPLE}]
                  AS workflow_ids,
                (array_agg(id ORDER BY failed_at DESC, id DESC))[1:${FAILURE_GROUP_SAMPLE}]
                  AS run_ids
-        FROM f GROUP BY code
+        FROM failed f GROUP BY code
         ORDER BY count(*) DESC, code COLLATE "C" NULLS LAST
         LIMIT ${MAX_FAILURE_GROUPS}`.execute(db);
       return rows.rows.map((r) => ({

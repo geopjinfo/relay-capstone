@@ -123,6 +123,19 @@ export type Decision = { readonly allowed: true } | ({ readonly allowed: false }
 
 const ALLOWED: Decision = { allowed: true };
 
+export function denialMessage(verdict: Denial, action: Action): string {
+  switch (verdict.reason) {
+    case 'other_workspace':
+      return "This API key's workspace is not served by this api yet";
+    case 'no_key_route':
+      return 'API keys can not call this route';
+    case 'missing_scope':
+      return `This API key lacks the ${verdict.scope} scope`;
+    case 'role':
+      return `The ${verdict.role} role does not allow ${action}`;
+  }
+}
+
 /**
  * The permission check (REQ-213). The demo token keeps its v1 reach. A key is held to its
  * workspace and its scopes. A session is held to its workspace and its role there; on one

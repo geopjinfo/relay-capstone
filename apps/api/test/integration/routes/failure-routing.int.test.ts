@@ -93,8 +93,7 @@ beforeAll(async () => {
     { onIdleClientError: () => undefined },
   );
   feed = relay();
-  // The first pass places the cursor at the feed's head, before any run below.
-  await feed.tick();
+  await feed.initializeCursor(FAILURE_CONSUMER);
 });
 afterAll(async () => {
   await feedPool.end();
@@ -219,9 +218,12 @@ describe('failure routing (REQ-238)', () => {
     await publish(def('wf_fr_main', { on_failure: { workflow_id: 'wf_fr_handler' } }));
   });
 
-  it('REQ-238: a failed run starts its on_failure workflow once, with the failure as input', async () => {
+  it('REQ-238: a failure before the first poll starts its handler once, with the failure as input', async () => {
     const failed = await trigger('wf_fr_main');
     await fail(failed, 'http_error');
+    await untilVisible([failed]);
+    // A second replica starting after this failure must leave the existing cursor in place.
+    await feed.initializeCursor(FAILURE_CONSUMER);
     await untilRouted(failed);
 
     const runs = await handlerRuns('wf_fr_handler');
@@ -540,6 +542,42 @@ describe('failure routing (REQ-238)', () => {
       '/stats/failures?from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z',
     );
     expect(wide.statusCode).toBe(400);
+  });
+
+  it('REQ-238: failure stats use the finish time when present and the creation time for legacy failures', async () => {
+    const workflow = 'wf_fr_stats_bounds';
+    await publish(def(workflow));
+    const from = '2026-01-01T00:00:00Z';
+    const to = '2026-01-02T00:00:00Z';
+    const legacyTime = '2026-01-01T12:00:00Z';
+    const finished = await trigger(workflow);
+    const legacy = await trigger(workflow);
+    const finishedAtUpperBound = await trigger(workflow);
+    const legacyAtUpperBound = await trigger(workflow);
+    const error = JSON.stringify({ code: 'stats_bounds', message: 'failure' });
+    for (const [id, createdAt, finishedAt] of [
+      [finished, '2025-12-31T23:00:00Z', from],
+      [legacy, legacyTime, null],
+      [finishedAtUpperBound, from, to],
+      [legacyAtUpperBound, to, null],
+    ] as const) {
+      await sql`UPDATE runs
+                 SET status = 'failed', error = ${error}::jsonb,
+                     created_at = ${createdAt}::timestamptz, finished_at = ${finishedAt}::timestamptz
+                 WHERE id = ${id}`.execute(prod.db);
+    }
+    const res = await get(prod, `/stats/failures?workflowId=${workflow}&from=${from}&to=${to}`);
+    expect(res.statusCode, res.body).toBe(200);
+    expect(FailureStats.parse(res.json()).groups).toEqual([
+      {
+        error_code: 'stats_bounds',
+        runs: 2,
+        routed: 0,
+        last_failed_at: '2026-01-01T12:00:00.000Z',
+        workflow_ids: [workflow],
+        recent_run_ids: [legacy, finished],
+      },
+    ]);
   });
 
   it('REQ-238: graded and default production refuse the field and trigger and omit failure stats', async () => {

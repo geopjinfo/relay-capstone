@@ -13,6 +13,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { VersionController } from '../controllers/version-controller.js';
 import { auditSourceFor } from './audit-source.js';
+import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -104,6 +105,7 @@ export function versionRoutes(controller: VersionController): RouteRegistrar {
             req.params.version,
             req.log,
             auditSourceFor(req),
+            actorOf(req),
           ),
         ),
     );

@@ -229,6 +229,10 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// Record the starting position before this API can accept work that may fail before the first poll.
+if (wired.failureRouter !== undefined) {
+  await changeFeed.initializeCursor(wired.failureRouter.name);
+}
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =

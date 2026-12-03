@@ -381,6 +381,7 @@ export function wireApi(w: Wiring): WiredApi {
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const workflows = createWorkflowService({
     uow,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
     secrets: secretsOn,
