@@ -183,6 +183,7 @@ export {
   createUserRepository,
   type LoginCandidate,
   type NewLocalUser,
+  type StoredTotp,
   type NewSsoUser,
   type OrgRole,
   type UserRecord,
@@ -225,6 +226,26 @@ export {
   createRetentionRepository,
   type RetentionRepository,
 } from './repositories/retention-repository.js';
+export {
+  createWorkflowUiRepository,
+  type WorkflowUiRepository,
+  type WorkflowUiRow,
+  type WorkflowUiSave,
+} from './repositories/workflow-ui-repository.js';
+export {
+  createBuilderDraftRepository,
+  type BuilderDraftRepository,
+  type BuilderDraftRow,
+  type BuilderDraftSave,
+} from './repositories/builder-draft-repository.js';
+export {
+  createSampleRepository,
+  type NewSample,
+  type SampleKind,
+  type SampleRepository,
+  type SampleRow,
+  type SampleSummary,
+} from './repositories/sample-repository.js';
 export {
   createBulkActionRepository,
   type BulkAction,
@@ -279,6 +300,8 @@ export {
   WORKFLOW_PAGE_MAX,
   type WorkflowPage,
   type WorkflowPageQuery,
+  type ServingPage,
+  type ServingWorkflow,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,

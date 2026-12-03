@@ -118,3 +118,41 @@ export const dataKeyAad = (workspaceId: string): string => `relay:dek:v1:${works
 /** The additional data for one secret version. */
 export const secretAad = (workspaceId: string, name: string, version: number): string =>
   `relay:secret:v1:${workspaceId}:${name}:${String(version)}`;
+
+/** The additional data for a user's TOTP secret, so a sealed seed opens only on its own row. */
+export const totpAad = (userId: string): string => `relay:totp:v1:${userId}`;
+
+/** A small secret sealed straight under a KEK, with that KEK's id (REQ-276). */
+export interface SealedUnderKek {
+  readonly kekId: string;
+  readonly sealed: Buffer;
+}
+
+/**
+ * Seals short secrets, such as a TOTP seed, directly under the KEK: they are read one at a
+ * time at sign-in, so a per-workspace data key would add a lookup and buy nothing. The current
+ * KEK seals; every configured one opens, so a rotation keeps sign-in working until a rewrap.
+ */
+export interface KekSealer {
+  readonly currentKekId: string;
+  seal(plaintext: Buffer, aad: string): SealedUnderKek;
+  /** Throws KeyUnavailableError for an unknown KEK and SealOpenError for bytes that don't open. */
+  open(value: SealedUnderKek, aad: string): Buffer;
+}
+
+export function createLocalKekSealer(current: Buffer, previous: readonly Buffer[] = []): KekSealer {
+  assertKey(current, 'the KEK');
+  for (const k of previous) assertKey(k, 'a previous KEK');
+  const keks = new Map<string, Buffer>();
+  for (const k of [current, ...previous]) keks.set(kekId(k), Buffer.from(k));
+  const currentKekId = kekId(current);
+  return {
+    currentKekId,
+    seal: (plaintext, aad) => ({ kekId: currentKekId, sealed: seal(current, plaintext, aad) }),
+    open(value, aad) {
+      const kek = keks.get(value.kekId);
+      if (kek === undefined) throw new KeyUnavailableError(`KEK ${value.kekId} is not configured`);
+      return open(kek, value.sealed, aad);
+    },
+  };
+}

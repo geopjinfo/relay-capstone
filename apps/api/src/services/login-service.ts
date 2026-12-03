@@ -11,6 +11,7 @@ import type {
 import type { PasswordHasher } from '../lib/password.js';
 import { hashSessionToken, mintSessionToken } from '../lib/session-token.js';
 import { verifyTotp } from '../lib/totp.js';
+import { createTotpVault, type TotpVault } from '../lib/totp-vault.js';
 import type { SecurityEvent } from '../observability/security-events.js';
 import {
   authSource,
@@ -193,7 +194,10 @@ export function createLoginService(deps: {
   readonly inFlight?: InFlight;
   /** Where a refusal row that couldn't be written is reported. */
   readonly log?: { warn(obj: object, msg: string): void };
+  /** Opens sealed TOTP secrets (REQ-276); raw ones only when absent. */
+  readonly totp?: TotpVault;
 }): LoginService {
+  const vault = deps.totp ?? createTotpVault(null);
   const now = deps.now ?? Date.now;
   const audited = createRefusalWriter({
     uow: deps.uow,
@@ -280,7 +284,34 @@ export function createLoginService(deps: {
       if (candidate === null) return refuse('unknown_email');
       if (!passwordOk) return refuse('wrong_password', candidate.id);
       if (candidate.disabledAt !== null) return refuse('user_disabled', candidate.id);
-      const step = verifyTotp(candidate.totpSecret, attempt.code, now());
+      let secret: Buffer;
+      try {
+        secret = vault.open(candidate.id, candidate.totp);
+      } catch (err) {
+        // A missing or wrong KEK is the operator's to fix, not the person's: no failure counts.
+        deps.log?.warn(
+          { err, user_id: candidate.id },
+          'local sign-in could not open the TOTP secret; check RELAY_SECRETS_KEK',
+        );
+        // Recorded like a refusal, so the audit trail shows it, but the lockout isn't fed.
+        audited(trail, {
+          outcome: 'failure',
+          method: 'local',
+          reason: 'secrets_unavailable',
+          accountRef,
+          userId: candidate.id,
+        });
+        return {
+          ok: false,
+          error: {
+            code: 'secrets_unavailable',
+            message: 'Sign-in is unavailable. Try again later.',
+          },
+          accountRef,
+          notes: [{ event: 'login_failed', reason: 'secrets_unavailable', userId: candidate.id }],
+        };
+      }
+      const step = verifyTotp(secret, attempt.code, now());
       if (step === null) return refuse('wrong_code', candidate.id);
       if (step <= candidate.totpLastStep) return refuse('reused_code', candidate.id);
       const signed = await deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {

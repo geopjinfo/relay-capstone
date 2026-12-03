@@ -8,6 +8,7 @@ import {
   type MotionOptions,
 } from './animate.js';
 import { prefersReducedMotion } from './reduced.js';
+import { tabHidden } from './visibility.js';
 
 /**
  * Tier 2 of ADR-0005: `useAnimate` from `motion/react-mini`, for toasts, chip morphs, collapse
@@ -21,7 +22,7 @@ export function useMotion<T extends Element>(): readonly [
   const [scope, run] = useAnimate<T>();
   const play = useCallback(
     (target: string | Element, frames: Frames, options: MotionOptions): MotionHandle => {
-      if (prefersReducedMotion()) return FINISHED;
+      if (tabHidden() || prefersReducedMotion()) return FINISHED;
       const controls = run(target, frames, optionsFor(options));
       return {
         finished: Promise.resolve(controls).then(() => undefined),

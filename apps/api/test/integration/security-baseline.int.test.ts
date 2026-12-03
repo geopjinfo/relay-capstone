@@ -1,3 +1,4 @@
+import { base32Decode } from '../support/base32.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import {
@@ -61,11 +62,7 @@ describe('security baseline (production)', () => {
       workspaceRole: 'viewer',
     });
     if (!created.ok) throw new Error(created.error.message);
-    const { totp_secret: secret } = await h.db
-      .selectFrom('user_credentials')
-      .select('totp_secret')
-      .where('user_id', '=', created.value.userId)
-      .executeTakeFirstOrThrow();
+    const secret = base32Decode(created.value.totpSecretBase32);
     const login = await h.app.inject({
       method: 'POST',
       url: '/auth/login',

@@ -14,7 +14,7 @@ export const README_PAGES = {
   Architecture: ['Architecture', 'Deployment view'],
   'Design-decisions': ['Design decisions'],
   'Run-state-machine-and-recovery': ['Run state machine', 'Exactly-once recovery approach'],
-  'Verification-and-limitations': ['Verification', 'Known limitations'],
+  'Verification-and-limitations': ['Verification', 'Throughput and capacity', 'Known limitations'],
   Glossary: ['Glossary'],
 };
 /** README sections that go on Home, after the intro and before the page table. */
@@ -27,6 +27,7 @@ export const DOC_PAGES = {
   'docs/RUNBOOK.md': 'Runbook',
   'docs/DEMO.md': 'Demo',
   'docs/verification-report.md': 'Verification-report',
+  'docs/CAPACITY.md': 'Throughput-and-capacity',
 };
 
 const TITLES = {
@@ -46,6 +47,10 @@ const TITLES = {
     "What's been proved, and what Relay doesn't do yet",
   ],
   'Verification-report': ['Verification report', 'Every check and drill with its numbers'],
+  'Throughput-and-capacity': [
+    'Throughput and capacity',
+    'What one deployment sustains, daily capacity and how to size workers',
+  ],
   Runbook: ['Runbook', 'What to check and do when something misbehaves'],
   Demo: ['Demo', 'The scripted demo, scene by scene'],
   Glossary: ['Glossary', 'Terms used across the docs'],

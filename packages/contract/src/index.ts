@@ -68,7 +68,10 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
-  CatalogResponse,
+  DiscoveredWorkflow,
+  DiscoveryPage,
+  UsageExample,
+  WorkflowUsage,
   Limits,
   NodeDefinition,
   PublishWarning,
@@ -76,7 +79,9 @@ export {
   TriggerDefinition,
   TriggerRequest,
   TriggerResponse,
+  ValidateError,
   ValidateResponse,
+  ValidateWarning,
   WebhookBody,
   Workflow,
   WorkflowDefinition,
@@ -91,11 +96,21 @@ export {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
   jsonDepthWithin,
-  UsageExample,
   USAGE_EXAMPLE_MAX_BYTES,
   USAGE_JSON_MAX_DEPTH,
-  WorkflowUsage,
 } from './workflows.js';
+export {
+  CatalogEntryUi,
+  CatalogFieldUi,
+  CatalogNode,
+  CatalogResponse,
+  CatalogTrigger,
+  CatalogUi,
+  FIELD_WIDGETS,
+  FieldWidget,
+  STEP_CATEGORIES,
+  StepCategory,
+} from './catalog.js';
 export {
   DIFF_KINDS,
   DiffChange,
@@ -198,6 +213,28 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
+export {
+  BuilderDraft,
+  BuilderDraftRequest,
+  BuilderDraftResponse,
+  BuilderView,
+  WorkflowUi,
+  WorkflowUiGroup,
+  WorkflowUiNode,
+  WorkflowUiNote,
+  WorkflowUiRequest,
+  WorkflowUiResponse,
+} from './builder.js';
+export {
+  PinParams,
+  PinRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  SampleParams,
+  SampleSummary,
+  SampleUpdateRequest,
+} from './samples.js';
 export {
   CreateWebhookRequest,
   eventTypeOf,

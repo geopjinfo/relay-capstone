@@ -8,6 +8,7 @@ import { readDataset } from '../../src/data/dataset-files.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { seedDataset } from '../../src/repositories/seed-repository.js';
 import { createKbRepository } from '../../src/repositories/kb-repository.js';
+import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
 import { createKbService } from '../../src/services/kb-service.js';
 import type { AuthVerdict } from '../../src/services/ports.js';
@@ -39,7 +40,10 @@ beforeAll(async () => {
   app = buildApp({
     logger: pino({ level: 'silent' }),
     version: '0.0.0',
-    kb: createKbController(auth, createKbService(createKbRepository(pool))),
+    kb: createKbController(
+      auth,
+      createKbService(createKbRepository(pool), createTicketRepository(pool)),
+    ),
   });
 }, 60_000);
 afterAll(async () => {
@@ -95,6 +99,30 @@ describe('KB search', () => {
     const body = res.json<{ results: Hit[]; chunk_ids: string[] }>();
     expect(body.chunk_ids.length).toBeGreaterThan(0);
     expect(body.chunk_ids).toEqual(body.results.map((h) => h.chunk_id));
+  });
+
+  it("REQ-544: ticket_id searches with that ticket's own text, however long, and q or ticket_id is required", async () => {
+    const ds = await readDataset();
+    const t = ds.tickets.find((x) => x.ticket_id === 'tkt_9001');
+    if (t === undefined) throw new Error('no tkt_9001');
+    const byTicket = await search('ticket_id=tkt_9001');
+    expect(byTicket.statusCode, byTicket.body).toBe(200);
+    const byText = await search(`q=${encodeURIComponent(`${t.subject}\n${t.body}`)}`);
+    expect(byTicket.json()).toEqual(byText.json());
+    // A body past the q limit still searches, since its text stays in TrustDesk.
+    await pool.query(
+      "UPDATE trustdesk.tickets SET body = body || repeat(' refund', 1000) WHERE ticket_id = 'tkt_9010'",
+    );
+    try {
+      expect((await search('ticket_id=tkt_9010')).statusCode).toBe(200);
+    } finally {
+      await pool.query(
+        "UPDATE trustdesk.tickets SET body = replace(body, repeat(' refund', 1000), '') WHERE ticket_id = 'tkt_9010'",
+      );
+    }
+    expect((await search('ticket_id=tkt_1')).statusCode).toBe(404);
+    expect((await search('')).statusCode).toBe(400);
+    expect((await search('q=refund&ticket_id=tkt_9001')).statusCode).toBe(400);
   });
 
   it('REQ-542: any word can match, so a whole ticket works as the query', async () => {

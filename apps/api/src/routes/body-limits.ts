@@ -6,3 +6,9 @@
 export const SMALL_BODY_BYTES = 8 * 1_024;
 /** Routes whose body is empty or `{}`. */
 export const EMPTY_BODY_BYTES = 1_024;
+/** A builder sidecar (REQ-313): the contract caps the layout itself at 448 KiB, so any valid one fits. */
+export const BUILDER_UI_BODY_BYTES = 512 * 1_024;
+/** A builder draft (REQ-314): a definition, up to 1 MiB as on PUT /workflows, plus its layout. */
+export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
+/** A builder sample or pin (REQ-334): the contract caps the data at 256 KiB. */
+export const SAMPLE_BODY_BYTES = 320 * 1_024;
