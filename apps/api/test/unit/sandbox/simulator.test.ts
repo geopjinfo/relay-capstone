@@ -67,6 +67,94 @@ describe('simulate (REQ-333)', () => {
     expect(endOf(events)).toMatchObject({ status: 'succeeded', steps_executed: 5 });
   });
 
+  it.each([
+    ['refund', 'refunded'],
+    ['replacement', 'replacement_created'],
+  ])('REQ-333: %s returns the mock world status %s', async (action, status) => {
+    const definition = seed('wf_support_triage');
+    const events = await run({
+      ...definition,
+      nodes: definition.nodes.map((node) =>
+        node.id === 'issue_refund' ? { ...node, params: { ...node.params, action } } : node,
+      ),
+    });
+    expect(steps(events).find((step) => step.node_id === 'issue_refund')?.output).toMatchObject({
+      status,
+    });
+  });
+
+  it('REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals', async () => {
+    const definition = seed('wf_support_triage');
+    const events = await run(
+      {
+        ...definition,
+        nodes: [
+          {
+            id: 'classify',
+            type: 'ai',
+            params: {
+              prompt: '{{trigger.body.missing}}',
+              output_schema: { type: 'object' },
+            },
+            next: 'http',
+          },
+          {
+            id: 'http',
+            type: 'http_request',
+            params: {
+              method: 'GET',
+              url: 'https://example.test/{{trigger.body.missing}}',
+            },
+            next: 'issue_refund',
+          },
+          ...definition.nodes.filter((node) => node.id === 'issue_refund'),
+        ],
+      },
+      { pins: { classify: null, http: { status: 200 }, issue_refund: { status: 'refunded' } } },
+    );
+    expect(steps(events)).toMatchObject([
+      { node_id: 'classify', pinned: true, output: null, sent: [] },
+      { node_id: 'http', pinned: true, output: { status: 200 }, sent: [] },
+      { node_id: 'issue_refund', status: 'failed', error: { code: 'approval_required' }, sent: [] },
+    ]);
+  });
+
+  it('REQ-333: explicit null is used for both AI answers and HTTP bodies', async () => {
+    const ai = await run(seed('wf_support_triage'), { ai: { classify: { answer: null } } });
+    expect(endOf(ai)).toMatchObject({ status: 'failed', error: { code: 'ai_output_invalid' } });
+    const http = await run(seed('wf_runaway'), {
+      http: { check_order: { status: 200, body: null } },
+      stopAfter: 'check_order',
+    });
+    expect(steps(http)[0]?.output).toEqual({ status: 200, body: null });
+  });
+
+  it('REQ-333: escaped node ids and error messages fit the terminal event byte reserve', async () => {
+    const id = '\u0001'.repeat(200);
+    const input: SimulationInput = {
+      definition: {
+        ...seed('wf_support_triage'),
+        entry: id,
+        nodes: [{ id, type: 'approval', params: { message: 'Proceed?' }, next: null }],
+      },
+      triggerBody: {},
+      approvals: { [id]: 'reject' },
+    };
+    const [approval] = await simulate(catalog, input);
+    const approvalBytes = Buffer.byteLength(JSON.stringify(approval)) + 1;
+    const maxBytes = approvalBytes + 2_048;
+    const events = await simulate(catalog, input, { ...DEFAULT_BUDGET, maxBytes });
+    expect(events).toHaveLength(2);
+    expect(endOf(events)).toMatchObject({
+      status: 'cancelled',
+      node_id: id,
+      error: { code: 'approval_rejected' },
+    });
+    expect(
+      Buffer.byteLength(events.map((event) => JSON.stringify(event) + '\n').join('')),
+    ).toBeLessThanOrEqual(maxBytes);
+  });
+
   it('REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv', async () => {
     const events = await run(seed('wf_support_triage'));
     const classify = steps(events)[0];

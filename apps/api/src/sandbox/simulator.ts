@@ -101,13 +101,16 @@ export type SimulationEvent =
       readonly at_ms: number;
     };
 
-type EndStatus = Extract<SimulationEvent, { type: 'end' }>['status'];
+export type SimulationEnd = Extract<SimulationEvent, { type: 'end' }>;
+type EndStatus = SimulationEnd['status'];
+type EndDetails = Pick<SimulationEnd, 'node_id' | 'error'>;
 
 /** Records every send and answers the way the mock world does, or with the node's fixture. */
 function recordingClient(
   sent: OutboundRequest[],
   fixture: { readonly status: number; readonly body?: unknown } | undefined,
   counter: { n: number },
+  type: NodeType,
 ): SideEffectClient {
   return {
     send(request) {
@@ -127,7 +130,15 @@ function recordingClient(
         }
         return Promise.resolve({
           status: fixture.status,
-          body: fixture.body ?? {},
+          body: fixture.body === undefined ? {} : fixture.body,
+          replayed: false,
+        });
+      }
+      if (type === 'order_action') {
+        const replacement = request.url.endsWith('/replacement');
+        return Promise.resolve({
+          status: replacement ? 201 : 200,
+          body: { status: replacement ? 'replacement_created' : 'refunded', reference_id: ref },
           replayed: false,
         });
       }
@@ -162,7 +173,9 @@ function simulatedModel(
       const text =
         fixture?.malformed_once === true && calls === 1
           ? 'Simulated reply that is not JSON, so the repair path runs.'
-          : JSON.stringify(fixture?.answer ?? synthesize(outputSchema));
+          : JSON.stringify(
+              fixture?.answer === undefined ? synthesize(outputSchema) : fixture.answer,
+            );
       const prompt = request.messages.reduce((n, m) => n + m.content.length, 0);
       return Promise.resolve({
         text,
@@ -183,7 +196,7 @@ function executorFor(
 ): NodeExecutor {
   // An http fixture answers only an http_request step, as the request documents.
   const fixture = type === 'http_request' ? own(input.http, step.node.id) : undefined;
-  const client = recordingClient(sent, fixture, counter);
+  const client = recordingClient(sent, fixture, counter, type);
   switch (type) {
     case 'http_request':
       return httpRequestExecutor({ client });
@@ -224,10 +237,53 @@ function own<T>(map: Readonly<Record<string, T>> | undefined, id: string): T | u
   return map !== undefined && Object.hasOwn(map, id) ? map[id] : undefined;
 }
 
-/** Room push keeps for the end line: a 300-character message and a 200-character node id, in UTF-8. */
+/** Room kept for the end line, including its newline and JSON escapes. */
 const END_RESERVE_BYTES = 2_048;
 
 const utf8Bytes = (event: SimulationEvent) => Buffer.byteLength(JSON.stringify(event), 'utf8') + 1;
+
+export function budgetError(budget: SimulationBudget): NonNullable<SimulationEnd['error']> {
+  return {
+    code: 'budget_exceeded',
+    message: `The simulation stopped at its limit of ${String(budget.maxEvents)} events, ${String(budget.maxMs)} ms or ${String(budget.maxBytes)} bytes`,
+  };
+}
+
+export function simulationEnd(
+  status: EndStatus,
+  stepsExecuted: number,
+  clock: number,
+  maxBytes: number,
+  { node_id: nodeId, error }: EndDetails = {},
+): SimulationEnd {
+  const limit = Math.min(END_RESERVE_BYTES, maxBytes);
+  const base = { type: 'end' as const, status, steps_executed: stepsExecuted, at_ms: clock };
+  const node = nodeId === undefined ? {} : { node_id: nodeId.slice(0, 200) };
+  const message = error?.message.slice(0, 300) ?? '';
+  const withMessage = (text: string) => ({
+    ...base,
+    ...node,
+    ...(error === undefined ? {} : { error: { code: error.code, message: text } }),
+  });
+
+  const full = withMessage(message);
+  if (utf8Bytes(full) <= limit) return full;
+  if (utf8Bytes(withMessage('')) <= limit) {
+    let low = 0;
+    let high = message.length;
+    while (low < high) {
+      const mid = Math.ceil((low + high) / 2);
+      if (utf8Bytes(withMessage(message.slice(0, mid))) <= limit) low = mid;
+      else high = mid - 1;
+    }
+    return withMessage(message.slice(0, low));
+  }
+
+  // A smaller injected budget may have room for only the error code or the base event.
+  if (error === undefined) return base;
+  const withCode = { ...base, error: { code: error.code, message: '' } };
+  return utf8Bytes(withCode) <= limit ? withCode : base;
+}
 
 const BRANCHING: ReadonlySet<string> = new Set(['condition', 'approval', 'delay']);
 
@@ -244,6 +300,7 @@ export async function simulate(
   now: () => number = Date.now,
   /** Told about an unexpected error, so the caller can log it; the answer still ends cleanly. */
   onError: (err: unknown) => void = () => undefined,
+  onEvent: (event: SimulationEvent) => void = () => undefined,
 ): Promise<SimulationEvent[]> {
   const events: SimulationEvent[] = [];
   const started = now();
@@ -268,42 +325,20 @@ export async function simulate(
     }
     events.push(event);
     bytes += size;
+    onEvent(event);
     return true;
   };
-  const end = (
-    status: EndStatus,
-    extra: { node_id?: string; error?: { code: string; message: string } } = {},
-  ): SimulationEvent[] => {
-    // Kept short so the end line fits the room push leaves for it; an error can echo a template.
-    const error =
-      extra.error === undefined
-        ? undefined
-        : { code: extra.error.code, message: extra.error.message.slice(0, 300) };
-    const nodeId = extra.node_id?.slice(0, 200);
-    events.push({
-      type: 'end',
-      status,
-      ...(nodeId === undefined ? {} : { node_id: nodeId }),
-      ...(error === undefined ? {} : { error }),
-      steps_executed: stepsExecuted,
-      at_ms: clock,
-    });
+  const end = (status: EndStatus, extra?: EndDetails): SimulationEvent[] => {
+    const event = simulationEnd(status, stepsExecuted, clock, budget.maxBytes, extra);
+    events.push(event);
+    onEvent(event);
     return events;
   };
-  const overBudget = () =>
-    end('budget_exceeded', {
-      error: {
-        code: 'budget_exceeded',
-        message: `The simulation stopped at its limit of ${String(budget.maxEvents)} events, ${String(budget.maxMs)} ms or ${String(budget.maxBytes)} bytes`,
-      },
-    });
+  const overBudget = () => end('budget_exceeded', { error: budgetError(budget) });
 
   try {
     for (;;) {
-      // The fakes resolve at once, so without this a simulation would hold the event loop for its
-      // whole run: other requests would wait, and the concurrency limit could never see two.
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      if (now() - started > budget.maxMs) return overBudget();
+      if (now() - started >= budget.maxMs) return overBudget();
       const outcome = planNextStep({
         runId: RUN_ID,
         definition: input.definition,
@@ -327,7 +362,14 @@ export async function simulate(
       const planned = outcome.planned;
       const node = planned.node;
       stepsExecuted = planned.stepSeq;
-      if (planned.spec.requiresApproval && planned.result === undefined) {
+      const pin = own(input.pins, node.id);
+      const refused = planned.result;
+      const pinned =
+        pin !== undefined &&
+        !BRANCHING.has(node.type) &&
+        (refused === undefined ||
+          (refused.kind === 'failed' && refused.error.code === 'template_unresolved'));
+      if (planned.spec.requiresApproval && (refused === undefined || pinned)) {
         lastSensitive = planned.stepSeq;
       }
 
@@ -337,11 +379,8 @@ export async function simulate(
       let extra: { readonly ai_calls?: readonly unknown[]; readonly pinned?: boolean };
       for (;;) {
         sent = [];
-        const pin = own(input.pins, node.id);
-        const pinned =
-          pin !== undefined && planned.result === undefined && !BRANCHING.has(node.type);
-        if (planned.result !== undefined) result = planned.result;
-        else if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
+        if (pinned) result = { kind: 'succeeded', output: pin, next: nextOf(planned) };
+        else if (refused !== undefined) result = refused;
         else if (isNodeType(node.type)) {
           result = await executorFor(node.type, planned, input, sent, counter).execute(
             withSecretMarks(planned),

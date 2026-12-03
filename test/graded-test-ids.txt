@@ -57,6 +57,12 @@ apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: %s 
 apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: a well-formed cursor before every run is an empty last page, not an error
 apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: keyset pages with next_cursor cover every run once, in order
 apps/api/test/integration/routes/runs-list.int.test.ts > run list > REQ-077: limit 200 is accepted, and a page that ends on the last run has no next_cursor
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: a definition publish would refuse gets publish's 422 with every detail
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: answers NDJSON events ending in end, in both profiles, and writes no row
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: needs the Bearer token like every platform route
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: production requires workflows:read from an API key when the demo token is disabled
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: the runaway seed stops at its step cap inside one call
+apps/api/test/integration/routes/sandbox.int.test.ts > POST /sandbox/simulate (REQ-333) > REQ-333: unknown keys and oversized fixture maps are 400
 apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-002: a published workflow edited back to draft can no longer be triggered
 apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-006: a webhook workflow can be triggered by hand with the token
 apps/api/test/integration/routes/trigger-routes.int.test.ts > manual trigger > REQ-006: queues a run with the input as trigger body and returns 202 at once
@@ -117,6 +123,8 @@ apps/api/test/unit/console.test.ts > console serving > REQ-083: every response c
 apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-024: every contract code has a status and a description
 apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-024: follows the AC §7 status table
 apps/api/test/unit/controllers/error-map.test.ts > error map > REQ-074: database_busy carries Retry-After
+apps/api/test/unit/controllers/sandbox-controller.test.ts > sandbox controller (REQ-333) > REQ-333: a busy simulator answers 429 rate_limited with Retry-After: 1
+apps/api/test/unit/controllers/sandbox-controller.test.ts > sandbox controller (REQ-333) > REQ-333: events go out as one JSON line each, ending with a newline
 apps/api/test/unit/lib/secret-compare.test.ts > secretEquals > REQ-005: compares by value, whatever the lengths
 apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: headers of an http node are redacted when a definition is logged
 apps/api/test/unit/observability/logger.test.ts > api logger redaction > REQ-021: seed definitions logged nested two levels deep carry none of the seed secrets
@@ -140,12 +148,45 @@ apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-069: /ready is 5
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-073: while draining /ready is 503 draining and /health stays 200
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /health and /ready never carry the profile or a flag
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /ops/flags needs the Bearer token and lists the profile and every flag with its source
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: %s returns the mock world status %s
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a %i is transient, so it retries
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a 404 is permanent, so it fails on the first attempt
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a 503 retries on the virtual clock with the worker policy, then fails
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a first answer that is not JSON drives the repair retry, as a real run would
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a node id like toString never reads a fixture map prototype
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a pin replaces a step, but a pin on a condition is ignored
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a scripted reject ends cancelled before the side effect
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a secret reference is shown as the reference, never resolved
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: an http fixture only answers an http_request step
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: an unexpected error is reported to the caller and still ends with a failed line
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: escaped node ids and error messages fit the terminal event byte reserve
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: explicit null is used for both AI answers and HTTP bodies
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: pins on delay and approval are ignored, so the wait and the gate still happen
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: runs the triage seed on fakes, through the gate to the refund, and records each send
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: stop_after ends right after that node
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the budget stops a long simulation and still ends with an end event
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the byte budget counts UTF-8 bytes, so wide characters stop it sooner
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the runaway seed hits its step cap and the end names it
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the time budget stops a simulation on the wall clock
+apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: a schema it cannot meet still gets an answer, and the AI step fails it
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: each %s occurrence charges its nested values and text
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: many long strings share one character budget
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: nested minItems and a huge minLength stay small instead of stalling the api
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: picks the first enum value, so a branch takes its first declared path
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: stops at a deep or self-referencing schema instead of recursing forever
+apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: the synthesized value for %s passes the schema
 apps/api/test/unit/services/approval-service.test.ts > approval service > REQ-056: %s on a pending approval whose job is not parked throws, so the decision rolls back
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: an answer slower than the deadline is database_unavailable
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: ready when the database answers, database_unavailable when it does not
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-073: draining wins and skips the database
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: concurrent checks share one ping
 apps/api/test/unit/services/readiness-service.test.ts > readiness single flight > REQ-069: probes after a timed-out check reuse the query still running, not a new one
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: a definition publish would refuse gets publish's first error and every detail
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: a stop_after that names no node is 400 rather than silently running to the end
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: refuses past its concurrency limit with rate_limited and Retry-After, then frees the slot
+apps/api/test/unit/services/sandbox-service.test.ts > sandbox service (REQ-333) > REQ-333: the API answers while a backtracking schema runs and ends the simulation at five seconds
 apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: a definition that changed under the trigger is read again once
 apps/api/test/unit/services/trigger-service.test.ts > trigger service > D-094: two changes in a row give up with 409 workflow_changed
 apps/api/test/unit/services/trigger-service.test.ts > trigger service > REQ-002: unpublished between read and insert is 409 workflow_not_published, no retry
@@ -795,6 +836,7 @@ test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: a con
 test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every action is pinned to a full commit SHA
 test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every job has timeout-minutes
 test/unit/tooling/ci-workflow.test.ts > .github/workflows/$name > REQ-089: every service image is pinned by digest
+test/unit/tooling/graded-ids.test.ts > pinned graded test ids > REQ-333: the graded manifest pins the sandbox route tests
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > passes a plain message
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects a local msg rule only when the file is installed
 test/unit/tooling/hygiene-check.test.ts > commit-msg-check.sh > rejects trailers and session links without local rules
@@ -807,6 +849,8 @@ test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > passes 
 test/unit/tooling/hygiene-check.test.ts > hygiene-check.sh local rules > reads the default location under the git dir
 test/unit/tooling/lint-boundaries.test.ts > import boundaries > %s allows %s
 test/unit/tooling/lint-boundaries.test.ts > import boundaries > %s rejects %s
+test/unit/tooling/lint-boundaries.test.ts > import boundaries > REQ-333: %s rejects %s
+test/unit/tooling/lint-boundaries.test.ts > import boundaries > REQ-333: each sandbox import probe has a requirement title
 test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > %s allows %s
 test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > REQ-040: rejects dangerouslySetInnerHTML in the console
 test/unit/tooling/lint-boundaries.test.ts > restricted syntax under src > allows process.env in config.ts

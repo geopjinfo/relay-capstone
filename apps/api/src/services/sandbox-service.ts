@@ -3,10 +3,10 @@ import type { Catalog } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import {
   DEFAULT_BUDGET,
-  simulate,
   type SimulationBudget,
   type SimulationEvent,
 } from '../sandbox/simulator.js';
+import { runSimulationWorker } from '../sandbox-worker.js';
 import { fail, ok, type Result } from './result.js';
 import type { WorkflowService } from './workflow-service.js';
 
@@ -55,19 +55,10 @@ export function createSandboxService(deps: {
       }
       running += 1;
       try {
-        const events = await simulate(
+        const events = await runSimulationWorker(
           deps.catalog,
-          {
-            definition: req.definition,
-            triggerBody: req.trigger?.body ?? {},
-            ...(req.ai === undefined ? {} : { ai: req.ai }),
-            ...(req.http === undefined ? {} : { http: req.http }),
-            ...(req.approvals === undefined ? {} : { approvals: req.approvals }),
-            ...(req.pins === undefined ? {} : { pins: req.pins }),
-            ...(req.stop_after === undefined ? {} : { stopAfter: req.stop_after }),
-          },
+          req,
           deps.budget ?? DEFAULT_BUDGET,
-          Date.now,
           (err) => {
             log.error({ err }, 'simulation stopped on an unexpected error');
           },

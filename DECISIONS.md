@@ -2053,6 +2053,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Seeding 100,001 runs and jobs took about 24 s and starved the other `db:int` files sharing the database, which then hit their 5 s timeouts. A test that only re-proves PostgreSQL's `LIMIT` is not worth that.
 - **Trade-off:** No test runs the capped statement against more than 100,000 rows. A change that moved the cap out of the SQL text would fail the chart test instead.
 
+## D-636 The API terminates simulator threads at the wall-clock deadline
+- **Date:** 2026-12-03
+- **Decision:** REQ-333. After publish validation, the API runs each simulation in a Node worker thread and starts its five-second deadline before launching the thread. At the deadline the API terminates the thread and returns the completed events with the existing `budget_exceeded` end line in one NDJSON body. A slot stays occupied until its worker stops.
+- **Why:** Ajv checks AI answers synchronously. A schema pattern that takes too long can block timers on the same event loop, so the deadline must run on the API thread while the simulation runs elsewhere.
+- **Trade-off:** Each simulation pays for thread startup and copies its inputs and bounded event output between threads. Startup time counts toward the deadline, and an unfinished step has no result to include.
+
 ## D-533 Builder layout: one sidecar row per workflow, saved compare-and-set on a revision
 - **Date:** 2026-12-01
 - **Decision:** REQ-313, ADR-0004. The builder's layout lives in `workflow_ui`, keyed (`workspace_id`, `workflow_id`, `version`), with version 0 as the editor's copy. `PUT /workflows/{id}/builder/ui` replaces the whole layout and must send `If-Match` with the revision it read (quoted or bare, 0 when nothing is stored); the UPDATE checks `revision` in its WHERE clause, and a first save is an insert that does nothing on conflict. A miss is 409 `revision_conflict`. A missing or malformed `If-Match` is a 400, not a 428, so the error catalogue gains one code only. The layout schema is strict (`schema: 1`, bounded counts and sizes, notes are plain text) and a stored copy that no longer parses opens as empty rather than failing the read.

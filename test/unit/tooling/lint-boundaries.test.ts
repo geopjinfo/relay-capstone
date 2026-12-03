@@ -24,6 +24,14 @@ async function ruleIds(filePath: string, code: string): Promise<string[]> {
 
 // CODING_STANDARDS §4: one row of the dependency table per case.
 describe('import boundaries', () => {
+  it('REQ-333: each sandbox import probe has a requirement title', ({ task }) => {
+    const probes = task.suite?.tasks.filter((probe) =>
+      probe.name.includes('apps/api/src/sandbox/x.ts'),
+    );
+    expect(probes).toHaveLength(5);
+    expect(probes?.every((probe) => probe.name.startsWith('REQ-333: '))).toBe(true);
+  });
+
   it.each([
     ['packages/engine/src/x.ts', "import pg from 'pg';"],
     ['packages/engine/src/x.ts', "import { readFileSync } from 'node:fs';"],
@@ -77,13 +85,17 @@ describe('import boundaries', () => {
     ['apps/console/src/x.ts', "import { EventEmitter } from 'events';"],
     ['apps/worker/src/main.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/mcp-server/src/main.ts', "import { createRepositories } from '@relay/db';"],
-    // REQ-333: the simulator can't reach a row or the network.
+  ])('%s rejects %s', async (file, code) => {
+    expect(await ruleIds(file, code)).toContain(IMPORT_RULE);
+  });
+
+  it.each([
     ['apps/api/src/sandbox/x.ts', "import { createRepositories } from '@relay/db';"],
     ['apps/api/src/sandbox/x.ts', "import { fetchJson } from '@relay/clients';"],
     ['apps/api/src/sandbox/x.ts', "import { request } from 'undici';"],
     ['apps/api/src/sandbox/x.ts', "import { connect } from 'node:net';"],
     ['apps/api/src/sandbox/x.ts', "import { readFileSync } from 'node:fs';"],
-  ])('%s rejects %s', async (file, code) => {
+  ])('REQ-333: %s rejects %s', async (file, code) => {
     expect(await ruleIds(file, code)).toContain(IMPORT_RULE);
   });
 

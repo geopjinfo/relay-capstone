@@ -1,4 +1,4 @@
-import { globSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ADDON_TESTS, PLANNED_ADDON_TESTS } from '../../../vitest.config.js';
@@ -14,6 +14,16 @@ describe('pinned graded test ids', () => {
     const current = new Set(currentGradedIds(root));
     expect(pinned.filter((id) => !current.has(id))).toEqual([]);
   }, 120_000);
+
+  it('REQ-333: the graded manifest pins the sandbox route tests', () => {
+    const path = 'apps/api/test/integration/routes/sandbox.int.test.ts';
+    const source = readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    const names = Array.from(source.matchAll(/\bit\((['"])(REQ-333: .+?)\1,/g), (m) => m[2]);
+    expect(names.length).toBeGreaterThanOrEqual(6);
+    const pinned = new Set(pinnedIds(root));
+    const ids = names.map((name) => `${path} > POST /sandbox/simulate (REQ-333) > ${name ?? ''}`);
+    expect(ids.filter((id) => !pinned.has(id))).toEqual([]);
+  });
 
   it('REQ-204: every ADDON_TESTS exclusion matches a file, unless it is listed as planned', () => {
     for (const glob of PLANNED_ADDON_TESTS) expect(ADDON_TESTS).toContain(glob);
