@@ -71,6 +71,58 @@ describe('builder collapse', () => {
     }
   });
 
+  it('REQ-315: links from retained cards into a hidden branch reach the chip with their labels', () => {
+    const full = buildGraph(
+      definitionOf([
+        ['c', 'condition', 'y', null],
+        ['y', 'notify', null],
+        ['loose', 'notify', 'y'],
+        ['other', 'condition', 'y', 'y'],
+      ]),
+    );
+    const graph = collapse(full, new Set([branchKey('c', 'Yes')]));
+    const chip = chipOf(graph);
+    expect(ids(graph)).toEqual(expect.arrayContaining(['loose', 'other']));
+    expect(ids(graph)).not.toContain('y');
+    expect(graph.edges.filter((edge) => edge.target === chip?.id)).toEqual([
+      expect.objectContaining({ source: 'c', label: 'Yes' }),
+      expect.objectContaining({ source: 'loose', type: 'smoothstep' }),
+      expect.objectContaining({ source: 'other', label: 'Yes' }),
+      expect.objectContaining({ source: 'other', label: 'No' }),
+    ]);
+  });
+
+  it('REQ-315: an incoming back edge keeps its loop style and right-side handles on the chip', () => {
+    const full = buildGraph(
+      definitionOf([
+        ['c', 'condition', 'y', null],
+        ['y', 'notify', null],
+        ['loose', 'condition', 'y', null],
+      ]),
+    );
+    const incoming = full.edges.find((edge) => edge.source === 'loose' && edge.target === 'y');
+    if (incoming === undefined) throw new Error('Missing incoming edge');
+    const back = {
+      ...incoming,
+      type: 'back',
+      className: 'graph-edge graph-edge-back',
+      sourceHandle: BACK_OUT,
+      targetHandle: BACK_IN,
+      label: 'Yes: loop, the run stops at 20 steps',
+      ariaLabel: 'loose to y, Yes, loops back',
+      data: { back: true, taken: false, branch: 'Yes' as const },
+    };
+    const graph = collapse(
+      { ...full, edges: full.edges.map((edge) => (edge === incoming ? back : edge)) },
+      new Set([branchKey('c', 'Yes')]),
+    );
+    expect(graph.edges.find((edge) => edge.id === back.id)).toMatchObject({
+      ...back,
+      target: chipOf(graph)?.id,
+      ariaLabel: 'loose to y, Yes, loops back, enters the collapsed Yes branch of c',
+    });
+  });
+
   it('REQ-315: a missing branch target stays visible and does not count as a step', () => {
     const full = buildGraph(
       definitionOf([

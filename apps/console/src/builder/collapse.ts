@@ -1,4 +1,3 @@
-import { MarkerType } from '@xyflow/react';
 import {
   BACK_IN,
   BACK_OUT,
@@ -96,13 +95,17 @@ function fold(graph: Graph, condition: string, branch: Branch): Graph {
   return {
     nodes: [...graph.nodes.filter((n) => !hidden.has(n.id)), summary],
     edges: [
-      ...graph.edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target) && e !== edge),
-      {
-        ...edge,
-        target: chip,
-        markerEnd: { type: MarkerType.ArrowClosed },
-        ariaLabel: `${summary.data.after ?? ''} to its collapsed ${branch} branch`,
-      },
+      ...graph.edges.filter((e) => !hidden.has(e.source) && !hidden.has(e.target)),
+      ...graph.edges
+        .filter((e) => !hidden.has(e.source) && hidden.has(e.target))
+        .map((e) => ({
+          ...e,
+          target: chip,
+          ariaLabel:
+            e === edge
+              ? `${summary.data.after ?? ''} to its collapsed ${branch} branch`
+              : `${e.ariaLabel ?? `${e.source} to ${e.target}`}, enters the collapsed ${branch} branch of ${summary.data.after ?? ''}`,
+        })),
       ...out.values(),
     ],
   };

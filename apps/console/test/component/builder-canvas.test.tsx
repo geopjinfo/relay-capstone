@@ -20,10 +20,21 @@ function element(root: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-function PanAway() {
+function PanAway({ card }: { card?: string }) {
   const flow = useReactFlow();
   return (
-    <button onClick={() => void flow.setViewport({ x: -2000, y: -2000, zoom: 1 })}>Pan away</button>
+    <button
+      onClick={() => {
+        const position = card === undefined ? undefined : flow.getNode(card)?.position;
+        void flow.setViewport({
+          x: position === undefined ? -2000 : -position.x - 4,
+          y: position === undefined ? -2000 : 100 - position.y,
+          zoom: 1,
+        });
+      }}
+    >
+      Pan away
+    </button>
   );
 }
 
@@ -169,7 +180,7 @@ describe('builder canvas', () => {
   });
 
   it.each(['Collapse', 'Expand'])(
-    'REQ-315: focusing an off-screen %s button pans the canvas to it',
+    'REQ-315: keyboard focus on an off-screen %s button pans the canvas to it',
     async (action) => {
       const { container } = render(
         <ReactFlowProvider>
@@ -190,6 +201,7 @@ describe('builder canvas', () => {
         expect(viewport.style.transform).toContain('-2000px');
       });
       const offscreen = viewport.style.transform;
+      await user.keyboard('{Shift}');
       act(() => {
         button.focus();
       });
@@ -198,6 +210,70 @@ describe('builder canvas', () => {
       });
     },
   );
+
+  it.each([
+    ['Collapse', 'route'],
+    ['Expand', '\u0000collapsed:route:Yes'],
+  ])('REQ-315: pointer focus on %s leaves a partly clipped card in place', async (action, card) => {
+    const { container } = render(
+      <ReactFlowProvider>
+        <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />
+        <PanAway card={card} />
+      </ReactFlowProvider>,
+    );
+    const user = userEvent.setup();
+    const collapseName = 'Collapse the Yes branch of route, 3 steps';
+    const expandName = 'Expand the Yes branch of route';
+    const collapse = await screen.findByRole('button', { name: collapseName });
+    if (action === 'Expand') await user.click(collapse);
+    const button = await screen.findByRole('button', {
+      name: action === 'Expand' ? expandName : collapseName,
+    });
+    const viewport = element(container, '.react-flow__viewport');
+    await user.click(screen.getByRole('button', { name: 'Pan away' }));
+    const clipped = viewport.style.transform;
+    await user.pointer({ target: button, keys: '[MouseLeft>]' });
+    expect(button).toHaveFocus();
+    expect(viewport.style.transform).toBe(clipped);
+    await user.pointer({ target: button, keys: '[/MouseLeft]' });
+    expect(
+      await screen.findByRole('button', { name: action === 'Expand' ? collapseName : expandName }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-315: a keyboard user can select a card, collapse and expand at minimum zoom', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('route');
+    const user = userEvent.setup();
+    act(() => {
+      screen.getByRole('button', { name: 'Zoom out' }).focus();
+    });
+    await user.keyboard('{Enter}'.repeat(16));
+    const viewport = element(container, '.react-flow__viewport');
+    expect(viewport.style.transform).toContain('scale(0.2)');
+
+    const card = element(container, '[data-id="route"]');
+    act(() => {
+      card.focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(card).toHaveClass('selected');
+    await user.tab();
+    const collapseName = 'Collapse the Yes branch of route, 3 steps';
+    expect(screen.getByRole('button', { name: collapseName })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('button', { name: 'Expand the Yes branch of route' }),
+    ).toHaveFocus();
+    expect(screen.queryByText('refund_gate')).toBeNull();
+    expect(viewport.style.transform).toContain('scale(0.2)');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: collapseName })).toHaveFocus();
+    expect(await screen.findByText('refund_gate')).toBeInTheDocument();
+    expect(viewport.style.transform).toContain('scale(0.2)');
+  });
 
   it('REQ-315: keyboard collapse and expand focus the replacement button for the same branch', async () => {
     render(<Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />);

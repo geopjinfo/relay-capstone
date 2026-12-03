@@ -12,6 +12,7 @@ export const StepHrefContext = createContext<((seq: number) => string) | null>(n
 type FoldAction = 'Collapse' | 'Expand';
 
 export interface FoldControls {
+  isPointerPressed(): boolean;
   toggle(key: string, action: FoldAction, keyboard: boolean): void;
   restoreFocus(key: string, action: FoldAction, button: HTMLButtonElement | null): void;
 }
@@ -79,7 +80,10 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         variant="secondary"
         className={FOLD_BUTTON}
         aria-label={`${action} the ${branch} branch of ${name}${count}`}
-        onFocus={showCard}
+        onFocus={(event) => {
+          if (fold?.isPointerPressed() === false && event.currentTarget.matches(':focus-visible'))
+            showCard();
+        }}
         onKeyDown={keepKeys}
         onClick={(event) => {
           fold?.toggle(key, action, event.detail === 0);
@@ -105,6 +109,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         <Handle type="target" position={Position.Top} isConnectable={false} />
         <span>{data.label}</span>
         {fold !== null && branchControl(condition, branch, data.after ?? '')}
+        <Handle id={BACK_IN} type="target" position={Position.Right} isConnectable={false} />
         <Handle type="source" position={Position.Bottom} isConnectable={false} />
         <Handle id={BACK_OUT} type="source" position={Position.Right} isConnectable={false} />
       </div>

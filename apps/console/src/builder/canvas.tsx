@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type JSX } from 'react';
+import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -102,12 +102,34 @@ function placed(
 export function Canvas(props: CanvasProps): JSX.Element {
   const { graph, label, stepHref, mode = 'view', developer = false } = props;
   const editing = mode === 'edit';
+  const pressedPointers = useRef(new Set<number>());
+  useEffect(() => {
+    if (!editing) return;
+    const pointers = pressedPointers.current;
+    const release = (event: PointerEvent): void => {
+      pointers.delete(event.pointerId);
+    };
+    const clear = (): void => {
+      pointers.clear();
+    };
+    // A press that started on the canvas can end outside it.
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [editing]);
   // Collapsed branches are page state, like positions, until REQ-313's sidecar keeps them.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   // React Flow renders the replacement card separately. Its button ref completes the handoff.
   const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
   const fold = useMemo<FoldControls>(
     () => ({
+      isPointerPressed: () => pressedPointers.current.size > 0,
       toggle(key, action, keyboard) {
         pendingFocus.current = keyboard ? { key, previousAction: action } : null;
         setCollapsed((prev) => {
@@ -149,6 +171,13 @@ export function Canvas(props: CanvasProps): JSX.Element {
           className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
           role="group"
           aria-label={label}
+          onPointerDownCapture={
+            editing
+              ? (event) => {
+                  pressedPointers.current.add(event.pointerId);
+                }
+              : undefined
+          }
         >
           <ReactFlow
             nodes={nodes}
