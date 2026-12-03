@@ -11,6 +11,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   secret_refs: 'RELAY_SECRETS',
   enforced_limits: 'RELAY_ENFORCE_LIMITS',
   priority_credit: 'RELAY_PRIORITY',
+  failure_routing: 'RELAY_FAILURE_ROUTING',
 };
 
 export interface FeatureRefusal {

@@ -22,4 +22,17 @@ describe('engine features (REQ-223b)', () => {
       expect(ENGINE_FEATURES).toContain(f);
     }
   });
+
+  it('REQ-238: source and handler snapshots require failure routing support', () => {
+    expect(ENGINE_FEATURES).toContain('failure_routing');
+    const trigger = { type: 'manual' };
+    expect(requiredFeatures({ snapshot: { trigger } })).toEqual([]);
+    expect(
+      requiredFeatures({ snapshot: { trigger, on_failure: { workflow_id: 'wf_handler' } } }),
+    ).toEqual(['failure_routing']);
+    // Re-running a handler uses the manual trigger type on the run but retains the snapshot.
+    const snapshot = { trigger: { type: 'on_failure' } };
+    expect(requiredFeatures({ snapshot, triggerType: 'manual' })).toEqual(['failure_routing']);
+    expect(requiredFeatures({ triggerType: 'on_failure' })).toEqual(['failure_routing']);
+  });
 });

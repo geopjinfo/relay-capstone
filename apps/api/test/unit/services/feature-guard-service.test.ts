@@ -95,4 +95,20 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(refusals).toMatchObject([{ feature: 'priority_credit', flag: 'RELAY_PRIORITY' }]);
     expect(describeRefusals(refusals)).toContain('worker-old (claim-features/1)');
   });
+
+  it('REQ-238: RELAY_FAILURE_ROUTING on checks for workers lacking failure_routing', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const routingOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_FAILURE_ROUTING',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'failure routing',
+      },
+    ];
+    const refusals = await featureRefusals(routingOn, p);
+    expect(p.asked).toEqual([['failure_routing', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'failure_routing', flag: 'RELAY_FAILURE_ROUTING' }]);
+  });
 });

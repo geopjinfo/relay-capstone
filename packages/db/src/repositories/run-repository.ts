@@ -215,6 +215,8 @@ export interface RunRepository {
    * transaction (SAD 9a).
    */
   createQueued(run: NewRun): Promise<CreateRunOutcome>;
+  /** Looks up a failed run's existing handler in the repository's workspace (REQ-238). */
+  findFailureHandlerRunId(failureOf: string): Promise<string | null>;
   /**
    * `keyShare` holds the row against a delete until commit, as a re-run does for its original
    * (REQ-230): a retention purge then skips it, or, if the purge locked it first, this waits and
@@ -415,7 +417,19 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
   const jobInWorkspace = (eb: ExpressionBuilder<Database, 'jobs'>) =>
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+
+  async function findFailureHandlerRunId(failureOf: string): Promise<string | null> {
+    const row = await db
+      .selectFrom('runs')
+      .select('id')
+      .where('failure_of', '=', failureOf)
+      .where(runInWorkspace)
+      .executeTakeFirst();
+    return row?.id ?? null;
+  }
+
   return {
+    findFailureHandlerRunId,
     async createQueued(run) {
       const snapshot = JSON.stringify(run.snapshot);
       const row = await db
@@ -514,13 +528,8 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
         if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
       }
       if (run.failureOf !== undefined) {
-        const taken = await db
-          .selectFrom('runs')
-          .select('id')
-          .where('failure_of', '=', run.failureOf)
-          .where(runInWorkspace)
-          .executeTakeFirst();
-        if (taken !== undefined) return { kind: 'duplicate', runId: taken.id };
+        const taken = await findFailureHandlerRunId(run.failureOf);
+        if (taken !== null) return { kind: 'duplicate', runId: taken };
       }
       const wf = await db
         .selectFrom('workflows')

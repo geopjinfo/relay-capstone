@@ -103,6 +103,34 @@ const ids = {
 };
 
 describe('trigger service', () => {
+  it('REQ-238: replaying a routed failure returns the existing run before checking the republished handler', async () => {
+    const f = fakeUow([]);
+    const repos = {
+      ...f.repos,
+      runs: {
+        ...f.repos.runs,
+        findFailureHandlerRunId: (failureOf: string) =>
+          Promise.resolve(failureOf === 'run_failed' ? 'run_handler' : null),
+      },
+    };
+    const res = await createTriggerService({ uow: f.uow, ...ids }).failureIn(
+      repos,
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: workflow.id,
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+      },
+      log,
+    );
+    expect(res).toEqual({ ok: true, value: { runId: 'run_handler', replayed: true } });
+    expect(f.reads()).toBe(0);
+    expect(f.created).toHaveLength(0);
+    expect(f.committed).toHaveLength(0);
+  });
+
   it('REQ-230: a re-run of the current version is read again once when a publish lands in between', async () => {
     const f = fakeUow(['changed', 'created']);
     const svc = createTriggerService({ uow: f.uow, ...ids });

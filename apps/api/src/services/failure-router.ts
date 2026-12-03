@@ -2,7 +2,7 @@ import { FAILURE_TRIGGER } from '@relay/engine';
 import type { RunEvent, RunRepository } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 import type { ChangeFeedConsumer } from './change-feed-service.js';
-import type { TriggerRepositories, TriggerService } from './trigger-service.js';
+import type { FailureTriggerRepositories, TriggerService } from './trigger-service.js';
 
 /** The router's cursor name in run_event_cursors. */
 export const FAILURE_CONSUMER = 'failures';
@@ -17,8 +17,8 @@ export type FailureRouteOutcome =
   | 'refused';
 
 /** One workspace's repositories, with the transaction's workspace set to it. */
-export type FailureRouteRepositories = TriggerRepositories & {
-  readonly runs: Pick<RunRepository, 'createQueued' | 'load'>;
+export type FailureRouteRepositories = FailureTriggerRepositories & {
+  readonly runs: Pick<RunRepository, 'load'>;
 };
 
 export interface FailureRouterDeps {

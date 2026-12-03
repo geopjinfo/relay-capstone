@@ -97,6 +97,31 @@ describe('rolling-deploy guard (REQ-223b)', () => {
     expect(await claim('step-one')).toBe(plain);
   });
 
+  it('REQ-238: an old worker skips a queued run whose snapshot names a failure handler', async () => {
+    const runId = newRunId();
+    await uow.transaction(async (r) => {
+      const target = await r.workflows.getTriggerTarget(wf);
+      if (target === null) throw new Error('no workflow');
+      const created = await r.runs.createQueued({
+        runId,
+        workflowId: wf,
+        snapshot: { ...target.definition, on_failure: { workflow_id: 'wf_handler' } },
+        workflowVersion: 1,
+        triggerType: 'manual',
+        input: {},
+        traceId: 'a'.repeat(32),
+        traceParent: null,
+      });
+      if (created.kind !== 'created') throw new Error(created.kind);
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+    const old = ['secret_refs', 'enforced_limits', 'priority_credit'];
+    expect(await claim('old', old)).toBeNull();
+    expect((await readJob(db.pool, runId)).state).toBe('ready');
+    expect(await claim('capable', [...old, 'failure_routing'])).toBe(runId);
+  });
+
   it('REQ-223b: a queued run records secret_refs exactly when the trigger pinned secrets', async () => {
     const pinned = await uow.transaction(async (r) => {
       const target = await r.workflows.getTriggerTarget(wf);

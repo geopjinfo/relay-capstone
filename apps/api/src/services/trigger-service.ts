@@ -103,7 +103,11 @@ export interface TriggerService {
    * serving version, which must have an `on_failure` trigger, with the failed run as input and
    * `failure_of` recorded. A handler run that already exists for it comes back `replayed: true`.
    */
-  failureIn(repos: TriggerRepositories, failed: FailedRun, log: Logger): Promise<Result<QueuedRun>>;
+  failureIn(
+    repos: FailureTriggerRepositories,
+    failed: FailedRun,
+    log: Logger,
+  ): Promise<Result<QueuedRun>>;
   /**
    * `POST /runs/{id}/rerun` (REQ-230): a finished run again, as a new run with its own id, so
    * every step key and approval is new and the original never reopens. Same checks as a manual
@@ -197,6 +201,10 @@ export interface TriggerRepositories {
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+export type FailureTriggerRepositories = TriggerRepositories & {
+  readonly runs: Pick<RunRepository, 'findFailureHandlerRunId'>;
+};
 
 /** Ends the span once the attempt settles, committed or not. */
 async function within<T>(trace: RunTrace, fn: (t: RunTrace) => Promise<T>): Promise<T> {
@@ -615,6 +623,8 @@ export function createTriggerService(deps: {
       }),
     failureIn: (repos, failed, log) =>
       within(runTrace(failed.handlerId), async (trace) => {
+        const existing = await repos.runs.findFailureHandlerRunId(failed.runId);
+        if (existing !== null) return ok({ runId: existing, replayed: true });
         const wf = await repos.workflows.getTriggerTarget(failed.handlerId);
         if (wf === null) {
           return fail('workflow_not_published', `Workflow ${failed.handlerId} does not exist`);
