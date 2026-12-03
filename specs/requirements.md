@@ -1612,6 +1612,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
+## v2 G14 infrastructure
+
+### REQ-586 Infrastructure ports and contract suite (v2 Must, G14)
+- Part one (D-642) defines the event and rate limit ports in `packages/platform`. The api and worker composition roots supply the Postgres adapters, including wherever these features are enabled in the graded profile.
+- Run event pages deliver committed events in order. Readers resume from a stable event id and can re-read an event until they advance their cursor. SSE carries run and workflow ids and transition metadata. Replay and cursor checks are workspace-scoped.
+- Job wake notifications carry no payload. A reconnect wakes the poll loop, which remains the fallback for missed notifications.
+- REQ-260 buckets share a fixed window across replicas. The first check at expiry starts a new window. The existing idle bucket sweep still runs.
+- Reusable factory-based contracts exercise feed ordering and redelivery, payload-free wake fan-out, and rate limit isolation, window accuracy and expiry against Postgres. ESLint prevents engine and domain code from importing the adapters.
+- Part two adds Cache ports for catalog, session and route lookups and an optional ObjectStore port and adapter for exports and large payloads.
+
 ## v2 G7b no-code builder
 
 ### REQ-310 Builder ADR (v2 Must, G7b)

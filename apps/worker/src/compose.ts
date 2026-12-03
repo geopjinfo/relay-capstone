@@ -21,8 +21,7 @@ import {
   ensureAuditPartitions,
   sealAuditEvents,
   createWorkerPresenceRepository,
-  JOB_READY_CHANNEL,
-  startListener,
+  createPostgresJobWake,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
@@ -227,7 +226,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const wake =
     listenOn === null
       ? null
-      : startJobWake((hooks) => startListener(listenOn, JOB_READY_CHANNEL, hooks), {
+      : startJobWake(createPostgresJobWake(listenOn), {
           wake: () => {
             worker.wake();
           },

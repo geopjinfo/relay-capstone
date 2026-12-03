@@ -1,7 +1,8 @@
 import { createServer, connect as tcpConnect, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { JOB_READY_CHANNEL, startListener, type Listener } from '@relay/db';
+import { createPostgresJobWake, JOB_READY_CHANNEL, startListener, type Listener } from '@relay/db';
 import { insertQueuedRun, insertWorkflow } from '../../../../../test/harness/builders.js';
+import { jobWakeContract } from '../../../../../test/harness/platform-contract.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // REQ-236: the jobs_wake trigger and the LISTEN session that hears it.
@@ -345,3 +346,11 @@ async function insertQueuedRunIn(client: {
   await client.query(`INSERT INTO jobs (run_id, state, run_at) VALUES ($1, 'ready', now())`, [id]);
   return id;
 }
+
+jobWakeContract(() => ({
+  listen: createPostgresJobWake({
+    connectionString: tdb.url,
+    applicationName: 'relay-test-wake-contract',
+  }),
+  publish: () => insertQueuedRun(tdb.pool, { workflowId: wf }),
+}));

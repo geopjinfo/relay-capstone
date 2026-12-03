@@ -24,6 +24,17 @@ async function ruleIds(filePath: string, code: string): Promise<string[]> {
 
 // CODING_STANDARDS §4: one row of the dependency table per case.
 describe('import boundaries', () => {
+  it('REQ-586: engine and domain use ports while composition imports Postgres adapters', async () => {
+    const adapter = "import { createPostgresEventBus } from '@relay/db';";
+    expect(await ruleIds('packages/engine/src/x.ts', adapter)).toContain(IMPORT_RULE);
+    expect(await ruleIds('apps/api/src/domain/x.ts', adapter)).toContain(IMPORT_RULE);
+    expect(await ruleIds('apps/api/src/services/x.ts', adapter)).toContain(IMPORT_RULE);
+    expect(await ruleIds('apps/api/src/wiring.ts', adapter)).toEqual([]);
+    const port = "import type { EventBus, RateLimiter } from '@relay/platform';";
+    expect(await ruleIds('packages/engine/src/x.ts', port)).toEqual([]);
+    expect(await ruleIds('apps/api/src/domain/x.ts', port)).toEqual([]);
+  });
+
   it('REQ-333: each sandbox import probe has a requirement title', ({ task }) => {
     const probes = task.suite?.tasks.filter((probe) =>
       probe.name.includes('apps/api/src/sandbox/x.ts'),

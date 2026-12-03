@@ -2150,3 +2150,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-645, ADR-0008. Add a random delay on NOTIFY wakes bounded by `RELAY_WAKE_JITTER_MS` (0 to 50). When `RELAY_CLAIM_BATCH` exceeds 1, claim up to that many free slots in one job query, filling from expired leases first. Update runs in run id order after locking jobs. Each job keeps its own lease and reclaim-cap check.
 - **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
 - **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.
+
+## D-642 Put runtime infrastructure behind typed ports
+- **Date:** 2026-12-04
+- **Decision:** REQ-586. Define the event feed, job wake and fixed-window rate limiter ports in `packages/platform`. Bind the existing Postgres implementations in api wiring and worker composition and use the same adapters in graded.
+- **Why:** Stable ids from the committed run feed support ordered replay. Payload-free job wakes keep the existing poll fallback, and rate limits keep the database clock and atomic bucket updates.
+- **Trade-off:** The first change covers the existing feed, listener and bucket store. Cache and optional ObjectStore follow in part two.
