@@ -28,6 +28,8 @@ const ByStatus = z.strictObject({
   cancelled: z.int().nonnegative(),
 });
 
+const ByTrigger = z.strictObject({ manual: z.int().nonnegative(), webhook: z.int().nonnegative() });
+
 /** The overview's numbers for runs created in the window (REQ-226). */
 export const Stats = z.strictObject({
   from: Timestamp,
@@ -36,7 +38,7 @@ export const Stats = z.strictObject({
   runs: z.strictObject({
     total: z.int().nonnegative(),
     by_status: ByStatus,
-    by_trigger: z.strictObject({ manual: z.int().nonnegative(), webhook: z.int().nonnegative() }),
+    by_trigger: ByTrigger,
   }),
   /** succeeded / (succeeded + failed + cancelled); null when none has ended. */
   success_rate: z.number().min(0).max(1).nullable(),
@@ -52,6 +54,13 @@ export const Stats = z.strictObject({
   series: z.array(z.strictObject({ start: Timestamp, by_status: ByStatus })),
 });
 
+export const ProductionStats = Stats.extend({
+  runs: Stats.shape.runs.extend({
+    by_trigger: ByTrigger.extend({ on_failure: z.int().nonnegative() }),
+  }),
+});
+
+export type ProductionStats = z.infer<typeof ProductionStats>;
 export type StatsQuery = z.infer<typeof StatsQuery>;
 export type Stats = z.infer<typeof Stats>;
 

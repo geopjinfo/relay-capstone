@@ -5,6 +5,7 @@ import {
   CreatedApiKey,
   ErrorBody,
   FailureStats,
+  ProductionStats,
   RerunResponse,
   Run,
   TriggerResponse,
@@ -420,9 +421,15 @@ describe('failure routing (REQ-238)', () => {
     expect(rerun.rerun_of).toBe(handler.id);
     expect((await handlerRuns('wf_fr_handler')).find((r) => r.id === rerun.run_id)).toEqual({
       id: rerun.run_id,
-      trigger_type: 'manual',
+      trigger_type: 'on_failure',
       failure_of: null,
       input: handler.input,
+    });
+    const detail = await get(prod, `/runs/${rerun.run_id}`);
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(Run.parse(detail.json())).toMatchObject({
+      trigger_type: 'on_failure',
+      rerun_of: handler.id,
     });
   });
 
@@ -534,9 +541,16 @@ describe('failure routing (REQ-238)', () => {
       ['rerun_source', 1, 1],
       ['timeout', 1, 1],
     ]);
-    // The overview counts handler runs in total and by_status; by_trigger stays the v1 pair.
     const overview = await get(prod, '/stats');
     expect(overview.statusCode, overview.body).toBe(200);
+    const stats = ProductionStats.parse(JSON.parse(overview.body));
+    const count = await sql<{ n: string }>`
+      SELECT count(*) AS n FROM runs WHERE trigger_type = 'on_failure'
+        AND created_at >= ${stats.from}::timestamptz AND created_at < ${stats.to}::timestamptz`.execute(
+      prod.db,
+    );
+    expect(stats.runs.by_trigger.on_failure).toBeGreaterThan(0);
+    expect(stats.runs.by_trigger.on_failure).toBe(Number(count.rows[0]?.n));
     const wide = await get(
       prod,
       '/stats/failures?from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z',

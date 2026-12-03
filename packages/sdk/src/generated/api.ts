@@ -20126,6 +20126,7 @@ export interface paths {
                 };
                 by_trigger: {
                   manual: number;
+                  on_failure: number;
                   webhook: number;
                 };
                 total: number;

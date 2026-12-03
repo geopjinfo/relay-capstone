@@ -140,11 +140,6 @@ describe('initial migration', () => {
       failed,
     ]);
     await rejects(
-      `UPDATE runs SET trigger_type = 'on_failure' WHERE id = $1`,
-      [handler],
-      'runs_failure_of_check',
-    );
-    await rejects(
       `UPDATE runs SET failure_of = $2 WHERE id = $1`,
       [handler, failed],
       'runs_failure_of_check',
@@ -159,6 +154,27 @@ describe('initial migration', () => {
       [newRunId(), wf, failed],
       'runs_failure_of_key',
     );
+  });
+
+  it('REQ-238: a handler re-run keeps its trigger type when retention clears rerun_of', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const handler = await insertQueuedRun(db.pool, { workflowId: wf });
+    const rerun = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(
+      `UPDATE runs SET trigger_type = 'on_failure', failure_of = 'run_failed' WHERE id = $1`,
+      [handler],
+    );
+    await db.pool.query(
+      `UPDATE runs SET trigger_type = 'on_failure', rerun_of = $2 WHERE id = $1`,
+      [rerun, handler],
+    );
+    await db.pool.query(`DELETE FROM jobs WHERE run_id = $1`, [handler]);
+    await db.pool.query(`DELETE FROM runs WHERE id = $1`, [handler]);
+    const result = await db.pool.query(
+      `SELECT trigger_type, failure_of, rerun_of FROM runs WHERE id = $1`,
+      [rerun],
+    );
+    expect(result.rows).toEqual([{ trigger_type: 'on_failure', failure_of: null, rerun_of: null }]);
   });
 
   it('REQ-230: a re-run names a run of its workspace, never itself, and outlives its purged original', async () => {

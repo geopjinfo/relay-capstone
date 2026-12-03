@@ -16,7 +16,7 @@ export interface StatsQuery {
 export interface RunStats {
   readonly total: number;
   readonly byStatus: Readonly<Record<RunStatusColumn, number>>;
-  readonly byTrigger: Readonly<Record<'manual' | 'webhook', number>>;
+  readonly byTrigger: Readonly<Record<'manual' | 'webhook' | 'on_failure', number>>;
   /** Over runs created in the window that have both started and finished; null when none have. */
   readonly durationP50Ms: number | null;
   readonly durationP95Ms: number | null;
@@ -155,7 +155,7 @@ export function createStatsRepository(
         SELECT count(*) AS n FROM approvals WHERE status = 'pending' AND ${inWs}`.execute(db);
 
       const byStatus = zeroStatuses();
-      const byTrigger = { manual: 0, webhook: 0 };
+      const byTrigger = { manual: 0, webhook: 0, on_failure: 0 };
       const buckets = new Map<number, Record<RunStatusColumn, number>>();
       let total = 0;
       let tokens = 0;
@@ -166,9 +166,11 @@ export function createStatsRepository(
         if (!isStatus(r.status)) throw new Error(`unknown run status ${r.status}`);
         const n = Number(r.n);
         byStatus[r.status] += n;
-        // by_trigger is the v1 pair; scheduled (REQ-233) and failure handler (REQ-238) runs
-        // count in total and by_status only.
-        if (r.trigger_type === 'manual' || r.trigger_type === 'webhook')
+        if (
+          r.trigger_type === 'manual' ||
+          r.trigger_type === 'webhook' ||
+          r.trigger_type === 'on_failure'
+        )
           byTrigger[r.trigger_type] += n;
         total += n;
         tokens += Number(r.tokens);

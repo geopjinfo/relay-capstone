@@ -784,7 +784,7 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
-      statsRoutes(statsController),
+      statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),

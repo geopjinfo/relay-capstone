@@ -9,7 +9,6 @@ import type {
   AuditRepository,
   JobRepository,
   RunRepository,
-  RunState,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
@@ -149,16 +148,6 @@ const noWebhook = (id: string): ServiceFailure => ({
 function checkManual(wf: TriggerTarget | null): ServiceFailure | null {
   if (wf?.definition.trigger.type !== FAILURE_TRIGGER) return null;
   return { code: 'invalid_request', message: `Workflow ${wf.id} requires failure routing` };
-}
-
-async function wasFailureRouted(run: RunState, load: RunRepository['load']): Promise<boolean> {
-  let ancestor: RunState | null = run;
-  while (ancestor !== null) {
-    if (ancestor.triggerType === FAILURE_TRIGGER) return true;
-    const parentId: string | null = ancestor.rerunOf ?? null;
-    ancestor = parentId === null ? null : await load(parentId);
-  }
-  return false;
 }
 
 /**
@@ -428,7 +417,9 @@ export function createTriggerService(deps: {
     // The serving version, not the draft a live edit may have stored since (REQ-220).
     const pins = await pinSecrets(repos, wf.definition);
     if (!pins.ok) return pins;
-    const full = await queueFull(repos, wf.id, triggerType, log);
+    // Operator re-runs still go through admission even when they carry handler provenance.
+    const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
+    const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const created = await repos.runs.createQueued({
@@ -593,17 +584,13 @@ export function createTriggerService(deps: {
     if (workflowVersion === null) {
       return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
     }
+    const handlerRerun = original.triggerType === FAILURE_TRIGGER;
     const refused = checkManual(target);
-    if (refused !== null) {
-      const handlerRerun =
-        options.version === 'original'
-          ? await wasFailureRouted(original, repos.runs.load)
-          : original.triggerType === FAILURE_TRIGGER;
-      if (!handlerRerun) return { ok: false, error: refused };
-    }
+    if (refused !== null && !handlerRerun) return { ok: false, error: refused };
     const id = runId();
+    const triggerType = handlerRerun ? FAILURE_TRIGGER : 'manual';
     const res = await within(runTrace(original.workflowId), (trace) =>
-      queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
+      queueIn(repos, target, id, triggerType, options.input ?? original.input, trace, log, {
         source,
         rerunOf: original.id,
         pinVersion: options.version === 'original',

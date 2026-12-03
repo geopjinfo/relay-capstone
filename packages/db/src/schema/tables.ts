@@ -73,7 +73,7 @@ export interface RunsTable {
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   rerun_of: Defaulted<string | null>;
-  /** The failed run an `on_failure` run handles (REQ-238); null for every other run. */
+  /** The source failure claimed by a run created by the failures consumer (REQ-238). */
   failure_of: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;

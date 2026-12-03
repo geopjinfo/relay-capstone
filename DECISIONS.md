@@ -2088,6 +2088,13 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision** Publish rejects `on_failure` on a handler definition. The consumer skips failures of runs started with `trigger_type = 'on_failure'`. Those failures appear in the dead-letter view and operators can re-run finished handlers.
 - **Why** A failing handler needs a clear stopping point and a run that operators can inspect.
 
+## D-637 Handler re-runs keep their failure-routing provenance
+
+- **Date** 2026-12-03
+- **Decision** REQ-238. A re-run of an `on_failure` run keeps `trigger_type = 'on_failure'` and records `rerun_of`. Both version modes require that trigger type on the run being re-run when the target version is a handler. Only the initial run created by the failures consumer claims the source via `failure_of`. The consumer skips every `on_failure` run.
+- **Why** The run carries its own provenance after retention removes its parent. The same field controls re-run eligibility and prevents handler retries from chaining.
+- **Trade-off** The database allows `on_failure` rows with a null `failure_of`, including handler re-runs and runs whose `rerun_of` retention cleared. Earlier retries recorded as `manual` keep that classification.
+
 ## D-535 Builder samples and pins: one test-only table with its own TTL
 - **Date:** 2026-12-01
 - **Decision:** REQ-334, ADR-0004. Named trigger samples and per-step pinned outputs share `workflow_samples`, told apart by `kind`, with a partial unique index for one pin per step. Each row lives 30 days after its last save (`SAMPLE_TTL_DAYS`); reads skip expired rows and each write deletes the workflow's expired ones, so no sweeper is needed yet. A workflow holds at most 50 live rows, counted without a lock, so two racing adds may pass the cap by one. Data is a JSON object of at most 256 KiB.

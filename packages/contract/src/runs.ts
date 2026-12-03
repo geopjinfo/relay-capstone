@@ -97,7 +97,7 @@ export const Step = z.strictObject({
 
 /** How a run started; not the definition's trigger types, which include `schedule`. */
 // 'schedule' is v2 (REQ-233): only the production scheduler starts such a run. 'on_failure' is v2
-// (REQ-238): only failure routing starts one, for a failed run of a workflow that names it.
+// (REQ-238): failure routing starts it for a source failure, and re-runs keep that trigger type.
 export const RUN_TRIGGER_TYPES = ['manual', 'webhook', 'schedule', 'on_failure'] as const;
 
 /** `GET /runs/{runId}`. `definition` is the snapshot, its secret redacted (REQ-004, REQ-045). */

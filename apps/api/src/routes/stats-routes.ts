@@ -2,6 +2,7 @@ import {
   ErrorBody,
   FailureStats,
   FailureStatsQuery,
+  ProductionStats,
   Stats,
   StatsQuery,
   WorkflowStats,
@@ -14,7 +15,10 @@ import { sendResult } from './send-result.js';
 const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 
 /** The overview's numbers (REQ-226). Platform route: behind the Bearer check. */
-export function statsRoutes(controller: StatsController): RouteRegistrar {
+export function statsRoutes(
+  controller: StatsController,
+  opts: { readonly production: boolean },
+): RouteRegistrar {
   return (app) => {
     app.get(
       '/stats',
@@ -25,18 +29,21 @@ export function statsRoutes(controller: StatsController): RouteRegistrar {
             'Counts, success rate, duration percentiles, AI tokens and a bucketed series for ' +
             'runs created in [from, to), at most 31 days; read-only SQL.',
           querystring: StatsQuery,
-          response: { 200: Stats, 400: ErrorBody, ...always },
+          response: { 200: opts.production ? ProductionStats : Stats, 400: ErrorBody, ...always },
         },
       },
       async (req, reply) => {
         const { from, to, bucket } = req.query;
         return sendResult(
           reply,
-          await controller.get({
-            bucket,
-            ...(from === undefined ? {} : { from }),
-            ...(to === undefined ? {} : { to }),
-          }),
+          await controller.get(
+            {
+              bucket,
+              ...(from === undefined ? {} : { from }),
+              ...(to === undefined ? {} : { to }),
+            },
+            opts.production,
+          ),
         );
       },
     );

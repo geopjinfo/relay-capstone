@@ -917,12 +917,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The `failures` change-feed consumer handles `run.failed` events in the run's workspace. It reads the handler id from the failed run's snapshot and resolves the handler's serving version at fire time (D-510).
 - A run whose `trigger_type` is `on_failure` is ineligible for routing (D-512).
 - The handler receives `{ failed_run: { id, workflow_id, error_code, node_id, failed_at } }`. `error_code` and `node_id` may be null.
-- Migration `0036_failure_routing.sql` adds `on_failure` to `runs.trigger_type` and a text `failure_of` column. `failure_of` is required exactly for `on_failure` runs and stores the source run id.
+- Migration `0036_failure_routing.sql` adds `on_failure` to `runs.trigger_type` and a text `failure_of` column. Only the handler run created by the consumer claims the source run id in `failure_of` (D-637).
 - The handler run and its job commit in the same transaction as the feed cursor. A partial unique index on `(workspace_id, failure_of)` prevents a second handler run when the batch replays (D-511).
 - A missing or unpublished handler, a serving trigger of another type, or a missing secret produces a logged and counted refusal. The cursor advances past the refusal.
 - `workflow_changed` rolls back the batch and the relay retries it.
-- Handler runs bypass queue admission.
-- Manual and webhook triggers refuse handler workflows. A finished handler run can be re-run through the existing re-run endpoint.
+- Handler runs started by the failures consumer bypass queue admission.
+- Manual and webhook triggers refuse handler workflows. Both re-run version modes require the run being re-run to have `trigger_type = 'on_failure'` when the target version is a handler. Handler re-runs keep that trigger type and record `rerun_of` (D-637).
+- Production `GET /stats` includes `runs.by_trigger.on_failure`. Graded returns the existing `manual` and `webhook` fields.
 - `GET /stats/failures` is available with the flag on and requires `runs:read` in the caller's workspace.
 - The dead-letter view groups failed runs by `error_code` in a bounded time window, optionally for one workflow. Each group has `runs`, `last_failed_at`, `workflow_ids`, `recent_run_ids` ordered newest first, and `routed`, the number with a handler run.
 - `relay_failure_routes_total{outcome}` counts `routed`, `duplicate`, and `refused` after their batches commit.

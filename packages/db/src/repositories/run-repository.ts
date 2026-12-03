@@ -102,7 +102,7 @@ export interface NewRun {
   readonly scheduledFor?: Date;
   /** The run this one re-runs (REQ-230). */
   readonly rerunOf?: string;
-  /** The failed run an `on_failure` run handles (REQ-238); required for that type only. */
+  /** The source failure claimed by a run created by the failures consumer (REQ-238). */
   readonly failureOf?: string;
   /**
    * Record `workflowVersion` even if another version serves now: a re-run of the original version

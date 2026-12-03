@@ -8,8 +8,9 @@ SET lock_timeout = '5s';
 
 ALTER TABLE runs ADD COLUMN failure_of text;
 -- The handler retains the source id even if the source run is purged.
+-- Only on_failure runs may claim a source. A handler re-run is on_failure with no claim (D-637).
 ALTER TABLE runs ADD CONSTRAINT runs_failure_of_check
-  CHECK ((trigger_type = 'on_failure') = (failure_of IS NOT NULL)) NOT VALID;
+  CHECK (failure_of IS NULL OR trigger_type = 'on_failure') NOT VALID;
 -- At most one handler run per failed run in a workspace.
 -- Partial, so only handler runs have an entry. On a large table build it
 -- first with CREATE INDEX CONCURRENTLY (RUNBOOK "Indexes on a large table"); IF NOT EXISTS

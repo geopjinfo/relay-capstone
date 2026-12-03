@@ -207,6 +207,7 @@ export {
   FailureGroup,
   FailureStats,
   FailureStatsQuery,
+  ProductionStats,
   Stats,
   STATS_BUCKETS,
   STATS_MAX_WINDOW_DAYS,
