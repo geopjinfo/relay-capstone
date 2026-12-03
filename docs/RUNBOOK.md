@@ -71,6 +71,12 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
 - To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots. Worked numbers and estimates: [CAPACITY.md](CAPACITY.md).
 
+## Workers saturated
+
+`RelayWorkersSaturated` means the worker Deployment has been at the KEDA HPA ceiling for 15 minutes while the 15-minute trend in due and leased jobs has stayed positive.
+
+First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If the budget prevents adding replicas or due work still grows at the new ceiling, follow the scale ladder. [Kubernetes (Helm)](#kubernetes-helm), [ADR-0008](adr/0008-queue-and-scaling.md).
+
 ## Mock world down
 
 **You see.** Steps failing or in `retry_wait`; `relay_step_attempt_failures_total{class="transient"}` rising; `upstream_network` or `upstream_http` in step errors.
@@ -770,6 +776,10 @@ What the chart does for you:
 - **`WORKER_ID`** stays unset, so each pod gets its own (D-414).
 
 **KEDA.** With KEDA 2.x installed, set `keda.enabled=true` and `keda.secret` to a Secret whose `connection` key is a `postgres://` URL for a login that can read `jobs` (`relay_worker_login` will do). KEDA then polls every `keda.pollingInterval` seconds and counts the runs workers hold plus the jobs due to be claimed (priority credit included; runs waiting on a delay or an approval don't count), and keeps one worker per `keda.jobsPerReplica` (default `worker.concurrency`), between `keda.minReplicas` and `keda.maxReplicas`. The floor is 1, never 0: a worker also seals the audit log. Scaling in waits until the load has stayed low for `keda.scaleDownStabilizationSeconds` (300), and a removed worker drains like any other. Turning KEDA on for a release that ran without it drops the Deployment's replica count from the manifest, so it can dip to one worker until the autoscaler's first poll: do it when the queue is quiet. KEDA's driver uses prepared statements, so give `keda.secret` a direct Postgres URL, or PgBouncer 1.21+ with `max_prepared_statements` set. If workers don't scale, `kubectl describe scaledobject relay-worker` shows the last query error; check the login and its network path to Postgres.
+
+To scale through Prometheus, set `keda.trigger=prometheus` and `keda.prometheus.serverAddress` to the Prometheus base URL KEDA can reach. This mode uses the maximum `relay_jobs_due_or_leased` across the release's workers, since each reports the same Postgres count, and needs no KEDA database Secret. Configure the worker scrape with `namespace` and `deployment` labels matching the worker Deployment, such as `default` and `relay-worker`. Check those labels and that the gauge has samples if the ScaledObject reports a query error.
+
+To install the saturation alert through Prometheus Operator, set `keda.prometheusRule.enabled=true` and configure the operator's Prometheus rule selectors to include it. Both copies of the alert require the same worker scrape labels and kube-state-metrics with the Kubernetes `namespace` preserved on `kube_deployment_spec_replicas` and `kube_horizontalpodautoscaler_spec_max_replicas`. Use one copy of the rule per release.
 
 **Checking the chart.** `pnpm helm:check` (Docker, python3 with PyYAML and jsonschema, network for the schemas) lints it with Helm, renders it with and without KEDA and digests, validates every object against the Kubernetes 1.30 and 1.35 schemas and KEDA's, checks the rules above, and checks that a missing secret, a bad digest, a port clash, a chart-owned variable in `env`, or a KEDA floor of 0 or ceiling below the floor refuses to render. It also checks that the migrate hook never names a ServiceAccount the release hasn't created yet (it runs on the namespace's default one, with no token). It isn't part of CI.
 

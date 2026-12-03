@@ -133,6 +133,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           depth: await repos.jobs.depthByState(),
         }))
       ).depth,
+    jobsDueOrLeased: async () =>
+      (
+        await uow.transaction(async (repos) => ({
+          ok: true,
+          count: await repos.jobs.countDueOrLeased(),
+        }))
+      ).count,
     pool: () => ({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount }),
     log: logger,
   });

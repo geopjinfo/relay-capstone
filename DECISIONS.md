@@ -2047,6 +2047,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Helm can validate values during offline rendering and install, even when the referenced Secrets are inaccessible.
 - **Trade-off:** Deployments that previously set these two variables through Secrets need to move the overrides to chart values. The chart defaults match the application defaults.
 
+## D-635 The due-work cap is pinned by the chart test, not by seeding 100,001 jobs
+- **Date:** 2026-12-03
+- **Decision:** REQ-643. The integration test for `countDueOrLeased` checks the predicate on a handful of jobs. The 100,000 cap is proved by the unit test that requires the repository statement and the KEDA trigger query to be identical and to contain `LIMIT 100000`.
+- **Why:** Seeding 100,001 runs and jobs took about 24 s and starved the other `db:int` files sharing the database, which then hit their 5 s timeouts. A test that only re-proves PostgreSQL's `LIMIT` is not worth that.
+- **Trade-off:** No test runs the capped statement against more than 100,000 rows. A change that moved the cap out of the SQL text would fail the chart test instead.
+
 ## D-533 Builder layout: one sidecar row per workflow, saved compare-and-set on a revision
 - **Date:** 2026-12-01
 - **Decision:** REQ-313, ADR-0004. The builder's layout lives in `workflow_ui`, keyed (`workspace_id`, `workflow_id`, `version`), with version 0 as the editor's copy. `PUT /workflows/{id}/builder/ui` replaces the whole layout and must send `If-Match` with the revision it read (quoted or bare, 0 when nothing is stored); the UPDATE checks `revision` in its WHERE clause, and a first save is an insert that does nothing on conflict. A miss is 409 `revision_conflict`. A missing or malformed `If-Match` is a 400, not a 428, so the error catalogue gains one code only. The layout schema is strict (`schema: 1`, bounded counts and sizes, notes are plain text) and a stored copy that no longer parses opens as empty rather than failing the read.
@@ -2054,8 +2060,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Trade-off:** a busy canvas resends up to 512 KiB per save; patches would be smaller but need a merge story on the server. The schema caps a layout at 448 KiB of JSON as well as per field, so any layout it accepts fits the body limit and never turns into a 413 the editor can't get out of. Layout for deleted nodes stays stored (filtered on every read and save answer), so the row only shrinks when the editor saves again.
 - **Renames:** a node-id rename made in the builder lands with REQ-314's draft commit, which writes the definition and the layout keyed by the new ids in one transaction. A rename made through `PUT /workflows/{id}` with the JSON alone drops that step's layout from reads; the per-version freeze at publish is REQ-313 part two.
 - **Migration order:** `migrate` runs with `checkOrder`, so numbers are claimed at merge. Lane E's job_wake and webhooks merged first as 0030 and 0031, and sealed TOTP as 0032, so this one is 0033.
-
-- **Migration order:** `migrate` runs with `checkOrder`, so numbers are claimed at merge. Lane E's job_wake and webhooks merged first as 0030 and 0031, so this one is 0032.
 
 ## D-534 Builder drafts: a separate autosave row, committed through the workflow update path
 - **Date:** 2026-12-01
@@ -2083,3 +2087,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Date** 2026-12-03
 - **Decision** Publish rejects `on_failure` on a handler definition. The consumer skips failures of runs started with `trigger_type = 'on_failure'`. Those failures appear in the dead-letter view and operators can re-run finished handlers.
 - **Why** A failing handler needs a clear stopping point and a run that operators can inspect.
+
+## D-535 Builder samples and pins: one test-only table with its own TTL
+- **Date:** 2026-12-01
+- **Decision:** REQ-334, ADR-0004. Named trigger samples and per-step pinned outputs share `workflow_samples`, told apart by `kind`, with a partial unique index for one pin per step. Each row lives 30 days after its last save (`SAMPLE_TTL_DAYS`); reads skip expired rows and each write deletes the workflow's expired ones, so no sweeper is needed yet. A workflow holds at most 50 live rows, counted without a lock, so two racing adds may pass the cap by one. Data is a JSON object of at most 256 KiB.
+- **Past runs:** "use input from a past run" is two calls, not one. The editor reads the run with `GET /runs/{id}`, which needs `runs:read`, then posts the input with `source_run_id`, which needs `workflows:write`. The server only checks the run belongs to the workflow and forces `contains_personal_data`. A single "copy this run" route would need one of the two permissions only, so a key scoped to `workflows:write` could read run inputs through it. For the same reason, reading one sample's data (`GET .../samples/{sampleId}`) takes `runs:read`; the list, which has no data, takes `workflows:read`. Pin ids are bounded at 200 characters but not checked against the stored definition, because a pin may name a step only the draft has so far.
+- **Why:** pins and samples are test data with personal data in them; keeping them out of the definition, versions and runs means the worker can't use a pin by accident (it has no grant), and the TTL keeps copied inputs from piling up.
+- **Trade-off:** expired rows of a workflow nobody edits stay until its next sample write or its deletion; retention and erasure by subject cover the table when REQ-267's follow-up lands. The graded error enum gains `sample_limit_reached`, as REQ-313's added `revision_conflict`.

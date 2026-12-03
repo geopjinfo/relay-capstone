@@ -82,6 +82,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -90,6 +91,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -155,6 +157,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -163,6 +166,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -228,6 +232,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -236,6 +241,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -301,6 +307,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -309,6 +316,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -428,6 +436,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -436,6 +445,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -501,6 +511,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -509,6 +520,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -574,6 +586,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -582,6 +595,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -647,6 +661,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -655,6 +670,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -720,6 +736,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -728,6 +745,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -793,6 +811,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -801,6 +820,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -866,6 +886,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -874,6 +895,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -939,6 +961,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -947,6 +970,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1064,6 +1088,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1072,6 +1097,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1137,6 +1163,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1145,6 +1172,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1210,6 +1238,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1218,6 +1247,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1283,6 +1313,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1291,6 +1322,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1356,6 +1388,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1364,6 +1397,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1429,6 +1463,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1437,6 +1472,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1562,6 +1598,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1570,6 +1607,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1635,6 +1673,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1643,6 +1682,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1708,6 +1748,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1716,6 +1757,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1781,6 +1823,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1789,6 +1832,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1854,6 +1898,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1862,6 +1907,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -1927,6 +1973,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -1935,6 +1982,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2000,6 +2048,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2008,6 +2057,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2073,6 +2123,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2081,6 +2132,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2230,6 +2282,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2238,6 +2291,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2303,6 +2357,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2311,6 +2366,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2376,6 +2432,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2384,6 +2441,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2449,6 +2507,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2457,6 +2516,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2578,6 +2638,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2586,6 +2647,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2651,6 +2713,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2659,6 +2722,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2724,6 +2788,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2732,6 +2797,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2797,6 +2863,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2805,6 +2872,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -2870,6 +2938,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -2878,6 +2947,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3010,6 +3080,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3018,6 +3089,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3083,6 +3155,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3091,6 +3164,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3156,6 +3230,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3164,6 +3239,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3229,6 +3305,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3237,6 +3314,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3302,6 +3380,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3310,6 +3389,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3375,6 +3455,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3383,6 +3464,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3448,6 +3530,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3456,6 +3539,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3521,6 +3605,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3529,6 +3614,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3659,6 +3745,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3667,6 +3754,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3732,6 +3820,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3740,6 +3829,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3805,6 +3895,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3813,6 +3904,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3878,6 +3970,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3886,6 +3979,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -3951,6 +4045,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -3959,6 +4054,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4024,6 +4120,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4032,6 +4129,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4097,6 +4195,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4105,6 +4204,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4170,6 +4270,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4178,6 +4279,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4357,6 +4459,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4365,6 +4468,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4430,6 +4534,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4438,6 +4543,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4503,6 +4609,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4511,6 +4618,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4576,6 +4684,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4584,6 +4693,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4649,6 +4759,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4657,6 +4768,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4793,6 +4905,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4801,6 +4914,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4866,6 +4980,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4874,6 +4989,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -4939,6 +5055,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -4947,6 +5064,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5012,6 +5130,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5020,6 +5139,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5085,6 +5205,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5093,6 +5214,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5158,6 +5280,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5166,6 +5289,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5297,6 +5421,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5305,6 +5430,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5370,6 +5496,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5378,6 +5505,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5443,6 +5571,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5451,6 +5580,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5516,6 +5646,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5524,6 +5655,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5589,6 +5721,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5597,6 +5730,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5662,6 +5796,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5670,6 +5805,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5763,7 +5899,7 @@ export interface paths {
                  * @description Only runs started this way
                  * @enum {string}
                  */
-                trigger?: 'manual' | 'webhook' | 'schedule';
+                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                 /** @description Only runs of this workflow */
                 workflowId?: string;
               };
@@ -5811,6 +5947,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5819,6 +5956,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5884,6 +6022,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5892,6 +6031,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -5957,6 +6097,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -5965,6 +6106,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6030,6 +6172,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6038,6 +6181,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6103,6 +6247,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6111,6 +6256,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6176,6 +6322,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6184,6 +6331,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6249,6 +6397,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6257,6 +6406,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6322,6 +6472,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6330,6 +6481,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6395,6 +6547,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6403,6 +6556,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6468,6 +6622,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6476,6 +6631,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6541,6 +6697,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6549,6 +6706,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6644,7 +6802,7 @@ export interface paths {
                  * @description Only runs started this way
                  * @enum {string}
                  */
-                trigger?: 'manual' | 'webhook' | 'schedule';
+                trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                 /** @description Only runs of this workflow */
                 workflowId?: string;
               };
@@ -6692,6 +6850,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6700,6 +6859,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6765,6 +6925,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6773,6 +6934,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6838,6 +7000,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6846,6 +7009,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6911,6 +7075,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6919,6 +7084,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -6984,6 +7150,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -6992,6 +7159,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7057,6 +7225,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7065,6 +7234,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7130,6 +7300,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7138,6 +7309,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7203,6 +7375,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7211,6 +7384,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7276,6 +7450,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7284,6 +7459,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7349,6 +7525,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7357,6 +7534,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7422,6 +7600,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7430,6 +7609,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7508,7 +7688,7 @@ export interface paths {
                * @description Only runs started this way
                * @enum {string}
                */
-              trigger?: 'manual' | 'webhook' | 'schedule';
+              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
               /** @description Only runs of this workflow */
               workflowId?: string;
             };
@@ -7568,6 +7748,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7576,6 +7757,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7641,6 +7823,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7649,6 +7832,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7714,6 +7898,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7722,6 +7907,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7787,6 +7973,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7795,6 +7982,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7860,6 +8048,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7868,6 +8057,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -7933,6 +8123,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -7941,6 +8132,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8006,6 +8198,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8014,6 +8207,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8079,6 +8273,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8087,6 +8282,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8152,6 +8348,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8160,6 +8357,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8225,6 +8423,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8233,6 +8432,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8298,6 +8498,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8306,6 +8507,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8384,7 +8586,7 @@ export interface paths {
                * @description Only runs started this way
                * @enum {string}
                */
-              trigger?: 'manual' | 'webhook' | 'schedule';
+              trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
               /** @description Only runs of this workflow */
               workflowId?: string;
             };
@@ -8449,6 +8651,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8457,6 +8660,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8522,6 +8726,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8530,6 +8735,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8595,6 +8801,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8603,6 +8810,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8668,6 +8876,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8676,6 +8885,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8741,6 +8951,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8749,6 +8960,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8814,6 +9026,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8822,6 +9035,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8887,6 +9101,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8895,6 +9110,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -8960,6 +9176,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -8968,6 +9185,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9033,6 +9251,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9041,6 +9260,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9106,6 +9326,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9114,6 +9335,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9179,6 +9401,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9187,6 +9410,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9380,6 +9604,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9388,6 +9613,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9453,6 +9679,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9461,6 +9688,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9526,6 +9754,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9534,6 +9763,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9599,6 +9829,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9607,6 +9838,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9752,6 +9984,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9760,6 +9993,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9825,6 +10059,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9833,6 +10068,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9898,6 +10134,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9906,6 +10143,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -9971,6 +10209,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -9979,6 +10218,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10044,6 +10284,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10052,6 +10293,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10176,6 +10418,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10184,6 +10427,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10249,6 +10493,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10257,6 +10502,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10322,6 +10568,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10330,6 +10577,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10395,6 +10643,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10403,6 +10652,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10468,6 +10718,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10476,6 +10727,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10541,6 +10793,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10549,6 +10802,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10614,6 +10868,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10622,6 +10877,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10687,6 +10943,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10695,6 +10952,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10760,6 +11018,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10768,6 +11027,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10833,6 +11093,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10841,6 +11102,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -10947,6 +11209,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -10955,6 +11218,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11020,6 +11284,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11028,6 +11293,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11093,6 +11359,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11101,6 +11368,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11166,6 +11434,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11174,6 +11443,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11239,6 +11509,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11247,6 +11518,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11312,6 +11584,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11320,6 +11593,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11480,6 +11754,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11488,6 +11763,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11553,6 +11829,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11561,6 +11838,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11626,6 +11904,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11634,6 +11913,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11699,6 +11979,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11707,6 +11988,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11772,6 +12054,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11780,6 +12063,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11845,6 +12129,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11853,6 +12138,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11918,6 +12204,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11926,6 +12213,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -11991,6 +12279,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -11999,6 +12288,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12064,6 +12354,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12072,6 +12363,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12137,6 +12429,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12145,6 +12438,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12256,6 +12550,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12264,6 +12559,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12329,6 +12625,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12337,6 +12634,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12402,6 +12700,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12410,6 +12709,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12513,6 +12813,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12521,6 +12822,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12586,7 +12888,7 @@ export interface paths {
           /** @description Only runs in one of these statuses, comma-separated (REQ-225) */
           status?: string;
           /** @description Only runs started this way */
-          trigger?: 'manual' | 'webhook' | 'schedule';
+          trigger?: 'manual' | 'webhook' | 'schedule' | 'on_failure';
           /** @description Only runs of this workflow */
           workflowId?: string;
         };
@@ -12622,7 +12924,7 @@ export interface paths {
                 status:
                   'queued' | 'running' | 'waiting_approval' | 'succeeded' | 'failed' | 'cancelled';
                 /** @enum {string} */
-                trigger_type: 'manual' | 'webhook' | 'schedule';
+                trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                 workflow_id: string;
                 workflow_name: string;
               }[];
@@ -12665,6 +12967,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12673,6 +12976,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12738,6 +13042,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12746,6 +13051,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12811,6 +13117,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12819,6 +13126,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12884,6 +13192,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -12892,6 +13201,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -12986,6 +13296,10 @@ export interface paths {
                       };
                       type: string;
                     }[];
+                    /** @description The workflow a failed run of this one starts */
+                    on_failure?: {
+                      workflow_id: string;
+                    };
                     trigger: {
                       catch_up?: string;
                       cron?: string;
@@ -13022,6 +13336,7 @@ export interface paths {
                     message: string;
                     node_id?: string;
                   } | null;
+                  failure_of?: string;
                   finished_at: string | null;
                   input: {
                     [key: string]: unknown;
@@ -13105,7 +13420,7 @@ export interface paths {
                   }[];
                   steps_executed: number;
                   /** @enum {string} */
-                  trigger_type: 'manual' | 'webhook' | 'schedule';
+                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                   workflow_id: string;
                   workflow_name: string;
                 }
@@ -13135,6 +13450,10 @@ export interface paths {
                       };
                       type: string;
                     }[];
+                    /** @description The workflow a failed run of this one starts */
+                    on_failure?: {
+                      workflow_id: string;
+                    };
                     trigger: {
                       catch_up?: string;
                       cron?: string;
@@ -13171,6 +13490,7 @@ export interface paths {
                     message: string;
                     node_id?: string;
                   } | null;
+                  failure_of?: string;
                   finished_at: string | null;
                   input: {
                     [key: string]: unknown;
@@ -13221,7 +13541,7 @@ export interface paths {
                   }[];
                   steps_executed: number;
                   /** @enum {string} */
-                  trigger_type: 'manual' | 'webhook' | 'schedule';
+                  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
                   workflow_id: string;
                   workflow_name: string;
                 };
@@ -13263,6 +13583,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13271,6 +13592,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13336,6 +13658,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13344,6 +13667,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13409,6 +13733,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13417,6 +13742,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13482,6 +13808,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13490,6 +13817,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13555,6 +13883,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13563,6 +13892,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13692,6 +14022,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13700,6 +14031,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13765,6 +14097,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13773,6 +14106,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13838,6 +14172,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13846,6 +14181,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13911,6 +14247,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13919,6 +14256,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -13984,6 +14322,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -13992,6 +14331,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14057,6 +14397,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14065,6 +14406,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14130,6 +14472,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14138,6 +14481,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14255,6 +14599,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14263,6 +14608,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14328,6 +14674,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14336,6 +14683,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14401,6 +14749,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14409,6 +14758,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14474,6 +14824,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14482,6 +14833,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14547,6 +14899,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14555,6 +14908,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14620,6 +14974,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14628,6 +14983,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14693,6 +15049,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14701,6 +15058,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14766,6 +15124,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14774,6 +15133,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14839,6 +15199,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14847,6 +15208,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -14912,6 +15274,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -14920,6 +15283,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15044,6 +15408,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15052,6 +15417,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15117,6 +15483,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15125,6 +15492,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15190,6 +15558,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15198,6 +15567,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15263,6 +15633,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15271,6 +15642,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15336,6 +15708,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15344,6 +15717,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15409,6 +15783,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15417,6 +15792,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15482,6 +15858,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15490,6 +15867,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15555,6 +15933,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15563,6 +15942,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15628,6 +16008,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15636,6 +16017,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15701,6 +16083,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15709,6 +16092,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15774,6 +16158,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15782,6 +16167,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -15942,6 +16328,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -15950,6 +16337,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16015,6 +16403,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16023,6 +16412,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16088,6 +16478,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16096,6 +16487,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16161,6 +16553,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16169,6 +16562,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16234,6 +16628,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16242,6 +16637,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16350,6 +16746,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16358,6 +16755,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16423,6 +16821,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16431,6 +16830,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16496,6 +16896,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16504,6 +16905,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16569,6 +16971,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16577,6 +16980,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16692,6 +17096,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16700,6 +17105,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16765,6 +17171,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16773,6 +17180,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16838,6 +17246,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16846,6 +17255,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16911,6 +17321,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16919,6 +17330,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -16984,6 +17396,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -16992,6 +17405,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17057,6 +17471,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17065,6 +17480,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17166,6 +17582,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17174,6 +17591,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17239,6 +17657,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17247,6 +17666,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17312,6 +17732,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17320,6 +17741,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17385,6 +17807,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17393,6 +17816,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17458,6 +17882,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17466,6 +17891,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17531,6 +17957,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17539,6 +17966,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17604,6 +18032,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17612,6 +18041,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17677,6 +18107,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17685,6 +18116,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17801,6 +18233,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17809,6 +18242,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17874,6 +18308,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17882,6 +18317,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -17947,6 +18383,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -17955,6 +18392,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18020,6 +18458,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18028,6 +18467,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18093,6 +18533,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18101,6 +18542,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18166,6 +18608,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18174,6 +18617,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18239,6 +18683,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18247,6 +18692,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18312,6 +18758,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18320,6 +18767,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18422,6 +18870,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18430,6 +18879,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18495,6 +18945,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18503,6 +18954,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18568,6 +19020,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18576,6 +19029,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18641,6 +19095,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18649,6 +19104,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18714,6 +19170,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18722,6 +19179,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18787,6 +19245,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18795,6 +19254,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18860,6 +19320,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18868,6 +19329,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -18933,6 +19395,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -18941,6 +19404,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19037,6 +19501,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19045,6 +19510,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19110,6 +19576,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19118,6 +19585,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19183,6 +19651,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19191,6 +19660,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19256,6 +19726,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19264,6 +19735,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19329,6 +19801,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19337,6 +19810,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19402,6 +19876,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19410,6 +19885,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19475,6 +19951,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19483,6 +19960,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19548,6 +20026,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19556,6 +20035,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19704,6 +20184,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19712,6 +20193,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19777,6 +20259,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19785,6 +20268,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19850,6 +20334,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19858,6 +20343,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -19923,6 +20409,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -19931,6 +20418,371 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/stats/failures': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Runs that failed in [from, to), at most 31 days, grouped by error code: counts, how many started an on_failure handler, the newest failure and samples; read-only SQL. */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Window start, inclusive; default 24 hours before to */
+          from?: string & (unknown & unknown);
+          /** @description Window end, exclusive; default now */
+          to?: string & (unknown & unknown);
+          /** @description Only this workflow; default every workflow with a run in the window */
+          workflowId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              from: string;
+              groups: {
+                /** @description error.code; null for a failure that recorded none */
+                error_code: string | null;
+                /**
+                 * Format: date-time
+                 * @description The newest failure time
+                 */
+                last_failed_at: string;
+                /** @description Up to 10, newest first */
+                recent_run_ids: string[];
+                /** @description How many started their workflow's on_failure handler; the rest are dead letters */
+                routed: number;
+                runs: number;
+                /** @description Up to 10, by id */
+                workflow_ids: string[];
+              }[];
+              /** Format: date-time */
+              to: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20065,6 +20917,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20073,6 +20926,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20138,6 +20992,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20146,6 +21001,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20211,6 +21067,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20219,6 +21076,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20284,6 +21142,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20292,6 +21151,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20416,6 +21276,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20424,6 +21285,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20489,6 +21351,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20497,6 +21360,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20562,6 +21426,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20570,6 +21435,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20635,6 +21501,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20643,6 +21510,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20770,6 +21638,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20778,6 +21647,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20843,6 +21713,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20851,6 +21722,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20916,6 +21788,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20924,6 +21797,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -20989,6 +21863,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -20997,6 +21872,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21062,6 +21938,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21070,6 +21947,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21135,6 +22013,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21143,6 +22022,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21208,6 +22088,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21216,6 +22097,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21281,6 +22163,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21289,6 +22172,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21411,6 +22295,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21419,6 +22304,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21484,6 +22370,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21492,6 +22379,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21557,6 +22445,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21565,6 +22454,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21630,6 +22520,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21638,6 +22529,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21703,6 +22595,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21711,6 +22604,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21776,6 +22670,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21784,6 +22679,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21873,6 +22769,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21881,6 +22778,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -21946,6 +22844,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -21954,6 +22853,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22019,6 +22919,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22027,6 +22928,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22092,6 +22994,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22100,6 +23003,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22165,6 +23069,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22173,6 +23078,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22238,6 +23144,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22246,6 +23153,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22375,6 +23283,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22383,6 +23292,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22448,6 +23358,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22456,6 +23367,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22521,6 +23433,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22529,6 +23442,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22594,6 +23508,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22602,6 +23517,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22667,6 +23583,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22675,6 +23592,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22740,6 +23658,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22748,6 +23667,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22813,6 +23733,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22821,6 +23742,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -22886,6 +23808,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -22894,6 +23817,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23014,6 +23938,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23022,6 +23947,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23087,6 +24013,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23095,6 +24022,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23160,6 +24088,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23168,6 +24097,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23233,6 +24163,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23241,6 +24172,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23306,6 +24238,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23314,6 +24247,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23379,6 +24313,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23387,6 +24322,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23515,6 +24451,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23523,6 +24460,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23588,6 +24526,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23596,6 +24535,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23661,6 +24601,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23669,6 +24610,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23734,6 +24676,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23742,6 +24685,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23807,6 +24751,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23815,6 +24760,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23880,6 +24826,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23888,6 +24835,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -23953,6 +24901,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -23961,6 +24910,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24026,6 +24976,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24034,6 +24985,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24163,6 +25115,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24171,6 +25124,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24236,6 +25190,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24244,6 +25199,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24309,6 +25265,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24317,6 +25274,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24382,6 +25340,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24390,6 +25349,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24455,6 +25415,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24463,6 +25424,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24528,6 +25490,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24536,6 +25499,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24601,6 +25565,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24609,6 +25574,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24674,6 +25640,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24682,6 +25649,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24816,6 +25784,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24824,6 +25793,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24889,6 +25859,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24897,6 +25868,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -24962,6 +25934,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -24970,6 +25943,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25035,6 +26009,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25043,6 +26018,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25104,6 +26080,10 @@ export interface paths {
               };
               type: string;
             }[];
+            /** @description The workflow a failed run of this one starts */
+            on_failure?: {
+              workflow_id: string;
+            };
             trigger: {
               catch_up?: string;
               cron?: string;
@@ -25165,6 +26145,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -25248,6 +26232,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25256,6 +26241,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25321,6 +26307,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25329,6 +26316,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25394,6 +26382,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25402,6 +26391,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25467,6 +26457,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25475,6 +26466,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25540,6 +26532,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25548,6 +26541,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25613,6 +26607,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25621,6 +26616,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25686,6 +26682,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25694,6 +26691,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25759,6 +26757,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25767,6 +26766,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25832,6 +26832,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -25840,6 +26841,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -25924,6 +26926,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -26007,6 +27013,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26015,6 +27022,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26080,6 +27088,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26088,6 +27097,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26153,6 +27163,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26161,6 +27172,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26226,6 +27238,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26234,6 +27247,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26299,6 +27313,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26307,6 +27322,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26369,6 +27385,10 @@ export interface paths {
               };
               type: string;
             }[];
+            /** @description The workflow a failed run of this one starts */
+            on_failure?: {
+              workflow_id: string;
+            };
             trigger: {
               catch_up?: string;
               cron?: string;
@@ -26430,6 +27450,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -26513,6 +27537,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26521,6 +27546,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26586,6 +27612,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26594,6 +27621,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26659,6 +27687,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26667,6 +27696,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26732,6 +27762,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26740,6 +27771,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26805,6 +27837,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26813,6 +27846,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26878,6 +27912,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26886,6 +27921,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -26951,6 +27987,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -26959,6 +27996,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27024,6 +28062,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27032,6 +28071,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27097,6 +28137,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27105,6 +28146,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27243,6 +28285,10 @@ export interface paths {
                     };
                     type: string;
                   }[];
+                  /** @description The workflow a failed run of this one starts */
+                  on_failure?: {
+                    workflow_id: string;
+                  };
                   trigger: {
                     catch_up?: string;
                     cron?: string;
@@ -27327,6 +28373,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27335,6 +28382,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27400,6 +28448,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27408,6 +28457,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27473,6 +28523,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27481,6 +28532,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27546,6 +28598,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27554,6 +28607,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27619,6 +28673,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27627,6 +28682,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27692,6 +28748,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27700,6 +28757,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27862,6 +28920,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27870,6 +28929,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -27935,6 +28995,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -27943,6 +29004,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28008,6 +29070,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28016,6 +29079,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28081,6 +29145,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28089,6 +29154,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28154,6 +29220,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28162,6 +29229,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28227,6 +29295,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28235,6 +29304,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28442,6 +29512,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28450,6 +29521,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28515,6 +29587,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28523,6 +29596,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28588,6 +29662,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28596,6 +29671,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28661,6 +29737,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28669,6 +29746,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28734,6 +29812,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28742,6 +29821,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28807,6 +29887,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28815,6 +29896,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28880,6 +29962,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28888,6 +29971,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -28953,6 +30037,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -28961,6 +30046,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29026,6 +30112,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29034,6 +30121,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29126,6 +30214,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29134,6 +30223,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29199,6 +30289,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29207,6 +30298,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29272,6 +30364,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29280,6 +30373,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29345,6 +30439,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29353,6 +30448,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29418,6 +30514,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29426,6 +30523,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29491,6 +30589,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29499,6 +30598,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29564,6 +30664,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29572,6 +30673,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29717,6 +30819,10 @@ export interface paths {
                     };
                     type: string;
                   }[];
+                  /** @description The workflow a failed run of this one starts */
+                  on_failure?: {
+                    workflow_id: string;
+                  };
                   trigger: {
                     catch_up?: string;
                     cron?: string;
@@ -29801,6 +30907,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29809,6 +30916,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29874,6 +30982,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29882,6 +30991,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -29947,6 +31057,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -29955,6 +31066,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30020,6 +31132,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30028,6 +31141,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30093,6 +31207,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30101,6 +31216,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30166,6 +31282,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30174,6 +31291,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30239,6 +31357,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30247,6 +31366,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30312,6 +31432,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30320,6 +31441,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30385,6 +31507,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30393,6 +31516,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30604,6 +31728,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30612,6 +31737,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30677,6 +31803,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30685,6 +31812,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30750,6 +31878,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30758,6 +31887,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30823,6 +31953,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30831,6 +31962,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30896,6 +32028,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30904,6 +32037,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -30969,6 +32103,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -30977,6 +32112,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31042,6 +32178,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31050,6 +32187,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31115,6 +32253,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31123,6 +32262,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31188,6 +32328,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31196,6 +32337,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31316,6 +32458,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31324,6 +32467,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31389,6 +32533,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31397,6 +32542,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31462,6 +32608,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31470,6 +32617,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31535,6 +32683,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31543,6 +32692,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31608,6 +32758,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31616,6 +32767,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31681,6 +32833,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31689,6 +32842,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31723,6 +32877,1215 @@ export interface paths {
     put?: never;
     post?: never;
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/pins/{nodeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Sets the step's pinned output, which builder tests use in place of running it. Never used by a real run. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          nodeId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            data: {
+              [key: string]: unknown;
+            };
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              contains_personal_data: boolean;
+              created_at: string;
+              created_by: string | null;
+              data: {
+                [key: string]: unknown;
+              };
+              expires_at: string;
+              id: string;
+              /** @enum {string} */
+              kind: 'trigger' | 'pin';
+              name: string;
+              node_id: string | null;
+              source_run_id: string | null;
+              updated_at: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          nodeId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
     patch?: never;
@@ -31781,6 +34144,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -31864,6 +34231,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31872,6 +34240,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -31937,6 +34306,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -31945,6 +34315,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32010,6 +34381,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32018,6 +34390,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32083,6 +34456,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32091,6 +34465,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32156,6 +34531,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32164,6 +34540,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32229,6 +34606,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32237,6 +34615,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32302,6 +34681,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32310,6 +34690,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32375,6 +34756,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32383,6 +34765,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32448,6 +34831,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32456,6 +34840,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32488,6 +34873,2930 @@ export interface paths {
       };
     };
     delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/samples': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The workflow's live samples and pins, without their data. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              samples: {
+                contains_personal_data: boolean;
+                created_at: string;
+                created_by: string | null;
+                expires_at: string;
+                id: string;
+                /** @enum {string} */
+                kind: 'trigger' | 'pin';
+                name: string;
+                node_id: string | null;
+                source_run_id: string | null;
+                updated_at: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /** @description Adds a named trigger sample, kept for 30 days after its last save. To reuse a past run input, read the run and send its input with `source_run_id`; such a sample is always marked as personal data. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            contains_personal_data?: boolean;
+            data: {
+              [key: string]: unknown;
+            };
+            name: string;
+            source_run_id?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              contains_personal_data: boolean;
+              created_at: string;
+              created_by: string | null;
+              data: {
+                [key: string]: unknown;
+              };
+              expires_at: string;
+              id: string;
+              /** @enum {string} */
+              kind: 'trigger' | 'pin';
+              name: string;
+              node_id: string | null;
+              source_run_id: string | null;
+              updated_at: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/samples/{sampleId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description One sample or pin with its data. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          sampleId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              contains_personal_data: boolean;
+              created_at: string;
+              created_by: string | null;
+              data: {
+                [key: string]: unknown;
+              };
+              expires_at: string;
+              id: string;
+              /** @enum {string} */
+              kind: 'trigger' | 'pin';
+              name: string;
+              node_id: string | null;
+              source_run_id: string | null;
+              updated_at: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** @description Replaces a trigger sample's name, data and flag, and restarts its 30 days. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          sampleId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            contains_personal_data: boolean;
+            data: {
+              [key: string]: unknown;
+            };
+            name: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              contains_personal_data: boolean;
+              created_at: string;
+              created_by: string | null;
+              data: {
+                [key: string]: unknown;
+              };
+              expires_at: string;
+              id: string;
+              /** @enum {string} */
+              kind: 'trigger' | 'pin';
+              name: string;
+              node_id: string | null;
+              source_run_id: string | null;
+              updated_at: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          sampleId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
     patch?: never;
@@ -32571,6 +37880,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32579,6 +37889,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32644,6 +37955,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32652,6 +37964,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32717,6 +38030,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32725,6 +38039,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32790,6 +38105,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32798,6 +38114,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32863,6 +38180,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32871,6 +38189,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -32936,6 +38255,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -32944,6 +38264,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33067,6 +38388,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33075,6 +38397,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33140,6 +38463,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33148,6 +38472,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33213,6 +38538,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33221,6 +38547,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33286,6 +38613,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33294,6 +38622,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33359,6 +38688,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33367,6 +38697,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33432,6 +38763,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33440,6 +38772,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33505,6 +38838,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33513,6 +38847,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33578,6 +38913,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33586,6 +38922,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33707,6 +39044,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33715,6 +39053,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33780,6 +39119,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33788,6 +39128,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33853,6 +39194,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33861,6 +39203,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33926,6 +39269,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -33934,6 +39278,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -33999,6 +39344,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34007,6 +39353,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34072,6 +39419,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34080,6 +39428,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34145,6 +39494,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34153,6 +39503,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34218,6 +39569,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34226,6 +39578,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34344,6 +39697,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34352,6 +39706,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34417,6 +39772,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34425,6 +39781,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34490,6 +39847,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34498,6 +39856,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34563,6 +39922,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34571,6 +39931,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34636,6 +39997,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34644,6 +40006,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34709,6 +40072,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34717,6 +40081,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34782,6 +40147,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34790,6 +40156,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34855,6 +40222,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34863,6 +40231,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -34980,6 +40349,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -34988,6 +40358,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35053,6 +40424,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35061,6 +40433,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35126,6 +40499,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35134,6 +40508,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35199,6 +40574,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35207,6 +40583,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35272,6 +40649,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35280,6 +40658,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35345,6 +40724,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35353,6 +40733,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35441,6 +40822,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -35513,6 +40898,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35521,6 +40907,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35586,6 +40973,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35594,6 +40982,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35659,6 +41048,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35667,6 +41057,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35732,6 +41123,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35740,6 +41132,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35805,6 +41198,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35813,6 +41207,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35878,6 +41273,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -35886,6 +41282,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -35981,6 +41378,10 @@ export interface paths {
                   };
                   type: string;
                 }[];
+                /** @description The workflow a failed run of this one starts */
+                on_failure?: {
+                  workflow_id: string;
+                };
                 trigger: {
                   catch_up?: string;
                   cron?: string;
@@ -36064,6 +41465,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36072,6 +41474,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36137,6 +41540,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36145,6 +41549,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36210,6 +41615,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36218,6 +41624,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36283,6 +41690,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36291,6 +41699,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36356,6 +41765,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36364,6 +41774,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36429,6 +41840,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36437,6 +41849,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36502,6 +41915,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36510,6 +41924,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36575,6 +41990,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36583,6 +41999,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36648,6 +42065,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36656,6 +42074,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36721,6 +42140,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36729,6 +42149,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36835,6 +42256,10 @@ export interface paths {
                     };
                     type: string;
                   }[];
+                  /** @description The workflow a failed run of this one starts */
+                  on_failure?: {
+                    workflow_id: string;
+                  };
                   trigger: {
                     catch_up?: string;
                     cron?: string;
@@ -36921,6 +42346,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -36929,6 +42355,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -36994,6 +42421,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37002,6 +42430,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37067,6 +42496,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37075,6 +42505,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37140,6 +42571,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37148,6 +42580,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37213,6 +42646,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37221,6 +42655,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37286,6 +42721,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37294,6 +42730,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37359,6 +42796,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37367,6 +42805,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37432,6 +42871,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37440,6 +42880,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37505,6 +42946,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37513,6 +42955,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37578,6 +43021,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37586,6 +43030,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37662,6 +43107,10 @@ export interface paths {
               };
               type: string;
             }[];
+            /** @description The workflow a failed run of this one starts */
+            on_failure?: {
+              workflow_id: string;
+            };
             trigger: {
               catch_up?: string;
               cron?: string;
@@ -37771,6 +43220,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37779,6 +43229,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37844,6 +43295,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37852,6 +43304,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37917,6 +43370,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37925,6 +43379,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -37990,6 +43445,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -37998,6 +43454,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -38063,6 +43520,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -38071,6 +43529,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -38136,6 +43595,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -38144,6 +43604,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'
@@ -38209,6 +43670,7 @@ export interface paths {
                   | 'invalid_secret_ref'
                   | 'invalid_usage'
                   | 'invalid_input_schema'
+                  | 'invalid_on_failure'
                   | 'workflow_already_exists'
                   | 'workflow_changed'
                   | 'workflow_not_published'
@@ -38217,6 +43679,7 @@ export interface paths {
                   | 'run_already_terminal'
                   | 'run_not_finished'
                   | 'revision_conflict'
+                  | 'sample_limit_reached'
                   | 'bulk_action_active'
                   | 'bulk_count_changed'
                   | 'retention_unavailable'

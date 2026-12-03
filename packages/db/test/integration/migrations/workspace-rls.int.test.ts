@@ -43,6 +43,7 @@ const TENANT_TABLES = [
   'workspace_retention',
   'workflow_ui',
   'workflow_builder_drafts',
+  'workflow_samples',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
   // Outbound webhooks (REQ-237).
@@ -179,6 +180,13 @@ beforeAll(async () => {
   // Builder metadata in each workspace (REQ-313), so the editor reads and saves only its own.
   await db.pool.query(
     `INSERT INTO workflow_ui (workspace_id, workflow_id, ui) VALUES ('ws_default', $1, '{}'), ('ws_other', $2, '{}')`,
+    [homeWf, otherWf],
+  );
+  // And a builder sample in each (REQ-334).
+  await db.pool.query(
+    `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
+     VALUES ('ws_default', $1, 'smp_home', 'trigger', 'home', '{}', now() + interval '1 day'),
+            ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
     [homeWf, otherWf],
   );
   // And a builder draft in each (REQ-314).
