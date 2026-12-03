@@ -24,6 +24,7 @@ interface PlanNode {
   readonly 'Node Type': string;
   readonly 'Relation Name'?: string;
   readonly 'Index Name'?: string;
+  readonly 'Sort Key'?: readonly string[];
   readonly Plans?: readonly PlanNode[];
 }
 interface ExplainResult {
@@ -217,15 +218,17 @@ describe('query plans at 10,000 finished runs', () => {
     const plan = await explain(claim);
     const found = scans(plan.Plan);
     expect(found.filter((s) => s.node === 'Seq Scan')).toEqual([]);
-    // Two ordered probes (REQ-263, D-401): each walks its index in order, so nothing is sorted.
-    const sorts = (n: PlanNode): string[] => [
-      ...(n['Node Type'] === 'Sort' ? ['Sort'] : []),
+    // The ready probe still reads in index order. Only the leased probe may sort by expiry.
+    const sorts = (n: PlanNode): (readonly string[] | undefined)[] => [
+      ...(n['Node Type'] === 'Sort' ? [n['Sort Key']] : []),
       ...(n.Plans ?? []).flatMap(sorts),
     ];
-    expect(sorts(plan.Plan)).toEqual([]);
+    for (const keys of sorts(plan.Plan)) {
+      expect(keys).toEqual([expect.stringMatching(/(?:^|\.)lease_expires_at$/)]);
+    }
     // The ready probe and the expired-lease probe each need their partial index (SAD 7).
     expect(indexNames(found)).toEqual(
-      expect.arrayContaining(['jobs_ready_run_at_idx', 'jobs_leased_expiry_idx']),
+      expect.arrayContaining(['jobs_ready_run_at_idx', 'jobs_leased_run_at_idx']),
     );
     expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
   });
