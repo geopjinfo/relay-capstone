@@ -93,7 +93,9 @@ exit 0
   const r = spawnSync('bash', [SCRIPT, ...args], {
     cwd: temp('relay-pitr-cwd-'),
     encoding: 'utf8',
-    input: '',
+    // /dev/null, not an empty pipe: in a sandbox that blocks socket shutdown, Node's stdin pipe
+    // never reaches EOF and the stub docker's `cat` waits forever.
+    stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PATH: `${bin}:${process.env['PATH'] ?? ''}`, TMPDIR: tmp, ...env },
   });
   return {
