@@ -1,0 +1,194 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApiClient } from '../../../src/api/api-fetch.js';
+import { createTokenStore } from '../../../src/api/token-store.js';
+import { createSseParser } from '../../../src/api/sse-parser.js';
+import { followRunEvents } from '../../../src/api/run-events.js';
+import { fakeFetch, memoryStorage } from '../../support/fake-api.js';
+
+const run = {
+  run_id: 'run_1',
+  workflow_id: 'wf_expense_approval',
+  seq: 2,
+  from_status: 'queued',
+  to_status: 'running',
+  current_node_id: null,
+  error_code: null,
+  at: '2026-12-03T10:00:00Z',
+};
+
+function stream(text = '') {
+  let writer: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const cancel = vi.fn();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      writer = controller;
+    },
+    cancel,
+  });
+  const send = (frame: string) => writer?.enqueue(new TextEncoder().encode(frame));
+  if (text !== '') send(text);
+  return {
+    response: new Response(body, {
+      headers: { 'content-type': 'text/event-stream; charset=utf-8' },
+    }),
+    send,
+    end: () => writer?.close(),
+    cancel,
+  };
+}
+
+function setup(respond: () => Response | Promise<Response>) {
+  vi.useFakeTimers();
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  const fake = fakeFetch({ 'GET /events': respond });
+  const tokens = createTokenStore(memoryStorage());
+  tokens.set('must-not-be-sent');
+  const client = createApiClient({ fetch: fake.fetch, tokens, newRequestId: () => 'test-request' });
+  const cursor = { id: '' };
+  const onRun = vi.fn();
+  const onRefresh = vi.fn();
+  const onStatus = vi.fn();
+  const start = () => followRunEvents(client, cursor, { onRun, onRefresh, onStatus });
+  return { ...fake, cursor, onRun, onRefresh, onStatus, start };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+describe('SSE parser', () => {
+  it('REQ-253b: parses split chunks and CRLF, joins data lines and ignores heartbeats', () => {
+    const frames = vi.fn();
+    const parser = createSseParser(frames);
+    for (const chunk of [
+      '\uFEFF: ping\r',
+      '\n\r\nid: 1-2\r\neve',
+      'nt: run\r\ndata: one\r',
+      '\ndata:  two\r\n\r',
+      '\n: ping\n\n',
+    ]) {
+      parser.push(chunk);
+    }
+    expect(frames.mock.calls).toEqual([[{ id: '1-2', event: 'run', data: 'one\n two' }]]);
+  });
+
+  it('REQ-253b: carries ids across frames and handles clearing ids and ignoring NUL', () => {
+    const frames = vi.fn();
+    const parser = createSseParser(frames);
+    parser.push(
+      'id: 1-2\r\revent: run\rdata: a\r\rid: bad\0id\ndata: b\n\nid:\ndata:\n\ndata: partial\n',
+    );
+    expect(frames.mock.calls).toEqual([
+      [{ id: '1-2', event: 'run', data: 'a' }],
+      [{ id: '1-2', event: 'message', data: 'b' }],
+      [{ id: '', event: 'message', data: '' }],
+    ]);
+  });
+});
+
+describe('run feed', () => {
+  it('REQ-253b: reconnects with the last complete run id and delivers the next run event', async () => {
+    const first = stream(
+      `id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\nid: 1-3\nevent: run\ndata:`,
+    );
+    first.end();
+    const next = { ...run, seq: 3, from_status: 'running', to_status: 'succeeded' };
+    const second = stream(`id: 1-3\nevent: run\ndata: ${JSON.stringify(next)}\n\n`);
+    const responses = [first.response, second.response];
+    const feed = setup(() => responses.shift() ?? new Response(null, { status: 404 }));
+    const stop = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(feed.calls.map((call) => call.headers.get('last-event-id'))).toEqual([null, '1-2']);
+      expect(feed.calls[0]?.headers.get('authorization')).toBeNull();
+      expect(feed.calls[0]?.headers.get('accept')).toBe('text/event-stream');
+      expect(feed.onRun.mock.calls).toEqual([[run], [next]]);
+      expect(feed.cursor.id).toBe('1-3');
+    } finally {
+      stop();
+    }
+  });
+
+  it.each([404, 401, 403])(
+    'REQ-253b: HTTP %s falls back immediately and probes again later',
+    async (status) => {
+      const next = stream();
+      const respond = vi
+        .fn()
+        .mockReturnValueOnce(new Response(null, { status }))
+        .mockReturnValueOnce(next.response);
+      const feed = setup(respond);
+      const stop = feed.start();
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(feed.onStatus).toHaveBeenLastCalledWith('polling');
+        expect(respond).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(respond).toHaveBeenCalledTimes(2);
+        expect(feed.onStatus).toHaveBeenLastCalledWith('streaming');
+      } finally {
+        stop();
+      }
+    },
+  );
+
+  it('REQ-253b: three quick stream failures trigger polling, even with successful headers', async () => {
+    const feed = setup(() => {
+      const connection = stream('retry: 3000\n\n');
+      connection.end();
+      return connection.response;
+    });
+    const stop = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(8_999);
+      expect(feed.calls).toHaveLength(2);
+      expect(feed.onStatus).not.toHaveBeenCalledWith('polling');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(feed.calls).toHaveLength(3);
+      expect(feed.onStatus).toHaveBeenLastCalledWith('polling');
+    } finally {
+      stop();
+    }
+  });
+
+  it('REQ-253b: reset refreshes run queries and clears a stale resume id', async () => {
+    const first = stream('event: reset\ndata: {"reason":"unknown_last_event_id"}\n\n');
+    first.end();
+    const second = stream();
+    const responses = [first.response, second.response];
+    const feed = setup(() => responses.shift() ?? second.response);
+    feed.cursor.id = '1-2';
+    const stop = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(feed.onRefresh).toHaveBeenCalledTimes(1);
+      expect(feed.cursor.id).toBe('');
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(feed.calls.map((call) => call.headers.get('last-event-id'))).toEqual(['1-2', null]);
+    } finally {
+      stop();
+    }
+  });
+
+  it('REQ-253b: pausing cancels the reader and resuming reuses its last id', async () => {
+    const first = stream(`id: 1-2\nevent: run\ndata: ${JSON.stringify(run)}\n\n`);
+    const second = stream();
+    const responses = [first.response, second.response];
+    const feed = setup(() => responses.shift() ?? second.response);
+    const stop = feed.start();
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    expect(feed.calls[0]?.signal?.aborted).toBe(true);
+    expect(first.cancel).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(feed.calls).toHaveLength(1);
+    const stopResumed = feed.start();
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(feed.calls[1]?.headers.get('last-event-id')).toBe('1-2');
+    } finally {
+      stopResumed();
+    }
+  });
+});

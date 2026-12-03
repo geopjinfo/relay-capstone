@@ -60,6 +60,7 @@ export interface ApiResponse<T> {
 }
 
 export interface ApiClient {
+  openRunEvents(lastEventId: string, signal: AbortSignal): Promise<Response>;
   request<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
 }
 
@@ -96,6 +97,18 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
 
   return {
+    openRunEvents(lastEventId, signal) {
+      return deps.fetch('/events', {
+        credentials: 'same-origin',
+        headers: {
+          accept: 'text/event-stream',
+          'x-request-id': newRequestId(),
+          'x-relay-csrf': '1',
+          ...(lastEventId === '' ? {} : { 'last-event-id': lastEventId }),
+        },
+        signal,
+      });
+    },
     async request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
       const requestId = newRequestId();
       const headers: Record<string, string> = {

@@ -104,7 +104,8 @@ describe('v2 workflows list (signed in)', () => {
     expect(within(quiet).queryByRole('link', { name: /failed/ })).toBeNull();
 
     const sent = paths(calls).filter((p) => !p.includes('/auth/') && !p.includes('/ops/'));
-    expect(sent).toEqual([`GET ${LIST}`, `GET ${ALL_STATS}`]);
+    expect(sent.filter((p) => p === 'GET /events')).toEqual(['GET /events']);
+    expect(sent.filter((p) => p !== 'GET /events')).toEqual([`GET ${LIST}`, `GET ${ALL_STATS}`]);
   });
 
   it('REQ-250: Load more reads the next page from its cursor', async () => {

@@ -24,6 +24,86 @@ afterEach(() => {
 });
 
 describe('live updates', () => {
+  it('REQ-253b: fallback is shown in the freshness line and keeps the run polling', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /events': () => apiError(404, 'not_found', 'Stream disabled'),
+        'GET /runs/run_1': () => json(200, runOf('wf_expense_approval', { status: 'running' })),
+      },
+    });
+    await screen.findByText('Polling for updates.');
+    await waitFor(
+      () => {
+        expect(runCalls(calls)).toHaveLength(2);
+      },
+      { timeout: 4_000 },
+    );
+  });
+
+  it('REQ-253b: a run frame refreshes the list and Live stops and resumes the stream', async () => {
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let status: 'running' | 'succeeded' = 'running';
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                streams.push(controller);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () =>
+          json(200, {
+            runs: [summaryOf(runOf('wf_expense_approval', { status }))],
+            next_cursor: null,
+          }),
+      },
+    });
+    await screen.findByRole('table');
+    await waitFor(() => {
+      expect(streams.length).toBeGreaterThan(0);
+    });
+    const active = streams.at(-1);
+    if (active === undefined) throw new Error('missing stream');
+    const listCalls = () => calls.filter((call) => call.path === '/runs').length;
+    const before = listCalls();
+    act(() => {
+      status = 'succeeded';
+      const event = {
+        run_id: 'run_1',
+        workflow_id: 'wf_expense_approval',
+        seq: 2,
+        from_status: 'running',
+        to_status: status,
+        current_node_id: null,
+        error_code: null,
+        at: '2026-12-03T10:00:00Z',
+      };
+      active.enqueue(
+        new TextEncoder().encode(
+          `id: 1-2\nevent: run\ndata: ${JSON.stringify({ ...event, seq: 1, from_status: null, to_status: 'running' })}\n\n` +
+            `id: 1-3\nevent: run\ndata: ${JSON.stringify(event)}\n\n`,
+        ),
+      );
+    });
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent('1 run changed status.');
+    });
+    expect(listCalls()).toBe(before + 1);
+    const feedCalls = () => calls.filter((call) => call.path === '/events');
+    const last = feedCalls().at(-1);
+    fireEvent.click(liveButton());
+    expect(last?.signal?.aborted).toBe(true);
+    fireEvent.click(liveButton());
+    await waitFor(() => {
+      expect(feedCalls().at(-1)?.headers.get('last-event-id')).toBe('1-3');
+    });
+  });
+
   it('REQ-253a: a signed-in tab shows Live with a fresh stamp, and pausing stops the poll until resumed', async () => {
     let n = 0;
     const { calls } = renderSignedIn({

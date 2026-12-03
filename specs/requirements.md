@@ -1177,6 +1177,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - One polite, atomic aria-live region for polled changes. Per subject, at most one announcement in 5 s; later ones wait and only the newest is said. Run detail says "Run status: X" when the status changes (not on the first load); the runs list says how many runs are new or changed status after a poll; losing and regaining the connection is said once.
 - No new api call and no new dependency.
 
+### REQ-253b Live updates via SSE with polling fallback (v2 Should, G4b)
+- A signed-in console tab opens a same-origin fetch stream to `GET /events` with its session cookie. A token tab keeps REQ-253a polling.
+- The client parses SSE across chunks, joins multi-line data and ignores comments. It validates run messages and remembers the id of the last complete, accepted run event.
+- After disconnecting, the client reconnects with `Last-Event-ID` and jittered exponential back-off capped at 30 s. It reconciles with current run data when it opens without a cursor or receives `reset`.
+- A 404, 401, 403, `revoked` event or three consecutive stream failures switches to REQ-253a polling. The freshness line identifies the fallback, and the client probes SSE again within 60 s.
+- Run events invalidate the matching run detail and applicable first-page runs lists. Healthy SSE slows their normal polls to a 60 s safety interval.
+- The Live toggle closes the stream on pause and reconnects from the remembered id on resume.
+- The REQ-253a live region remains polite and announces at most once every 5 s per subject.
+
 ### REQ-257 Audit log page (v2 Must, G1)
 - `#/settings/audit`, linked as "Audit log" in the nav, for a signed-in session only (D-396). A token tab gets neither the link nor a call: the page says the audit log needs a signed-in session.
 - A dense table of REQ-215b's events, newest first: time, actor, action (area and action), target (a link for a workflow or a run), channel and outcome. Under 768 px each row is a card. Load more follows `next_cursor` with the same filters.

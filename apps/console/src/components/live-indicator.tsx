@@ -98,6 +98,8 @@ export function LiveIndicator(): JSX.Element | null {
 
   if (live === null) return null;
   const line = connection === 'live' ? updatedText(Number(updated), now) : LINE[connection];
+  const usingFallback =
+    live.feed === 'polling' && (connection === 'live' || connection === 'failing');
   return (
     <div className="flex items-center gap-2 text-sm">
       <button
@@ -120,7 +122,15 @@ export function LiveIndicator(): JSX.Element | null {
         />
         Live <span className="visually-hidden">updates</span>
       </button>
-      <span className={connection === 'live' ? 'text-fg-muted' : 'text-fg'}>{line}</span>
+      <span className={connection === 'live' ? 'text-fg-muted' : 'text-fg'}>
+        <span>{line}</span>
+        {usingFallback && (
+          <>
+            {' '}
+            · <span>Polling for updates.</span>
+          </>
+        )}
+      </span>
     </div>
   );
 }

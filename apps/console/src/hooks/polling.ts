@@ -1,4 +1,5 @@
 import type { RunStatus } from '@relay/contract';
+import type { Live } from '../app/live.js';
 
 /** SAD 5.3: run detail every 2 s until terminal; lists every 5 s and on window focus. */
 export const RUN_POLL_MS = 2000;
@@ -34,6 +35,17 @@ export function pollInterval(
   if (live.paused) return false;
   if (state.status === 'error') return Math.max(base, Math.min(base * 4, MAX_BACKOFF_MS));
   return idle() ? Math.max(base, IDLE_POLL_MS) : base;
+}
+
+/** Status comes from the feed. Occasionally reread fields the feed cannot describe. */
+export function runPollInterval(
+  base: number,
+  live: Live | null,
+  state: Parameters<typeof pollInterval>[2],
+  idle?: () => boolean,
+): number | false {
+  if (live?.feed === 'streaming') return live.paused ? false : 60_000;
+  return pollInterval(base, live, state, idle);
 }
 
 /** Window-focus refetches follow the pause too; a token tab keeps v1's. */
