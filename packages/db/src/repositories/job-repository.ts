@@ -187,10 +187,9 @@ export function createJobRepository(
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
       //
-      // Two ordered probes, each an index scan on its own partial index that stops at the first
-      // row it can lock (REQ-263, D-401): first an expired lease, oldest expiry first, so a
-      // crashed run never waits behind a backlog; then, only if there is none, the oldest due
-      // ready job. One OR over both indexes had to visit and sort every due job (E-004, E-012).
+      // Two probes on separate partial indexes (REQ-263, D-401). Reclaim scans due leased jobs
+      // and sorts expired candidates by oldest expiry (REQ-644, D-639). If none can be locked,
+      // the ready probe walks due jobs in run_at order until it can lock one.
       const feats = [...features];
       const claimed = await sql<{
         run_id: string;

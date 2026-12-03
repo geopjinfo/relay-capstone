@@ -203,6 +203,32 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** no numeric target in the SAD for schedule-to-start under light load; the RUNBOOK alerts at a p95 over 5 s. Wake-up takes the p95 from one poll interval to a few milliseconds, and makes it independent of the poll.
 - **Decision:** turn it on by default under `production` (D-338); graded keeps the poll. `WORKER_POLL_MS` stays 500 so jobs due later and lapsed leases are found as before.
 
+## E-015 Jobs table churn under saturation (REQ-644)
+
+- **Question** — How does migration 0037 affect dead tuples, the HOT update ratio and claim statement p95 while workers renew leases under load?
+- **Setup** — Start both arms from identical freshly seeded test databases at migration 0036, applying 0037 only to the after arm. Use the same PostgreSQL version, 2 API replicas, 3 workers at concurrency 4 and a 5-second heartbeat. Set `HTTP_TIMEOUT_MS=10000` on workers and use 6 seconds of upstream latency so successful calls span a heartbeat. Use the same API demo-token and limit settings as E-013. Keep retention, pool settings and autovacuum defaults identical across arms apart from the migration's settings.
+- **Command** — With `RELAY_DEMO_TOKEN` set for the test stack, run the same stages for each arm.
+
+  ```sh
+  pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 \
+    --stages 1,2,3,4 --stage-seconds 60 --latency-ms 6000
+  ```
+
+- **Dead tuples and HOT ratio** — Sample every 5 seconds during the stages and immediately before and after them. Use the largest sampled `n_dead_tup` and compute HOT update percentage as 100 × Δ`n_tup_hot_upd` ÷ Δ`n_tup_upd` over the stages. Both update counters cover all job updates. Confirm that PostgreSQL logs show heartbeat UPDATEs from workers in both arms. Record completed rates from the load summary to check that the arms did comparable work.
+
+  ```sql
+  SELECT clock_timestamp(), n_live_tup, n_dead_tup, n_tup_hot_upd, n_tup_upd, autovacuum_count
+  FROM pg_stat_user_tables WHERE relid = 'jobs'::regclass;
+  ```
+
+- **Claim p95** — On the dedicated test instance, enable PostgreSQL CSV logging with `log_min_duration_statement = 0` for both arms. From the worker sessions (`application_name` starts with `relay-worker:`), take the logged statement or execute durations for the claim SQL containing `WITH expired AS` and `FOR UPDATE OF j SKIP LOCKED` during the offered stages. Include empty polls and exclude parse and bind records. Sort the durations in milliseconds and take the sample at rank ceil(0.95 × count). The load script's schedule-to-start metric measures queue wait.
+
+  | Metric | Before, 0036 | After, 0037 |
+  |---|---:|---:|
+  | Peak sampled dead tuples in `jobs` | Pending | Pending |
+  | Jobs HOT update ratio during load (%) | Pending | Pending |
+  | Claim statement p95 (ms) | Pending | Pending |
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.

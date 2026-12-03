@@ -1,5 +1,6 @@
+import { Kysely, PostgresDialect, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { migrate } from '@relay/db';
+import { createRepositories, migrate, type Database } from '@relay/db';
 import { insertQueuedRun, insertWorkflow, newRunId } from '../../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
@@ -69,7 +70,78 @@ describe('initial migration', () => {
       '0034_workflow_builder_drafts',
       '0035_workflow_samples',
       '0036_failure_routing',
+      '0037_jobs_hygiene',
     ]);
+  });
+
+  it('REQ-644: jobs reserves heap space and vacuums at a lower scale factor', async () => {
+    const { rows } = await db.pool.query<{ reloptions: string[] }>(
+      `SELECT reloptions FROM pg_class WHERE oid = 'jobs'::regclass`,
+    );
+    expect(rows[0]?.reloptions).toEqual(
+      expect.arrayContaining(['fillfactor=70', 'autovacuum_vacuum_scale_factor=0.01']),
+    );
+  });
+
+  it('REQ-644: the leased jobs index uses run_at and no jobs index uses lease_expires_at', async () => {
+    const { rows } = await db.pool.query<{ name: string; definition: string; valid: boolean }>(
+      `SELECT c.relname AS name, pg_get_indexdef(i.indexrelid) AS definition, i.indisvalid AS valid
+         FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE i.indrelid = 'jobs'::regclass`,
+    );
+    const leased = rows.find((index) => index.name === 'jobs_leased_run_at_idx');
+    expect(leased?.valid).toBe(true);
+    expect(leased?.definition).toMatch(/USING btree \(run_at\) WHERE \(state = 'leased'::text\)$/);
+    expect(rows.some((index) => index.name === 'jobs_leased_expiry_idx')).toBe(false);
+    expect(rows.some((index) => index.definition.includes('lease_expires_at'))).toBe(false);
+  });
+
+  it('REQ-644: the migration-managed app roles set a 30-second idle transaction default', async () => {
+    const { rows } = await db.pool.query<{ rolname: string; rolconfig: string[] }>(
+      `SELECT rolname, rolconfig FROM pg_roles
+        WHERE rolname IN ('relay_api', 'relay_worker', 'relay_purge') ORDER BY rolname`,
+    );
+    expect(rows.map((row) => row.rolname)).toEqual(['relay_api', 'relay_purge', 'relay_worker']);
+    for (const row of rows) {
+      expect(row.rolconfig).toContain('idle_in_transaction_session_timeout=30s');
+    }
+  });
+
+  it('REQ-644: renewing a lease increments the jobs HOT update counter', async () => {
+    const workflowId = await insertWorkflow(db.pool);
+    const runId = await insertQueuedRun(db.pool, { workflowId });
+    const owner = 'hot-worker';
+    await db.pool.query(
+      `UPDATE jobs SET state = 'leased', lease_owner = $2, lease_version = 1,
+                       lease_expires_at = now() - interval '1 second'
+        WHERE run_id = $1`,
+      [runId, owner],
+    );
+    const kdb = new Kysely<Database>({ dialect: new PostgresDialect({ pool: db.pool }) });
+    await kdb.connection().execute(async (connection) => {
+      const readHotUpdates = async (): Promise<number> => {
+        const { rows } = await sql<{ hot: string }>`
+          SELECT n_tup_hot_upd AS hot FROM pg_stat_user_tables WHERE relid = 'jobs'::regclass
+        `.execute(connection);
+        return Number(rows[0]?.hot);
+      };
+      const before = await readHotUpdates();
+      await createRepositories(connection).jobs.heartbeat({
+        runId,
+        owner,
+        leaseVersion: 1,
+        leaseMs: 20_000,
+        reclaimed: false,
+      });
+      const { rows } = await sql<{ available: boolean }>`
+        SELECT to_regprocedure('pg_catalog.pg_stat_force_next_flush()') IS NOT NULL AS available
+      `.execute(connection);
+      if (rows[0]?.available === true) {
+        // The write and forced flush must use the same backend.
+        await sql`SELECT pg_catalog.pg_stat_force_next_flush()`.execute(connection);
+      }
+      await expect.poll(readHotUpdates, { timeout: 5_000 }).toBe(before + 1);
+    });
   });
 
   it('D-060: a workflow is draft or published and nothing else', async () => {
