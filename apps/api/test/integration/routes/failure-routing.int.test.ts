@@ -163,6 +163,23 @@ async function fail(runId: string, code: string): Promise<void> {
              WHERE id = ${runId}`.execute(prod.db);
 }
 
+/**
+ * Waits until every event of `runIds` is below the feed's horizon. The feed reads only past the
+ * oldest open transaction on the server, so a busy suite can hold one run's failure back a pass.
+ */
+async function untilVisible(runIds: readonly string[]): Promise<void> {
+  const deadline = Date.now() + 30_000;
+  for (;;) {
+    const res = await sql<{ visible: boolean }>`
+      SELECT coalesce(bool_and(e.xact_id < pg_snapshot_xmin(pg_current_snapshot())), false) AS visible
+        FROM run_events e
+       WHERE e.run_id = ANY(${runIds}::text[])`.execute(prod.db);
+    if (res.rows[0]?.visible === true) return;
+    if (Date.now() > deadline) throw new Error(`the feed never saw ${runIds.join(', ')}`);
+    await sleep(25);
+  }
+}
+
 /** Ticks until the failure router's cursor has passed `runId`'s last event. */
 async function untilRouted(runId: string, consumer = feed): Promise<void> {
   const deadline = Date.now() + 30_000;
@@ -415,6 +432,7 @@ describe('failure routing (REQ-238)', () => {
     await fail(second, 'publish_race');
     publishRaceFor = second;
     try {
+      await untilVisible([first, second]);
       await expect(feed.tick()).rejects.toThrow(/changed while routing/);
       expect(
         (await handlerRuns('wf_fr_handler')).filter(
