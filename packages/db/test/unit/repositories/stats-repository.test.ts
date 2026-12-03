@@ -2,7 +2,7 @@ import { DummyDriver, Kysely, PostgresDialect } from 'kysely';
 import { expect, it, vi } from 'vitest';
 import { createStatsRepository, DEFAULT_SCOPE, type Database } from '@relay/db';
 
-it('REQ-238: failure stats put direct time ranges on finished runs and legacy failures', async () => {
+it('REQ-238: failure stats put a direct finished_at range on failed runs', async () => {
   const dialect = new PostgresDialect({
     pool: () => Promise.reject(new Error('the test uses a dummy driver')),
   });
@@ -24,9 +24,7 @@ it('REQ-238: failure stats put direct time ranges on finished runs and legacy fa
     expect(query).toMatch(
       /r\.finished_at >= \$\d+::timestamptz AND r\.finished_at < \$\d+::timestamptz/,
     );
-    expect(query).toMatch(
-      /r\.finished_at IS NULL\s+AND r\.created_at >= \$\d+::timestamptz AND r\.created_at < \$\d+::timestamptz/,
-    );
+    expect(query).not.toMatch(/coalesce|created_at >=/);
   } finally {
     await db.destroy();
   }

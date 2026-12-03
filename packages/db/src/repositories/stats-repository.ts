@@ -258,8 +258,8 @@ export function createStatsRepository(
       const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
       const inWf =
         workflowId === undefined ? sql<boolean>`true` : sql<boolean>`r.workflow_id = ${workflowId}`;
-      // Keep both branches in one snapshot. The finished branch can use runs_finished_idx,
-      // and older failed rows without a finish time use the created_at range.
+      // runs_finished_iff_terminal guarantees every failed run has finished_at, so a direct range
+      // lets runs_finished_idx serve the window. One statement keeps counts and samples consistent.
       const rows = await sql<{
         code: string | null;
         n: string;
@@ -273,13 +273,6 @@ export function createStatsRepository(
           FROM runs r
           WHERE r.status = 'failed'
             AND r.finished_at >= ${from}::timestamptz AND r.finished_at < ${to}::timestamptz
-            AND ${inWs} AND ${inWf}
-          UNION ALL
-          SELECT r.id, r.workspace_id, r.workflow_id, r.created_at AS failed_at, r.error->>'code' AS code
-          FROM runs r
-          WHERE r.status = 'failed'
-            AND r.finished_at IS NULL
-            AND r.created_at >= ${from}::timestamptz AND r.created_at < ${to}::timestamptz
             AND ${inWs} AND ${inWf})
         SELECT code, count(*) AS n,
                count(*) FILTER (WHERE EXISTS (

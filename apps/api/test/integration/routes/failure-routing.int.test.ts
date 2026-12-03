@@ -544,22 +544,21 @@ describe('failure routing (REQ-238)', () => {
     expect(wide.statusCode).toBe(400);
   });
 
-  it('REQ-238: failure stats use the finish time when present and the creation time for legacy failures', async () => {
+  it('REQ-238: failure stats count a failure by its finish time, from inclusive and to exclusive', async () => {
     const workflow = 'wf_fr_stats_bounds';
     await publish(def(workflow));
     const from = '2026-01-01T00:00:00Z';
     const to = '2026-01-02T00:00:00Z';
-    const legacyTime = '2026-01-01T12:00:00Z';
-    const finished = await trigger(workflow);
-    const legacy = await trigger(workflow);
-    const finishedAtUpperBound = await trigger(workflow);
-    const legacyAtUpperBound = await trigger(workflow);
+    const atFrom = await trigger(workflow);
+    const inside = await trigger(workflow);
+    const atTo = await trigger(workflow);
+    const before = await trigger(workflow);
     const error = JSON.stringify({ code: 'stats_bounds', message: 'failure' });
     for (const [id, createdAt, finishedAt] of [
-      [finished, '2025-12-31T23:00:00Z', from],
-      [legacy, legacyTime, null],
-      [finishedAtUpperBound, from, to],
-      [legacyAtUpperBound, to, null],
+      [atFrom, '2025-12-31T23:00:00Z', from],
+      [inside, '2026-01-01T11:00:00Z', '2026-01-01T12:00:00Z'],
+      [atTo, from, to],
+      [before, '2025-12-31T10:00:00Z', '2025-12-31T23:59:59Z'],
     ] as const) {
       await sql`UPDATE runs
                  SET status = 'failed', error = ${error}::jsonb,
@@ -575,7 +574,7 @@ describe('failure routing (REQ-238)', () => {
         routed: 0,
         last_failed_at: '2026-01-01T12:00:00.000Z',
         workflow_ids: [workflow],
-        recent_run_ids: [legacy, finished],
+        recent_run_ids: [inside, atFrom],
       },
     ]);
   });
