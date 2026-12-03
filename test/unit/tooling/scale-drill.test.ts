@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import { ledgerHash, scaleSchedule } from '../../../scripts/scale-drill-plan.mjs';
+
+const effect = (key: string, to: string) => ({
+  action: 'email.send',
+  idempotency_key: key,
+  payload: { to, fields: { subject: 'Expense', message: 'Approved' } },
+  replayed: false,
+  status: 200,
+});
+
+describe('scale-determinism drill', () => {
+  it('REQ-641: hashes committed effects independently of arrival order, run IDs, and replays', () => {
+    const first = [
+      { ...effect('run_a:2', 'a@example.com'), seq: 1, ts: '09:00' },
+      { ...effect('run_b:2', 'b@example.com'), seq: 2, ts: '09:01' },
+    ];
+    const second = [
+      { ...effect('run_d:2', 'b@example.com'), seq: 1, ts: '10:00' },
+      {
+        ...effect('run_c:2', 'a@example.com'),
+        payload: { fields: { message: 'Approved', subject: 'Expense' }, to: 'a@example.com' },
+        seq: 2,
+        ts: '10:01',
+      },
+      { ...effect('run_d:2', 'b@example.com'), replayed: true },
+      { ...effect('run_c:2', 'a@example.com'), status: 503 },
+    ];
+    const hash = ledgerHash(first, ['run_a', 'run_b']);
+    expect(hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(ledgerHash(second, ['run_c', 'run_d'])).toBe(hash);
+  });
+
+  it('REQ-641: detects changes to the effect and its logical idempotency key', () => {
+    const original = effect('run_a:2', 'a@example.com');
+    const hash = ledgerHash([original], ['run_a']);
+    expect(ledgerHash([effect('run_a:3', 'a@example.com')], ['run_a'])).not.toBe(hash);
+    expect(ledgerHash([effect('run_a:2', 'b@example.com')], ['run_a'])).not.toBe(hash);
+    expect(ledgerHash([{ ...original, action: 'chat.message' }], ['run_a'])).not.toBe(hash);
+    expect(ledgerHash([{ ...original, status: 201 }], ['run_a'])).not.toBe(hash);
+    expect(ledgerHash([], ['run_a'])).not.toBe(hash);
+  });
+
+  it('REQ-641: rejects unknown, missing, or repeated keys on executed effects', () => {
+    const original = effect('run_a:2', 'a@example.com');
+    expect(() => ledgerHash([original], ['run_b'])).toThrow(/idempotency key/);
+    expect(() => ledgerHash([{ ...original, idempotency_key: null }], ['run_a'])).toThrow(
+      /idempotency key/,
+    );
+    expect(() => ledgerHash([original, original], ['run_a'])).toThrow(/duplicate/);
+  });
+
+  it('REQ-641: derives reproducible kill and drain targets and leaves work for ten workers', () => {
+    const schedule = scaleSchedule(641, 24);
+    expect(scaleSchedule(641, 24)).toEqual(schedule);
+    expect(scaleSchedule(642, 24)).not.toEqual(schedule);
+    for (const seed of [0, 1, 641, 642, 0xffffffff]) {
+      const { killRuns, killIndex, drainIndex } = scaleSchedule(seed, 24);
+      expect(killIndex).toBeGreaterThanOrEqual(0);
+      expect(killIndex).toBeLessThan(3);
+      expect(drainIndex).toBeGreaterThanOrEqual(0);
+      expect(drainIndex).toBeLessThan(10);
+      expect(killRuns).toBeGreaterThanOrEqual(3);
+      expect(24 - killRuns).toBeGreaterThanOrEqual(10);
+    }
+  });
+});

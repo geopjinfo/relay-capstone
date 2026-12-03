@@ -1,0 +1,21 @@
+type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
+
+interface LedgerEntry {
+  readonly seq?: number;
+  readonly ts?: string;
+  readonly action: string;
+  readonly idempotency_key: string | null;
+  readonly payload: Json;
+  readonly replayed: boolean;
+  readonly status: number;
+}
+
+export declare function ledgerHash(
+  entries: readonly LedgerEntry[],
+  runIds: readonly string[],
+): string;
+
+export declare function scaleSchedule(
+  seed: number,
+  runs: number,
+): { killRuns: number; killIndex: number; drainIndex: number };
