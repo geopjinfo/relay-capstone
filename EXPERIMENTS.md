@@ -68,6 +68,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180). Done in v2: E-012 measured the growth (16 ms at 5,000 due jobs) and REQ-263 split the claim (D-401).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
 
+## E-016 Scale-determinism drill (REQ-641)
+
+- **Question:** Does the same seeded workload produce identical side effects when worker replicas scale 1 → 3 → 10 → 1 through a SIGKILL and SIGTERM drains?
+- **Setup:** Pending. Record the commit, machine, seed and run count.
+- **Command:** `pnpm drill:scale --seed 641 --runs 32`
+- **Result:** Pending. Record the summary line and elapsed time.
+- **Against target:** Pending. Compare the ledger hashes and record the duplication and lease checks.
+
 ## E-014 Point-in-time recovery and rollback drills
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
