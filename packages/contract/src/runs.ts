@@ -1,18 +1,9 @@
 import { z } from 'zod';
 import { DurationMs, JsonObject, QueryInt, Timestamp } from './common.js';
+import { RUN_STATUSES } from './run-statuses.js';
 import { RedactedDefinition } from './workflows.js';
 
-/** Fixed by pack/docs/API_CONTRACT.md; the console and api both read this list. */
-export const RUN_STATUSES = [
-  'queued',
-  'running',
-  'waiting_approval',
-  'succeeded',
-  'failed',
-  'cancelled',
-] as const;
-
-export type RunStatus = (typeof RUN_STATUSES)[number];
+export { RUN_STATUSES, type RunStatus } from './run-statuses.js';
 
 export const STEP_STATUSES = [
   'dispatching',

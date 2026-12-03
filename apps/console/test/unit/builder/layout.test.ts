@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildGraph, type Graph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
 import { CARD, layoutGraph, sizeOf, withLanes } from '../../../src/builder/layout.js';
-import type { WorkflowDefinition } from '@relay/contract';
+import { definitionOf, type Row } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
 describe('builder layout', () => {
@@ -127,20 +127,6 @@ describe('builder layout', () => {
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });
-
-type Row = readonly [id: string, kind: 'condition' | 'notify', a: string | null, b?: string | null];
-
-/** A workflow built from rows, reusing the triage seed's condition and notify nodes as shapes. */
-function definitionOf(rows: readonly Row[]): WorkflowDefinition {
-  const base = workflowFor('wf_support_triage').definition;
-  const cond = base.nodes.find((n) => n.id === 'route');
-  const note = base.nodes.find((n) => n.id === 'notify_support');
-  if (cond === undefined || note === undefined) throw new Error('triage seed changed');
-  const nodes = rows.map(([id, kind, a, b = null]) =>
-    kind === 'condition' ? { ...cond, id, on_true: a, on_false: b } : { ...note, id, next: a },
-  );
-  return { ...base, entry: rows[0]?.[0] ?? '', nodes };
-}
 
 /** The same graph with no branch marks, so layout leaves dagre's order alone. */
 function withoutBranches(graph: Graph): Graph {

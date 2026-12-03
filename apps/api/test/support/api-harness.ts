@@ -82,6 +82,8 @@ export async function startApi(
     readonly oidc?: OidcProvider;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
+    /** The built console to serve under /console/ in browser tests. */
+    readonly consoleDir?: string;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
@@ -148,6 +150,7 @@ export async function startApi(
     ...wired,
     metrics,
     version: readApiVersion(),
+    ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
   });
   await app.ready();
   const retentionJob =

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
 import { Canvas } from '../../src/builder/canvas.js';
 import { buildGraph } from '../../src/builder/graph-model.js';
@@ -17,6 +18,24 @@ function element(root: ParentNode, selector: string): HTMLElement {
   const found = root.querySelector(selector);
   if (!(found instanceof HTMLElement)) throw new Error(`no ${selector}`);
   return found;
+}
+
+function PanAway({ card }: { card?: string }) {
+  const flow = useReactFlow();
+  return (
+    <button
+      onClick={() => {
+        const position = card === undefined ? undefined : flow.getNode(card)?.position;
+        void flow.setViewport({
+          x: position === undefined ? -2000 : -position.x - 4,
+          y: position === undefined ? -2000 : 100 - position.y,
+          zoom: 1,
+        });
+      }}
+    >
+      Pan away
+    </button>
+  );
 }
 
 describe('builder canvas', () => {
@@ -138,6 +157,144 @@ describe('builder canvas', () => {
     expect(screen.getByRole('toolbar', { name: 'Canvas' })).toHaveClass('top', 'right');
   });
 
+  it('REQ-315: a branch collapses into a step-count chip and expands again', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('refund_gate');
+    const user = userEvent.setup();
+    await user.click(
+      screen.getByRole('button', { name: 'Collapse the Yes branch of route, 3 steps' }),
+    );
+    expect(await screen.findByText('3 steps')).toBeInTheDocument();
+    expect(screen.queryByText('refund_gate')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Collapse the Yes branch/ })).toBeNull();
+    const chip = element(container, '.react-flow__node:has(.graph-chip)');
+    expect(chip).toHaveAttribute('aria-label', 'Yes branch of route, collapsed: 3 steps');
+    expect(chip).not.toHaveAttribute('tabindex');
+    expect(chip).not.toHaveAttribute('aria-describedby');
+    expect(await axeViolations(container)).toEqual([]);
+    await user.click(screen.getByRole('button', { name: 'Expand the Yes branch of route' }));
+    expect(await screen.findByText('refund_gate')).toBeInTheDocument();
+    expect(screen.queryByText('3 steps')).toBeNull();
+  });
+
+  it.each(['Collapse', 'Expand'])(
+    'REQ-315: keyboard focus on an off-screen %s button pans the canvas to it',
+    async (action) => {
+      const { container } = render(
+        <ReactFlowProvider>
+          <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />
+          <PanAway />
+        </ReactFlowProvider>,
+      );
+      const collapseName = 'Collapse the Yes branch of route, 3 steps';
+      const collapse = await screen.findByRole('button', { name: collapseName });
+      const user = userEvent.setup();
+      if (action === 'Expand') await user.click(collapse);
+      const button = await screen.findByRole('button', {
+        name: action === 'Expand' ? 'Expand the Yes branch of route' : collapseName,
+      });
+      const viewport = element(container, '.react-flow__viewport');
+      await user.click(screen.getByRole('button', { name: 'Pan away' }));
+      await waitFor(() => {
+        expect(viewport.style.transform).toContain('-2000px');
+      });
+      const offscreen = viewport.style.transform;
+      await user.keyboard('{Shift}');
+      act(() => {
+        button.focus();
+      });
+      await waitFor(() => {
+        expect(viewport.style.transform).not.toBe(offscreen);
+      });
+    },
+  );
+
+  it.each([
+    ['Collapse', 'route'],
+    ['Expand', '\u0000collapsed:route:Yes'],
+  ])('REQ-315: pointer focus on %s leaves a partly clipped card in place', async (action, card) => {
+    const { container } = render(
+      <ReactFlowProvider>
+        <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />
+        <PanAway card={card} />
+      </ReactFlowProvider>,
+    );
+    const user = userEvent.setup();
+    const collapseName = 'Collapse the Yes branch of route, 3 steps';
+    const expandName = 'Expand the Yes branch of route';
+    const collapse = await screen.findByRole('button', { name: collapseName });
+    if (action === 'Expand') await user.click(collapse);
+    const button = await screen.findByRole('button', {
+      name: action === 'Expand' ? expandName : collapseName,
+    });
+    const viewport = element(container, '.react-flow__viewport');
+    await user.click(screen.getByRole('button', { name: 'Pan away' }));
+    const clipped = viewport.style.transform;
+    await user.pointer({ target: button, keys: '[MouseLeft>]' });
+    expect(button).toHaveFocus();
+    expect(viewport.style.transform).toBe(clipped);
+    await user.pointer({ target: button, keys: '[/MouseLeft]' });
+    expect(
+      await screen.findByRole('button', { name: action === 'Expand' ? collapseName : expandName }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-315: a keyboard user can select a card, collapse and expand at minimum zoom', async () => {
+    const { container } = render(
+      <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />,
+    );
+    await screen.findByText('route');
+    const user = userEvent.setup();
+    act(() => {
+      screen.getByRole('button', { name: 'Zoom out' }).focus();
+    });
+    await user.keyboard('{Enter}'.repeat(16));
+    const viewport = element(container, '.react-flow__viewport');
+    expect(viewport.style.transform).toContain('scale(0.2)');
+
+    const card = element(container, '[data-id="route"]');
+    act(() => {
+      card.focus();
+    });
+    await user.keyboard('{Enter}');
+    expect(card).toHaveClass('selected');
+    await user.tab();
+    const collapseName = 'Collapse the Yes branch of route, 3 steps';
+    expect(screen.getByRole('button', { name: collapseName })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(
+      await screen.findByRole('button', { name: 'Expand the Yes branch of route' }),
+    ).toHaveFocus();
+    expect(screen.queryByText('refund_gate')).toBeNull();
+    expect(viewport.style.transform).toContain('scale(0.2)');
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: collapseName })).toHaveFocus();
+    expect(await screen.findByText('refund_gate')).toBeInTheDocument();
+    expect(viewport.style.transform).toContain('scale(0.2)');
+  });
+
+  it('REQ-315: keyboard collapse and expand focus the replacement button for the same branch', async () => {
+    render(<Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />);
+    const collapseName = 'Collapse the No branch of route, 1 step';
+    const collapse = await screen.findByRole('button', { name: collapseName });
+    const user = userEvent.setup();
+    act(() => {
+      collapse.focus();
+    });
+    await user.keyboard('{Enter}');
+    const expand = await screen.findByRole('button', { name: 'Expand the No branch of route' });
+    await waitFor(() => {
+      expect(expand).toHaveFocus();
+    });
+    await user.keyboard(' ');
+    const reopened = await screen.findByRole('button', { name: collapseName });
+    await waitFor(() => {
+      expect(reopened).toHaveFocus();
+    });
+  });
+
   it('REQ-315: the dotted grid is drawn in Developer view only', async () => {
     const graph = buildGraph(workflowFor(WF).definition);
     const { container, unmount } = render(<Canvas graph={graph} label="g" mode="edit" />);
@@ -155,6 +312,7 @@ describe('builder canvas', () => {
     );
     await screen.findByText('classify');
     expect(screen.queryByRole('button', { name: 'Tidy' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
     expect(container.querySelector('.react-flow__minimap')).toBeNull();
     expect(container.querySelector('.react-flow__node.draggable')).toBeNull();
   });

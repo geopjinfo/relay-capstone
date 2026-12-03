@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   existsSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import { build } from 'vite';
 import { checkBundle } from '../../../../scripts/check-bundle-size.mjs';
 import { CONTRACT_ROUTES, consoleConfig } from '../../vite.config.js';
 
+const buildInChild = promisify(execFile);
 const consoleDir = fileURLToPath(new URL('../..', import.meta.url));
 const outDir = mkdtempSync(join(tmpdir(), 'relay-console-'));
 const fixtures: string[] = [];
@@ -41,12 +43,11 @@ describe('console build', () => {
     expect(foreignStyleCreates('createElement(`div`);createElement("styles")')).toEqual([]);
   });
 
-  it('REQ-042: vite build emits the console', () => {
+  it('REQ-042: vite build emits the console', async () => {
     const vite = join(consoleDir, 'node_modules', 'vite', 'bin', 'vite.js');
     // Vitest sets NODE_ENV=test, which would give React's development build; ship what ships.
-    execFileSync(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
+    await buildInChild(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
       cwd: consoleDir,
-      stdio: 'pipe',
       env: { ...process.env, NODE_ENV: 'production' },
     });
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
@@ -114,6 +115,7 @@ describe('console build', () => {
     expect(Object.keys(proxy).sort()).toEqual([
       '/approvals',
       '/auth',
+      '/events',
       '/hooks',
       '/runs',
       '/workflows',

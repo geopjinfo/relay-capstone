@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import '../support/dom.js';
+import { allowRunEventStream } from '../support/dom.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
-import type { RunList } from '@relay/contract';
+import type { RunList, RunStatus } from '@relay/contract';
 import { useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ANNOUNCE_GAP_MS, AnnouncerProvider, useAnnounce } from '../../src/app/announcer.js';
+import { overviewFrom } from '../../src/app/overview-range.js';
 import { apiError, json } from '../support/fake-api.js';
 import { runOf, summaryOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
@@ -21,9 +22,333 @@ const runCalls = (calls: { path: string }[]) => calls.filter((c) => c.path === '
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('live updates', () => {
+  it('REQ-253b: a definitive event stream 401 ends the session and clears cached data', async () => {
+    allowRunEventStream();
+    let refuse: (response: Response) => void = () => undefined;
+    const pending = new Promise<Response>((resolve) => {
+      refuse = resolve;
+    });
+    const { calls, queryClient } = renderSignedIn({
+      hash: '#/settings/audit',
+      routes: { 'GET /events': () => pending },
+    });
+    await waitFor(() => {
+      expect(calls.some((call) => call.path === '/events')).toBe(true);
+    });
+    queryClient.setQueryData(['private'], 1);
+    refuse(apiError(401, 'unauthorized', 'No active session'));
+    expect(await screen.findByText('Your session ended. Sign in again.')).toBeInTheDocument();
+    expect(queryClient.getQueryCache().getAll()).toEqual([]);
+    expect(calls.find((call) => call.path === '/events')?.signal?.aborted).toBe(true);
+  });
+
+  it('REQ-253b: fallback is shown in the freshness line and keeps the run polling', async () => {
+    allowRunEventStream();
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        'GET /events': () => apiError(404, 'not_found', 'Stream disabled'),
+        'GET /runs/run_1': () => json(200, runOf('wf_expense_approval', { status: 'running' })),
+      },
+    });
+    await screen.findByText('Polling for updates.');
+    await waitFor(
+      () => {
+        expect(runCalls(calls)).toHaveLength(2);
+      },
+      { timeout: 4_000 },
+    );
+  });
+
+  it.each([
+    {
+      hash: '#/runs?workflowId=wf_expense_approval&status=failed',
+      list: '/runs?workflowId=wf_expense_approval&status=failed',
+    },
+    { hash: '#/', list: '/runs?status=failed%2Ccancelled', overview: true },
+  ])(
+    'REQ-253b: only applicable transitions refresh the filtered list at $hash',
+    async ({ hash, list, overview }) => {
+      allowRunEventStream();
+      const now = Date.now();
+      vi.spyOn(Date, 'now').mockReturnValue(now);
+      const path = overview
+        ? `${list}&${new URLSearchParams({ createdFrom: overviewFrom('24h', now) }).toString()}`
+        : list;
+      let send: (frame: string) => void = () => {
+        throw new Error('stream has not opened');
+      };
+      const { calls } = renderSignedIn({
+        hash,
+        routes: {
+          'GET /events': () =>
+            new Response(
+              new ReadableStream<Uint8Array>({
+                start(controller) {
+                  send = (frame) => {
+                    controller.enqueue(new TextEncoder().encode(frame));
+                  };
+                },
+              }),
+              { headers: { 'content-type': 'text/event-stream' } },
+            ),
+          [`GET ${path}`]: () => json(200, { runs: [], next_cursor: null }),
+        },
+      });
+      const reads = () => calls.filter((call) => call.path === path).length;
+      await waitFor(() => {
+        expect(reads()).toBeGreaterThan(0);
+        expect(calls.some((call) => call.path === '/events')).toBe(true);
+      });
+      // Let the initial stream reconciliation finish before measuring event-driven reads.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+      });
+      const before = reads();
+      let seq = 0;
+      async function transition(from: RunStatus, to: RunStatus, workflow = 'wf_expense_approval') {
+        seq += 1;
+        await act(async () => {
+          send(
+            `id: 1-${String(seq)}\nevent: run\ndata: ${JSON.stringify({
+              run_id: 'run_1',
+              workflow_id: workflow,
+              seq,
+              from_status: from,
+              to_status: to,
+              current_node_id: null,
+              error_code: null,
+              at: '2026-12-03T10:00:00Z',
+            })}\n\n`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        });
+      }
+      await transition('queued', 'running');
+      if (overview !== true) await transition('running', 'failed', 'wf_other');
+      expect(reads()).toBe(before);
+      await transition('running', 'failed');
+      expect(reads()).toBe(before + 1);
+      await transition('failed', 'running');
+      expect(reads()).toBe(before + 2);
+    },
+  );
+
+  it('REQ-253b: events during a slow initial list read produce one follow-up without cancelling it', async () => {
+    allowRunEventStream();
+    let send: (id: number) => void = () => {
+      throw new Error('stream has not opened');
+    };
+    let finishInitial: (response: Response) => void = () => undefined;
+    const initial = new Promise<Response>((resolve) => {
+      finishInitial = resolve;
+    });
+    let listReads = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                send = (id) => {
+                  controller.enqueue(
+                    new TextEncoder().encode(
+                      `id: 1-${String(id)}\nevent: run\ndata: ${JSON.stringify({
+                        run_id: 'run_1',
+                        workflow_id: 'wf_expense_approval',
+                        seq: id,
+                        from_status: 'queued',
+                        to_status: 'running',
+                        current_node_id: null,
+                        error_code: null,
+                        at: '2026-12-03T10:00:00Z',
+                      })}\n\n`,
+                    ),
+                  );
+                };
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () => {
+          listReads += 1;
+          if (listReads === 1) return initial;
+          return json(200, {
+            runs: [summaryOf(runOf('wf_expense_approval', { status: 'running' }))],
+            next_cursor: null,
+          });
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(listReads).toBe(1);
+      expect(calls.some((call) => call.path === '/events')).toBe(true);
+    });
+    for (const id of [1, 2, 3]) {
+      await act(async () => {
+        send(id);
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      });
+      expect(listReads).toBe(1);
+    }
+    expect(calls.find((call) => call.path === '/runs')?.signal?.aborted).toBe(false);
+    await act(async () => {
+      send(4);
+      await Promise.resolve();
+      finishInitial(json(200, { runs: [], next_cursor: null }));
+    });
+    await screen.findByRole('table');
+    expect(listReads).toBe(2);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    expect(listReads).toBe(2);
+  });
+
+  it('REQ-253b: a run frame refreshes the list and Live stops and resumes the stream', async () => {
+    allowRunEventStream();
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let status: 'running' | 'succeeded' = 'running';
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                streams.push(controller);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () =>
+          json(200, {
+            runs: [summaryOf(runOf('wf_expense_approval', { status }))],
+            next_cursor: null,
+          }),
+      },
+    });
+    await screen.findByRole('table');
+    await waitFor(() => {
+      expect(streams.length).toBeGreaterThan(0);
+    });
+    const active = streams.at(-1);
+    if (active === undefined) throw new Error('missing stream');
+    const listCalls = () => calls.filter((call) => call.path === '/runs').length;
+    const before = listCalls();
+    act(() => {
+      status = 'succeeded';
+      const event = {
+        run_id: 'run_1',
+        workflow_id: 'wf_expense_approval',
+        seq: 2,
+        from_status: 'running',
+        to_status: status,
+        current_node_id: null,
+        error_code: null,
+        at: '2026-12-03T10:00:00Z',
+      };
+      active.enqueue(
+        new TextEncoder().encode(
+          `id: 1-2\nevent: run\ndata: ${JSON.stringify({ ...event, seq: 1, from_status: null, to_status: 'running' })}\n\n` +
+            `id: 1-3\nevent: run\ndata: ${JSON.stringify(event)}\n\n`,
+        ),
+      );
+    });
+    await waitFor(() => {
+      expect(announcer()).toHaveTextContent('1 run changed status.');
+    });
+    expect(listCalls()).toBe(before + 1);
+    const feedCalls = () => calls.filter((call) => call.path === '/events');
+    const last = feedCalls().at(-1);
+    fireEvent.click(liveButton());
+    expect(last?.signal?.aborted).toBe(true);
+    fireEvent.click(liveButton());
+    await waitFor(() => {
+      expect(feedCalls().at(-1)?.headers.get('last-event-id')).toBe('1-3');
+    });
+  });
+
+  it('REQ-253b: resuming during a list read waits and fetches fresh data exactly once', async () => {
+    allowRunEventStream();
+    const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
+    let finishInitial: (response: Response) => void = () => undefined;
+    const initial = new Promise<Response>((resolve) => {
+      finishInitial = resolve;
+    });
+    let listReads = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start: (controller) => {
+                streams.push(controller);
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () => {
+          listReads += 1;
+          return listReads === 1
+            ? initial
+            : json(200, {
+                runs: [summaryOf(runOf('wf_expense_approval', { status: 'running' }))],
+                next_cursor: null,
+              });
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(listReads).toBe(1);
+      expect(streams).toHaveLength(1);
+    });
+    const stream = streams[0];
+    if (stream === undefined) throw new Error('missing stream');
+    await act(async () => {
+      stream.enqueue(
+        new TextEncoder().encode(
+          `id: 1-2\nevent: run\ndata: ${JSON.stringify({
+            run_id: 'run_1',
+            workflow_id: 'wf_expense_approval',
+            seq: 2,
+            from_status: 'queued',
+            to_status: 'running',
+            current_node_id: null,
+            error_code: null,
+            at: '2026-12-03T10:00:00Z',
+          })}\n\n`,
+        ),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    const firstRead = calls.find((call) => call.path === '/runs');
+    fireEvent.click(liveButton());
+    fireEvent.click(liveButton());
+    await waitFor(() => {
+      const eventCalls = calls.filter((call) => call.path === '/events');
+      expect(eventCalls).toHaveLength(2);
+      expect(eventCalls[1]?.headers.get('last-event-id')).toBe('1-2');
+    });
+    expect(listReads).toBe(1);
+    expect(firstRead?.signal?.aborted).toBe(false);
+
+    act(() => {
+      finishInitial(json(200, { runs: [], next_cursor: null }));
+    });
+    await screen.findByRole('table');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    expect(listReads).toBe(2);
+  });
+
   it('REQ-253a: a signed-in tab shows Live with a fresh stamp, and pausing stops the poll until resumed', async () => {
     let n = 0;
     const { calls } = renderSignedIn({

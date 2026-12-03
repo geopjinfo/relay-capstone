@@ -39,6 +39,7 @@ export const TEST_SESSION: SessionView = {
   expires_at: '2026-11-29T22:00:00.000Z',
   idle_timeout_seconds: 1_800,
 };
+const TEST_RUN_EVENT_SESSION = 'a'.repeat(64);
 
 /**
  * What a signed-in session's first pages read, empty unless a test says otherwise: the v2
@@ -64,7 +65,8 @@ export function renderSignedIn(
   const sessions = createSessionStore();
   const fake = fakeFetch({
     'GET /auth/methods': () => json(200, { local: true, oidc: false }),
-    'GET /auth/session': () => json(200, TEST_SESSION),
+    'GET /auth/session': () =>
+      json(200, TEST_SESSION, { 'x-relay-event-session': TEST_RUN_EVENT_SESSION }),
     'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
     ...LANDING_ROUTES,
     ...options.routes,

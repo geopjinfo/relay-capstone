@@ -1,11 +1,7 @@
 import { z } from 'zod';
-import { RunStatusSchema } from './runs.js';
+import { EVENT_ID_PATTERN, RunEventMessage as StreamRunEventMessage } from './event-stream.js';
 
-/**
- * A change feed position as an SSE event id (REQ-235): the writing transaction's id and the
- * event's id, both decimal. Opaque to clients, who only send it back as `Last-Event-ID`.
- */
-export const EVENT_ID_PATTERN = /^[0-9]{1,20}-[0-9]{1,20}$/;
+export { EVENT_ID_PATTERN } from './event-stream.js';
 export const EventId = z.string().regex(EVENT_ID_PATTERN);
 
 /** `GET /events`: optional filters, and the position to resume after for clients that can't set the header. */
@@ -19,16 +15,7 @@ export const EventsQuery = z.strictObject({
 export type EventsQuery = z.infer<typeof EventsQuery>;
 
 /** The `data` of an `event: run` message: one run status change. */
-export const RunEventMessage = z.strictObject({
-  run_id: z.string(),
-  workflow_id: z.string(),
-  seq: z.int().positive().describe("1 for the run's creation, then one more per status change"),
-  from_status: RunStatusSchema.nullable(),
-  to_status: RunStatusSchema,
-  current_node_id: z.string().nullable(),
-  error_code: z.string().nullable(),
-  at: z.iso.datetime().describe('When the change was written'),
-});
+export const RunEventMessage = z.strictObject(StreamRunEventMessage.shape);
 export type RunEventMessage = z.infer<typeof RunEventMessage>;
 
 /** The stream's message types: `run`, `reset` (replay was cut short, refetch state), `revoked`. */

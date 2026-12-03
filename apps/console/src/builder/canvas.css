@@ -19,6 +19,12 @@
   border: 1px solid var(--border);
 }
 
+.graph-chip {
+  border-color: var(--border-strong);
+  background: var(--subtle);
+  color: var(--fg-muted);
+}
+
 .graph-pill {
   border-color: var(--border-strong);
   background: var(--subtle);
