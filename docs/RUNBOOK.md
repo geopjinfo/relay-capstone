@@ -306,6 +306,20 @@ Migration 0037 sets a 30-second idle transaction default on the group roles. Pos
 
 Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the cluster, not the database, and every role can connect to every database by default: give each environment its own cluster, or run `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` to that environment's logins only, so a staging login can't reach production's tables. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The api's role also sees only the workspace its transaction names (REQ-219): an api query that returns nothing it should, or fails with `new row violates row-level security policy "<table>_api_workspace" for table "<table>"`, ran without `set_config('relay.workspace_id', …)` or wrote another workspace's row. Treat it as a bug in that code path, not a grant to add. The graded compose stack connects every process as the owner, so none of this applies there.
 
+### Prism-lite database login
+
+Run `prism-migrate` after Relay's migrations with the Prism migration owner's `PRISM_DATABASE_URL`. Prism migration `0004_database_role` creates `prism_gateway` as `NOLOGIN`, assigns it the `prism` schema and the retention function, and grants it access to the Prism tables it uses. As the role administrator, enable login and set a password through your secret provisioning process (for example, `\password prism_gateway` in psql).
+
+```sql
+ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
+```
+
+Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, put this setting under the `prism-lite` service in a deployment override and keep the migration owner's URL on `prism-migrate`. The gateway checks its identity, grants and limit before serving. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
+
+On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10` and grant the Prism migration owner membership with permission to assume that role for the ownership changes. If the migration warns about missing authority, complete provisioning and reapply the SQL in `0004_database_role.sql` in one transaction before starting the gateway. The migration owner needs `CREATE` on the database for the schema ownership change. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
+
+The 10-connection limit is shared across the cluster by all processes using this login. Include those 10 connections alongside api, worker, purge, and administrative connections in the database connection budget. With a pooler, preserve database authentication as `prism_gateway`.
+
 ## Local login
 
 Production can sign people in to the console with email, password and a TOTP code (REQ-211). Set `RELAY_LOCAL_LOGIN=true` on the api under `RELAY_PROFILE=production`. Sessions last `RELAY_SESSION_ABSOLUTE_HOURS` (12) at most and end after `RELAY_SESSION_IDLE_MINUTES` (30) without use. The cookie is `__Host-` and `Secure`, so the console must be served over HTTPS, or from `http://localhost`, which browsers treat as secure.

@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { migratePrism } from '../../apps/prism-lite/src/migrate.js';
+import { createPrismPool, PRISM_POOL_MAX } from '../../apps/prism-lite/src/database.js';
 import { ApprovalList, Run, TriggerResponse } from '@relay/contract';
 import { LOCK_WAIT_MS, startMockWorld, type MockWorld } from '../harness/mock-world.js';
 import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
@@ -110,6 +113,50 @@ describe('api and worker as separate database roles', { timeout: 90_000 }, () =>
     expect(users?.rows.map((r) => r.usename)).toEqual(
       expect.arrayContaining([LOGINS.relay_api, LOGINS.relay_worker]),
     );
+  });
+
+  it('REQ-597: a full Prism login cannot read runs or steps and Relay can still complete a run', async () => {
+    if (db === undefined) throw new Error('no database');
+    await migratePrism({ databaseUrl: db.url });
+    await expect(createPrismPool(db.url)).rejects.toThrow(/prism_gateway/);
+    await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${PASSWORD}'`);
+    const loginUrl = urlAs('prism_gateway');
+    const clients: pg.Client[] = [];
+    try {
+      const prism = await createPrismPool(loginUrl);
+      const pooled = await prism.connect();
+      try {
+        expect(prism.options.max).toBe(PRISM_POOL_MAX);
+        await expect(pooled.query('SELECT * FROM public.runs')).rejects.toMatchObject({
+          code: '42501',
+        });
+        await expect(pooled.query('SELECT * FROM public.steps')).rejects.toMatchObject({
+          code: '42501',
+        });
+        await expect(pooled.query('SELECT * FROM prism.keys')).resolves.toMatchObject({
+          rowCount: 0,
+        });
+
+        for (let i = 1; i < PRISM_POOL_MAX; i += 1) {
+          const client = new pg.Client({ connectionString: loginUrl });
+          clients.push(client);
+          await client.connect();
+        }
+        const extra = new pg.Client({ connectionString: loginUrl });
+        clients.push(extra);
+        await expect(extra.connect()).rejects.toMatchObject({ code: '53300' });
+
+        const { runId, approvalId } = await parkedRun('ord_2001');
+        expect((await api('POST', `/approvals/${approvalId}/approve`)).status).toBe(200);
+        expect((await waitForRun(runId, 'succeeded')).status).toBe('succeeded');
+      } finally {
+        pooled.release();
+        await prism.end();
+      }
+    } finally {
+      await Promise.allSettled(clients.map((client) => client.end()));
+      await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+    }
   });
 
   it('REQ-218, REQ-219: reject and cancel, the api-side ends of a run, work on the api role', async () => {

@@ -84,6 +84,7 @@ export interface RetentionJobOptions {
   readonly apiUow: UnitOfWork<RetentionRepos>;
   /** The purge role's unit of work (REQ-218): the only one that may delete runs. */
   readonly purgeUow: UnitOfWork<{ readonly purge: Pick<PurgeRepository, 'purgeBatch'> }>;
+  readonly purgePrismBatch?: (days: number | null, limit: number) => Promise<boolean>;
   readonly workspaceId: string;
   /** Runs per batch, one transaction each. */
   readonly batch: number;
@@ -135,10 +136,8 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
       days: await retention.runRetentionDays(),
     }));
     const days = setting.days;
-    // Null keeps every run (D-123): nothing to do.
-    if (days === null) return 0;
     let total = 0;
-    for (let i = 0; i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
+    for (let i = 0; days !== null && i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
       const b = await opts.purgeUow.transaction(async ({ purge }) => ({
         ok: true,
         batch: await purge.purgeBatch(days, opts.batch),
@@ -149,6 +148,12 @@ export function createRetentionJob(opts: RetentionJobOptions): RetentionJob {
       if (!b.batch.full || b.batch.purged === 0) break;
     }
     if (total > 0) opts.log.info({ purged: total, older_than_days: days }, 'runs purged');
+    // Prism's fixed windows still apply when the workspace keeps its run and request history.
+    if (opts.purgePrismBatch !== undefined) {
+      for (let i = 0; i < RETENTION_MAX_ROUNDS && !stopping; i += 1) {
+        if (!(await opts.purgePrismBatch(days, opts.batch))) break;
+      }
+    }
     return total;
   }
 

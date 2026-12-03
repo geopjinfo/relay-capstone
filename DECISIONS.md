@@ -2150,3 +2150,17 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-645, ADR-0008. Add a random delay on NOTIFY wakes bounded by `RELAY_WAKE_JITTER_MS` (0 to 50). When `RELAY_CLAIM_BATCH` exceeds 1, claim up to that many free slots in one job query, filling from expired leases first. Update runs in run id order after locking jobs. Each job keeps its own lease and reclaim-cap check.
 - **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
 - **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.
+
+## D-644 Apply the default workspace retention to Prism-lite
+
+- **Date:** 2026-12-04
+- **Decision:** REQ-596 extends the REQ-267 job with batches for Prism-lite, which serves the default workspace. Terminal reservations and rate buckets have a 24-hour window. The workspace's retention setting also applies to request logs, including calls without a recognised key.
+- **Why:** The usage ledger already accounts for terminal reservations, so removing their detail requires no adjustment to spent or reserved balances. A definer function lets the purge login take row locks and delete eligible records without grants on Prism tables.
+- **Trade-off:** A deployment needs the REQ-267 job enabled to clean up Prism data. Null retention keeps request logs indefinitely while the fixed windows still apply.
+
+## D-645 Cap the Prism-lite login at its pool size
+
+- **Date:** 2026-12-04
+- **Decision:** REQ-597 provisions `prism_gateway` as a NOLOGIN schema owner with Prism table grants, then the operator enables its login. The gateway verifies the database identity, role attributes and the 10-connection limit before serving. The Prism purge function runs as the same constrained role.
+- **Why:** PostgreSQL enforces the limit across pools and processes. The schema owner and purge function can operate within Prism without privileges on Relay tables.
+- **Trade-off:** The limit is shared across Prism instances. A separate migration credential keeps deployment passwords out of SQL. Managed environments can precreate the role or finish provisioning after a migration warning.

@@ -21,6 +21,9 @@
     },
     {
       "path": "../../../packages/engine"
+    },
+    {
+      "path": "../../../packages/db"
     }
   ]
 }
