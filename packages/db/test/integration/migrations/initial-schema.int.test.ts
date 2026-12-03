@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createRepositories, migrate, type Database } from '@relay/db';
@@ -104,6 +105,50 @@ describe('initial migration', () => {
     expect(rows.map((row) => row.rolname)).toEqual(['relay_api', 'relay_purge', 'relay_worker']);
     for (const row of rows) {
       expect(row.rolconfig).toContain('idle_in_transaction_session_timeout=30s');
+    }
+  });
+
+  it('REQ-644: 0037 refuses to drop the old index while the prebuilt one is invalid or a different shape', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      // Numbering skips one file, so count the migrations ahead of 0037 rather than trust its number.
+      const all = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+      const before = await migrate({
+        databaseUrl: fresh.url,
+        count: all.indexOf('0037_jobs_hygiene.sql'),
+      });
+      expect(before.at(-1)).toBe('0036_failure_routing');
+      const oldIndex = async (): Promise<string | null> =>
+        (
+          await fresh.pool.query<{ idx: string | null }>(
+            `SELECT to_regclass('jobs_leased_expiry_idx')::text AS idx`,
+          )
+        ).rows[0]?.idx ?? null;
+
+      await fresh.pool.query(
+        `CREATE INDEX jobs_leased_run_at_idx ON jobs (lease_expires_at) WHERE state = 'leased'`,
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(/jobs_leased_run_at_idx/);
+      expect(await oldIndex()).toBe('jobs_leased_expiry_idx');
+
+      await fresh.pool.query('DROP INDEX jobs_leased_run_at_idx');
+      await fresh.pool.query(
+        `CREATE INDEX jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased'`,
+      );
+      // Stands in for a failed CREATE INDEX CONCURRENTLY, which leaves the index invalid.
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'jobs_leased_run_at_idx'::regclass`,
+      );
+      await expect(migrate({ databaseUrl: fresh.url })).rejects.toThrow(/jobs_leased_run_at_idx/);
+      expect(await oldIndex()).toBe('jobs_leased_expiry_idx');
+
+      await fresh.pool.query(
+        `UPDATE pg_index SET indisvalid = true WHERE indexrelid = 'jobs_leased_run_at_idx'::regclass`,
+      );
+      expect(await migrate({ databaseUrl: fresh.url })).toContain('0037_jobs_hygiene');
+      expect(await oldIndex()).toBeNull();
+    } finally {
+      await fresh.drop();
     }
   });
 
