@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Due-work monitoring (REQ-643) exposes the capped KEDA job count as `relay_jobs_due_or_leased`, alerts when workers at their replica ceiling fall further behind, and adds a Prometheus trigger option for KEDA.
 - [ADR-0008](docs/adr/0008-queue-and-scaling.md) (REQ-640, D-632) records why Postgres stays the job queue, how KEDA scales workers on due and leased jobs, and when to revisit the decision.
 - Helm scaling guards (REQ-642) refuse to render when worker and api pools exceed the configured Postgres connection budget or when worker termination grace leaves 5 seconds or less after the drain interval.
 - Throughput and capacity doc: `docs/CAPACITY.md` sets out what E-012 and E-013 measured (50 runs a second sustained with a 200 ms upstream on 3 workers × 4 slots, 140 to 150 at peak with instant calls, 0 duplicates, claim under 0.5 ms at 50,000 due jobs), daily capacity with a 5× peak factor, a users estimate with its assumptions, and the estimates past 150 runs a second that are not yet measured. The README gets a short "Throughput and capacity" section, and the wiki a page of its own.

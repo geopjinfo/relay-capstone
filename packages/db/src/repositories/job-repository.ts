@@ -1,5 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { Lease } from '@relay/engine';
+import { z } from 'zod';
 import { RepositoryError } from '../errors.js';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
@@ -48,6 +49,8 @@ export interface JobRepository {
   ): Promise<ClaimOutcome | null>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
+  /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
+  countDueOrLeased(): Promise<number>;
   /**
    * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
    * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
@@ -107,6 +110,13 @@ export interface JobRepository {
  * is on) has 0, so this is the plain `run_at <= now()` the index range already applies.
  */
 const dueWithCredit = sql<boolean>`run_at + priority_ms * interval '1 millisecond' <= now()`;
+
+const dueWorkCount = z.object({
+  count: z
+    .union([z.number(), z.string().regex(/^\d+$/)])
+    .transform(Number)
+    .pipe(z.number().int().nonnegative()),
+});
 
 const claimableRun = (features: readonly string[]) => sql<boolean>`(
   SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
@@ -271,6 +281,14 @@ export function createJobRepository(
         if (row.state !== 'done') depth[row.state] = toSafeInt(row.n, 'count(jobs)');
       }
       return depth;
+    },
+    async countDueOrLeased() {
+      // Keep this statement in sync with the PostgreSQL trigger in keda.yaml.
+      const { rows } = await sql`SELECT count(*) FROM (SELECT 1 FROM jobs WHERE state = 'leased'
+        OR (state = 'ready' AND run_at <= now()
+        AND run_at + priority_ms * interval '1 millisecond' <= now())
+        LIMIT 100000) AS work`.execute(db);
+      return dueWorkCount.parse(rows[0]).count;
     },
     async dueReadyUpTo(cap) {
       const row = await db
