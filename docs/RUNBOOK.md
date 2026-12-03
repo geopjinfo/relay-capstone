@@ -227,7 +227,33 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
 ```
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
-- Apply 0037 in a quiet window even after the prebuild. Dropping the old index still needs a brief exclusive lock on `jobs`.
+- Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
+- 0036 can't be prebuilt: it adds `runs.failure_of` and indexes it in one migration, and it validates two `runs` checks while holding the `ADD COLUMN` lock. On a large `runs` table every read and write of `runs` waits for those scans, so stop the workers and apis for the upgrade window, or measure the scan time on a restored copy first.
+
+### Undoing 0036 or 0037
+
+Migrations are forward-only, and the previous release runs on both new schemas, so rolling back the app doesn't need either undone. If one must go, run its block as the schema owner in one transaction, then delete its row from `pgmigrations`.
+```sql
+-- 0036: on_failure runs must go first, or the old trigger_type check fails.
+DELETE FROM runs WHERE trigger_type = 'on_failure';
+DROP INDEX runs_failure_of_key;
+ALTER TABLE runs DROP CONSTRAINT runs_failure_of_check;
+ALTER TABLE runs DROP CONSTRAINT runs_trigger_type_check;
+ALTER TABLE runs ADD CONSTRAINT runs_trigger_type_check CHECK (trigger_type IN ('manual', 'webhook', 'schedule'));
+ALTER TABLE runs DROP COLUMN failure_of;
+DELETE FROM pgmigrations WHERE name = '0036_failure_routing';
+```
+```sql
+-- 0037: build the old index first (CONCURRENTLY, outside a transaction, on a large table).
+CREATE INDEX IF NOT EXISTS jobs_leased_expiry_idx ON jobs (lease_expires_at) WHERE state = 'leased';
+DROP INDEX jobs_leased_run_at_idx;
+ALTER TABLE jobs RESET (fillfactor, autovacuum_vacuum_scale_factor);
+-- Cluster-wide: every database sharing these roles loses the default.
+ALTER ROLE relay_api RESET idle_in_transaction_session_timeout;
+ALTER ROLE relay_worker RESET idle_in_transaction_session_timeout;
+ALTER ROLE relay_purge RESET idle_in_transaction_session_timeout;
+DELETE FROM pgmigrations WHERE name = '0037_jobs_hygiene';
+```
 
 ## Change feed falling behind
 
