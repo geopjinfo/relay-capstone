@@ -16,7 +16,9 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_index i
     WHERE i.indexrelid = to_regclass('jobs_leased_run_at_idx')
+      AND i.indrelid = to_regclass('jobs')
       AND i.indisvalid
+      AND NOT i.indisunique
       AND pg_get_indexdef(i.indexrelid) LIKE '%ON %jobs USING btree (run_at) WHERE (state = ''leased''%'
   ) THEN
     RAISE EXCEPTION 'jobs_leased_run_at_idx is missing, invalid or not the expected definition; drop it and rebuild it (RUNBOOK "Indexes on a large table")';
@@ -45,6 +47,10 @@ BEGIN
       EXECUTE format('ALTER ROLE %I SET idle_in_transaction_session_timeout = %L', r, '30s');
     EXCEPTION WHEN insufficient_privilege THEN
       RAISE WARNING 'could not set idle_in_transaction_session_timeout on role %; set it as the role owner (RUNBOOK)', r;
+    -- Roles are cluster-wide: another database on this cluster applying 0037 at the same moment
+    -- can insert the same setting first, which leaves the role as wanted.
+    WHEN unique_violation THEN
+      NULL;
     END;
   END LOOP;
 END
