@@ -171,6 +171,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The `db:pitr` and `db:backup` script tests give the script `/dev/null` as stdin instead of an empty pipe. In a sandbox that blocks socket shutdown the pipe never reached EOF, so the stub docker's `cat` waited forever and the test run held the stack lock.
 - The REQ-356 runs-list performance browser test no longer times out on Load more about half the time in the full browser suite: it seeded its 500 runs through the webhook, so a worker was still changing them while the list polled. It now inserts them already parked.
 - The `db:pitr` restore test (REQ-272) no longer runs past Vitest's 5 s limit on a loaded machine: the stuck-archiver case is its own test, waits only where the wait loop is the point, and now checks that the restore looked twice before giving up.
 - Dialog backdrops now dim the page: they used `bg-black/40`, which draws nothing with Tailwind's stock palette switched off; they use the new `scrim` token (REQ-303).
