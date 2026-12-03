@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
 import { Canvas } from '../../src/builder/canvas.js';
 import { buildGraph } from '../../src/builder/graph-model.js';
@@ -17,6 +18,13 @@ function element(root: ParentNode, selector: string): HTMLElement {
   const found = root.querySelector(selector);
   if (!(found instanceof HTMLElement)) throw new Error(`no ${selector}`);
   return found;
+}
+
+function PanAway() {
+  const flow = useReactFlow();
+  return (
+    <button onClick={() => void flow.setViewport({ x: -2000, y: -2000, zoom: 1 })}>Pan away</button>
+  );
 }
 
 describe('builder canvas', () => {
@@ -158,6 +166,57 @@ describe('builder canvas', () => {
     await user.click(screen.getByRole('button', { name: 'Expand the Yes branch of route' }));
     expect(await screen.findByText('refund_gate')).toBeInTheDocument();
     expect(screen.queryByText('3 steps')).toBeNull();
+  });
+
+  it.each(['Collapse', 'Expand'])(
+    'REQ-315: focusing an off-screen %s button pans the canvas to it',
+    async (action) => {
+      const { container } = render(
+        <ReactFlowProvider>
+          <Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />
+          <PanAway />
+        </ReactFlowProvider>,
+      );
+      const collapseName = 'Collapse the Yes branch of route, 3 steps';
+      const collapse = await screen.findByRole('button', { name: collapseName });
+      const user = userEvent.setup();
+      if (action === 'Expand') await user.click(collapse);
+      const button = await screen.findByRole('button', {
+        name: action === 'Expand' ? 'Expand the Yes branch of route' : collapseName,
+      });
+      const viewport = element(container, '.react-flow__viewport');
+      await user.click(screen.getByRole('button', { name: 'Pan away' }));
+      await waitFor(() => {
+        expect(viewport.style.transform).toContain('-2000px');
+      });
+      const offscreen = viewport.style.transform;
+      act(() => {
+        button.focus();
+      });
+      await waitFor(() => {
+        expect(viewport.style.transform).not.toBe(offscreen);
+      });
+    },
+  );
+
+  it('REQ-315: keyboard collapse and expand focus the replacement button for the same branch', async () => {
+    render(<Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />);
+    const collapseName = 'Collapse the No branch of route, 1 step';
+    const collapse = await screen.findByRole('button', { name: collapseName });
+    const user = userEvent.setup();
+    act(() => {
+      collapse.focus();
+    });
+    await user.keyboard('{Enter}');
+    const expand = await screen.findByRole('button', { name: 'Expand the No branch of route' });
+    await waitFor(() => {
+      expect(expand).toHaveFocus();
+    });
+    await user.keyboard(' ');
+    const reopened = await screen.findByRole('button', { name: collapseName });
+    await waitFor(() => {
+      expect(reopened).toHaveFocus();
+    });
   });
 
   it('REQ-315: the dotted grid is drawn in Developer view only', async () => {

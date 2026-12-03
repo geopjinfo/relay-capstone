@@ -34,16 +34,17 @@ function reach(from: string, edges: readonly GraphEdge[], skip: GraphEdge): Set<
  */
 function owned(graph: Graph, edge: GraphEdge): Set<string> {
   const elsewhere = reach(TRIGGER_ID, graph.edges, edge);
+  if (!elsewhere.has(edge.source)) return new Set();
   return new Set([...reach(edge.target, graph.edges, edge)].filter((id) => !elsewhere.has(id)));
 }
 
-/** Steps a set of cards stands for: each card, plus what a chip among them already hides. */
+/** Count actual steps and the steps already represented by chips. */
 function stepsIn(graph: Graph, ids: ReadonlySet<string>): number {
   let steps = 0;
   for (const node of graph.nodes) {
     if (!ids.has(node.id)) continue;
     if (node.data.kind === 'collapsed') steps += node.data.hidden ?? 0;
-    else if (node.data.kind !== 'end') steps += 1;
+    else if (node.data.kind === 'step') steps += 1;
   }
   return steps;
 }
@@ -81,11 +82,13 @@ function fold(graph: Graph, condition: string, branch: Branch): Graph {
     const seen = out.get(e.target);
     if (seen !== undefined && seen.data?.back !== true) continue;
     const back = e.data?.back === true;
+    const { label, ...exit } = e;
     out.set(e.target, {
-      ...e,
+      ...exit,
       id: `${chip}\u0000${e.target}`,
       source: chip,
       ...(back ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
+      ...(back && label !== undefined ? { label } : {}),
       ariaLabel: `${branch} branch of ${summary.data.after ?? ''}, hidden, to ${e.target}${back ? ', loops back' : ''}`,
       data: { back, taken: false },
     });

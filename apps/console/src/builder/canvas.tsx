@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type JSX } from 'react';
+import { useMemo, useRef, useState, type JSX } from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -13,10 +13,10 @@ import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
-import { branchKey, collapse } from './collapse.js';
+import { collapse } from './collapse.js';
 import { TRIGGER_ID, type Graph, type StepNode } from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
-import { FoldContext, StepCard, StepHrefContext } from './step-card.js';
+import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
 
@@ -104,14 +104,27 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const editing = mode === 'edit';
   // Collapsed branches are page state, like positions, until REQ-313's sidecar keeps them.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
-  const fold = useCallback((condition: string, branch: 'Yes' | 'No') => {
-    setCollapsed((prev) => {
-      const key = branchKey(condition, branch);
-      const next = new Set(prev);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
-  }, []);
+  // React Flow renders the replacement card separately. Its button ref completes the handoff.
+  const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
+  const fold = useMemo<FoldControls>(
+    () => ({
+      toggle(key, action, keyboard) {
+        pendingFocus.current = keyboard ? { key, previousAction: action } : null;
+        setCollapsed((prev) => {
+          const next = new Set(prev);
+          if (!next.delete(key)) next.add(key);
+          return next;
+        });
+      },
+      restoreFocus(key, action, button) {
+        const pending = pendingFocus.current;
+        if (button === null || pending?.key !== key || pending.previousAction === action) return;
+        pendingFocus.current = null;
+        button.focus({ preventScroll: true });
+      },
+    }),
+    [],
+  );
   const shown = useMemo(
     () => (editing ? collapse(graph, collapsed) : graph),
     [graph, collapsed, editing],

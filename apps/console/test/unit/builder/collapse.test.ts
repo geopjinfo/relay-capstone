@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BACK_OUT, buildGraph, type Graph } from '../../../src/builder/graph-model.js';
+import { BACK_IN, BACK_OUT, buildGraph, type Graph } from '../../../src/builder/graph-model.js';
 import { branchKey, collapse } from '../../../src/builder/collapse.js';
 import { definitionOf } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
@@ -53,11 +53,62 @@ describe('builder collapse', () => {
     expect(out[0]).toMatchObject({ target: 'm', data: { back: false } });
   });
 
-  it('REQ-315: a loop out of a collapsed branch still returns, dashed, from the chip', () => {
-    const graph = collapse(
-      buildGraph(workflowFor('wf_runaway').definition),
-      new Set([branchKey('is_shipped', 'No')]),
+  it('REQ-315: a disconnected condition cannot fold itself or either of its branches', () => {
+    const full = buildGraph(
+      definitionOf([
+        ['entry', 'notify', null],
+        ['c', 'condition', 'y', 'n'],
+        ['y', 'notify', 'c'],
+        ['n', 'notify', null],
+      ]),
     );
+    const open = collapse(full, new Set());
+    expect(node(open, 'c')?.data.foldable).toEqual({});
+    for (const branch of ['Yes', 'No'] as const) {
+      const folded = collapse(full, new Set([branchKey('c', branch)]));
+      expect(ids(folded)).toEqual(ids(full));
+      expect(folded.edges).toEqual(full.edges);
+    }
+  });
+
+  it('REQ-315: a missing branch target stays visible and does not count as a step', () => {
+    const full = buildGraph(
+      definitionOf([
+        ['c', 'condition', 'absent', 'n'],
+        ['n', 'notify', null],
+      ]),
+    );
+    const open = collapse(full, new Set());
+    expect(node(open, 'c')?.data.foldable).toEqual({ No: 1 });
+    const folded = collapse(full, new Set([branchKey('c', 'Yes')]));
+    expect(folded.nodes.map((n) => n.data)).toContainEqual(
+      expect.objectContaining({ kind: 'missing', label: 'absent' }),
+    );
+    expect(chipOf(folded)).toBeUndefined();
+    expect(folded.edges).toEqual(full.edges);
+  });
+
+  it('REQ-315: a shared forward exit from a collapsed branch has no branch label', () => {
+    const full = buildGraph(
+      definitionOf([
+        ['c', 'condition', 'inner', 'merge'],
+        ['inner', 'condition', 'merge', 'merge'],
+        ['merge', 'notify', null],
+      ]),
+    );
+    const graph = collapse(full, new Set([branchKey('c', 'Yes')]));
+    const chip = chipOf(graph);
+    expect(chip?.data.label).toBe('1 step');
+    const exits = graph.edges.filter((e) => e.source === chip?.id);
+    expect(exits).toHaveLength(1);
+    expect(exits[0]).toMatchObject({ target: 'merge', data: { back: false } });
+    expect(exits[0]?.label).toBeUndefined();
+    expect(exits[0]?.data?.branch).toBeUndefined();
+  });
+
+  it('REQ-315: a loop out of a collapsed branch still returns, dashed, from the chip', () => {
+    const definition = workflowFor('wf_runaway').definition;
+    const graph = collapse(buildGraph(definition), new Set([branchKey('is_shipped', 'No')]));
     expect(ids(graph)).not.toContain('hold');
     const chip = chipOf(graph);
     expect(chip?.data.label).toBe('1 step');
@@ -66,6 +117,9 @@ describe('builder collapse', () => {
       target: 'check_order',
       type: 'back',
       sourceHandle: BACK_OUT,
+      targetHandle: BACK_IN,
+      className: 'graph-edge graph-edge-back',
+      label: `Loop: the run stops at ${String(definition.limits.max_steps)} steps`,
       data: { back: true },
     });
   });
