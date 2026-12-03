@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { SESSION_COOKIE } from '@relay/contract';
+import { RUN_EVENT_SESSION_HEADER, SESSION_COOKIE } from '@relay/contract';
 
 // Session tokens (REQ-211, D-288): 32 random bytes, base64url, so 43 characters. Only the
 // SHA-256 is stored; a stolen database row can't be turned back into a cookie.
@@ -19,6 +19,15 @@ export function mintSessionToken(): MintedSession {
 
 export function hashSessionToken(token: string): Buffer {
   return createHash('sha256').update(token, 'utf8').digest();
+}
+
+/** The feed identifier derives from the random session row ID, independently of the cookie. */
+export function runEventSessionId(sessionId: string): string {
+  return createHash('sha256').update('relay-run-events:').update(sessionId).digest('hex');
+}
+
+export function runEventSessionHeaders(sessionId: string): Record<string, string> {
+  return { [RUN_EVENT_SESSION_HEADER]: runEventSessionId(sessionId) };
 }
 
 /**

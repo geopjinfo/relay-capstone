@@ -1,3 +1,11 @@
+import type { RunStatus } from '@relay/contract';
+import type { RunListParams } from '../api/endpoints.js';
+
+export const ATTENTION_RUN_STATUSES = [
+  'failed',
+  'cancelled',
+] as const satisfies readonly RunStatus[];
+
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   workflows: () => ['workflows'] as const,
@@ -10,8 +18,16 @@ export const queryKeys = {
   workflowDiff: (workflowId: string, from: string, to: string) =>
     ['workflow-diff', workflowId, from, to] as const,
   runs: () => ['runs'] as const,
-  runList: (workflowId: string | null, filters = '') =>
-    ['runs', 'list', workflowId, filters] as const,
+  runList: (workflowId: string | null, filters: Omit<RunListParams, 'workflowId' | 'cursor'>) =>
+    [
+      'runs',
+      'list',
+      workflowId,
+      filters.status ?? [],
+      filters.idPrefix ?? null,
+      filters.trigger ?? null,
+      filters.createdFrom ?? null,
+    ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,
   runCounts: (from: string) => ['runs', 'counts', from] as const,

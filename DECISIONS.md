@@ -2053,6 +2053,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Helm can validate values during offline rendering and install, even when the referenced Secrets are inaccessible.
 - **Trade-off:** Deployments that previously set these two variables through Secrets need to move the overrides to chart values. The chart defaults match the application defaults.
 
+## D-634 Console run updates use SSE with a safety poll
+- **Date:** 2026-12-03
+- **Decision:** REQ-253b. Use one fetch stream per browser origin under the `relay-run-events` Web Lock. Login and session bootstrap return a relay identifier derived from the random session row ID independently of the cookie. Each tab keeps it in memory and uses it to name its BroadcastChannel. The API checks that identifier against the session authenticating each stream request. The leader relays the event cursor, run and workflow IDs, old and new statuses, refresh signals and feed status to tabs in that session. On sign-out the channel closes and listening tabs in the session end their local session. Followers queue for the lock and can take over with their last accepted run event ID. Tabs without a matching leader or coordination APIs poll adaptively. Batch invalidations of applicable run queries in 250 ms windows and let each in-flight read finish before its single queued refetch. A confirmed authentication 401 ends the session. An unavailable endpoint, revoked access or three consecutive failures restores adaptive polling and schedules a probe within 60 s. Only a recognized heartbeat or validated event resets the failure count and confirms recovery.
+- **Why:** Sharing the stream preserves HTTP/1.1 connections for API calls even with several console tabs open. A 60 s safety poll still refreshes fields such as the step trace, and polling continues for approvals and aggregate stats.
+- **Trade-off:** A burst of transitions can share the same visible snapshot. The existing announcer still reports changes at most once per subject every 5 s.
+
 ## D-635 The due-work cap is pinned by the chart test, not by seeding 100,001 jobs
 - **Date:** 2026-12-03
 - **Decision:** REQ-643. The integration test for `countDueOrLeased` checks the predicate on a handful of jobs. The 100,000 cap is proved by the unit test that requires the repository statement and the KEDA trigger query to be identical and to contain `LIMIT 100000`.

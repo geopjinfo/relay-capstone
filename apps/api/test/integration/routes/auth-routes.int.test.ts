@@ -108,6 +108,30 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     expect(logLines.some((l) => l.includes(u.id) && l.includes('signed in'))).toBe(true);
   });
 
+  it('REQ-253b: login and session bootstrap share a per-session relay identifier', async () => {
+    const u = await user();
+    const now = step();
+    const first = await login({ email: u.email, password: PASSWORD, code: totpAt(u.secret, now) });
+    const second = await login({
+      email: u.email,
+      password: PASSWORD,
+      code: totpAt(u.secret, now + 1),
+    });
+    expect(first.statusCode).toBe(200);
+    expect(second.statusCode).toBe(200);
+    const key = first.headers['x-relay-event-session'];
+    expect(key).toMatch(/^[a-f0-9]{64}$/);
+    expect(key).not.toBe(second.headers['x-relay-event-session']);
+    const cookie = cookieOf(first.headers['set-cookie']);
+    expect(cookie).not.toContain(String(key));
+    const current = await h.app.inject({
+      method: 'GET',
+      url: '/auth/session',
+      headers: { cookie },
+    });
+    expect(current.headers['x-relay-event-session']).toBe(key);
+  });
+
   it('REQ-211: every wrong credential gets the same 401, and a used code is refused', async () => {
     const u = await user();
     const s = step();

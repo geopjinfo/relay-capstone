@@ -4,8 +4,14 @@ import { useApi } from '../api/api-context.js';
 import { getStats, listApprovalPage, listRuns } from '../api/endpoints.js';
 import { OVERVIEW_RANGES, overviewFrom, type OverviewRange } from '../app/overview-range.js';
 import { POLLED, useLive } from '../app/live.js';
-import { COUNTS_POLL_MS, focusRefetch, LIST_POLL_MS, pollInterval } from './polling.js';
-import { queryKeys } from './query-keys.js';
+import {
+  COUNTS_POLL_MS,
+  focusRefetch,
+  LIST_POLL_MS,
+  pollInterval,
+  runPollInterval,
+} from './polling.js';
+import { ATTENTION_RUN_STATUSES, queryKeys } from './query-keys.js';
 
 export interface OverviewStats {
   stats: Stats;
@@ -48,7 +54,7 @@ export function useRecentRuns(): UseQueryResult<RunList> {
   return useQuery({
     queryKey: queryKeys.overviewRuns('recent'),
     queryFn: ({ signal }) => listRuns(client, { workflowId: null, cursor: null }, signal),
-    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
@@ -70,12 +76,12 @@ export function useAttentionRuns(range: OverviewRange): UseQueryResult<RunList> 
         {
           workflowId: null,
           cursor: null,
-          status: ['failed', 'cancelled'],
+          status: ATTENTION_RUN_STATUSES,
           createdFrom: overviewFrom(range, Date.now()),
         },
         signal,
       ),
-    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchInterval: (query) => runPollInterval(LIST_POLL_MS, live, query.state),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,

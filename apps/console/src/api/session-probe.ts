@@ -14,8 +14,11 @@ export async function probeSession(client: ApiClient, signal?: AbortSignal): Pro
   try {
     const methods = (await client.request<AuthMethods>('/auth/methods', opts)).body;
     try {
-      const session = (await client.request<SessionView>('/auth/session', opts)).body;
-      return { status: 'signed_in', methods, session };
+      const { body: session, runEventSession } = await client.request<SessionView>(
+        '/auth/session',
+        opts,
+      );
+      return { status: 'signed_in', methods, session, runEventSession };
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         return { status: 'signed_out', methods, ended: false };

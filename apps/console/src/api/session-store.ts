@@ -8,7 +8,12 @@ export type SessionState =
   | { readonly status: 'checking' }
   | { readonly status: 'token_only' }
   | { readonly status: 'signed_out'; readonly methods: AuthMethods; readonly ended: boolean }
-  | { readonly status: 'signed_in'; readonly methods: AuthMethods; readonly session: SessionView };
+  | {
+      readonly status: 'signed_in';
+      readonly methods: AuthMethods;
+      readonly session: SessionView;
+      readonly runEventSession?: string | undefined;
+    };
 
 // Arrow-typed members: React's useSyncExternalStore calls get and subscribe detached.
 export interface SessionStore {
@@ -19,7 +24,7 @@ export interface SessionStore {
   subscribe: (listener: () => void) => () => void;
 }
 
-/** Nothing is stored: the session lives in an HttpOnly cookie the console can't read. */
+/** Session state stays in memory. The credential lives in an HttpOnly cookie. */
 export function createSessionStore(): SessionStore {
   const listeners = new Set<() => void>();
   let state: SessionState = { status: 'checking' };

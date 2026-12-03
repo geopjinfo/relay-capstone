@@ -1,6 +1,7 @@
 import { z } from 'zod';
-import { ErrorBody, EventsQuery } from '@relay/contract';
+import { ErrorBody, EventsQuery, RUN_EVENT_SESSION_HEADER } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
+import { runEventSessionId } from '../lib/session-token.js';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import type { EventController, EventSink } from '../controllers/event-controller.js';
@@ -68,6 +69,15 @@ export function eventRoutes(
             );
         }
         const actor = actorOf(req);
+        const session = req.headers[RUN_EVENT_SESSION_HEADER];
+        if (
+          session !== undefined &&
+          (actor?.kind !== 'session' || session !== runEventSessionId(actor.sessionId))
+        ) {
+          return reply
+            .code(ERROR_STATUS.unauthorized)
+            .send(errorBody({ code: 'unauthorized', message: 'The event stream session ended' }));
+        }
         const principal =
           actor === undefined || actor.kind === 'demo_token'
             ? 'demo_token'

@@ -1,5 +1,9 @@
 import type { AuthMethods, ErrorBody, LoginRequest, SessionView } from '@relay/contract';
-import { clearedSessionCookie, sessionCookie } from '../lib/session-token.js';
+import {
+  clearedSessionCookie,
+  runEventSessionHeaders,
+  sessionCookie,
+} from '../lib/session-token.js';
 import type { Logger } from '../observability/logger.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import type { AuthTrail } from '../services/auth-audit.js';
@@ -107,6 +111,7 @@ export function createAuthController(
         body: toWire(session),
         headers: {
           ...NO_STORE,
+          ...runEventSessionHeaders(sessionId),
           'set-cookie': sessionCookie(token, (session.expiresAt.getTime() - now()) / 1_000),
         },
       };
@@ -117,7 +122,11 @@ export function createAuthController(
       }
       const res = await service.current(token);
       return res.ok
-        ? { status: SUCCESS_STATUS.getSession, body: toWire(res.value), headers: NO_STORE }
+        ? {
+            status: SUCCESS_STATUS.getSession,
+            body: toWire(res.value),
+            headers: { ...NO_STORE, ...runEventSessionHeaders(res.value.id) },
+          }
         : toErrorResult(res.error);
     },
     async logout(token, log, trail) {

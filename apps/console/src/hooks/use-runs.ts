@@ -12,6 +12,7 @@ import {
   LIST_POLL_MS,
   pollInterval,
   RUN_POLL_MS,
+  runPollInterval,
 } from './polling.js';
 import { queryKeys } from './query-keys.js';
 
@@ -37,7 +38,7 @@ export function useRun(runId: string): UseQueryResult<Run> {
     queryFn: ({ signal }) => getRun(client, runId, signal),
     refetchInterval: (query) =>
       keepPolling(query.state.data, query.state.error)
-        ? pollInterval(RUN_POLL_MS, live, query.state)
+        ? runPollInterval(RUN_POLL_MS, live, query.state)
         : false,
     refetchOnWindowFocus: (query) =>
       focusRefetch(live) && keepPolling(query.state.data, query.state.error),
@@ -82,11 +83,11 @@ export function useRunHistory(query: string | null | Omit<RunListParams, 'cursor
   ]);
   const live = useLive();
   const first = useQuery({
-    queryKey: queryKeys.runList(workflowId, filterKey),
+    queryKey: queryKeys.runList(workflowId, params),
     queryFn: ({ signal }) => listRuns(client, { ...params, cursor: null }, signal),
     // A page of finished runs only changes when a new run arrives, so it polls slower.
     refetchInterval: (query) =>
-      pollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
+      runPollInterval(LIST_POLL_MS, live, query.state, () => allFinished(query.state.data)),
     refetchOnWindowFocus: focusRefetch(live),
     refetchOnReconnect: focusRefetch(live),
     meta: POLLED,
