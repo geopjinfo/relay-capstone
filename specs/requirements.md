@@ -1586,6 +1586,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - `lint` adds, in every profile and without changing what publish answers: `template_unresolvable` (a template reads a node that never runs before it), `template_some_paths` (a node that runs before it on some paths only), `template_unknown_field` (an output field the source never answers with, from an `ai` node's own `output_schema` or the catalog's outputs), `approval_context_missing` (a sensitive step uses a template its nearest approval's message never shows), `condition_not_numeric` (`greater_than` or `less_than` with a literal that isn't a number, or an AI choice none of whose values is), `unreachable_node` and `step_cap_too_low` (the shortest run is longer than `max_steps`, which covers a chain of conditions costing one step each).
 - Publish never runs lint, and the seeds have no findings.
 
+### REQ-313 Builder layout sidecar (v2 Must, G7b)
+- Migration `0033_workflow_ui` adds `workflow_ui` (`workspace_id`, `workflow_id`, `version`, `ui`, `revision`, `updated_by`, `updated_at`) with an FK to the workflow that cascades, RLS on `workspace_id`, and select, insert and update for the api role only.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/builder` returns `{workflow, ui, revision, updated_at}`; with nothing stored, `ui` is empty and `revision` is 0.
+- `PUT /workflows/{id}/builder/ui` with body `{ui}` and `If-Match: <revision>` saves and returns the next revision; a revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- A missing or malformed `If-Match`, or a layout outside the strict `WorkflowUi` shape (unknown keys, `schema` other than 1), is 400 `invalid_request` and stores nothing.
+- A read leaves out layout for node ids the definition no longer has, and a note pinned to one comes back unpinned.
+- A save never changes the definition, and `POST /workflows` with a `ui` key is still a 400.
+- An unknown workflow is 404 on both routes, and the graded profile has neither route.
+
 ### REQ-315 Canvas (v2 Must, G7b)
 - `#/workflows/:id/builder` is the builder, for a signed-in session only, linked as "Open in builder" from the workflow page's graph. A token tab gets a line saying it needs a signed-in session, and no call. It loads in the lazy builder chunk. The tab title is "Builder: <id> · Relay".
 - It reads `GET /workflows/{id}` and draws the current definition on the canvas REQ-249 built, in edit mode: cards can be dragged or moved with the keyboard (Enter or Space selects, the arrow keys move), Tidy puts every card back where the layout wants it and fits the view, and a minimap of the whole workflow sits bottom left, clear of the toolbar. Positions are held on the page until the `workflow_ui` sidecar (REQ-313) keeps them. Changing the definition is REQ-316.
@@ -1594,3 +1603,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A loop's dashed edge says where it stops: "Loop: the run stops at N steps", N the workflow's `max_steps`, with the branch name first when a branch loops ("No: loop, …"). The graph view shows the same pills and loop labels.
 - The dotted grid is drawn in Developer view only (REQ-359 adds the toggle); the canvas takes it as a prop.
 - In edit mode, a card's screen-reader help says how to select and move it. Collapse comes in part two.
+
+### REQ-314 Builder drafts and autosave (v2 Must, G7b)
+- Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
+- Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
+- A revision that is no longer current is 409 `revision_conflict`, and of two saves of the same revision exactly one lands.
+- `GET /workflows/{id}/builder/draft` returns `{draft, commit_unpublishes}`, with the trigger secret and credential headers redacted as on `GET /workflows/{id}`; saving `[Redacted]` back keeps the value the previous draft held there only under `restoreRedacted`'s rule (same node id, type, method and URL; credential header names, case-insensitive), so a token never follows an edited URL.
+- `draft.stale` is true once the stored definition differs from the one the draft started from; a publish alone doesn't change it.
+- `POST /workflows/{id}/builder/draft/commit` with `If-Match` writes the definition through `PUT /workflows/{id}`'s path (D-024, or REQ-220 under `RELAY_LIVE_EDIT`; redaction placeholders restored; audit) and the layout into the sidecar in one transaction, then deletes the draft. A layout keyed by renamed node ids lands with the definition that renames them.
+- Commit refuses a draft that isn't a definition yet (400 `invalid_request`, nothing written) and a stale one (409 `workflow_changed`, nothing written). `commit_unpublishes` says ahead of time whether commit takes a published workflow back to draft.
+- `DELETE /workflows/{id}/builder/draft` with `If-Match` discards it (204), and a stale revision is 409.
+- An unknown workflow is 404, and the graded profile has none of these routes.
