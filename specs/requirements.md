@@ -1614,3 +1614,12 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Commit refuses a draft that isn't a definition yet (400 `invalid_request`, nothing written) and a stale one (409 `workflow_changed`, nothing written). `commit_unpublishes` says ahead of time whether commit takes a published workflow back to draft.
 - `DELETE /workflows/{id}/builder/draft` with `If-Match` discards it (204), and a stale revision is 409.
 - An unknown workflow is 404, and the graded profile has none of these routes.
+
+### REQ-334 Samples and pins store (v2 Must, G7b)
+- Migration `0035_workflow_samples` adds `workflow_samples` (`id`, `kind` trigger or pin, `node_id` for a pin only, `name`, `data`, `contains_personal_data`, `source_run_id`, `created_by`, timestamps, `expires_at`), FK to the workflow that cascades, at most one pin per step, RLS on `workspace_id`, and select, insert, update and delete for the api role only; the worker has no grant.
+- Under `RELAY_PROFILE=production`, `GET /workflows/{id}/samples` lists live samples and pins without their data; `POST` adds a named trigger sample (201); `GET /workflows/{id}/samples/{sampleId}` reads one sample or pin with its data; `PUT` and `DELETE` on that path replace and remove a trigger sample only. Reading a sample's data takes `runs:read`, as reading the run it may copy does; the list takes `workflows:read`.
+- `PUT /workflows/{id}/pins/{nodeId}` sets a step's one pinned output, replacing any earlier one, and `DELETE` removes it. Nothing that runs reads pins.
+- Each sample lives 30 days after its last save; expired ones are left out of every read, can't be replaced or deleted, and are deleted on the workflow's next sample or pin write of any kind.
+- "Use input from a past run": the editor reads the run through `GET /runs/{id}` (`runs:read`) and posts its input with `source_run_id`, which must name a run of the same workflow (400 `invalid_request` otherwise); such a sample is always marked as personal data.
+- A workflow holds at most 50 live samples and pins (409 `sample_limit_reached`); a name is 1 to 120 characters; data is a JSON object of at most 256 KiB (400), and the route refuses a body over 320 KiB (413).
+- An unknown workflow is 404, and the graded profile has none of these routes.

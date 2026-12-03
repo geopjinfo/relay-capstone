@@ -67,6 +67,7 @@ describe('initial migration', () => {
       '0032_sealed_totp',
       '0033_workflow_ui',
       '0034_workflow_builder_drafts',
+      '0035_workflow_samples',
     ]);
   });
 
