@@ -1,5 +1,5 @@
 import { useRouterState, type RouterState } from '@tanstack/react-router';
-import type { Route } from './router.js';
+import { parseHash, type Route } from './router.js';
 
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
@@ -33,6 +33,8 @@ export function routeOf(
       return { name: 'run', runId: params['runId'] ?? '' };
     case '/approvals':
       return { name: 'approvals' };
+    case '/settings/$page':
+      return parseHash(`#${href}`);
     case '/settings/audit':
       return { name: 'audit' };
     case '/sign-in':

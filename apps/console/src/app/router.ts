@@ -1,3 +1,5 @@
+import { isSettingsPage, type SettingsPageId } from './settings.js';
+
 /**
  * The console routes (SAD 5.3), as the view model the shell titles and marks the nav by.
  * TanStack Router matches the address (`route-tree.tsx`, REQ-243); `parseHash` and `hrefFor`
@@ -14,6 +16,7 @@ export type Route =
   | { name: 'run'; runId: string }
   | { name: 'approvals' }
   | { name: 'audit' }
+  | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
 
 function decode(segment: string): string | null {
@@ -54,7 +57,8 @@ export function parseHash(hash: string): Route {
       return id === undefined ? { name: 'approvals' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
-      return id === 'audit' ? { name: 'audit' } : notFound;
+      if (id === 'audit') return { name: 'audit' };
+      return isSettingsPage(id) ? { name: 'settings', page: id } : notFound;
     case 'sign-in': {
       if (id !== undefined) return notFound;
       const error = new URLSearchParams(query).get('error');
@@ -85,6 +89,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/runs/${encodeURIComponent(route.runId)}`;
     case 'approvals':
       return '#/approvals';
+    case 'settings':
+      return `#/settings/${route.page}`;
     case 'audit':
       return '#/settings/audit';
     case 'sign_in':
