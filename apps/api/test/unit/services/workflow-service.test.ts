@@ -5,10 +5,11 @@ import { createDb, createRepositories, DEFAULT_WORKSPACE_ID, type WorkflowRecord
 import { loadCatalog } from '@relay/engine';
 import { auditSourceOf } from '../../../src/lib/audit-source.js';
 import type { Actor } from '../../../src/lib/permissions.js';
+import { createSecurityEvents } from '../../../src/observability/security-events.js';
 import { createWorkflowService } from '../../../src/services/workflow-service.js';
 import { catalogJson } from '../../support/api-harness.js';
 
-it('REQ-238: publishing requires trigger permission on the handler as well as the source editor grant', async () => {
+it('REQ-238: a denied handler binding counts and warns without exposing the handler', async () => {
   const db = createDb(new Pool());
   try {
     const now = new Date(0);
@@ -43,12 +44,16 @@ it('REQ-238: publishing requires trigger permission on the handler as well as th
       .spyOn(repositories.workflows, 'publish')
       .mockResolvedValue({ kind: 'changed' });
     vi.spyOn(repositories.workflows, 'get').mockResolvedValue(record);
+    const securityEvent = vi.fn();
+    const log = pino({ level: 'silent' });
+    const warn = vi.spyOn(log, 'warn');
     const service = createWorkflowService({
       uow: { transaction: (fn) => fn(repositories) },
       workspaceId: DEFAULT_WORKSPACE_ID,
       catalog: loadCatalog(catalogJson),
       pageKey: () => null,
       failureRouting: true,
+      events: createSecurityEvents({ securityEvent }),
     });
     const actor: Actor = {
       kind: 'session',
@@ -61,15 +66,25 @@ it('REQ-238: publishing requires trigger permission on the handler as well as th
 
     const result = await service.publish(
       record.id,
-      pino({ level: 'silent' }),
+      log,
       auditSourceOf(actor, null, null),
       actor,
+      '192.0.2.1',
     );
     expect(result).toEqual({
       ok: false,
       error: { code: 'forbidden', message: 'The viewer role does not allow runs:trigger' },
     });
     expect(publish).not.toHaveBeenCalled();
+    expect(securityEvent).toHaveBeenCalledExactlyOnceWith('session_forbidden');
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      {
+        security_event: 'session_forbidden',
+        client_ip: '192.0.2.1',
+        reason: 'role:runs:trigger',
+      },
+      'security event',
+    );
   } finally {
     await db.destroy();
   }

@@ -2,6 +2,7 @@ import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import type { CreateRunOutcome, NewRun, RunState, TriggerTarget } from '@relay/db';
+import { createTriggerController } from '../../../src/controllers/trigger-controller.js';
 import {
   createTriggerService,
   type TriggerRepositories,
@@ -174,6 +175,75 @@ describe('trigger service', () => {
     expect(manual.created).toHaveLength(0);
     expect(await rerun(handler.uow)).toMatchObject({ ok: true });
     expect(handler.created[0]).toMatchObject({ triggerType: 'manual', snapshot });
+  });
+
+  it('REQ-238: an original handler version can be re-run through a chain of re-runs', async () => {
+    const snapshot = { ...workflow.definition, trigger: { type: 'on_failure' } } as const;
+    const original = { ...stub, snapshot, status: 'failed', workflowVersion: 1 } as const;
+    const runs = new Map<string, RunState>([
+      ['run_latest', { ...original, id: 'run_latest', rerunOf: 'run_previous' }],
+      ['run_previous', { ...original, id: 'run_previous', rerunOf: 'run_routed' }],
+      ['run_routed', { ...original, id: 'run_routed', triggerType: 'on_failure' }],
+    ]);
+    const f = fakeUow([]);
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      runs: { ...f.repos.runs, load: (id) => Promise.resolve(runs.get(id) ?? null) },
+    };
+    const svc = createTriggerService({
+      uow: { transaction: (fn) => fn(repos) },
+      ...ids,
+    });
+    expect(await svc.rerun('run_latest', { version: 'original' }, log, TEST_SOURCE)).toMatchObject({
+      ok: true,
+      value: { rerunOf: 'run_latest', workflowVersion: 1 },
+    });
+    expect(f.created).toMatchObject([{ snapshot, rerunOf: 'run_latest', pinVersion: true }]);
+
+    runs.set('run_routed', { ...stub, id: 'run_routed' });
+    expect(await svc.rerun('run_latest', { version: 'original' }, log, TEST_SOURCE)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(f.created).toHaveLength(1);
+  });
+
+  it('REQ-238: existing manual trigger keys resolve after a workflow becomes a handler', async () => {
+    const f = fakeUow([], {
+      ...workflow,
+      version: 2,
+      definition: { ...workflow.definition, trigger: { type: 'on_failure' } },
+    });
+    const repos: TriggerRepositories = {
+      ...f.repos,
+      triggerKeys: {
+        claim: ({ key }) =>
+          Promise.resolve(
+            key === 'existing'
+              ? { kind: 'existing', runId: 'run_original', requestSha256: requestDigest({ a: 1 }) }
+              : { kind: 'claimed' },
+          ),
+      },
+    };
+    const controller = createTriggerController(
+      createTriggerService({ uow: { transaction: (fn) => fn(repos) }, ...ids }),
+      { idempotencyKeys: true },
+    );
+    expect(await controller.manual('wf_a', { a: 1 }, log, TEST_SOURCE, 'existing')).toEqual({
+      status: 202,
+      body: { run_id: 'run_original', status: 'queued' },
+      headers: { 'idempotent-replayed': 'true' },
+    });
+    expect(await controller.manual('wf_a', { a: 2 }, log, TEST_SOURCE, 'existing')).toMatchObject({
+      status: 422,
+      body: { error: { code: 'idempotency_key_reused' } },
+    });
+    expect(await controller.manual('wf_a', { a: 1 }, log, TEST_SOURCE, 'unused')).toMatchObject({
+      status: 400,
+      body: { error: { code: 'invalid_request' } },
+    });
+    expect(f.created).toHaveLength(0);
+    expect(f.committed).toHaveLength(0);
   });
 
   it('REQ-230: a re-run of the current version is read again once when a publish lands in between', async () => {

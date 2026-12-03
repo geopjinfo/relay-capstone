@@ -229,7 +229,7 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
-// Record the starting position before this API can accept work that may fail before the first poll.
+// Seed a missing cursor before accepting work. The relay validates stored cursors when it polls.
 if (wired.failureRouter !== undefined) {
   await changeFeed.initializeCursor(wired.failureRouter.name);
 }

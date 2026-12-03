@@ -42,7 +42,13 @@ export interface WorkflowController {
   discover(req: { readonly limit: number; readonly cursor?: string }): Res<DiscoveryPage>;
   create(body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
   update(id: string, body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
-  publish(id: string, log: Logger, source: AuditSource, actor: Actor | undefined): Res<Workflow>;
+  publish(
+    id: string,
+    log: Logger,
+    source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
+  ): Res<Workflow>;
   validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
 }
 
@@ -117,8 +123,8 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         },
       };
     },
-    async publish(id, log, source, actor) {
-      const res = await service.publish(id, log, source, actor);
+    async publish(id, log, source, actor, clientIp) {
+      const res = await service.publish(id, log, source, actor, clientIp);
       return res.ok
         ? {
             status: SUCCESS_STATUS.publishWorkflow,

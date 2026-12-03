@@ -379,11 +379,16 @@ export function wireApi(w: Wiring): WiredApi {
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
+  const securityEvents =
+    flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
+  const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
+    ...eventsDep,
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
@@ -401,10 +406,6 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         }),
   });
-  // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
-  const securityEvents =
-    flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
-  const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({

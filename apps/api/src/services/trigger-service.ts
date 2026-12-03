@@ -9,6 +9,7 @@ import type {
   AuditRepository,
   JobRepository,
   RunRepository,
+  RunState,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
@@ -148,6 +149,16 @@ const noWebhook = (id: string): ServiceFailure => ({
 function checkManual(wf: TriggerTarget | null): ServiceFailure | null {
   if (wf?.definition.trigger.type !== FAILURE_TRIGGER) return null;
   return { code: 'invalid_request', message: `Workflow ${wf.id} requires failure routing` };
+}
+
+async function wasFailureRouted(run: RunState, load: RunRepository['load']): Promise<boolean> {
+  let ancestor: RunState | null = run;
+  while (ancestor !== null) {
+    if (ancestor.triggerType === FAILURE_TRIGGER) return true;
+    const parentId: string | null = ancestor.rerunOf ?? null;
+    ancestor = parentId === null ? null : await load(parentId);
+  }
+  return false;
 }
 
 /**
@@ -496,7 +507,9 @@ export function createTriggerService(deps: {
       deps.uow.transaction(async (repos) => {
         const wf = await repos.workflows.getTriggerTarget(workflowId);
         const refused = check(wf);
-        if (refused !== null) return { ok: false, error: refused };
+        if (refused !== null && (triggerType !== 'manual' || idempotencyKey === undefined)) {
+          return { ok: false, error: refused };
+        }
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
         // A signed webhook (REQ-224): verified after X-Relay-Secret, before anything is claimed.
         // With dedupe on, its verified webhook-id is the trigger key, so a redelivery replays.
@@ -532,6 +545,8 @@ export function createTriggerService(deps: {
             return ok({ runId: claim.runId, replayed: true });
           }
         }
+        // A refused handler start rolls back a fresh claim. A live key already returned above.
+        if (refused !== null) return { ok: false, error: refused };
         return queueIn(repos, wf, id, triggerType, input, trace, log, { source });
       }),
     );
@@ -578,9 +593,13 @@ export function createTriggerService(deps: {
     if (workflowVersion === null) {
       return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
     }
-    if (original.triggerType !== FAILURE_TRIGGER) {
-      const refused = checkManual(target);
-      if (refused !== null) return { ok: false, error: refused };
+    const refused = checkManual(target);
+    if (refused !== null) {
+      const handlerRerun =
+        options.version === 'original'
+          ? await wasFailureRouted(original, repos.runs.load)
+          : original.triggerType === FAILURE_TRIGGER;
+      if (!handlerRerun) return { ok: false, error: refused };
     }
     const id = runId();
     const res = await within(runTrace(original.workflowId), (trace) =>

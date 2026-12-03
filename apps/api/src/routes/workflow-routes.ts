@@ -105,6 +105,7 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
             req.log,
             auditSourceFor(req),
             actorOf(req),
+            req.ip,
           ),
         ),
     );

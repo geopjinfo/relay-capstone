@@ -27,6 +27,7 @@ export interface VersionController {
     log: Logger,
     source: AuditSource,
     actor: Actor | undefined,
+    clientIp: string,
   ): Res<Workflow>;
 }
 
@@ -79,8 +80,8 @@ export function createVersionController(service: WorkflowService): VersionContro
         },
       };
     },
-    async rollback(id, version, log, source, actor) {
-      const res = await service.rollback(id, version, log, source, actor);
+    async rollback(id, version, log, source, actor, clientIp) {
+      const res = await service.rollback(id, version, log, source, actor, clientIp);
       return res.ok
         ? {
             status: SUCCESS_STATUS.rollback,

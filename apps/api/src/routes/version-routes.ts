@@ -106,6 +106,7 @@ export function versionRoutes(controller: VersionController): RouteRegistrar {
             req.log,
             auditSourceFor(req),
             actorOf(req),
+            req.ip,
           ),
         ),
     );

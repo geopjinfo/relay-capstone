@@ -170,12 +170,7 @@ export function createChangeFeedRelay<R extends { readonly runEvents: RunEventRe
   }
 
   return {
-    async initializeCursor(name) {
-      await opts.uow.transaction(async (repos) => {
-        await repos.runEvents.lockCursor(name);
-        return { ok: true };
-      });
-    },
+    initializeCursor: (name) => opts.events.initializeCursor(name),
     tick,
     sweep,
     start() {
