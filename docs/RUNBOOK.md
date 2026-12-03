@@ -232,27 +232,37 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
 
 ### Undoing 0036 or 0037
 
-Migrations are forward-only, and the previous release runs on both new schemas, so rolling back the app doesn't need either undone. If one must go, run its block as the schema owner in one transaction, then delete its row from `pgmigrations`.
+Migrations are forward-only, and the previous release runs on both new schemas, so rolling back the app doesn't need either undone. If one must go, do it as the schema owner with the workers stopped, then the migration's row leaves `pgmigrations` in the same transaction.
+
+0036: set `RELAY_FAILURE_ROUTING=false` on every api first, or the router can start a handler run mid-undo. Handler runs are relabelled `manual` so their history stays; delete them instead only if losing it is intended, since that cascades to their steps, approvals and jobs and can't be undone. The relabel locks `runs` without touching `jobs`, so with the workers stopped it can't cross a claim's lock order.
 ```sql
--- 0036: on_failure runs must go first, or the old trigger_type check fails.
-DELETE FROM runs WHERE trigger_type = 'on_failure';
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+UPDATE runs SET trigger_type = 'manual', failure_of = NULL WHERE trigger_type = 'on_failure';
 DROP INDEX runs_failure_of_key;
 ALTER TABLE runs DROP CONSTRAINT runs_failure_of_check;
 ALTER TABLE runs DROP CONSTRAINT runs_trigger_type_check;
 ALTER TABLE runs ADD CONSTRAINT runs_trigger_type_check CHECK (trigger_type IN ('manual', 'webhook', 'schedule'));
 ALTER TABLE runs DROP COLUMN failure_of;
 DELETE FROM pgmigrations WHERE name = '0036_failure_routing';
+COMMIT;
+```
+
+0037: build the old index on its own first, outside a transaction, and check it is valid (`SELECT indisvalid FROM pg_index WHERE indexrelid = 'jobs_leased_expiry_idx'::regclass;`). The rest is one short transaction. The role resets are cluster-wide: every database sharing these roles loses the default, including a value an operator set on purpose.
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_expiry_idx ON jobs (lease_expires_at) WHERE state = 'leased';
 ```
 ```sql
--- 0037: build the old index first (CONCURRENTLY, outside a transaction, on a large table).
-CREATE INDEX IF NOT EXISTS jobs_leased_expiry_idx ON jobs (lease_expires_at) WHERE state = 'leased';
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE;
 DROP INDEX jobs_leased_run_at_idx;
 ALTER TABLE jobs RESET (fillfactor, autovacuum_vacuum_scale_factor);
--- Cluster-wide: every database sharing these roles loses the default.
 ALTER ROLE relay_api RESET idle_in_transaction_session_timeout;
 ALTER ROLE relay_worker RESET idle_in_transaction_session_timeout;
 ALTER ROLE relay_purge RESET idle_in_transaction_session_timeout;
 DELETE FROM pgmigrations WHERE name = '0037_jobs_hygiene';
+COMMIT;
 ```
 
 ## Change feed falling behind
