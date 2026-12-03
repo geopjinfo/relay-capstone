@@ -48,6 +48,7 @@ import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
@@ -72,6 +73,7 @@ import { runRoutes } from './routes/run-routes.js';
 import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
+import { sandboxRoutes } from './routes/sandbox-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -102,6 +104,7 @@ import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createSandboxService } from './services/sandbox-service.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -157,6 +160,7 @@ export const READY_PING_TIMEOUT_MS = 1_000;
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
@@ -379,6 +383,15 @@ export function wireApi(w: Wiring): WiredApi {
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
+  const publishFlags = {
+    secrets: secretsOn,
+    webhookDedupe: idempotencyKeys,
+    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
+    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
+    priority: priorityOn,
+    failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
+  };
+  const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
@@ -389,14 +402,9 @@ export function wireApi(w: Wiring): WiredApi {
     catalog: w.catalog,
     pageKey: toWorkflowPageKey,
     ...eventsDep,
-    secrets: secretsOn,
-    webhookDedupe: idempotencyKeys,
+    ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
-    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
-    schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
-    enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
-    priority: priorityOn,
-    failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
+    enforceLimits,
     // Only production serves validate, so graded's start-up never derives the builder catalog.
     ...(flags.profile !== 'production' || w.catalogFiles === undefined
       ? {}
@@ -768,6 +776,18 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
+      sandboxRoutes(
+        createSandboxController(
+          createSandboxService({
+            catalog: w.catalog,
+            ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+            validation: {
+              ...publishFlags,
+              enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
+            },
+          }),
+        ),
+      ),
       workflowRoutes(workflowController),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(

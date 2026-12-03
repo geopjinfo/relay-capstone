@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import { API_KEY_SCOPES, ErrorBody } from '@relay/contract';
+import { API_KEY_SCOPES, ErrorBody, SimulationEvent } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
@@ -48,6 +48,7 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
   const deps = wireApi({
     db: createDb(pool),
     catalog,
+    stepCeiling: config.stepCeiling,
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
@@ -83,6 +84,46 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
 }
 
 describe('route scopes', () => {
+  it('REQ-333: the sandbox route stops at the configured worker step ceiling', async () => {
+    const api = await platformRoutesFor({ ENGINE_MAX_STEPS_CEILING: '51' });
+    try {
+      const response = await api.inject({
+        method: 'POST',
+        url: '/sandbox/simulate',
+        headers: { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` },
+        payload: {
+          definition: {
+            id: 'wf_ceiling',
+            name: 'Ceiling',
+            trigger: { type: 'manual' },
+            entry: 'n0',
+            limits: { max_steps: 60, timeout_seconds: 60, max_ai_tokens: 0 },
+            nodes: Array.from({ length: 60 }, (_, i) => ({
+              id: `n${String(i)}`,
+              type: 'notify',
+              params: { channel: 'chat', to: '#test', message: 'test' },
+              next: i === 59 ? null : `n${String(i + 1)}`,
+            })),
+          },
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      const events = response.body
+        .trimEnd()
+        .split('\n')
+        .map((line) => SimulationEvent.parse(JSON.parse(line)));
+      expect(events.at(-1)).toMatchObject({
+        type: 'end',
+        status: 'failed',
+        node_id: 'n51',
+        steps_executed: 51,
+        error: { code: 'max_steps_exceeded' },
+      });
+    } finally {
+      await api.close();
+    }
+  });
+
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     // Every v2 flag that adds routes is on, so the table must cover them all.
     const api = await platformRoutesFor({
@@ -102,6 +143,7 @@ describe('route scopes', () => {
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
+      'POST /sandbox/simulate': 'workflows:read',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
       'GET /workflows': 'workflows:read',

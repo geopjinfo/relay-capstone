@@ -10,6 +10,7 @@ export {
   NODE_TYPES,
   FAILURE_TRIGGER,
   PARAM_TYPES,
+  PACK_TRIGGER_TYPES,
   TRIGGER_TYPES,
   type Branch,
   type Catalog,

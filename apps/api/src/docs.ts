@@ -102,17 +102,19 @@ function securityFor(url: string): Record<string, string[]>[] {
  * Routes whose success body is text, not JSON: the route schema says string, and this names
  * the media types the client gets instead of application/json (REQ-215b's export).
  */
-const TEXT_RESPONSES: Readonly<Record<string, readonly string[]>> = {
-  '/audit-events/export': ['application/x-ndjson', 'text/csv'],
-};
+const TEXT_RESPONSES: readonly (readonly [string, 'get' | 'post', readonly string[]])[] = [
+  ['/audit-events/export', 'get', ['application/x-ndjson', 'text/csv']],
+  ['/sandbox/simulate', 'post', ['application/x-ndjson']],
+];
 
 function textResponses<T extends { paths?: Record<string, unknown> }>(doc: T): T {
-  for (const [path, types] of Object.entries(TEXT_RESPONSES)) {
+  for (const [path, method, types] of TEXT_RESPONSES) {
     const op: unknown = doc.paths?.[path];
-    if (typeof op !== 'object' || op === null || !('get' in op)) continue;
-    const get: unknown = op.get;
-    if (typeof get !== 'object' || get === null || !('responses' in get)) continue;
-    const responses: unknown = get.responses;
+    if (typeof op !== 'object' || op === null || !(method in op)) continue;
+    const operation: unknown = Reflect.get(op, method);
+    if (typeof operation !== 'object' || operation === null || !('responses' in operation))
+      continue;
+    const responses: unknown = operation.responses;
     if (typeof responses !== 'object' || responses === null || !('200' in responses)) continue;
     const ok: unknown = responses['200'];
     if (typeof ok !== 'object' || ok === null || !('content' in ok)) continue;

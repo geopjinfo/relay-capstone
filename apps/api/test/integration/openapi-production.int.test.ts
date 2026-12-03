@@ -20,9 +20,12 @@ const FULL_PRODUCTION = {
 };
 
 let h: ApiHarness;
+let generatedText: string;
+// Building and formatting the full document is the slow part, so it runs once, in the hook.
 beforeAll(async () => {
   h = await startApi({ env: FULL_PRODUCTION });
-});
+  generatedText = await openApiText();
+}, 60_000);
 afterAll(async () => {
   await h.close();
 });
@@ -49,8 +52,8 @@ const asDocRoute = (key: string): string => {
 };
 
 describe('production OpenAPI', () => {
-  it('REQ-228: the committed openapi.production.json matches the generated document', async () => {
-    const generated = await openApiText();
+  it('REQ-228: the committed openapi.production.json matches the generated document', () => {
+    const generated = generatedText;
     if (process.env['UPDATE_OPENAPI'] === '1') {
       expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
       writeFileSync(SNAPSHOT, generated);
@@ -61,8 +64,8 @@ describe('production OpenAPI', () => {
     );
   });
 
-  it('REQ-228: every $ref in the document resolves, so a generator can read it', async () => {
-    const text = await openApiText();
+  it('REQ-228: every $ref in the document resolves, so a generator can read it', () => {
+    const text = generatedText;
     const doc = z.object({ components: z.record(z.string(), z.unknown()).optional() }).loose();
     const parsed = doc.parse(JSON.parse(text));
     const schemas = z.record(z.string(), z.unknown()).parse(parsed.components?.['schemas'] ?? {});

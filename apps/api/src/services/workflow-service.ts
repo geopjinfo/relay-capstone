@@ -15,6 +15,7 @@ import {
   validateDefinition,
   type Catalog,
   type LintFinding,
+  type PublishError,
   type PublishWarning,
   type ValidateOptions,
   type WorkflowDefinition,
@@ -41,7 +42,7 @@ export interface ValidationWarningView extends PublishWarning {
 }
 
 export interface ValidationView {
-  readonly errors: readonly ErrorDetail[];
+  readonly errors: readonly PublishError[];
   readonly warnings: readonly ValidationWarningView[];
   /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
   readonly lint: readonly LintFinding[];

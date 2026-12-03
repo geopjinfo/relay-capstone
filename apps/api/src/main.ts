@@ -164,6 +164,7 @@ const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
 const wired = wireApi({
   db,
   catalog,
+  stepCeiling: config.stepCeiling,
   logger,
   state,
   metrics,

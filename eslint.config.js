@@ -154,6 +154,13 @@ const LAYERS = {
       'Services reach I/O through ports and repositories.',
     ),
   ],
+  // The simulator answers from fakes only, so nothing in it can dial out or touch a row (REQ-333).
+  sandbox: [
+    ban(
+      ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
+      'The simulator uses the engine with fakes; it does no I/O.',
+    ),
+  ],
 };
 
 // One row per workspace: the bans that apply to every file in its src.

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
+import { DEFAULT_STEP_CEILING } from './sandbox/simulator.js';
 import {
   loadLocalKeks,
   type KekConfigResult,
@@ -52,6 +53,7 @@ export const API_ENV_SCHEMA = z
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
+    ENGINE_MAX_STEPS_CEILING: int(51).default(DEFAULT_STEP_CEILING),
     // Required only while the demo token is accepted; production turns it off by default (REQ-276).
     RELAY_DEMO_TOKEN: z.preprocess(
       (v) => (typeof v === 'string' && v === '' ? undefined : v),
@@ -200,6 +202,7 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
+  readonly stepCeiling: number;
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -376,6 +379,7 @@ export function loadApiConfig(
     profile: profile.profile,
     flags: profile.flags,
     log: { level: e.LOG_LEVEL },
+    stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     database: {
       connectionString: e.DATABASE_URL,
       max: e.DATABASE_POOL_MAX,
