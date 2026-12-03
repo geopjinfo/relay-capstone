@@ -196,7 +196,14 @@ export function Canvas(props: CanvasProps): JSX.Element {
             minZoom={0.2}
             maxZoom={1.5}
           >
-            {developer && <Background variant={BackgroundVariant.Dots} gap={16} size={1} />}
+            {developer && (
+              <Background
+                className="developer-grid"
+                variant={BackgroundVariant.Dots}
+                gap={16}
+                size={1}
+              />
+            )}
             <CanvasToolbar
               {...(editing
                 ? {

@@ -1,4 +1,5 @@
 import type { Route } from './router.js';
+import { SETTINGS_PAGES } from './settings.js';
 
 const PRODUCT = 'Relay';
 
@@ -24,6 +25,8 @@ export function titleFor(route: Route): string {
       return `Approvals · ${PRODUCT}`;
     case 'audit':
       return `Audit log · ${PRODUCT}`;
+    case 'settings':
+      return `${SETTINGS_PAGES[route.page]} · ${PRODUCT}`;
     case 'not_found':
       return `Page not found · ${PRODUCT}`;
   }
@@ -48,6 +51,7 @@ export function sectionOf(route: Route): NavSection | null {
       return 'approvals';
     case 'audit':
       return 'audit';
+    case 'settings':
     case 'not_found':
       return null;
   }

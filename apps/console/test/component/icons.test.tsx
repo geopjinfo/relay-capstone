@@ -64,9 +64,9 @@ describe('icon system (REQ-304)', () => {
     const icons = container.querySelectorAll('svg');
     expect(icons).toHaveLength(2);
     expect(icons[0]?.getAttribute('class')).toMatch(/lucide-loader-circle/);
-    expect(icons[0]?.getAttribute('class')).toMatch(/motion-reduce:hidden/);
+    expect(icons[0]?.getAttribute('class')).toMatch(/motion-cut:hidden/);
     expect(icons[1]?.getAttribute('class')).toMatch(/lucide-circle-dot/);
-    expect(icons[1]?.getAttribute('class')).toMatch(/motion-safe:hidden/);
+    expect(icons[1]?.getAttribute('class')).toMatch(/motion-cut:inline/);
   });
 
   it('REQ-304: every node type in the catalog has its own icon', () => {

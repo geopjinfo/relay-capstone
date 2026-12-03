@@ -156,8 +156,8 @@ describe('app shell', () => {
     const banner = await screen.findByRole('banner');
     expect(await within(banner).findByText('production')).toBeInTheDocument();
     expect(banner).toHaveTextContent('Environment: production');
-    expect(banner).toHaveTextContent(/Ops\s*Sign out/);
-    expect(within(banner).getByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(banner).toHaveTextContent('Ops');
+    expect(within(banner).getByRole('button', { name: 'Ops' })).toBeInTheDocument();
     expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
   });
 
@@ -165,7 +165,7 @@ describe('app shell', () => {
     const { calls } = renderSignedIn({
       'GET /ops/flags': () => apiError(503, 'database_unavailable', 'down'),
     });
-    expect(await screen.findByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     await waitFor(() => {
       expect(calls.filter((c) => c.path === '/ops/flags')).toHaveLength(1);
     });
@@ -199,7 +199,8 @@ describe('app shell', () => {
       'POST /auth/login': () => json(200, SESSION),
     });
     await screen.findByText('production');
-    await user.click(screen.getByRole('button', { name: 'Sign out Ops' }));
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
     await waitFor(() => {
       expect(document.title).toBe('Sign in · Relay');

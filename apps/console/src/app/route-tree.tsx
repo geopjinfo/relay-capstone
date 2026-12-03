@@ -25,6 +25,7 @@ import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
+import { isSettingsPage } from './settings.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
@@ -329,6 +330,27 @@ const auditRoute = createRoute({
   },
 });
 
+const SettingsPage = lazy(async () => {
+  const module = await import('../routes/settings-page.js');
+  return { default: module.SettingsPage };
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/$page',
+  component: function SettingsRoute(): JSX.Element {
+    const { page } = settingsRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!isSettingsPage(page)) return <NotFoundPage />;
+    if (!signedIn) return <p>Settings need a signed-in session.</p>;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SettingsPage key={page} page={page} />
+      </Suspense>
+    );
+  },
+});
+
 /** `#/sign-in?error=…`: where an OIDC sign-in returns (REQ-211). */
 export interface SignInSearch {
   error?: string | undefined;
@@ -355,6 +377,7 @@ export const routeTree = rootRoute.addChildren([
   runRoute,
   approvalsRoute,
   auditRoute,
+  settingsRoute,
   signInRoute,
 ]);
 

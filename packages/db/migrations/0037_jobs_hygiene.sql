@@ -2,6 +2,9 @@
 -- REQ-644, D-639. Heartbeats change lease_expires_at and updated_at. Leaving both out of
 -- jobs indexes makes renewal eligible for a HOT update when its heap page has room.
 SET lock_timeout = '5s';
+-- The DROP INDEX below needs ACCESS EXCLUSIVE. Taking it first, rather than upgrading from the
+-- index build's SHARE lock, keeps a concurrent decide or cancel from deadlocking the migration.
+LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE;
 
 -- The reclaim probe uses this partial index to find leased jobs with run_at <= now().
 -- It filters their expiry on the heap and sorts expired candidates by oldest expiry.
