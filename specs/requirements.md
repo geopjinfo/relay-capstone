@@ -1339,6 +1339,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - It gives the order to try before replacing the queue: PgBouncer in transaction mode as documented in the RUNBOOK, batch claims, a read replica for reads, a bigger primary, partitioned jobs, then sharding by workspace.
 - It takes all measured numbers from `docs/CAPACITY.md` and `EXPERIMENTS.md` (E-012 and E-013).
 
+### REQ-641 Scale-determinism drill (v2 Must, G5)
+- `pnpm drill:scale` runs the same seeded pack workload on one worker and while local Compose scales workers 1 → 3 → 10 → 1. The seed selects a live SIGKILL target and a live SIGTERM target. The other replicas drain before scale-down.
+- Every run succeeds and the pack's `duplication_check.py` exits 0. The SHA-256 hashes of the executed side effects match after projecting generated run IDs to seed input positions, sorting by the resulting idempotency keys and excluding timestamps and generated IDs.
+- The SIGKILL produces an expiry reclaim. Every drained worker exits cleanly and relinquishes its leases before workers restart. The drain wave shows a lease returned to the ready queue and zero reclaims in the existing run counters.
+- The command accepts seed and workload size flags, prints one result line and exits 1 on failure. REQ-262 covers the fixed two-api, three-worker setup and REQ-588 covers throughput.
+
 ### REQ-642 Helm guards for scaling (v2 Should, G5)
 - `postgres.maxConnections` defaults to 100 and must match the server's `max_connections` minus `superuser_reserved_connections`.
 - The connection guard uses `keda.maxReplicas` when KEDA is enabled and `worker.replicas` otherwise. It counts each worker's pool (`worker.poolMax`, or `worker.concurrency + 1`) plus one LISTEN connection, and each api replica's pool (`api.env.DATABASE_POOL_MAX`, default 10).

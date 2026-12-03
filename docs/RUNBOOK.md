@@ -728,6 +728,19 @@ What changes with N replicas:
 
 To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
 
+## Scale-determinism drill
+
+Run REQ-641 from the repository root against an idle, disposable core Compose stack with the graded profile and the pack workflows published. Export the stack's `RELAY_DEMO_TOKEN` in the shell. The drill resets the mock world's ledger, idempotency cache and orders before each pass, and it writes runs to the stack's database. It needs Docker Compose and Python 3 on the host.
+
+```sh
+docker compose up -d --build --wait
+pnpm drill:scale --seed 641 --runs 32 --timeout-ms 420000
+```
+
+Those flags show the defaults. `--runs` accepts 24–100 runs per pass. `--timeout-ms` sets the timeout for each wait for runs to succeed. The workload uses the pack's small auto-approved expense sample (`pay_102`) with distinct descriptions for each input. A 3 s mock latency keeps calls in flight for the seeded SIGKILL at three workers and for the SIGTERM drains at ten. A temporary Compose override sets the worker drain deadline to 500 ms so the drill exercises lease handback.
+
+A passing line shows the common SHA-256 ledger hash, zero duplicates, one reclaim for the killed worker, zero reclaims in the drain wave and how many observed leases returned to the ready queue. The drill checks the stopped workers' exit codes and reads `jobs` before restarting any worker. It reads the drain wave's `runs.reclaim_count` after completion. It restores one worker with the original Compose configuration and restores the mock world's fault settings on exit. The scaled-pass ledger remains available for inspection.
+
 ## Postgres failover and PgBouncer
 
 Relay keeps all of its state in one Postgres primary. A high-availability setup (Patroni, a managed service's failover, a promoted streaming replica) works if three things hold (REQ-270, D-414).

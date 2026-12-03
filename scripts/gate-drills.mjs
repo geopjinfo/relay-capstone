@@ -2,11 +2,10 @@
 // docker kill -9 of the worker during wf_slow_fulfillment's delay, then two workers over 20
 // runs. Prints one summary line per drill with the duplication count; exits 1 on any failure.
 // Usage: node scripts/gate-drills.mjs   (needs RELAY_DEMO_TOKEN and `docker compose up` done)
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { api, compose, lit, sql } from './drill-helpers.mjs';
 
-const API = process.env.RELAY_API_URL ?? 'http://localhost:8080';
 const WORLD = process.env.MOCK_WORLD_URL ?? 'http://localhost:9210';
 const TOKEN = process.env.RELAY_DEMO_TOKEN;
 if (!TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
@@ -16,66 +15,6 @@ const expenseSecret = seeds.find((w) => w.id === 'wf_expense_approval').trigger.
 const FULFIL = { order_id: 'ord_2003', customer_email: 'lena@example.com' };
 
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-const compose = (...args) =>
-  execFileSync('docker', ['compose', ...args], {
-    encoding: 'utf8',
-    stdio: ['ignore', 'pipe', 'pipe'],
-    // Above `up --wait` on a cold start, so a wedged container fails the drill instead of hanging.
-    timeout: 180_000,
-  });
-const sql = (query) =>
-  compose('exec', '-T', 'postgres', 'psql', '-U', 'relay', '-d', 'relay', '-tAc', query).trim();
-// Ids come from the api as run_<uuid>; checked so they can go into SQL as literals.
-const lit = (id) => {
-  if (!/^run_[0-9a-f-]+$/.test(id)) throw new Error(`unexpected run id ${id}`);
-  return `'${id}'`;
-};
-
-// node:http with no agent, so each call gets its own socket: fetch's pooled keep-alive socket
-// can be closed by the api while compose rescales, and a retried POST would start a second run.
-function api(method, path, body, headers = {}) {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  return new Promise((resolve, reject) => {
-    const req = request(
-      `${API}${path}`,
-      {
-        method,
-        agent: false,
-        timeout: 10_000,
-        headers: {
-          authorization: `Bearer ${TOKEN}`,
-          'content-type': 'application/json',
-          ...(payload === undefined ? {} : { 'content-length': Buffer.byteLength(payload) }),
-          ...headers,
-        },
-      },
-      (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => (text += chunk));
-        res.on('end', () => {
-          const status = res.statusCode ?? 0;
-          if (status < 200 || status > 299)
-            reject(new Error(`${method} ${path} -> ${status} ${text}`));
-          else {
-            try {
-              resolve(JSON.parse(text));
-            } catch (err) {
-              reject(
-                new Error(`${method} ${path} -> ${status} with a body that isn't JSON`, {
-                  cause: err,
-                }),
-              );
-            }
-          }
-        });
-      },
-    );
-    req.on('timeout', () => req.destroy(new Error(`${method} ${path} timed out`)));
-    req.on('error', reject);
-    req.end(payload);
-  });
-}
 const runIdOf = (body) => body.run_id ?? body.id ?? body.run?.id;
 const fulfil = async (input) =>
   runIdOf(await api('POST', '/workflows/wf_slow_fulfillment/trigger', { input }));
