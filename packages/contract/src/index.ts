@@ -205,6 +205,11 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  FailureGroup,
+  FailureStats,
+  FailureStatsQuery,
+  GradedStats,
+  ProductionStats,
   Stats,
   STATS_BUCKETS,
   STATS_MAX_WINDOW_DAYS,

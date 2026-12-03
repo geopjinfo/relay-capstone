@@ -4,7 +4,7 @@ import {
   BRANCHES,
   NODE_TYPES,
   PARAM_TYPES,
-  TRIGGER_TYPES,
+  PACK_TRIGGER_TYPES,
   validateDefinition,
   type Catalog,
 } from '@relay/engine';
@@ -47,9 +47,9 @@ const Job = z.object({
     }),
   ),
   triggers: z.map(
-    z.enum(TRIGGER_TYPES),
+    z.enum(PACK_TRIGGER_TYPES),
     z.object({
-      type: z.enum(TRIGGER_TYPES),
+      type: z.enum(PACK_TRIGGER_TYPES),
       config: z.map(z.string(), Param),
       requiredConfig: z.array(z.string()),
     }),

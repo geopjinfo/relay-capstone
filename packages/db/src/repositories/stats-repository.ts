@@ -16,7 +16,7 @@ export interface StatsQuery {
 export interface RunStats {
   readonly total: number;
   readonly byStatus: Readonly<Record<RunStatusColumn, number>>;
-  readonly byTrigger: Readonly<Record<'manual' | 'webhook', number>>;
+  readonly byTrigger: Readonly<Record<'manual' | 'webhook' | 'on_failure', number>>;
   /** Over runs created in the window that have both started and finished; null when none have. */
   readonly durationP50Ms: number | null;
   readonly durationP95Ms: number | null;
@@ -46,11 +46,34 @@ export interface WorkflowRunStats {
   readonly lastRunAt: Date;
 }
 
+/** Failed runs in a window, grouped by error code (REQ-238): the dead-letter view. */
+export interface FailureGroup {
+  /** `error.code`; null for a failed run that recorded none. */
+  readonly errorCode: string | null;
+  readonly runs: number;
+  /** How many of them started their workflow's `on_failure` handler. */
+  readonly routed: number;
+  /** The newest failure's finish time. */
+  readonly lastFailedAt: Date;
+  /** The workflows they belong to, by id, at most FAILURE_GROUP_SAMPLE. */
+  readonly workflowIds: readonly string[];
+  /** The newest runs, newest first, at most FAILURE_GROUP_SAMPLE. */
+  readonly recentRunIds: readonly string[];
+}
+
+/** How many workflow ids and run ids one failure group lists. */
+export const FAILURE_GROUP_SAMPLE = 10;
+
+/** At most this many groups, most runs first. */
+export const MAX_FAILURE_GROUPS = 100;
+
 export interface StatsRepository {
   /** Read-only aggregates over the window; nothing here takes a row lock. */
   runStats(query: StatsQuery): Promise<RunStats>;
   /** The same window per workflow, one row for each with a run in it, ordered by id. */
   workflowStats(query: WorkflowStatsQuery): Promise<readonly WorkflowRunStats[]>;
+  /** Runs that failed in the window by error code (REQ-238), most runs first. */
+  failureGroups(query: WorkflowStatsQuery): Promise<readonly FailureGroup[]>;
 }
 
 export const RUN_STATUS_COLUMNS: readonly RunStatusColumn[] = [
@@ -105,7 +128,7 @@ export function createStatsRepository(
       const rows = await sql<{
         start: Date | null;
         status: string | null;
-        trigger_type: 'manual' | 'webhook' | null;
+        trigger_type: string | null;
         n: string | null;
         tokens: string | null;
         p50: number | null;
@@ -132,7 +155,7 @@ export function createStatsRepository(
         SELECT count(*) AS n FROM approvals WHERE status = 'pending' AND ${inWs}`.execute(db);
 
       const byStatus = zeroStatuses();
-      const byTrigger = { manual: 0, webhook: 0 };
+      const byTrigger = { manual: 0, webhook: 0, on_failure: 0 };
       const buckets = new Map<number, Record<RunStatusColumn, number>>();
       let total = 0;
       let tokens = 0;
@@ -143,7 +166,12 @@ export function createStatsRepository(
         if (!isStatus(r.status)) throw new Error(`unknown run status ${r.status}`);
         const n = Number(r.n);
         byStatus[r.status] += n;
-        byTrigger[r.trigger_type] += n;
+        if (
+          r.trigger_type === 'manual' ||
+          r.trigger_type === 'webhook' ||
+          r.trigger_type === 'on_failure'
+        )
+          byTrigger[r.trigger_type] += n;
         total += n;
         tokens += Number(r.tokens);
         const key = r.start.getTime();
@@ -223,6 +251,51 @@ export function createStatsRepository(
         byId.set(r.workflow_id, { ...row, total: row.total + n });
       }
       return [...byId.values()];
+    },
+
+    async failureGroups(query) {
+      const { from, to, workflowId } = query;
+      checkBounds(from, to);
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
+      const inWf =
+        workflowId === undefined ? sql<boolean>`true` : sql<boolean>`r.workflow_id = ${workflowId}`;
+      // runs_finished_iff_terminal guarantees every failed run has finished_at, so a direct range
+      // lets runs_finished_idx serve the window. One statement keeps counts and samples consistent.
+      const rows = await sql<{
+        code: string | null;
+        n: string;
+        routed: string;
+        last: Date;
+        workflow_ids: string[];
+        run_ids: string[];
+      }>`
+        WITH failed AS (
+          SELECT r.id, r.workspace_id, r.workflow_id, r.finished_at AS failed_at, r.error->>'code' AS code
+          FROM runs r
+          WHERE r.status = 'failed'
+            AND r.finished_at >= ${from}::timestamptz AND r.finished_at < ${to}::timestamptz
+            AND ${inWs} AND ${inWf})
+        SELECT code, count(*) AS n,
+               count(*) FILTER (WHERE EXISTS (
+                 SELECT 1 FROM runs h WHERE h.workspace_id = f.workspace_id AND h.failure_of = f.id
+               )) AS routed,
+               max(failed_at) AS last,
+               (array_agg(DISTINCT workflow_id ORDER BY workflow_id))[1:${FAILURE_GROUP_SAMPLE}]
+                 AS workflow_ids,
+               (array_agg(id ORDER BY failed_at DESC, id DESC))[1:${FAILURE_GROUP_SAMPLE}]
+                 AS run_ids
+        FROM failed f GROUP BY code
+        ORDER BY count(*) DESC, code COLLATE "C" NULLS LAST
+        LIMIT ${MAX_FAILURE_GROUPS}`.execute(db);
+      return rows.rows.map((r) => ({
+        errorCode: r.code,
+        runs: Number(r.n),
+        routed: Number(r.routed),
+        lastFailedAt: r.last,
+        workflowIds: r.workflow_ids,
+        recentRunIds: r.run_ids,
+      }));
     },
   };
 }

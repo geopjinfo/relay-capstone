@@ -15,11 +15,19 @@ describe('declared engine features', () => {
   });
 
   it('REQ-265: every worker declares priority_credit, since its claim honours the credit', () => {
-    expect(declaredFeatures({ secrets: false, enforceLimits: false })).toEqual(['priority_credit']);
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).toEqual([
+      'priority_credit',
+      'failure_routing',
+    ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
       'enforced_limits',
       'priority_credit',
+      'failure_routing',
     ]);
+  });
+
+  it('REQ-238: every worker declares failure_routing', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).toContain('failure_routing');
   });
 });

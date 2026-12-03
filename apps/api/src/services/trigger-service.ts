@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { definitionSecretNames, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import {
+  definitionSecretNames,
+  FAILURE_TRIGGER,
+  SecretsUnavailableError,
+  type SecretCipher,
+} from '@relay/engine';
 import type {
   AuditRepository,
   JobRepository,
@@ -11,7 +16,7 @@ import type {
   UnitOfWork,
   WorkflowRepository,
 } from '@relay/db';
-import { SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
+import { FAILURE_ROUTER_SOURCE, SCHEDULER_SOURCE, type AuditSource } from '../lib/audit-source.js';
 import { requestDigest } from '../lib/canonical-json.js';
 import { RATE_LIMITED, type RateVerdict } from '../lib/rate-limiter.js';
 import { secretEquals } from '../lib/secret-compare.js';
@@ -25,6 +30,17 @@ export interface QueuedRun {
   readonly runId: string;
   /** An Idempotency-Key replay: the run an earlier request with this key and body started. */
   readonly replayed?: boolean;
+}
+
+/** A failed run, as failure routing hands it to its handler (REQ-238). */
+export interface FailedRun {
+  readonly runId: string;
+  readonly workflowId: string;
+  /** The workflow the failed run's version names in `on_failure`. */
+  readonly handlerId: string;
+  readonly errorCode: string | null;
+  readonly nodeId: string | null;
+  readonly failedAt: Date;
 }
 
 /** A re-run (REQ-230): the new run, the run it re-runs, and the version it executes. */
@@ -83,6 +99,16 @@ export interface TriggerService {
     log: Logger,
   ): Promise<Result<QueuedRun>>;
   /**
+   * One failed run's handler (REQ-238), inside the failure router's transaction: the handler's
+   * serving version, which must have an `on_failure` trigger, with the failed run as input and
+   * `failure_of` recorded. A handler run that already exists for it comes back `replayed: true`.
+   */
+  failureIn(
+    repos: FailureTriggerRepositories,
+    failed: FailedRun,
+    log: Logger,
+  ): Promise<Result<QueuedRun>>;
+  /**
    * `POST /runs/{id}/rerun` (REQ-230): a finished run again, as a new run with its own id, so
    * every step key and approval is new and the original never reopens. Same checks as a manual
    * trigger: the workflow must be published, secrets are pinned at their current versions.
@@ -118,6 +144,11 @@ const noWebhook = (id: string): ServiceFailure => ({
   code: 'not_found',
   message: `No webhook for workflow ${id}`,
 });
+
+function checkManual(wf: TriggerTarget | null): ServiceFailure | null {
+  if (wf?.definition.trigger.type !== FAILURE_TRIGGER) return null;
+  return { code: 'invalid_request', message: `Workflow ${wf.id} requires failure routing` };
+}
 
 /**
  * Checks a webhook request against the definition that would run: the serving version, or the
@@ -175,6 +206,10 @@ export interface TriggerRepositories {
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
+
+export type FailureTriggerRepositories = TriggerRepositories & {
+  readonly runs: Pick<RunRepository, 'findFailureHandlerRunId'>;
+};
 
 /** Ends the span once the attempt settles, committed or not. */
 async function within<T>(trace: RunTrace, fn: (t: RunTrace) => Promise<T>): Promise<T> {
@@ -298,9 +333,12 @@ export function createTriggerService(deps: {
     repos: TriggerRepositories,
     definition: TriggerTarget['definition'],
   ): Promise<Result<Readonly<Record<string, number>> | null>> {
-    if (deps.secrets !== true) return ok(null);
+    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) return ok(null);
     const names = definitionSecretNames(definition);
     if (names.length === 0) return ok(null);
+    if (deps.secrets !== true) {
+      return fail('secret_missing', 'the workflow references secrets but RELAY_SECRETS is off');
+    }
     if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
     const current = await repos.secrets.currentVersions(names);
     const missing = names.filter((n) => !current.has(n));
@@ -328,7 +366,10 @@ export function createTriggerService(deps: {
     log: Logger,
   ): Promise<ServiceFailure | null> {
     const adm = deps.admission;
-    if (adm === undefined || triggerType === 'schedule') return null;
+    // Neither a schedule occurrence nor a failed run's handler is a caller that can retry.
+    if (adm === undefined || triggerType === 'schedule' || triggerType === FAILURE_TRIGGER) {
+      return null;
+    }
     if (repos.jobs.dueReadyUpTo === undefined) throw new Error('the job backlog is not wired');
     const backlog = await repos.jobs.dueReadyUpTo(adm.maxReadyJobs);
     if (backlog < adm.maxReadyJobs) return null;
@@ -361,6 +402,8 @@ export function createTriggerService(deps: {
     extra: {
       readonly source: AuditSource | null;
       readonly scheduledFor?: Date;
+      /** The failed run an `on_failure` run handles (REQ-238). */
+      readonly failureOf?: string;
       /** A re-run (REQ-230): the run it re-runs, and whether `wf.version` is pinned. */
       readonly rerunOf?: string;
       readonly pinVersion?: boolean;
@@ -374,7 +417,9 @@ export function createTriggerService(deps: {
     // The serving version, not the draft a live edit may have stored since (REQ-220).
     const pins = await pinSecrets(repos, wf.definition);
     if (!pins.ok) return pins;
-    const full = await queueFull(repos, wf.id, triggerType, log);
+    // Operator re-runs still go through admission even when they carry handler provenance.
+    const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
+    const full = await queueFull(repos, wf.id, admissionTrigger, log);
     if (full !== null) return { ok: false, error: full };
     const high = deps.priorityOffsetMs !== undefined && wf.definition.trigger.priority === 'high';
     const created = await repos.runs.createQueued({
@@ -391,6 +436,7 @@ export function createTriggerService(deps: {
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),
       ...(extra.rerunOf === undefined ? {} : { rerunOf: extra.rerunOf }),
+      ...(extra.failureOf === undefined ? {} : { failureOf: extra.failureOf }),
       ...(extra.pinVersion === true ? { pinVersion: true } : {}),
     });
     if (created.kind === 'not_published') {
@@ -399,7 +445,8 @@ export function createTriggerService(deps: {
     if (created.kind === 'changed') {
       return fail('workflow_changed', `Workflow ${wf.id} changed while triggering`);
     }
-    // Only a scheduled run can collide: this occurrence already has its run (REQ-233).
+    // Only a scheduled run (REQ-233) or a handler run (REQ-238) can collide: the occurrence or
+    // the failed run already has its run.
     if (created.kind === 'duplicate') return ok({ runId: created.runId, replayed: true });
     await repos.jobs.enqueue(id, high ? deps.priorityOffsetMs : 0);
     // A replay or a duplicate occurrence started nothing, so only a new run is audited.
@@ -419,18 +466,22 @@ export function createTriggerService(deps: {
           ...(extra.scheduledFor === undefined
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
+          ...(extra.failureOf === undefined ? {} : { failure_of: extra.failureOf }),
         },
       });
     }
-    log.info(
-      {
-        workflow_id: wf.id,
-        run_id: id,
-        trace_id: trace.traceId,
-        trigger_type: triggerType,
-      },
-      'run queued',
-    );
+    // The failure router logs after its cursor transaction commits (D-511).
+    if (extra.failureOf === undefined) {
+      log.info(
+        {
+          workflow_id: wf.id,
+          run_id: id,
+          trace_id: trace.traceId,
+          trigger_type: triggerType,
+        },
+        'run queued',
+      );
+    }
     return ok({ runId: id });
   }
 
@@ -450,7 +501,9 @@ export function createTriggerService(deps: {
       deps.uow.transaction(async (repos) => {
         const wf = await repos.workflows.getTriggerTarget(workflowId);
         const refused = check(wf);
-        if (refused !== null) return { ok: false, error: refused };
+        if (refused !== null && (triggerType !== 'manual' || idempotencyKey === undefined)) {
+          return { ok: false, error: refused };
+        }
         if (wf === null) return fail('not_found', `Workflow ${workflowId} not found`);
         // A signed webhook (REQ-224): verified after X-Relay-Secret, before anything is claimed.
         // With dedupe on, its verified webhook-id is the trigger key, so a redelivery replays.
@@ -486,6 +539,8 @@ export function createTriggerService(deps: {
             return ok({ runId: claim.runId, replayed: true });
           }
         }
+        // A refused handler start rolls back a fresh claim. A live key already returned above.
+        if (refused !== null) return { ok: false, error: refused };
         return queueIn(repos, wf, id, triggerType, input, trace, log, { source });
       }),
     );
@@ -532,9 +587,13 @@ export function createTriggerService(deps: {
     if (workflowVersion === null) {
       return fail('workflow_not_published', `Workflow ${original.workflowId} is not published`);
     }
+    const handlerRerun = original.triggerType === FAILURE_TRIGGER;
+    const refused = checkManual(target);
+    if (refused !== null && !handlerRerun) return { ok: false, error: refused };
     const id = runId();
+    const triggerType = handlerRerun ? FAILURE_TRIGGER : 'manual';
     const res = await within(runTrace(original.workflowId), (trace) =>
-      queueIn(repos, target, id, 'manual', options.input ?? original.input, trace, log, {
+      queueIn(repos, target, id, triggerType, options.input ?? original.input, trace, log, {
         source,
         rerunOf: original.id,
         pinVersion: options.version === 'original',
@@ -580,8 +639,40 @@ export function createTriggerService(deps: {
           scheduledFor,
         });
       }),
+    failureIn: (repos, failed, log) =>
+      within(runTrace(failed.handlerId), async (trace) => {
+        const existing = await repos.runs.findFailureHandlerRunId(failed.runId);
+        if (existing !== null) return ok({ runId: existing, replayed: true });
+        const wf = await repos.workflows.getTriggerTarget(failed.handlerId);
+        if (wf === null) {
+          return fail('workflow_not_published', `Workflow ${failed.handlerId} does not exist`);
+        }
+        if (wf.status !== 'published' || wf.version === null) {
+          return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+        }
+        if (wf.definition.trigger.type !== FAILURE_TRIGGER) {
+          return fail(
+            'workflow_not_published',
+            `Workflow ${failed.handlerId} has no serving ${FAILURE_TRIGGER} trigger`,
+          );
+        }
+        // The handler sees what failed, as {{trigger.body.failed_run.*}}.
+        const input = {
+          failed_run: {
+            id: failed.runId,
+            workflow_id: failed.workflowId,
+            error_code: failed.errorCode,
+            node_id: failed.nodeId,
+            failed_at: failed.failedAt.toISOString(),
+          },
+        };
+        return queueIn(repos, wf, runId(), FAILURE_TRIGGER, input, trace, log, {
+          source: FAILURE_ROUTER_SOURCE,
+          failureOf: failed.runId,
+        });
+      }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
-      trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
+      trigger(workflowId, 'manual', input, checkManual, log, source, idempotencyKey),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
       // limiter's connection never holds one the run insert needs. A short read checks

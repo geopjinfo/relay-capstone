@@ -147,6 +147,12 @@ describe('loadCatalog', () => {
 });
 
 describe('isNodeType / isTriggerType', () => {
+  it('REQ-238: on_failure is an engine trigger outside the pack catalog', () => {
+    const catalog = loadCatalog(readPackJson('node_catalog.json'));
+    expect(isTriggerType('on_failure')).toBe(true);
+    expect(catalog.triggerTypes).not.toContain('on_failure');
+  });
+
   it('accept only the fixed catalog types', () => {
     expect(isNodeType('order_action')).toBe(true);
     expect(isNodeType('teleport')).toBe(false);

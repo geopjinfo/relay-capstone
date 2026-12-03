@@ -1,4 +1,13 @@
-import { ErrorBody, Stats, StatsQuery, WorkflowStats, WorkflowStatsQuery } from '@relay/contract';
+import {
+  ErrorBody,
+  FailureStats,
+  FailureStatsQuery,
+  GradedStats,
+  ProductionStats,
+  StatsQuery,
+  WorkflowStats,
+  WorkflowStatsQuery,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { StatsController } from '../controllers/stats-controller.js';
 import { sendResult } from './send-result.js';
@@ -6,7 +15,10 @@ import { sendResult } from './send-result.js';
 const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 
 /** The overview's numbers (REQ-226). Platform route: behind the Bearer check. */
-export function statsRoutes(controller: StatsController): RouteRegistrar {
+export function statsRoutes(
+  controller: StatsController,
+  opts: { readonly production: boolean },
+): RouteRegistrar {
   return (app) => {
     app.get(
       '/stats',
@@ -17,18 +29,25 @@ export function statsRoutes(controller: StatsController): RouteRegistrar {
             'Counts, success rate, duration percentiles, AI tokens and a bucketed series for ' +
             'runs created in [from, to), at most 31 days; read-only SQL.',
           querystring: StatsQuery,
-          response: { 200: Stats, 400: ErrorBody, ...always },
+          response: {
+            200: opts.production ? ProductionStats : GradedStats,
+            400: ErrorBody,
+            ...always,
+          },
         },
       },
       async (req, reply) => {
         const { from, to, bucket } = req.query;
         return sendResult(
           reply,
-          await controller.get({
-            bucket,
-            ...(from === undefined ? {} : { from }),
-            ...(to === undefined ? {} : { to }),
-          }),
+          await controller.get(
+            {
+              bucket,
+              ...(from === undefined ? {} : { from }),
+              ...(to === undefined ? {} : { to }),
+            },
+            opts.production,
+          ),
         );
       },
     );
@@ -58,6 +77,39 @@ export function workflowStatsRoutes(controller: StatsController): RouteRegistrar
         return sendResult(
           reply,
           await controller.byWorkflow({
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            ...(workflowId === undefined ? {} : { workflowId }),
+          }),
+        );
+      },
+    );
+  };
+}
+
+/**
+ * The dead-letter view (REQ-238): failed runs grouped by error code. Production only,
+ * behind RELAY_FAILURE_ROUTING, so the graded route set and OpenAPI stay v1's.
+ */
+export function failureStatsRoutes(controller: StatsController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/stats/failures',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Runs that failed in [from, to), at most 31 days, grouped by error code: counts, ' +
+            'how many started an on_failure handler, the newest failure and samples; read-only SQL.',
+          querystring: FailureStatsQuery,
+          response: { 200: FailureStats, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { from, to, workflowId } = req.query;
+        return sendResult(
+          reply,
+          await controller.failures({
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
             ...(workflowId === undefined ? {} : { workflowId }),

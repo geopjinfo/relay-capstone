@@ -1,3 +1,6 @@
+import { FAILURE_TRIGGER } from '../catalog/catalog.js';
+import type { WorkflowDefinition } from '../definition/definition.js';
+
 /**
  * Engine features a run can need from the worker that executes it (REQ-223b, D-313). A run
  * records the ones it needs when it is queued, and a worker claims only runs whose needs are a
@@ -10,9 +13,15 @@
  * RELAY_ENFORCE_LIMITS on, every live worker must enforce, or a run could overspend its budget.
  * `priority_credit` (REQ-265, D-404) is needed by a run whose job carries priority credit, and
  * guards the api's start with RELAY_PRIORITY on: a worker whose claim ignores `jobs.priority_ms`
- * would take a high run's delay or retry early.
+ * would take a high run's delay or retry early. `failure_routing` guards RELAY_FAILURE_ROUTING
+ * and is needed by runs with an `on_failure` field or trigger (REQ-238).
  */
-export const ENGINE_FEATURES = ['secret_refs', 'enforced_limits', 'priority_credit'] as const;
+export const ENGINE_FEATURES = [
+  'secret_refs',
+  'enforced_limits',
+  'priority_credit',
+  'failure_routing',
+] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
 export const PRESENCE_INTERVAL_MS = 15_000;
@@ -33,8 +42,17 @@ export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
+  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'>;
+  readonly triggerType?: string;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
+  if (
+    run.snapshot?.on_failure !== undefined ||
+    run.snapshot?.trigger.type === FAILURE_TRIGGER ||
+    run.triggerType === FAILURE_TRIGGER
+  ) {
+    needs.push('failure_routing');
+  }
   if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');

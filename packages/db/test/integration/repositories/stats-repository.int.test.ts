@@ -72,7 +72,7 @@ function uowOn(p: pg.Pool, workspaceId: string): UnitOfWork<Repositories> {
 }
 
 describe('stats repository', () => {
-  it('REQ-226: counts by status and trigger, duration percentiles, tokens and an hourly series for the window', async () => {
+  it('REQ-238: counts by status and trigger including zero handler runs, with window aggregates', async () => {
     await run('2026-11-10T10:05:00Z', 'succeeded', { ms: 1000, tokens: 10 });
     await run('2026-11-10T10:30:00Z', 'succeeded', { ms: 3000, tokens: 5, trigger: 'webhook' });
     await run('2026-11-10T11:10:00Z', 'failed', { ms: 2000 });
@@ -91,7 +91,7 @@ describe('stats repository', () => {
       failed: 1,
       cancelled: 0,
     });
-    expect(s.byTrigger).toEqual({ manual: 3, webhook: 1 });
+    expect(s.byTrigger).toEqual({ manual: 3, webhook: 1, on_failure: 0 });
     expect(s.durationP50Ms).toBe(2000);
     expect(s.durationP95Ms).toBe(2900);
     expect(s.aiTokensUsed).toBe(15);

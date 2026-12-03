@@ -14,10 +14,10 @@ import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
+  denialMessage,
   grantCouldAllow,
   type AccessResolver,
   type Actor,
-  type Decision,
   type Resource,
 } from '../lib/permissions.js';
 import { permissionFor, type RoutePermission } from './route-scopes.js';
@@ -181,7 +181,7 @@ export function createPlatformAuth(
     const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
     if (!verdict.allowed) {
       denied(verdict.reason);
-      return forbidden(reply, denialMessage(verdict, route));
+      return forbidden(reply, denialMessage(verdict, route.action));
     }
     actors.set(req, actor);
     rechecks.set(req, async () => {
@@ -191,22 +191,6 @@ export function createPlatformAuth(
       return decide(fresh, route.action, { workspaceId: keys.servedWorkspaceId }).allowed;
     });
   };
-}
-
-function denialMessage(
-  verdict: Exclude<Decision, { allowed: true }>,
-  route: RoutePermission,
-): string {
-  switch (verdict.reason) {
-    case 'other_workspace':
-      return "This API key's workspace is not served by this api yet";
-    case 'no_key_route':
-      return 'API keys can not call this route';
-    case 'missing_scope':
-      return `This API key lacks the ${verdict.scope} scope`;
-    case 'role':
-      return `The ${verdict.role} role does not allow ${route.action}`;
-  }
 }
 
 /**
@@ -276,7 +260,7 @@ async function sessionAuth(
   if (!verdict.allowed) {
     // The role and action, not the target: enough to spot a probing account (REQ-216).
     events?.record(req, 'session_forbidden', { reason: `${verdict.reason}:${route.action}` });
-    return forbidden(reply, denialMessage(verdict, route));
+    return forbidden(reply, denialMessage(verdict, route.action));
   }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);

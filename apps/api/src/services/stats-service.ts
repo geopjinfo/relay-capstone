@@ -1,4 +1,5 @@
 import type {
+  FailureGroup,
   RunStats,
   StatsBucket,
   StatsRepository,
@@ -49,10 +50,18 @@ export interface WorkflowStatsView {
   readonly workflows: readonly WorkflowRunStats[];
 }
 
+export interface FailureStatsView {
+  readonly from: string;
+  readonly to: string;
+  readonly groups: readonly FailureGroup[];
+}
+
 export interface StatsService {
   get(req: StatsRequest): Promise<Result<StatsView>>;
   /** Per workflow, over the same capped window (REQ-250). */
   byWorkflow(req: WorkflowStatsRequest): Promise<Result<WorkflowStatsView>>;
+  /** Failed runs by error code over the same capped window: the dead-letter view (REQ-238). */
+  failures(req: WorkflowStatsRequest): Promise<Result<FailureStatsView>>;
 }
 
 export function createStatsService(deps: {
@@ -98,6 +107,22 @@ export function createStatsService(deps: {
           from,
           to,
           workflows: await repos.stats.workflowStats({
+            from,
+            to,
+            ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),
+          }),
+        }),
+      );
+    },
+    failures(req) {
+      const w = windowOf(req);
+      if (!w.ok) return Promise.resolve({ ok: false, error: w.error });
+      const { from, to } = w.value;
+      return deps.uow.transaction(async (repos) =>
+        ok({
+          from,
+          to,
+          groups: await repos.stats.failureGroups({
             from,
             to,
             ...(req.workflowId === undefined ? {} : { workflowId: req.workflowId }),

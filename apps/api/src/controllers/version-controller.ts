@@ -8,6 +8,7 @@ import type {
 import { diffDefinitions } from '../lib/definition-diff.js';
 import { redactDefinition } from '../lib/redact.js';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import type { VersionRef, WorkflowService } from '../services/workflow-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
@@ -20,7 +21,14 @@ export interface VersionController {
   list(id: string, page: { readonly limit: number; readonly before?: number }): Res<VersionList>;
   get(id: string, version: number): Res<VersionDetail>;
   diff(id: string, from: VersionRef, to: VersionRef): Res<WorkflowDiff>;
-  rollback(id: string, version: number, log: Logger, source: AuditSource): Res<Workflow>;
+  rollback(
+    id: string,
+    version: number,
+    log: Logger,
+    source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
+  ): Res<Workflow>;
 }
 
 export function createVersionController(service: WorkflowService): VersionController {
@@ -72,8 +80,8 @@ export function createVersionController(service: WorkflowService): VersionContro
         },
       };
     },
-    async rollback(id, version, log, source) {
-      const res = await service.rollback(id, version, log, source);
+    async rollback(id, version, log, source, actor, clientIp) {
+      const res = await service.rollback(id, version, log, source, actor, clientIp);
       return res.ok
         ? {
             status: SUCCESS_STATUS.rollback,

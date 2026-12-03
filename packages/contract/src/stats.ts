@@ -28,15 +28,17 @@ const ByStatus = z.strictObject({
   cancelled: z.int().nonnegative(),
 });
 
-/** The overview's numbers for runs created in the window (REQ-226). */
-export const Stats = z.strictObject({
+const ByTrigger = z.strictObject({ manual: z.int().nonnegative(), webhook: z.int().nonnegative() });
+
+/** The graded overview's numbers for runs created in the window (REQ-226). */
+export const GradedStats = z.strictObject({
   from: Timestamp,
   to: Timestamp,
   bucket: z.enum(STATS_BUCKETS),
   runs: z.strictObject({
     total: z.int().nonnegative(),
     by_status: ByStatus,
-    by_trigger: z.strictObject({ manual: z.int().nonnegative(), webhook: z.int().nonnegative() }),
+    by_trigger: ByTrigger,
   }),
   /** succeeded / (succeeded + failed + cancelled); null when none has ended. */
   success_rate: z.number().min(0).max(1).nullable(),
@@ -52,6 +54,21 @@ export const Stats = z.strictObject({
   series: z.array(z.strictObject({ start: Timestamp, by_status: ByStatus })),
 });
 
+export const ProductionStats = GradedStats.extend({
+  runs: GradedStats.shape.runs.extend({
+    by_trigger: ByTrigger.extend({ on_failure: z.int().nonnegative() }),
+  }),
+});
+
+/** Shared overview parser for both profiles (REQ-238). */
+export const Stats = ProductionStats.extend({
+  runs: ProductionStats.shape.runs.extend({
+    by_trigger: ProductionStats.shape.runs.shape.by_trigger.partial({ on_failure: true }),
+  }),
+});
+
+export type GradedStats = z.infer<typeof GradedStats>;
+export type ProductionStats = z.infer<typeof ProductionStats>;
 export type StatsQuery = z.infer<typeof StatsQuery>;
 export type Stats = z.infer<typeof Stats>;
 
@@ -89,6 +106,32 @@ export const WorkflowStats = z.strictObject({
   workflows: z.array(WorkflowStatsRow),
 });
 
+/** `GET /stats/failures` query (REQ-238): the same window as /stats/workflows. */
+export const FailureStatsQuery = WorkflowStatsQuery;
+
+/** One error code's failed runs in the window: a dead-letter group (REQ-238). */
+export const FailureGroup = z.strictObject({
+  error_code: z.string().nullable().describe('error.code; null for a failure that recorded none'),
+  runs: z.int().positive(),
+  routed: z
+    .int()
+    .nonnegative()
+    .describe("How many started their workflow's on_failure handler; the rest are dead letters"),
+  last_failed_at: Timestamp.describe('The newest failure time'),
+  workflow_ids: z.array(z.string()).max(10).describe('Up to 10, by id'),
+  recent_run_ids: z.array(z.string()).max(10).describe('Up to 10, newest first'),
+});
+
+/** Runs that failed in the window, grouped by error code, most runs first (at most 100). */
+export const FailureStats = z.strictObject({
+  from: Timestamp,
+  to: Timestamp,
+  groups: z.array(FailureGroup).max(100),
+});
+
+export type FailureStatsQuery = z.infer<typeof FailureStatsQuery>;
+export type FailureGroup = z.infer<typeof FailureGroup>;
+export type FailureStats = z.infer<typeof FailureStats>;
 export type WorkflowStatsQuery = z.infer<typeof WorkflowStatsQuery>;
 export type WorkflowStatsRow = z.infer<typeof WorkflowStatsRow>;
 export type WorkflowStats = z.infer<typeof WorkflowStats>;
