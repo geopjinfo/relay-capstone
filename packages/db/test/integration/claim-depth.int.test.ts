@@ -2,12 +2,11 @@ import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPool, createRepositories, type Database } from '@relay/db';
-import { insertWorkflow } from '../../../../test/harness/builders.js';
+import { insertQueuedRun, insertWorkflow } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
-// REQ-263 (E-004 "Watch", D-401): with a deep due backlog the claim still reads one index entry
-// per probe, in order, instead of visiting and sorting every due job. 5,000 due jobs made the
-// single-OR claim 16 ms (EXPERIMENTS.md E-012); the budget is the SAD section 2 10 ms.
+// REQ-263 (D-401): the ready probe walks its index in order even with a deep backlog. REQ-644
+// allows a sort by expiry for the leased probe only. The SAD section 2 budget is 10 ms.
 const DUE_JOBS = 5_000;
 const CLAIM_BUDGET_MS = 10;
 const SEED_TIMEOUT_MS = 60_000;
@@ -22,6 +21,7 @@ interface PlanNode {
   readonly 'Index Name'?: string;
   readonly 'Actual Rows'?: number;
   readonly 'Actual Loops'?: number;
+  readonly 'Sort Key'?: readonly string[];
   readonly Plans?: readonly PlanNode[];
 }
 interface ExplainResult {
@@ -30,6 +30,15 @@ interface ExplainResult {
 }
 
 const nodes = (n: PlanNode): PlanNode[] => [n, ...(n.Plans ?? []).flatMap(nodes)];
+
+function expectClaimPlanWithinBudget(plan: ExplainResult): void {
+  const all = nodes(plan.Plan);
+  expect(all.filter((node) => node['Node Type'] === 'Seq Scan')).toEqual([]);
+  for (const node of all.filter((entry) => entry['Node Type'] === 'Sort')) {
+    expect(node['Sort Key']).toEqual([expect.stringMatching(/(?:^|\.)lease_expires_at$/)]);
+  }
+  expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+}
 
 class RolledBack extends Error {}
 
@@ -142,20 +151,18 @@ afterAll(async () => {
 });
 
 describe('claim at a deep backlog (REQ-263)', () => {
-  it('REQ-263: the claim probes each partial index in order and stops at one row: no sort, no sequential scan, under 10 ms', async () => {
+  it('REQ-644: the claim uses both partial indexes and sorts only by lease expiry within the REQ-263 budget', async () => {
     const plan = await explain(await claimSql());
     const all = nodes(plan.Plan);
-    expect(all.filter((n) => n['Node Type'] === 'Seq Scan')).toEqual([]);
-    expect(all.filter((n) => n['Node Type'] === 'Sort')).toEqual([]);
+    expectClaimPlanWithinBudget(plan);
     const indexScans = all.filter((n) => /Index Scan/.test(n['Node Type']));
     const ready = indexScans.find((n) => n['Index Name'] === 'jobs_ready_run_at_idx');
-    const leased = indexScans.find((n) => n['Index Name'] === 'jobs_leased_expiry_idx');
+    const leased = indexScans.find((n) => n['Index Name'] === 'jobs_leased_run_at_idx');
     expect(ready?.['Node Type']).toBe('Index Scan');
     expect(leased?.['Node Type']).toBe('Index Scan');
     // The expired lease answers the claim, so the ready probe never runs: it would lock, and the
     // update would lease, a second job (D-401).
     expect(ready?.['Actual Loops']).toBe(0);
-    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
   });
 
   it('REQ-263: an expired lease is claimed first, then due ready jobs oldest first, past a terminal run', async () => {
@@ -163,15 +170,24 @@ describe('claim at a deep backlog (REQ-263)', () => {
     // One claim leases one job.
     const held = await db.pool.query(`SELECT run_id FROM jobs WHERE lease_owner = 'w-depth'`);
     expect(held.rows).toEqual([{ run_id: 'run_crashed' }]);
-    // With no expired lease left, the ready probe alone answers: still no sort and under budget.
-    const plan = await explain(await claimSql());
-    const all = nodes(plan.Plan);
-    expect(all.filter((n) => n['Node Type'] === 'Sort' || n['Node Type'] === 'Seq Scan')).toEqual(
-      [],
-    );
-    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+    // With no expired lease left, the ready probe alone answers within budget.
+    expectClaimPlanWithinBudget(await explain(await claimSql()));
     expect(await claim()).toEqual({ runId: 'run_due_00001', reclaimed: false });
     expect(await claim()).toEqual({ runId: 'run_due_00002', reclaimed: false });
+  });
+
+  it('REQ-644: reclaim picks the oldest expiry even when the leased index visits it later', async () => {
+    const earlierDue = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -60_000 });
+    const earlierExpiry = await insertQueuedRun(db.pool, { workflowId: wf, runAtOffsetMs: -1_000 });
+    await db.pool.query(
+      `UPDATE jobs SET state = 'leased', lease_owner = 'w-dead', lease_version = 1,
+                       lease_expires_at = now() - CASE WHEN run_id = $1 THEN interval '1 hour'
+                                                       ELSE interval '1 minute' END
+        WHERE run_id IN ($1, $2)`,
+      [earlierExpiry, earlierDue],
+    );
+    expect(await claim()).toEqual({ runId: earlierExpiry, reclaimed: true });
+    expect(await claim()).toEqual({ runId: earlierDue, reclaimed: true });
   });
 
   it('REQ-263: an expired lease on a terminal run, or one a worker held, is passed over for ready work', async () => {
@@ -234,12 +250,7 @@ describe('claim at a deep backlog (REQ-263)', () => {
          FROM runs WHERE id LIKE 'run_high_%'`,
     );
     await db.pool.query('VACUUM ANALYZE jobs');
-    const plan = await explain(await claimSql());
-    const all = nodes(plan.Plan);
-    expect(all.filter((n) => n['Node Type'] === 'Sort' || n['Node Type'] === 'Seq Scan')).toEqual(
-      [],
-    );
-    expect(plan['Execution Time']).toBeLessThan(CLAIM_BUDGET_MS);
+    expectClaimPlanWithinBudget(await explain(await claimSql()));
     // None is due yet, so a normal job still answers.
     const next = await claim();
     expect(next?.runId).toMatch(/^run_due_/);

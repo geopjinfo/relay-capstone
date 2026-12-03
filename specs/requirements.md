@@ -1269,9 +1269,9 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The off-host target and a scheduled drill in CI need George's choice (a storage service and a CI change); until then `<dir>` is any mounted path and the drill runs by hand.
 
 ### REQ-263 Claim as two ordered probes (v2 Should, G5, GR)
-- The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`, each through its own partial index in order with `LIMIT 1 FOR UPDATE SKIP LOCKED`, so its cost doesn't grow with the number of due jobs (D-401).
+- The claim takes an expired lease first, oldest expiry first, and only when there is none the due `ready` job with the oldest `run_at`. Each probe uses its own partial index and `LIMIT 1 FOR UPDATE SKIP LOCKED` (D-401). Under REQ-644 the reclaim probe sorts expired candidates by expiry, while the ready probe still reads in index order.
 - Everything else about the claim stays: due jobs only, never a terminal run, only runs whose required features the worker declares, the job row locked before the run, one transaction.
-- Measured before and after in EXPERIMENTS.md E-012: at 5,000 due jobs the claim went from 16 ms to 0.2 ms. A test with 5,000 due jobs asserts no sort, no sequential scan, both partial indexes as index scans, and the 10 ms budget.
+- EXPERIMENTS.md E-012 records the original drop from 16 ms to 0.2 ms at 5,000 due jobs. The integration test asserts both partial index scans, permits only a sort by lease expiry, rules out sequential scans, and keeps the 10 ms budget.
 - Graded behaviour is unchanged, apart from an expired lease now coming before an older ready job.
 
 ### REQ-265 Priority as a `run_at` offset (v2 Could, G5, GR)
@@ -1365,6 +1365,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `keda.trigger=prometheus` scales on the maximum gauge sample across the release's workers at the existing jobs-per-replica threshold.
 - With the Prometheus trigger enabled, Helm refuses to render without `keda.prometheus.serverAddress`.
 - The runbook's Workers saturated entry names raising `keda.maxReplicas` within the REQ-642 connection budget as the first fix and links the ADR-0008 scale ladder.
+
+### REQ-644 jobs table hygiene (v2 Should, G5)
+- The leased-jobs partial index supports the reclaim probe's `run_at` bound without indexing heartbeat columns. Reclaim still takes the oldest lockable expired lease before due ready work.
+- Migration 0037 supports prebuilding the index concurrently before deployment, drops the old expiry index, and sets `fillfactor = 70` and `autovacuum_vacuum_scale_factor = 0.01` on `jobs`.
+- The migration-managed app roles set `idle_in_transaction_session_timeout = '30s'`. The runbook explains how to apply that default to deployment login roles.
+- An integration test renews a lease and verifies that the `jobs` HOT update counter increases.
+- Record when finished jobs leave the table and propose a follow-up if they remain after completion.
+- Compare dead tuples, the HOT update ratio, and claim statement p95 before and after the migration using the REQ-275 load scenario in EXPERIMENTS.md.
 
 ### REQ-645 Wake-up jitter and batch claim (v2 Could, G5)
 - The worker accepts `RELAY_WAKE_JITTER_MS` as an integer from 0 to 50 and `RELAY_CLAIM_BATCH` as an integer from 1 to `WORKER_CONCURRENCY`. The defaults are 0 and 1, which keep immediate NOTIFY wake-ups and single-job claims while E-017 measures the effect.
