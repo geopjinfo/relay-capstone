@@ -71,10 +71,10 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 ## E-016 Scale-determinism drill (REQ-641)
 
 - **Question:** Does the same seeded workload produce identical side effects when worker replicas scale 1 → 3 → 10 → 1 through a SIGKILL and SIGTERM drains?
-- **Setup:** Pending. Record the commit, machine, seed and run count.
-- **Command:** `pnpm drill:scale --seed 641 --runs 32`
-- **Result:** Pending. Record the summary line and elapsed time.
-- **Against target:** Pending. Compare the ledger hashes and record the duplication and lease checks.
+- **Setup:** branch `feature/scale-drill` at `f569fce`, core compose (graded profile) built from that commit, Docker 29.10, Kubuntu laptop with 8 cores and 15 GB RAM, seed 641, 32 runs per pass.
+- **Command:** `docker compose up -d --build --wait`, then `pnpm drill:scale --seed 641 --runs 32 --timeout-ms 420000`.
+- **Result:** `PASS REQ-641 seed=641 runs=32 per pass workers=1→3→10→1 hash=06c4c049…d069e0 duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=10`. About 10 minutes end to end, including the image build.
+- **Against target:** met. The scaled pass's ledger hash equals the one-worker pass, `duplication_check.py` found no duplicates, the killed worker's lease was reclaimed once, and the drain wave reclaimed nothing: all 10 leases the stopped workers held went back to the ready queue.
 
 ## E-014 Point-in-time recovery and rollback drills
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
