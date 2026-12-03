@@ -2,12 +2,14 @@ import type { ErrorDetail } from '@relay/contract';
 import type {
   PageKey,
   Repositories,
+  ServingWorkflow,
   UnitOfWork,
   WorkflowRecord,
   WorkflowVersionRecord,
   WorkflowVersionSummary,
 } from '@relay/db';
 import {
+  approvalWitness,
   nextFireAfter,
   lintDefinition,
   validateDefinition,
@@ -26,14 +28,20 @@ import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { scheduleSpec } from './schedule-spec.js';
 import { decodePageCursor, encodePageCursor } from '../lib/page-cursor.js';
+import { workflowFacts, type WorkflowFacts } from '../lib/workflow-facts.js';
 
 /** What controllers see of a stored workflow; they never import the db package. */
 export type WorkflowView = WorkflowRecord;
 
 /** What publish would answer, from the same validator over the same catalog (REQ-222). */
+export interface ValidationWarningView extends PublishWarning {
+  /** Approval warnings only: the shortest run, as node ids, that reaches the node (REQ-312). */
+  readonly pathNodeIds?: readonly string[];
+}
+
 export interface ValidationView {
   readonly errors: readonly PublishError[];
-  readonly warnings: readonly PublishWarning[];
+  readonly warnings: readonly ValidationWarningView[];
   /** Advice publish never runs (REQ-573, D-382), so it never changes whether the definition is valid. */
   readonly lint: readonly LintFinding[];
 }
@@ -46,6 +54,17 @@ export interface PublishedWorkflow {
 export interface WorkflowPageView {
   readonly workflows: readonly WorkflowRecord[];
   /** Pass back as `cursor`; null on the last page. */
+  readonly nextCursor: string | null;
+}
+
+/** A published workflow for discovery: its serving version and what it does (REQ-621). */
+export interface DiscoveredView {
+  readonly serving: ServingWorkflow;
+  readonly facts: WorkflowFacts;
+}
+
+export interface DiscoveryPageView {
+  readonly workflows: readonly DiscoveredView[];
   readonly nextCursor: string | null;
 }
 
@@ -78,6 +97,11 @@ export interface WorkflowService {
     readonly cursor?: string;
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
+  /** Published workflows as their serving versions define them, `listPage`'s order (REQ-621). */
+  discover(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+  }): Promise<Result<DiscoveryPageView>>;
   /** A draft holding the definition as sent; validation waits for publish (D-093). */
   create(
     definition: WorkflowDefinition,
@@ -170,6 +194,9 @@ export async function updateDefinitionIn(
   return ok(res.workflow);
 }
 
+// Its own list name, so a GET /workflows cursor (which can point at a draft) isn't accepted here.
+const DISCOVERY_LIST = 'workflow-discovery';
+
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
@@ -189,8 +216,20 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
+  readonly outputFields?: ReadonlyMap<string, readonly string[]>;
 }): WorkflowService {
   const { uow, catalog } = deps;
+
+  // Publish's warning says a node is reachable without its approval; the builder also needs
+  // the run that does it, so the canvas can light that path (REQ-312).
+  const withWitness = (def: WorkflowDefinition, w: PublishWarning): ValidationWarningView => {
+    if (w.code !== 'approval_path_missing' && w.code !== 'approval_already_used') return w;
+    const index = /^nodes\.(\d+)$/.exec(w.path)?.[1];
+    if (index === undefined) return w;
+    const path = approvalWitness(def, catalog, w.code, Number(index));
+    return path === null ? w : { ...w, pathNodeIds: path };
+  };
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
     webhookDedupe: deps.webhookDedupe === true,
@@ -221,6 +260,13 @@ export function createWorkflowService(deps: {
     const spec = scheduleSpec({ ...t, cron: t.cron });
     const now = await repos.schedules.now();
     await repos.schedules.upsert(id, spec, nextFireAfter(spec.cron, spec.timezone, now), restart);
+  };
+
+  /** A workflows cursor's key: undefined with no cursor, null for one this api didn't issue. */
+  const afterKey = (cursor: string | undefined): PageKey | undefined | null => {
+    if (cursor === undefined) return undefined;
+    const parts = decodePageCursor(DISCOVERY_LIST, 2, cursor);
+    return parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
   };
 
   /**
@@ -278,6 +324,25 @@ export function createWorkflowService(deps: {
 
   return {
     list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
+
+    async discover(req) {
+      const after = afterKey(req.cursor);
+      if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
+      const query = { limit: req.limit, ...(after === undefined ? {} : { after }) };
+      return uow.transaction(async (repos) => {
+        const page = await repos.workflows.listServingPage(query);
+        return ok({
+          workflows: page.workflows.map((serving) => ({
+            serving,
+            facts: workflowFacts(serving.definition, catalog),
+          })),
+          nextCursor:
+            page.next === null
+              ? null
+              : encodePageCursor(DISCOVERY_LIST, [page.next.createdAt, page.next.id]),
+        });
+      });
+    },
 
     async listPage(req) {
       let after: PageKey | null = null;
@@ -346,8 +411,11 @@ export function createWorkflowService(deps: {
       const checked = validateDefinition(definition, catalog, options);
       return {
         errors: checked.ok ? [] : checked.errors.map((e) => ({ ...e })),
-        warnings: checked.warnings,
-        lint: lintDefinition(definition),
+        warnings: checked.warnings.map((w) => withWitness(definition, w)),
+        lint: lintDefinition(definition, {
+          catalog,
+          ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
+        }),
       };
     },
 

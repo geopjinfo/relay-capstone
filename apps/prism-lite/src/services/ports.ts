@@ -67,6 +67,8 @@ export interface RequestRow {
   readonly idempotencyKey: string | null;
   readonly traceId: string | null;
   readonly otelTraceId: string | null;
+  /** Served from the exact-match cache: no upstream call, no hold, no cost (REQ-280). */
+  readonly cacheHit: boolean;
 }
 
 export interface RequestLog {
@@ -75,4 +77,23 @@ export interface RequestLog {
 
 export interface GatewayLog {
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
+}
+
+/** A stored answer, scoped to the virtual key that paid for it (REQ-280). */
+export interface CachedReply {
+  /** SHA-256 hex over the key id, alias, max_tokens and the canonical body. */
+  readonly entryHash: string;
+  readonly keyId: string;
+  readonly provider: string;
+  readonly model: string;
+  readonly body: Readonly<Record<string, unknown>>;
+  readonly promptTokens: number | null;
+  readonly completionTokens: number | null;
+}
+
+export interface ResponseCache {
+  /** The live entry for this hash owned by this key, or undefined. */
+  get(entryHash: string, keyId: string): Promise<CachedReply | undefined>;
+  /** Stores or replaces the entry; it expires ttlMs from the database's now(). */
+  put(entry: CachedReply, ttlMs: number): Promise<void>;
 }

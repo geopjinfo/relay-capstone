@@ -764,6 +764,16 @@ test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: runs as 
 test/unit/packaging/dockerfiles.test.ts > apps/%s/Dockerfile > REQ-091: ships production dependencies only, from a frozen lockfile
 test/unit/packaging/dockerfiles.test.ts > apps/api/Dockerfile console bundle > REQ-042: builds the console and ships its dist beside the api
 test/unit/packaging/dockerfiles.test.ts > apps/worker/Dockerfile healthcheck > REQ-046: the runtime stage probes /health on the metrics listener
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: defaults leave room for the pools and drain with or without KEDA
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: defaults the connection cap to 100 when the Postgres values are missing
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: refuses guarded values longer than nine digits before converting them
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: rejects a grace period at or below WORKER_DRAIN_MS plus five seconds
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: rejects over-budget KEDA replicas using the pools also rendered in the pods
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: shares validated replica counts between rendering and the connection guard
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: uses the Kubernetes worker grace default only for null
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: uses worker.replicas for the connection budget when KEDA is disabled
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: validates guarded overrides and treats null env maps as empty
+test/unit/packaging/helm-chart.test.ts > Helm scaling guards (REQ-642) > REQ-642: validates the worker pool override before rendering or counting it
 test/unit/tooling/check-commits.test.ts > check-commits.sh > fails hygiene when an earlier commit added a blocked file
 test/unit/tooling/check-commits.test.ts > check-commits.sh > fails messages on a co-author trailer
 test/unit/tooling/check-commits.test.ts > check-commits.sh > passes clean commits in both modes

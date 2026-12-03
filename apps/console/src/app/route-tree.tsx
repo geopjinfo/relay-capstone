@@ -23,6 +23,7 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
@@ -137,6 +138,29 @@ const workflowRoute = createRoute({
   },
 });
 
+/** `#/workflows/:id/builder`: the builder canvas (REQ-315), for a signed-in session only. */
+const builderRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'workflows/$workflowId/builder',
+  component: function BuilderRoute(): JSX.Element {
+    const { workflowId } = builderRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="builder-title">
+          <h1 id="builder-title">Builder</h1>
+          <p>The builder needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <BuilderPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
+  },
+});
+
 /**
  * `#/runs?workflowId=…`: the runs list, filtered to one workflow when the param is set. A
  * signed-in session also reads the v2 filters (REQ-246): status, trigger, range, q and sort.
@@ -183,6 +207,12 @@ const runsRoute = createRoute({
       </Suspense>
     );
   },
+});
+
+// The builder (REQ-315) is the canvas, so it loads with the lazy builder chunk.
+const BuilderPage = lazy(async () => {
+  const module = await import('../builder/builder-page.js');
+  return { default: module.BuilderPage };
 });
 
 const RunInspector = lazy(async () => {
@@ -320,6 +350,7 @@ export const routeTree = rootRoute.addChildren([
   indexRoute,
   workflowsRoute,
   workflowRoute,
+  builderRoute,
   runsRoute,
   runRoute,
   approvalsRoute,
@@ -344,6 +375,8 @@ export function createConsoleRouter(history: RouterHistory = createHashHistory()
     // A new page opens at the top; back and forward return to where that page was left, as
     // the browser did for v1's hash links. Positions are kept per history entry.
     scrollRestoration: true,
+    // A new page fades in and an opened run's id moves into its heading (REQ-351).
+    defaultViewTransition: pageTransition(),
   });
   // Matched now, not after the first load, so the first render already shows the page: no
   // route has a loader, so each match is complete as soon as it's matched. Graded tests read

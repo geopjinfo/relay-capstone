@@ -1,0 +1,57 @@
+{{- /*
+The migrate step (REQ-067) as a hook Job: it runs before install and before every upgrade, and
+the release's api and workers roll only once it exits 0. Migrations are expand/contract, so the
+pods still on the previous image keep running on the migrated schema (SAD 13.1.6).
+*/ -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "relay.fullname" . }}-migrate
+  labels:
+    {{- include "relay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "relay.selector" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      # The default ServiceAccount: a pre-install hook runs before the release's own one exists,
+      # and the step needs no Kubernetes API access, so no token is mounted.
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "relay.image" .Values.image.worker | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "dist/migrate.js"]
+          env:
+            - name: RELAY_PROFILE
+              value: {{ .Values.profile | quote }}
+            {{- with .Values.migrate.env }}
+            {{- include "relay.env" (dict "env" . "owned" (list "RELAY_PROFILE")) | nindent 12 }}
+            {{- end }}
+          envFrom:
+            - secretRef:
+                name: {{ required "secrets.migrate is required: an existing Secret with the owner's DATABASE_URL" .Values.secrets.migrate }}
+          resources:
+            {{- toYaml .Values.migrate.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        {{- include "relay.tmpVolume" . | nindent 8 }}

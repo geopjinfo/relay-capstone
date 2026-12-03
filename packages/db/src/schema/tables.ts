@@ -190,7 +190,10 @@ export interface ApiKeysTable {
 export interface UserCredentialsTable {
   user_id: string;
   password_hash: string;
-  totp_secret: Buffer;
+  /** The raw secret, or null when it is sealed (REQ-276). */
+  totp_secret: Buffer | null;
+  totp_sealed: Buffer | null;
+  totp_kek_id: string | null;
   totp_last_step: ColumnType<string, number | string | undefined, number | string>;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;

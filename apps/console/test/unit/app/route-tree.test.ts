@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { createMemoryHistory } from '@tanstack/react-router';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { routeFromState } from '../../../src/app/current-route.js';
 import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
 import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
@@ -57,6 +57,25 @@ describe('console router', () => {
     for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);
   });
 
+  it('REQ-315: the builder address resolves like parseHash, and nothing deeper does', () => {
+    for (const hash of [
+      '#/workflows/wf_expense_approval/builder',
+      '#/workflows/wf%20a%2Fb/builder',
+      '#/workflows/wf_expense_approval/other',
+      '#/workflows/wf_expense_approval/builder/x',
+      '#/runs/run_1/builder',
+    ])
+      expect(resolve(hash)).toEqual(parseHash(hash));
+    expect(parseHash('#/workflows/wf_1/builder')).toEqual({ name: 'builder', workflowId: 'wf_1' });
+    expect(parseHash('#/runs/run_1/builder')).toEqual({
+      name: 'not_found',
+      hash: '#/runs/run_1/builder',
+    });
+    const route = { name: 'builder', workflowId: 'wf a/b?c' } as const;
+    expect(hrefFor(route)).toBe('#/workflows/wf%20a%2Fb%3Fc/builder');
+    expect(resolve(hrefFor(route))).toEqual(route);
+  });
+
   it('REQ-248: a signed-in session reads #/ as the overview, and the overview links to #/', () => {
     const at = (path: string, signedIn: boolean) => {
       const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
@@ -106,5 +125,38 @@ describe('console router', () => {
     await router.navigate({ to: '/runs/$runId', params: { runId: 'run 1' } });
     expect(window.location.hash).toBe('#/runs/run%201');
     expect(parseHash(window.location.hash)).toEqual({ name: 'run', runId: 'run 1' });
+  });
+
+  it('REQ-351: a new page starts a view transition; a first load or a search change does not', () => {
+    vi.stubGlobal('CSS', { supports: (q: string) => q.includes('active-view-transition-type') });
+    try {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/'] }));
+      const transition = router.options.defaultViewTransition;
+      if (typeof transition !== 'object' || typeof transition.types !== 'function')
+        throw new Error('expected a typed view transition');
+      const at = (path: string) => router.buildLocation({ to: path });
+      const change = (from: string | undefined, to: string) => ({
+        ...(from === undefined ? {} : { fromLocation: at(from) }),
+        toLocation: at(to),
+        pathChanged: from === undefined || at(from).pathname !== at(to).pathname,
+        hrefChanged: true,
+        hashChanged: false,
+      });
+      expect(transition.types(change('/runs', '/runs/run_1'))).toEqual(['page']);
+      expect(transition.types(change(undefined, '/runs'))).toBe(false);
+      expect(transition.types(change('/runs', '/runs'))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('REQ-351: without view transition types the router starts none, so filters never animate', () => {
+    vi.stubGlobal('CSS', { supports: () => false });
+    try {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: ['/'] }));
+      expect(router.options.defaultViewTransition).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

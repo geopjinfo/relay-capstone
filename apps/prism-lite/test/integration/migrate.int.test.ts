@@ -20,17 +20,18 @@ describe('prism migrate', () => {
       'SELECT name FROM public.pgmigrations ORDER BY id',
     );
     const applied = await migratePrism({ databaseUrl: db.url });
-    expect(applied).toEqual(['0001_prism']);
+    expect(applied).toEqual(['0001_prism', '0002_cache']);
     const relayAfter = await db.pool.query<{ name: string }>(
       'SELECT name FROM public.pgmigrations ORDER BY id',
     );
     expect(relayAfter.rows).toEqual(relayBefore.rows);
     const prism = await db.pool.query<{ name: string }>('SELECT name FROM prism.pgmigrations');
-    expect(prism.rows.map((r) => r.name)).toEqual(['0001_prism']);
+    expect(prism.rows.map((r) => r.name)).toEqual(['0001_prism', '0002_cache']);
     const tables = await db.pool.query<{ t: string }>(
       "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'prism' ORDER BY 1",
     );
     expect(tables.rows.map((r) => r.t)).toEqual([
+      'cache',
       'keys',
       'pgmigrations',
       'rate',

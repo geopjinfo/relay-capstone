@@ -50,8 +50,10 @@ describe('motion import guard (REQ-349)', () => {
   it.each([
     "import { animate } from 'motion/mini';",
     "import { useAnimate } from 'motion/react-mini';",
-  ])('REQ-349: tiers 1 and 2 are allowed anywhere: %s', async (code) => {
+  ])('REQ-356: tiers 1 and 2 are imported only inside src/motion: %s', async (code) => {
     expect(await ruleIds('apps/console/src/motion/x.ts', code)).toEqual([]);
+    expect(await ruleIds('apps/console/src/components/x.tsx', code)).toContain(IMPORT_RULE);
+    expect(await ruleIds('apps/console/src/routes/x.tsx', code)).toContain(IMPORT_RULE);
   });
 
   it.each([

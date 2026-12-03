@@ -3,6 +3,7 @@ import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
+import { ToastProvider } from '../components/toaster.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
 import { SessionsContext } from './shell.js';
@@ -43,7 +44,9 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
       <ApiProvider services={services}>
         <QueryClientProvider client={queryClient}>
           <SessionsContext value={sessions}>
-            <RouterProvider router={router} />
+            <ToastProvider>
+              <RouterProvider router={router} />
+            </ToastProvider>
           </SessionsContext>
         </QueryClientProvider>
       </ApiProvider>
