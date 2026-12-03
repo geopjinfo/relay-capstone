@@ -231,7 +231,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 
 - **Run** — branch `feature/jobs-hygiene` at `44ab09b`, Postgres 16 from the shared compose stack, apis and workers as Node 22.23 processes on a Kubuntu laptop (8 cores, 15 GB RAM). Each arm saw 407 heartbeat UPDATEs and 49 samples. Both arms completed 0.9, 1.9, 2 and 2 runs/s at the four stages: 12 worker slots at 6 s per call cap the work at 2 runs/s, so the arms did the same work.
 - **Result** — heartbeats went from no HOT updates to two in three, and the peak dead tuples in `jobs` fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
-- **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third of updates are state changes (claim, release, finish) that touch the indexed `state` column and can't be HOT.
+- **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
 
 ## Planned
 
