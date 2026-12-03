@@ -35,10 +35,10 @@ function base(): string {
 async function openRuns(): Promise<Page> {
   if (browser === undefined) throw new Error('browser not started');
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-  await page.goto(`${base()}/console/`);
+  // Start on the runs route so pagination does not race a route view transition.
+  await page.goto(`${base()}/console/#/runs`);
   await page.getByLabel('API token').fill(STACK_TOKEN);
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.goto(`${base()}/console/#/runs`);
   await page.locator('tbody tr').first().waitFor({ timeout: 15_000 });
   return page;
 }
@@ -53,23 +53,20 @@ beforeAll(async () => {
     mockWorldUrl: NO_MOCK_WORLD,
     consoleDir: CONSOLE_DIST,
   });
-  // 500 expense runs, 25 at a time; each parks at its approval, which is all the list needs.
-  for (let i = 0; i < ROWS; i += 25) {
-    await Promise.all(
-      Array.from({ length: 25 }, async (_, j) => {
-        const res = await fetch(`${base()}/hooks/wf_expense_approval`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-relay-secret': 'whsec_expense_774' },
-          body: JSON.stringify({
-            employee_email: `perf${String(i + j)}@example.com`,
-            amount_usd: 250,
-            description: 'Conference ticket',
-          }),
-        });
-        expect(res.status).toBe(202);
-      }),
-    );
-  }
+  // Seed the runs in their parked state so the first-page poll sees stable rows throughout.
+  // Through the webhook a worker was still moving runs to waiting_approval while the list polled,
+  // so rows kept re-rendering under the Load more button. These runs have no jobs to claim.
+  const seeded = await db.pool.query(
+    `INSERT INTO runs (id, workspace_id, workflow_id, workflow_version, definition_snapshot,
+                       status, trigger_type, created_at, started_at)
+     SELECT 'run_' || gen_random_uuid(), w.workspace_id, w.id, w.published_version, w.definition,
+            'waiting_approval', 'webhook', now() - n * interval '1 second',
+            now() - n * interval '1 second'
+       FROM workflows w CROSS JOIN generate_series(1, $1::integer) AS series(n)
+      WHERE w.id = 'wf_expense_approval'`,
+    [ROWS],
+  );
+  expect(seeded.rowCount).toBe(ROWS);
   browser = await chromium.launch();
 }, TIMEOUT_MS);
 
