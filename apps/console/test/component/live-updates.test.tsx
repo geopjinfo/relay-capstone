@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '../support/dom.js';
+import { allowRunEventStream } from '../support/dom.js';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { onlineManager } from '@tanstack/react-query';
 import type { RunList } from '@relay/contract';
@@ -25,6 +25,7 @@ afterEach(() => {
 
 describe('live updates', () => {
   it('REQ-253b: fallback is shown in the freshness line and keeps the run polling', async () => {
+    allowRunEventStream();
     const { calls } = renderSignedIn({
       hash: '#/runs/run_1',
       routes: {
@@ -41,7 +42,80 @@ describe('live updates', () => {
     );
   });
 
+  it('REQ-253b: events during a slow initial list read produce one follow-up without cancelling it', async () => {
+    allowRunEventStream();
+    let send: (id: number) => void = () => {
+      throw new Error('stream has not opened');
+    };
+    let finishInitial: (response: Response) => void = () => undefined;
+    const initial = new Promise<Response>((resolve) => {
+      finishInitial = resolve;
+    });
+    let listReads = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /events': () =>
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                send = (id) => {
+                  controller.enqueue(
+                    new TextEncoder().encode(
+                      `id: 1-${String(id)}\nevent: run\ndata: ${JSON.stringify({
+                        run_id: 'run_1',
+                        workflow_id: 'wf_expense_approval',
+                        seq: id,
+                        from_status: 'queued',
+                        to_status: 'running',
+                        current_node_id: null,
+                        error_code: null,
+                        at: '2026-12-03T10:00:00Z',
+                      })}\n\n`,
+                    ),
+                  );
+                };
+              },
+            }),
+            { headers: { 'content-type': 'text/event-stream' } },
+          ),
+        'GET /runs': () => {
+          listReads += 1;
+          if (listReads === 1) return initial;
+          return json(200, {
+            runs: [summaryOf(runOf('wf_expense_approval', { status: 'running' }))],
+            next_cursor: null,
+          });
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(listReads).toBe(1);
+      expect(calls.some((call) => call.path === '/events')).toBe(true);
+    });
+    for (const id of [1, 2, 3]) {
+      await act(async () => {
+        send(id);
+        await new Promise((resolve) => setTimeout(resolve, 280));
+      });
+      expect(listReads).toBe(1);
+    }
+    expect(calls.find((call) => call.path === '/runs')?.signal?.aborted).toBe(false);
+    await act(async () => {
+      send(4);
+      await Promise.resolve();
+      finishInitial(json(200, { runs: [], next_cursor: null }));
+    });
+    await screen.findByRole('table');
+    expect(listReads).toBe(2);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 280));
+    });
+    expect(listReads).toBe(2);
+  });
+
   it('REQ-253b: a run frame refreshes the list and Live stops and resumes the stream', async () => {
+    allowRunEventStream();
     const streams: ReadableStreamDefaultController<Uint8Array>[] = [];
     let status: 'running' | 'succeeded' = 'running';
     const { calls } = renderSignedIn({

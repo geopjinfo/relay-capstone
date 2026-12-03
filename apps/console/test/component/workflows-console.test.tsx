@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import '../support/dom.js';
+import { allowRunEventStream } from '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
@@ -67,6 +67,7 @@ describe('v2 workflows list (signed in)', () => {
   const seedIds = SEEDS.map((s) => s.id);
 
   it('REQ-250: lists workflows with their last 24 hours: runs, failed, success, p50 and last run', async () => {
+    allowRunEventStream();
     const { calls } = renderSignedIn({
       hash: '#/workflows',
       routes: {

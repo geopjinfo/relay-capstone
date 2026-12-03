@@ -21,3 +21,12 @@ export const RunEventMessage = z.strictObject({
   error_code: z.nullable(z.string()),
   at: z.iso.datetime().check(z.describe('When the change was written')),
 });
+
+export const RunEventReset = z.strictObject({
+  reason: z.enum(['replay_limit', 'unknown_last_event_id']),
+});
+
+export const RunEventRelayMessage = z.union([
+  z.enum(['hello', 'refresh', 'connecting', 'streaming', 'polling']),
+  z.strictObject({ id: EventId, event: RunEventMessage }),
+]);

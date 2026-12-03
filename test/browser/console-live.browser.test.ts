@@ -71,11 +71,19 @@ it('REQ-253b: a signed-in run changes status via SSE with no interval polls', as
         {
           name: '__Host-relay_session',
           value: token,
-          url: origin,
+          url: origin.replace('http:', 'https:'),
           secure: true,
           httpOnly: true,
         },
       ]);
+      expect(await context.cookies()).toContainEqual(
+        expect.objectContaining({
+          name: '__Host-relay_session',
+          domain: 'localhost',
+          path: '/',
+          secure: true,
+        }),
+      );
       const page = await context.newPage();
       const connected = page.waitForResponse((response) => response.url() === `${origin}/events`);
       await page.goto(`${origin}/console/#${path}`);
@@ -83,6 +91,8 @@ it('REQ-253b: a signed-in run changes status via SSE with no interval polls', as
       await page.getByRole('button', { name: 'Live updates' }).waitFor();
       await page.locator('.status-badge[data-status="queued"]').waitFor();
 
+      // Let the batched reconciliation from attaching at the stream head finish.
+      await page.waitForTimeout(500);
       let reads = 0;
       page.on('request', (request) => {
         if (new URL(request.url()).pathname === path) reads += 1;

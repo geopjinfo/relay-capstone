@@ -1,5 +1,10 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- This public entry point uses Zod Mini so validation can run under the console CSP.
-import { EventId, RunEventMessage } from '@relay/contract/event-stream';
+import {
+  EventId,
+  RunEventMessage,
+  RunEventRelayMessage,
+  RunEventReset,
+} from '@relay/contract/event-stream';
 import { API_TIMEOUT_MS, type ApiClient } from './api-fetch.js';
 import { createSseParser } from './sse-parser.js';
 
@@ -10,12 +15,15 @@ const FALLBACK_RETRY_MS = 60_000;
 const HEARTBEAT_MS = 15_000;
 const IDLE_TIMEOUT_MS = 3 * HEARTBEAT_MS;
 
+const CHANNEL_NAME = 'relay-run-events';
+
 export type RunFeedStatus = 'connecting' | 'streaming' | 'polling';
 
 interface FeedCallbacks {
-  onRun: (event: ReturnType<typeof RunEventMessage.parse>) => void;
+  onRun: (event: ReturnType<typeof RunEventMessage.parse>, id: string) => void;
   onRefresh: () => void;
   onStatus: (status: RunFeedStatus) => void;
+  onHeartbeat?: () => void;
 }
 
 /** The caller keeps the cursor for the lifetime of the signed-in tab, including a pause. */
@@ -61,29 +69,56 @@ export function followRunEvents(
         void reader.cancel().catch(() => undefined);
       };
       signal.addEventListener('abort', cancel, { once: true });
-      const parser = createSseParser(({ event, id, data }) => {
-        if (signal.aborted) return;
-        if (event === 'revoked') {
-          denied = true;
-          controller.abort();
-        } else if (event === 'reset') {
-          cursor.id = '';
-          callbacks.onRefresh();
-        } else if (event === 'run') {
-          const message = RunEventMessage.parse(JSON.parse(data));
-          const nextId = EventId.parse(id);
-          if (nextId !== cursor.id) {
-            callbacks.onRun(message);
-            cursor.id = nextId;
-            failures = 0;
-          }
-        }
-      });
-      try {
+      function markStreaming(): void {
         fallback = false;
         callbacks.onStatus('streaming');
+      }
+
+      function refreshAtHead(): void {
         // Without a cursor the server starts at its head. Read current state after it attaches.
         if (cursor.id === '') callbacks.onRefresh();
+      }
+
+      function confirmProbe(): boolean {
+        if (!fallback) return false;
+        failures = 0;
+        markStreaming();
+        return true;
+      }
+
+      const parser = createSseParser(
+        ({ event, id, data }) => {
+          if (signal.aborted) return;
+          if (event === 'revoked') {
+            denied = true;
+            controller.abort();
+          } else if (event === 'reset') {
+            RunEventReset.parse(JSON.parse(data));
+            confirmProbe();
+            cursor.id = '';
+            callbacks.onRefresh();
+          } else if (event === 'run') {
+            const message = RunEventMessage.parse(JSON.parse(data));
+            const nextId = EventId.parse(id);
+            if (confirmProbe()) refreshAtHead();
+            if (nextId !== cursor.id) {
+              cursor.id = nextId;
+              callbacks.onRun(message, nextId);
+              failures = 0;
+            }
+          }
+        },
+        () => {
+          if (signal.aborted) return;
+          if (confirmProbe()) refreshAtHead();
+          callbacks.onHeartbeat?.();
+        },
+      );
+      try {
+        if (!fallback) {
+          markStreaming();
+          refreshAtHead();
+        }
         const decoder = new TextDecoder();
         watchBody();
         for (;;) {
@@ -125,4 +160,114 @@ export function followRunEvents(
     clearTimeout(retry);
     attempt?.abort();
   };
+}
+
+/** One signed-in tab per origin holds the stream. The others queue for the same Web Lock. */
+export function followSharedRunEvents(
+  client: ApiClient,
+  cursor: { id: string },
+  callbacks: FeedCallbacks,
+): () => void {
+  callbacks.onStatus('polling');
+  const browser: { locks?: LockManager } = navigator;
+  const { locks } = browser;
+  if (locks === undefined || typeof BroadcastChannel === 'undefined') return () => {};
+
+  const channel = new BroadcastChannel(CHANNEL_NAME);
+  const queued = new AbortController();
+  let stopStream: (() => void) | undefined;
+  let leaderStatus: RunFeedStatus = 'connecting';
+  let receiving = false;
+  let leaderTimeout: ReturnType<typeof setTimeout> | undefined;
+
+  function publish(message: ReturnType<typeof RunEventRelayMessage.parse>): void {
+    channel.postMessage(message);
+  }
+
+  function setReceiving(next: boolean): void {
+    clearTimeout(leaderTimeout);
+    if (receiving !== next) {
+      receiving = next;
+      callbacks.onStatus(next ? 'streaming' : 'polling');
+      if (next) callbacks.onRefresh();
+    }
+    if (next)
+      leaderTimeout = setTimeout(() => {
+        setReceiving(false);
+      }, IDLE_TIMEOUT_MS);
+  }
+
+  channel.onmessage = ({ data }: MessageEvent<unknown>) => {
+    const parsed = RunEventRelayMessage.safeParse(data);
+    if (!parsed.success) return;
+    const message = parsed.data;
+    if (stopStream !== undefined) {
+      if (message === 'hello') publish(leaderStatus);
+      return;
+    }
+    if (typeof message === 'object') {
+      setReceiving(true);
+      if (message.id !== cursor.id) {
+        cursor.id = message.id;
+        callbacks.onRun(message.event, message.id);
+      }
+    } else if (message === 'refresh') {
+      cursor.id = '';
+      callbacks.onRefresh();
+    } else if (message !== 'hello') {
+      setReceiving(message === 'streaming');
+    }
+  };
+
+  function stop(): void {
+    if (queued.signal.aborted) return;
+    queued.abort();
+    stopStream?.();
+    if (stopStream !== undefined) publish('polling');
+    channel.close();
+    clearTimeout(leaderTimeout);
+  }
+
+  void locks
+    .request(CHANNEL_NAME, { signal: queued.signal }, async () => {
+      if (queued.signal.aborted) return;
+      clearTimeout(leaderTimeout);
+      callbacks.onStatus(leaderStatus);
+      publish(leaderStatus);
+      stopStream = followRunEvents(client, cursor, {
+        onRun: (event, id) => {
+          callbacks.onRun(event, id);
+          publish({ event, id });
+        },
+        onRefresh: () => {
+          callbacks.onRefresh();
+          publish('refresh');
+        },
+        onStatus: (status) => {
+          leaderStatus = status;
+          callbacks.onStatus(status);
+          publish(status);
+        },
+        onHeartbeat: () => {
+          publish(leaderStatus);
+        },
+      });
+      await new Promise<void>((resolve) => {
+        queued.signal.addEventListener(
+          'abort',
+          () => {
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    })
+    .catch(() => {
+      if (!queued.signal.aborted) {
+        callbacks.onStatus('polling');
+        stop();
+      }
+    });
+  publish('hello');
+  return stop;
 }

@@ -2049,8 +2049,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-634 Console run updates use SSE with a safety poll
 - **Date:** 2026-12-03
-- **Decision:** REQ-253b. Use one fetch stream per signed-in console tab. Resume from the last accepted run event ID and group event-driven invalidations of the matching run detail and first-page lists into 250 ms batches. An unavailable endpoint, revoked access or three consecutive failures restores adaptive polling and schedules a probe within 60 s.
-- **Why:** The stream reports status transitions. A 60 s safety poll still refreshes fields such as the step trace, and polling continues for approvals and aggregate stats.
+- **Decision:** REQ-253b. Use one fetch stream per browser origin. The signed-in tab holding the `relay-run-events` Web Lock relays run events, refresh signals and feed status over a BroadcastChannel. Followers queue for the lock and can take over with their last accepted run event ID. Tabs without a leader or the coordination APIs poll adaptively. Batch event-driven invalidations in 250 ms windows and let each in-flight read finish before its single queued refetch. An unavailable endpoint, revoked access or three consecutive failures restores adaptive polling and schedules a probe within 60 s. A heartbeat or validated event confirms recovery.
+- **Why:** Sharing the stream preserves HTTP/1.1 connections for API calls even with several console tabs open. A 60 s safety poll still refreshes fields such as the step trace, and polling continues for approvals and aggregate stats.
 - **Trade-off:** A burst of transitions can share the same visible snapshot. The existing announcer still reports changes at most once per subject every 5 s.
 
 ## D-533 Builder layout: one sidecar row per workflow, saved compare-and-set on a revision

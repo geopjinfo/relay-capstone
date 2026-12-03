@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useApi } from '../api/api-context.js';
-import { followRunEvents, type RunFeedStatus } from '../api/run-events.js';
+import { followSharedRunEvents, type RunFeedStatus } from '../api/run-events.js';
 import { queryKeys } from '../hooks/query-keys.js';
 
 /** The signed-in tab’s live updates can be paused (WCAG 2.2.2). */
@@ -27,23 +27,19 @@ export const POLLED = { polled: true } as const;
 
 const REFRESH_BATCH_MS = 250;
 
-interface RefreshTargets {
-  runs: Set<string>;
-  workflows: Set<string>;
+interface RunTarget {
+  run_id: string;
+  workflow_id: string;
 }
 
-function affectedRunQuery(query: Query, targets: RefreshTargets | undefined): boolean {
+function affectedRunQuery(query: Query, target: RunTarget | undefined): boolean {
   const [root, kind, scope] = query.queryKey;
   if (root !== queryKeys.runs()[0]) return false;
   switch (kind) {
     case 'detail':
-      return targets === undefined || (typeof scope === 'string' && targets.runs.has(scope));
+      return target === undefined || scope === target.run_id;
     case 'list':
-      return (
-        targets === undefined ||
-        scope === null ||
-        (typeof scope === 'string' && targets.workflows.has(scope))
-      );
+      return target === undefined || scope === null || scope === target.workflow_id;
     case 'overview':
       return true;
     default:
@@ -65,44 +61,64 @@ export function LiveProvider(props: { children: ReactNode }): JSX.Element {
 
   useEffect(() => {
     if (paused) return;
-    let pending: RefreshTargets | undefined;
+    const pending = new Set<Query>();
+    const waiting = new Set<Query>();
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = (targets?: RefreshTargets, refetchType: 'active' | 'none' = 'active'): void => {
-      const predicate = (query: Query): boolean => affectedRunQuery(query, targets);
-      if (refetchType === 'active') {
-        // An initial read might predate the event. TanStack only cancels refetches by default.
-        void queryClient.cancelQueries({
-          type: 'active',
-          fetchStatus: 'fetching',
-          predicate: (query) => query.state.data === undefined && predicate(query),
-        });
-      }
-      void queryClient.invalidateQueries({ predicate, refetchType });
-    };
-    const stop = followRunEvents(client, cursor.current, {
-      onRun: (event) => {
-        if (pending === undefined) {
-          pending = { runs: new Set(), workflows: new Set() };
-          // A replay can deliver many events at once. Read each affected query once per batch.
-          timer = setTimeout(() => {
-            refresh(pending);
-            pending = undefined;
-          }, REFRESH_BATCH_MS);
+    let stopped = false;
+    const cache = queryClient.getQueryCache();
+
+    function flush(): void {
+      timer = undefined;
+      const ready = new Set<Query>();
+      for (const query of pending) {
+        if (!query.isActive() || query.state.fetchStatus !== 'fetching') {
+          ready.add(query);
+          continue;
         }
-        pending.runs.add(event.run_id);
-        pending.workflows.add(event.workflow_id);
-      },
-      onRefresh: () => {
-        clearTimeout(timer);
-        pending = undefined;
-        refresh();
-      },
+        // Join the current read. Events for this query share one follow-up when it settles.
+        waiting.add(query);
+        const predicate = (candidate: Query): boolean => candidate === query;
+        void queryClient
+          .refetchQueries({ predicate, type: 'active' }, { cancelRefetch: false })
+          .then(() => {
+            waiting.delete(query);
+            if (!stopped)
+              void queryClient.invalidateQueries({ predicate }, { cancelRefetch: false });
+          });
+      }
+      pending.clear();
+      if (ready.size > 0) {
+        void queryClient.invalidateQueries(
+          { predicate: (query) => ready.has(query) },
+          { cancelRefetch: false },
+        );
+      }
+    }
+
+    function schedule(target?: RunTarget): void {
+      for (const query of cache.findAll({
+        predicate: (query) => affectedRunQuery(query, target),
+      })) {
+        if (!waiting.has(query)) pending.add(query);
+      }
+      if (pending.size > 0) timer ??= setTimeout(flush, REFRESH_BATCH_MS);
+    }
+
+    const stop = followSharedRunEvents(client, cursor.current, {
+      onRun: schedule,
+      onRefresh: schedule,
       onStatus: setFeed,
     });
     return () => {
+      stopped = true;
       stop();
       clearTimeout(timer);
-      if (pending !== undefined) refresh(pending, 'none');
+      if (pending.size > 0 || waiting.size > 0) {
+        void queryClient.invalidateQueries({
+          predicate: (query) => pending.has(query) || waiting.has(query),
+          refetchType: 'none',
+        });
+      }
     };
   }, [client, paused, queryClient]);
 
@@ -114,10 +130,10 @@ export function LiveProvider(props: { children: ReactNode }): JSX.Element {
         setPausedState(next);
         if (!next) {
           setFeed('connecting');
-          void queryClient.refetchQueries({
-            type: 'active',
-            predicate: (query) => query.meta?.['polled'] === true,
-          });
+          void queryClient.refetchQueries(
+            { type: 'active', predicate: (query) => query.meta?.['polled'] === true },
+            { cancelRefetch: false },
+          );
         }
       },
     }),

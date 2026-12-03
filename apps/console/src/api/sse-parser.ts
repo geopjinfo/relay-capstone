@@ -7,7 +7,10 @@ interface Frame {
 const MAX_FRAME_CHARS = 64 * 1024;
 
 /** Parse decoded SSE text a line at a time, dispatching only blank-line-terminated events. */
-export function createSseParser(onFrame: (frame: Frame) => void): {
+export function createSseParser(
+  onFrame: (frame: Frame) => void,
+  onHeartbeat?: () => void,
+): {
   push: (chunk: string) => void;
 } {
   let partial = '';
@@ -17,6 +20,10 @@ export function createSseParser(onFrame: (frame: Frame) => void): {
   let data = '';
 
   function readLine(line: string): void {
+    if (line === ': ping') {
+      onHeartbeat?.();
+      return;
+    }
     if (line === '') {
       if (data !== '') onFrame({ event: event || 'message', id, data: data.slice(0, -1) });
       event = '';
