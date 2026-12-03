@@ -6,9 +6,7 @@ import { createTriggerController } from '../../../src/controllers/trigger-contro
 import {
   createTriggerService,
   type TriggerRepositories,
-  type TriggerService,
 } from '../../../src/services/trigger-service.js';
-import { createFailureRouter } from '../../../src/services/failure-router.js';
 import { requestDigest } from '../../../src/lib/canonical-json.js';
 
 const log = pino({ level: 'silent' });
@@ -106,6 +104,30 @@ const ids = {
 };
 
 describe('trigger service', () => {
+  it('REQ-238: consumer-created handlers leave queue logging to the committed route', async () => {
+    const f = fakeUow([], servingHandler);
+    const routeLog = pino({ level: 'silent' });
+    const info = vi.spyOn(routeLog, 'info');
+    const result = await createTriggerService({ uow: f.uow, ...ids }).failureIn(
+      {
+        ...f.repos,
+        runs: { ...f.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+      },
+      {
+        runId: 'run_failed',
+        workflowId: 'wf_source',
+        handlerId: servingHandler.id,
+        errorCode: 'timeout',
+        nodeId: null,
+        failedAt: new Date(0),
+      },
+      routeLog,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(f.created).toHaveLength(1);
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it('REQ-238: replaying a routed failure returns the existing run before checking the republished handler', async () => {
     const f = fakeUow([]);
     const repos = {
@@ -245,7 +267,7 @@ describe('trigger service', () => {
     expect(f.created).toHaveLength(0);
   });
 
-  it('REQ-238: a handler re-run keeps provenance on a current manual version and cannot chain', async () => {
+  it('REQ-238: a handler re-run keeps its on_failure trigger type on a current manual version', async () => {
     const snapshot = { ...workflow.definition, on_failure: { workflow_id: 'wf_next_handler' } };
     const f = fakeUow(
       [],
@@ -263,47 +285,8 @@ describe('trigger service', () => {
     const rerun = f.created[0];
     if (rerun === undefined) throw new Error('no re-run created');
     expect(rerun.rerunOf).toBe('run_handler');
+    expect(rerun.triggerType).toBe('on_failure');
     expect(rerun).not.toHaveProperty('failureOf');
-
-    const failureIn = vi.fn<TriggerService['failureIn']>(() =>
-      Promise.reject(new Error('handler re-run was routed')),
-    );
-    const consumer = createFailureRouter({ triggers: { failureIn }, log });
-    await consumer.handle(
-      [
-        {
-          position: { xactId: '1', eventId: '1' },
-          workspaceId: stub.workspaceId,
-          runId: rerun.runId,
-          workflowId: workflow.id,
-          seq: 2,
-          fromStatus: 'running',
-          toStatus: 'failed',
-          currentNodeId: 'n',
-          errorCode: 'timeout',
-          createdAt: new Date(0),
-        },
-      ],
-      {
-        failureRoutes: () =>
-          Promise.resolve({
-            ...f.repos,
-            runs: {
-              ...f.repos.runs,
-              findFailureHandlerRunId: () => Promise.resolve(null),
-              load: () =>
-                Promise.resolve({
-                  ...stub,
-                  id: rerun.runId,
-                  status: 'failed',
-                  snapshot: rerun.snapshot,
-                  triggerType: rerun.triggerType,
-                }),
-            },
-          }),
-      },
-    );
-    expect(failureIn).not.toHaveBeenCalled();
   });
 
   it('REQ-238: existing manual trigger keys resolve after a workflow becomes a handler', async () => {

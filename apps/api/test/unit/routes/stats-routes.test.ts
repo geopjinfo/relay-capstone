@@ -1,3 +1,4 @@
+import { GradedStats, ProductionStats, Stats } from '@relay/contract';
 import { pino } from 'pino';
 import { expect, it } from 'vitest';
 import { buildApi } from '../../../src/app.js';
@@ -62,8 +63,11 @@ it.each([
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode, res.body).toBe(200);
-    expect(res.json()).toMatchObject({ runs: { total: 6 } });
-    expect(res.json<{ runs: { by_trigger: unknown } }>().runs.by_trigger).toEqual(byTrigger);
+    const schema = profile === 'graded' ? GradedStats : ProductionStats;
+    const body = schema.parse(res.json());
+    expect(Stats.parse(res.json())).toEqual(body);
+    expect(body.runs.total).toBe(6);
+    expect(body.runs.by_trigger).toEqual(byTrigger);
   } finally {
     await app.close();
   }

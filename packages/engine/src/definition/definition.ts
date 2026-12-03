@@ -79,7 +79,7 @@ const usageSchema = z.strictObject({
 
 // v2 (REQ-238, D-510): the workflow a failed run of this one starts. Shape only here; the flag
 // and the no-self, no-chain rules are publish's checks.
-const onFailureSchema = z.strictObject({
+export const onFailureSchema = z.strictObject({
   workflow_id: z.string().min(1).max(100),
 });
 

@@ -207,6 +207,7 @@ export {
   FailureGroup,
   FailureStats,
   FailureStatsQuery,
+  GradedStats,
   ProductionStats,
   Stats,
   STATS_BUCKETS,

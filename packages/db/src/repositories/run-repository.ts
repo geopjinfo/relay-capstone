@@ -9,6 +9,8 @@ import {
 import { z } from 'zod';
 import {
   DomainError,
+  FAILURE_TRIGGER,
+  onFailureSchema,
   parseDefinition,
   requiredFeatures,
   type Lease,
@@ -44,6 +46,16 @@ export interface RunError {
   readonly message: string;
   readonly node_id?: string;
 }
+
+type FailureSource =
+  | { readonly kind: 'malformed'; readonly column: 'definition_snapshot' | 'error' | 'finished_at' }
+  | {
+      readonly kind: 'routable';
+      readonly handlerId: string;
+      readonly errorCode: string | undefined;
+      readonly nodeId: string | undefined;
+      readonly finishedAt: Date | null;
+    };
 
 /** Everything the worker reloads after a claim (crash-only design, SAD 13.1.1). */
 export interface RunState {
@@ -223,6 +235,8 @@ export interface RunRepository {
    * finds it gone (REQ-267, D-328).
    */
   load(runId: string, opts?: { readonly keyShare?: boolean }): Promise<RunState | null>;
+  /** Reads routing data and holds the source against a purge until the cursor commits (REQ-238). */
+  loadFailureSource(runId: string): Promise<FailureSource | null>;
   /** A fenced checkpoint write; a terminal status also sets finished_at. */
   advance(lease: Lease, change: RunChange): Promise<void>;
   /** Read right after the fence, so the flag can't change before commit (SAD 9b). */
@@ -301,6 +315,9 @@ const COLUMNS = [
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
+const failureSnapshot = z.object({ on_failure: onFailureSchema.optional() });
+const failureError = runError.pick({ code: true, node_id: true }).nullable();
+const failureFinishedAt = z.date().nullable();
 
 function bad(runId: string, column: string, cause?: unknown): RepositoryError {
   return new RepositoryError('unexpected_row', `runs.${column} of ${runId} does not parse`, {
@@ -544,6 +561,32 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
       const q = db.selectFrom('runs').select(COLUMNS).where('id', '=', runId).where(runInWorkspace);
       const row = await (opts?.keyShare === true ? q.forKeyShare() : q).executeTakeFirst();
       return row === undefined ? null : toRunState(row);
+    },
+
+    async loadFailureSource(runId) {
+      const row = await db
+        .selectFrom('runs')
+        .select(['trigger_type', 'definition_snapshot', 'error', 'finished_at'])
+        .where('id', '=', runId)
+        .where(runInWorkspace)
+        .forKeyShare()
+        .executeTakeFirst();
+      if (row === undefined || row.trigger_type === FAILURE_TRIGGER) return null;
+      const snapshot = failureSnapshot.safeParse(row.definition_snapshot);
+      if (!snapshot.success) return { kind: 'malformed', column: 'definition_snapshot' };
+      const handler = snapshot.data.on_failure;
+      if (handler === undefined) return null;
+      const error = failureError.safeParse(row.error);
+      if (!error.success) return { kind: 'malformed', column: 'error' };
+      const finishedAt = failureFinishedAt.safeParse(row.finished_at);
+      if (!finishedAt.success) return { kind: 'malformed', column: 'finished_at' };
+      return {
+        kind: 'routable',
+        handlerId: handler.workflow_id,
+        errorCode: error.data?.code,
+        nodeId: error.data?.node_id,
+        finishedAt: finishedAt.data,
+      };
     },
 
     async advance(lease, change) {

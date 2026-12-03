@@ -1,8 +1,8 @@
 import type {
   ErrorBody,
   FailureStats,
+  GradedStats,
   ProductionStats,
-  Stats,
   WorkflowStats,
 } from '@relay/contract';
 import type {
@@ -16,7 +16,7 @@ export interface StatsController {
   get(
     req: StatsRequest,
     production: boolean,
-  ): Promise<HttpResult<Stats | ProductionStats | ErrorBody>>;
+  ): Promise<HttpResult<GradedStats | ProductionStats | ErrorBody>>;
   byWorkflow(req: WorkflowStatsRequest): Promise<HttpResult<WorkflowStats | ErrorBody>>;
   failures(req: WorkflowStatsRequest): Promise<HttpResult<FailureStats | ErrorBody>>;
 }

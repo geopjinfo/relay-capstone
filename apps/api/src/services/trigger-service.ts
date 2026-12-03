@@ -470,15 +470,18 @@ export function createTriggerService(deps: {
         },
       });
     }
-    log.info(
-      {
-        workflow_id: wf.id,
-        run_id: id,
-        trace_id: trace.traceId,
-        trigger_type: triggerType,
-      },
-      'run queued',
-    );
+    // The failure router logs after its cursor transaction commits (D-511).
+    if (extra.failureOf === undefined) {
+      log.info(
+        {
+          workflow_id: wf.id,
+          run_id: id,
+          trace_id: trace.traceId,
+          trigger_type: triggerType,
+        },
+        'run queued',
+      );
+    }
     return ok({ runId: id });
   }
 

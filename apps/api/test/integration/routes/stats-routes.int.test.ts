@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, Stats, WorkflowStats } from '@relay/contract';
+import { ErrorBody, GradedStats, WorkflowStats } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let h: ApiHarness;
@@ -25,7 +25,7 @@ describe('stats route', () => {
   it('REQ-226: by default the last 24 hours, hourly, with the runs just triggered', async () => {
     const res = await get();
     expect(res.statusCode, res.body).toBe(200);
-    const s = Stats.parse(JSON.parse(res.body));
+    const s = GradedStats.parse(JSON.parse(res.body));
     expect(Date.parse(s.to) - Date.parse(s.from)).toBe(24 * 3_600_000);
     expect(s.bucket).toBe('hour');
     expect(s.runs.total).toBe(3);
@@ -37,7 +37,7 @@ describe('stats route', () => {
   });
 
   it('REQ-226: an explicit window and daily buckets', async () => {
-    const s = Stats.parse(
+    const s = GradedStats.parse(
       JSON.parse((await get('?from=2020-01-01T00:00:00Z&to=2020-01-31T00:00:00Z&bucket=day')).body),
     );
     expect(s).toMatchObject({
@@ -53,7 +53,7 @@ describe('stats route', () => {
     expect((await get('?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z')).statusCode).toBe(200);
     const res = await get('?from=2026-11-01T00:00:00.000100Z&to=2026-11-01T00:00:00.000900Z');
     expect(res.statusCode, res.body).toBe(200);
-    expect(Stats.parse(JSON.parse(res.body))).toMatchObject({
+    expect(GradedStats.parse(JSON.parse(res.body))).toMatchObject({
       from: '2026-11-01T00:00:00.000100Z',
       to: '2026-11-01T00:00:00.000900Z',
     });
@@ -69,7 +69,7 @@ describe('stats route', () => {
             (VALUES (1, 'succeeded'), (2, 'succeeded'), (3, 'succeeded'), (4, 'failed')) v(g, s)
        WHERE w.id = 'wf_runaway'`,
     );
-    const s = Stats.parse(
+    const s = GradedStats.parse(
       JSON.parse((await get('?from=2025-06-01T00:00:00Z&to=2025-06-02T00:00:00Z')).body),
     );
     expect(s.runs.total).toBe(4);

@@ -267,6 +267,32 @@ describe('failure routing (REQ-238)', () => {
     expect(await routeCount('routed')).toBeGreaterThanOrEqual(1);
   });
 
+  it('REQ-238: malformed routing data is refused and unrelated snapshot fields do not stall routing', async () => {
+    const source = 'wf_fr_malformed';
+    await publish(def(source, { on_failure: { workflow_id: 'wf_fr_handler' } }));
+    const refused = await routeCount('refused');
+    const malformed = await trigger(source);
+    const routable = await trigger(source);
+    await sql`UPDATE runs SET definition_snapshot = definition_snapshot || '{"on_failure":null}'::jsonb
+              WHERE id = ${malformed}`.execute(prod.db);
+    await sql`UPDATE runs SET definition_snapshot = definition_snapshot - 'nodes'
+              WHERE id = ${routable}`.execute(prod.db);
+    await fail(malformed, 'bad_route');
+    await fail(routable, 'valid_route');
+    await untilVisible([malformed, routable]);
+    await untilRouted(routable);
+
+    const runs = await handlerRuns('wf_fr_handler');
+    expect(runs.find((r) => r.failure_of === malformed)).toBeUndefined();
+    expect(runs.find((r) => r.failure_of === routable)).toBeDefined();
+    expect(await routeCount('refused')).toBe(refused + 1);
+    expect(
+      logLines.filter(
+        (line) => line.includes(malformed) && line.includes('failure handler refused'),
+      ),
+    ).toHaveLength(1);
+  });
+
   it('REQ-238: replaying the feed over a routed failure starts nothing new', async () => {
     const before = await sql<{ xact_id: string; event_id: string }>`
       SELECT xact_id::text AS xact_id, event_id::text AS event_id

@@ -30,8 +30,8 @@ const ByStatus = z.strictObject({
 
 const ByTrigger = z.strictObject({ manual: z.int().nonnegative(), webhook: z.int().nonnegative() });
 
-/** The overview's numbers for runs created in the window (REQ-226). */
-export const Stats = z.strictObject({
+/** The graded overview's numbers for runs created in the window (REQ-226). */
+export const GradedStats = z.strictObject({
   from: Timestamp,
   to: Timestamp,
   bucket: z.enum(STATS_BUCKETS),
@@ -54,12 +54,20 @@ export const Stats = z.strictObject({
   series: z.array(z.strictObject({ start: Timestamp, by_status: ByStatus })),
 });
 
-export const ProductionStats = Stats.extend({
-  runs: Stats.shape.runs.extend({
+export const ProductionStats = GradedStats.extend({
+  runs: GradedStats.shape.runs.extend({
     by_trigger: ByTrigger.extend({ on_failure: z.int().nonnegative() }),
   }),
 });
 
+/** Shared overview parser for both profiles (REQ-238). */
+export const Stats = ProductionStats.extend({
+  runs: ProductionStats.shape.runs.extend({
+    by_trigger: ProductionStats.shape.runs.shape.by_trigger.partial({ on_failure: true }),
+  }),
+});
+
+export type GradedStats = z.infer<typeof GradedStats>;
 export type ProductionStats = z.infer<typeof ProductionStats>;
 export type StatsQuery = z.infer<typeof StatsQuery>;
 export type Stats = z.infer<typeof Stats>;

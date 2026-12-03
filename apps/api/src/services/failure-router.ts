@@ -1,4 +1,3 @@
-import { FAILURE_TRIGGER } from '@relay/engine';
 import type { RunEvent, RunRepository } from '@relay/db';
 import type { Logger } from '../observability/logger.js';
 import type { ChangeFeedConsumer } from './change-feed-service.js';
@@ -18,7 +17,7 @@ export type FailureRouteOutcome =
 
 /** One workspace's repositories, with the transaction's workspace set to it. */
 export type FailureRouteRepositories = FailureTriggerRepositories & {
-  readonly runs: Pick<RunRepository, 'load'>;
+  readonly runs: Pick<RunRepository, 'loadFailureSource'>;
 };
 
 export interface FailureRouterDeps {
@@ -61,20 +60,28 @@ export function createFailureRouter(deps: FailureRouterDeps): ChangeFeedConsumer
     repos: FailureRouteRepositories,
     e: RunEvent,
   ): Promise<(() => void) | undefined> {
-    // Hold the source through the cursor commit so a purge can't remove it mid-route (D-328).
-    const run = await repos.runs.load(e.runId, { keyShare: true });
-    if (run === null || run.triggerType === FAILURE_TRIGGER) return;
-    const handlerId = run.snapshot.on_failure?.workflow_id;
-    if (handlerId === undefined) return;
-    const fields = { workflow_id: run.workflowId, run_id: run.id, handler_id: handlerId };
+    const run = await repos.runs.loadFailureSource(e.runId);
+    if (run === null) return;
+    const source = { workflow_id: e.workflowId, run_id: e.runId };
+    if (run.kind === 'malformed') {
+      return () => {
+        deps.log.warn(
+          { ...source, code: 'malformed_failure_source', column: run.column },
+          'failure handler refused',
+        );
+        deps.onRoute?.('refused');
+      };
+    }
+    const { handlerId } = run;
+    const fields = { ...source, handler_id: handlerId };
     const res = await deps.triggers.failureIn(
       repos,
       {
-        runId: run.id,
-        workflowId: run.workflowId,
+        runId: e.runId,
+        workflowId: e.workflowId,
         handlerId,
-        errorCode: run.error?.code ?? e.errorCode,
-        nodeId: run.error?.node_id ?? e.currentNodeId,
+        errorCode: run.errorCode ?? e.errorCode,
+        nodeId: run.nodeId ?? e.currentNodeId,
         failedAt: run.finishedAt ?? e.createdAt,
       },
       deps.log,
@@ -82,7 +89,7 @@ export function createFailureRouter(deps: FailureRouterDeps): ChangeFeedConsumer
     if (!res.ok) {
       // A publish raced the insert: roll the batch back, and the next pass reads again.
       if (res.error.code === 'workflow_changed') {
-        throw new Error(`workflow ${handlerId} changed while routing ${run.id}`);
+        throw new Error(`workflow ${handlerId} changed while routing ${e.runId}`);
       }
       return () => {
         deps.log.warn(

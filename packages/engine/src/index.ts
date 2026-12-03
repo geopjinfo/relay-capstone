@@ -26,6 +26,7 @@ export {
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
 export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
 export {
+  onFailureSchema,
   parseDefinition,
   type DefinitionParseResult,
   type Limits,

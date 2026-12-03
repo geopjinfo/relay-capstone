@@ -2,8 +2,8 @@ import {
   ErrorBody,
   FailureStats,
   FailureStatsQuery,
+  GradedStats,
   ProductionStats,
-  Stats,
   StatsQuery,
   WorkflowStats,
   WorkflowStatsQuery,
@@ -29,7 +29,11 @@ export function statsRoutes(
             'Counts, success rate, duration percentiles, AI tokens and a bucketed series for ' +
             'runs created in [from, to), at most 31 days; read-only SQL.',
           querystring: StatsQuery,
-          response: { 200: opts.production ? ProductionStats : Stats, 400: ErrorBody, ...always },
+          response: {
+            200: opts.production ? ProductionStats : GradedStats,
+            400: ErrorBody,
+            ...always,
+          },
         },
       },
       async (req, reply) => {
