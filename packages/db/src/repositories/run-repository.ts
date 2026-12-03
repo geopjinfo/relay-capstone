@@ -74,7 +74,7 @@ export interface RunState {
   readonly workflowVersion?: number | null;
   /** The run this one re-runs (REQ-230); null for every other run, or once that run is purged. */
   readonly rerunOf?: string | null;
-  /** The failed run a handler run was started for (REQ-238); null otherwise, or once purged. */
+  /** The failed run a handler run was started for (REQ-238); null for other runs. */
   readonly failureOf?: string | null;
 }
 
@@ -471,6 +471,23 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
             .where('status', '=', 'published')
             .$if(run.pinVersion !== true, (qb) =>
               qb.where('published_version', '=', run.workflowVersion),
+            )
+            .$if(run.failureOf !== undefined, (qb) =>
+              qb
+                // Skip a replay before the BEFORE INSERT trigger can write a queued event.
+                .where((eb) =>
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('runs as handler')
+                        .select('handler.id')
+                        .whereRef('handler.workspace_id', '=', 'workflows.workspace_id')
+                        .where('handler.failure_of', '=', run.failureOf ?? null),
+                    ),
+                  ),
+                )
+                // A concurrent publish must settle before the serving version is checked.
+                .forShare(),
             ),
         )
         // A second run for one schedule occurrence inserts nothing (REQ-233). Only a scheduled
@@ -480,15 +497,6 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
             oc
               .columns(['workspace_id', 'workflow_id', 'scheduled_for'])
               .where('scheduled_for', 'is not', null)
-              .doNothing(),
-          ),
-        )
-        // Likewise a second handler run for one failed run (REQ-238).
-        .$if(run.failureOf !== undefined, (qb) =>
-          qb.onConflict((oc) =>
-            oc
-              .columns(['workspace_id', 'failure_of'])
-              .where('failure_of', 'is not', null)
               .doNothing(),
           ),
         )

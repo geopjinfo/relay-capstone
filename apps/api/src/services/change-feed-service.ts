@@ -9,9 +9,10 @@ export interface ChangeFeedConsumer<R> {
   /**
    * Runs in the transaction that moves the cursor past `events`, so what it writes commits with
    * the move or not at all: every event is handled once, in feed order, across restarts and
-   * crashes. SQL only, no other I/O: a deadlock retries the transaction (D-037).
+   * crashes. Return a callback for logs or metrics that should wait for commit. A deadlock
+   * retries the transaction (D-037).
    */
-  handle(events: readonly RunEvent[], repos: R): Promise<void>;
+  handle(events: readonly RunEvent[], repos: R): Promise<void> | Promise<() => void>;
 }
 
 export interface ChangeFeedRelayOptions<R> {
@@ -79,10 +80,11 @@ export function createChangeFeedRelay<R extends { readonly runEvents: RunEventRe
       const events = await repos.runEvents.after(at, opts.batchSize);
       const last = events.at(-1);
       if (last === undefined) return { ok: true, count: 0, at };
-      await consumer.handle(events, repos);
+      const afterCommit = await consumer.handle(events, repos);
       await repos.runEvents.saveCursor(consumer.name, last.position);
-      return { ok: true, count: events.length, at: last.position };
+      return { ok: true, count: events.length, at: last.position, afterCommit };
     });
+    out.afterCommit?.();
     return { count: out.count, at: out.at };
   }
 

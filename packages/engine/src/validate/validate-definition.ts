@@ -1,6 +1,6 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
-import { isNodeType, isTriggerType } from '../catalog/catalog.js';
+import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catalog.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
@@ -207,32 +207,12 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
-/**
- * The trigger type only Relay starts (REQ-238, D-512): a run of a workflow whose `on_failure`
- * names this one failed. It isn't in the pack catalog, since no caller can start it, and it
- * takes no config.
- */
-export const FAILURE_TRIGGER = 'on_failure';
-
-/** v2 failure routing (REQ-238): the handler trigger and the `on_failure` field. */
+/** Checks the handler reference independently of its trigger (REQ-238). */
 function checkFailureRouting(
   def: WorkflowDefinition,
   options: ValidateOptions,
   issues: IssueList,
 ): void {
-  const handler = def.trigger.type === FAILURE_TRIGGER && options.failureRouting === true;
-  if (handler) {
-    const config = { secret: def.trigger.secret, cron: def.trigger.cron };
-    for (const [key, value] of Object.entries(config)) {
-      if (value !== undefined) {
-        issues.error(
-          'unknown_trigger_config',
-          `trigger.${key}`,
-          `an ${FAILURE_TRIGGER} trigger takes no ${key}`,
-        );
-      }
-    }
-  }
   const target = def.on_failure;
   if (target === undefined) return;
   if (options.failureRouting !== true) {
@@ -258,9 +238,27 @@ function checkTrigger(
   options: ValidateOptions,
   issues: IssueList,
 ): void {
-  const { type } = def.trigger;
-  if (type === FAILURE_TRIGGER && options.failureRouting === true) return;
-  if (!isTriggerType(type)) {
+  const { type, ...fields } = def.trigger;
+  if (type === FAILURE_TRIGGER) {
+    if (options.failureRouting !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.type',
+        'on_failure needs RELAY_FAILURE_ROUTING',
+      );
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) {
+        issues.error(
+          'unknown_trigger_config',
+          `trigger.${key}`,
+          `an ${type} trigger takes no ${key}`,
+        );
+      }
+    }
+    return;
+  }
+  if (!isPackTriggerType(type)) {
     issues.error('invalid_trigger_type', 'trigger.type', `unknown trigger type "${type}"`);
     return;
   }
@@ -653,9 +651,11 @@ export function validateDefinition(
   checkUsage(def, options, issues);
   checkTrigger(def, catalog, options, issues);
   checkFailureRouting(def, options, issues);
-  checkSigning(def, options, issues);
-  checkSchedule(def, options, issues);
-  checkPriority(def, options, issues);
+  if (def.trigger.type !== FAILURE_TRIGGER) {
+    checkSigning(def, options, issues);
+    checkSchedule(def, options, issues);
+    checkPriority(def, options, issues);
+  }
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {

@@ -109,13 +109,6 @@ describe('profile and flag registry', () => {
           graded: 'forced_off',
           description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_WEBHOOKS')?.description,
         },
-        {
-          name: 'RELAY_FAILURE_ROUTING',
-          value: false,
-          source: 'default',
-          graded: 'forced_off',
-          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_FAILURE_ROUTING')?.description,
-        },
       ],
     });
     // Each process sees only the flags it reads.
@@ -149,6 +142,17 @@ describe('profile and flag registry', () => {
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
     ]);
     expect(new Set(FLAG_REGISTRY.map((f) => f.name)).size).toBe(FLAG_REGISTRY.length);
+  });
+
+  it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_FAILURE_ROUTING: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_FAILURE_ROUTING')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_FAILURE_ROUTING')).toBe(true);
+    expect(issuesOf({ RELAY_FAILURE_ROUTING: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_FAILURE_ROUTING' }),
+    ]);
   });
 
   it('REQ-201: graded keeps v1 flags at their v1 default and a forced_off flag on under graded fails to start', () => {

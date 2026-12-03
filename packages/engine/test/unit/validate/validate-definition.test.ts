@@ -413,11 +413,38 @@ describe('validateDefinition', () => {
     ).toEqual([['invalid_on_failure', 'on_failure']]);
     // Off (and so under graded), neither exists.
     expect(issues({ trigger: { type: 'on_failure' } }, {})).toEqual([
-      ['invalid_trigger_type', 'trigger.type'],
+      ['unknown_trigger_config', 'trigger.type'],
     ]);
     expect(issues({ on_failure: { workflow_id: 'wf_handler' } }, {})).toEqual([
       ['invalid_on_failure', 'on_failure'],
     ]);
+  });
+
+  it('REQ-238: a handler takes no trigger config even with other flags enabled', () => {
+    const config = {
+      secret: 'secret',
+      cron: '* * * * *',
+      signing_secret: 'KEY',
+      dedupe: false,
+      timezone: 'UTC',
+      overlap: 'allow',
+      catch_up: 'once',
+      priority: 'high',
+    };
+    const result = validateDefinition(
+      definition({ trigger: { type: 'on_failure', ...config } }),
+      catalog,
+      {
+        failureRouting: true,
+        priority: true,
+        schedules: true,
+        secrets: true,
+        webhookDedupe: true,
+      },
+    );
+    expect(result.ok ? [] : result.errors.map((e) => [e.code, e.path])).toEqual(
+      Object.keys(config).map((key) => ['unknown_trigger_config', `trigger.${key}`]),
+    );
   });
 
   it('REQ-238: on_failure parses only as { workflow_id }', () => {

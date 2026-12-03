@@ -170,11 +170,9 @@ function checkWebhook(
  * would refuse the run during a rolling deploy.
  */
 function runSnapshot(def: TriggerTarget['definition']): TriggerTarget['definition'] {
-  // Likewise on_failure (REQ-238): failure routing reads it from the run's version, not here.
-  if (def.usage === undefined && def.on_failure === undefined) return def;
+  if (def.usage === undefined) return def;
   const rest = { ...def };
   delete rest.usage;
-  delete rest.on_failure;
   return rest;
 }
 
@@ -322,9 +320,12 @@ export function createTriggerService(deps: {
     repos: TriggerRepositories,
     definition: TriggerTarget['definition'],
   ): Promise<Result<Readonly<Record<string, number>> | null>> {
-    if (deps.secrets !== true) return ok(null);
+    if (deps.secrets !== true && definition.trigger.type !== FAILURE_TRIGGER) return ok(null);
     const names = definitionSecretNames(definition);
     if (names.length === 0) return ok(null);
+    if (deps.secrets !== true) {
+      return fail('secret_missing', 'the workflow references secrets but RELAY_SECRETS is off');
+    }
     if (repos.secrets === undefined) throw new Error('the secrets repository is not wired');
     const current = await repos.secrets.currentVersions(names);
     const missing = names.filter((n) => !current.has(n));
@@ -353,7 +354,7 @@ export function createTriggerService(deps: {
   ): Promise<ServiceFailure | null> {
     const adm = deps.admission;
     // Neither a schedule occurrence nor a failed run's handler is a caller that can retry.
-    if (adm === undefined || triggerType === 'schedule' || triggerType === 'on_failure') {
+    if (adm === undefined || triggerType === 'schedule' || triggerType === FAILURE_TRIGGER) {
       return null;
     }
     if (repos.jobs.dueReadyUpTo === undefined) throw new Error('the job backlog is not wired');
@@ -615,7 +616,13 @@ export function createTriggerService(deps: {
     failureIn: (repos, failed, log) =>
       within(runTrace(failed.handlerId), async (trace) => {
         const wf = await repos.workflows.getTriggerTarget(failed.handlerId);
-        if (wf?.definition.trigger.type !== FAILURE_TRIGGER) {
+        if (wf === null) {
+          return fail('workflow_not_published', `Workflow ${failed.handlerId} does not exist`);
+        }
+        if (wf.status !== 'published' || wf.version === null) {
+          return fail('workflow_not_published', `Workflow ${wf.id} is not published`);
+        }
+        if (wf.definition.trigger.type !== FAILURE_TRIGGER) {
           return fail(
             'workflow_not_published',
             `Workflow ${failed.handlerId} has no serving ${FAILURE_TRIGGER} trigger`,
@@ -624,7 +631,7 @@ export function createTriggerService(deps: {
         // The handler sees what failed, as {{trigger.body.failed_run.*}}.
         const input = {
           failed_run: {
-            run_id: failed.runId,
+            id: failed.runId,
             workflow_id: failed.workflowId,
             error_code: failed.errorCode,
             node_id: failed.nodeId,
@@ -637,7 +644,21 @@ export function createTriggerService(deps: {
         });
       }),
     manual: (workflowId, input, log, source, idempotencyKey) =>
-      trigger(workflowId, 'manual', input, () => null, log, source, idempotencyKey),
+      trigger(
+        workflowId,
+        'manual',
+        input,
+        (wf) =>
+          wf?.definition.trigger.type === FAILURE_TRIGGER
+            ? {
+                code: 'invalid_request',
+                message: `Workflow ${workflowId} requires failure routing`,
+              }
+            : null,
+        log,
+        source,
+        idempotencyKey,
+      ),
     webhook: async (workflowId, secret, body, log, signed) => {
       // The limit is asked outside the trigger's transaction, so a request waiting for the
       // limiter's connection never holds one the run insert needs. A short read checks

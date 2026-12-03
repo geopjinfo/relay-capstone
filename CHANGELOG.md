@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Failure routing, part one (REQ-238, D-510–D-512). Opt in with `RELAY_FAILURE_ROUTING` in production. A workflow can name an `on_failure` handler, which the change feed queues once per failed run. `GET /stats/failures` groups failures by error code and reports how many got a handler run. Migration `0036_failure_routing.sql` and the `relay_failure_routes_total{outcome}` counter track routing.
 - [ADR-0008](docs/adr/0008-queue-and-scaling.md) (REQ-640, D-632) records why Postgres stays the job queue, how KEDA scales workers on due and leased jobs, and when to revisit the decision.
 - Helm scaling guards (REQ-642) refuse to render when worker and api pools exceed the configured Postgres connection budget or when worker termination grace leaves 5 seconds or less after the drain interval.
 - Throughput and capacity doc: `docs/CAPACITY.md` sets out what E-012 and E-013 measured (50 runs a second sustained with a 200 ms upstream on 3 workers × 4 slots, 140 to 150 at peak with instant calls, 0 duplicates, claim under 0.5 ms at 50,000 due jobs), daily capacity with a 5× peak factor, a users estimate with its assumptions, and the estimates past 150 runs a second that are not yet measured. The README gets a short "Throughput and capacity" section, and the wiki a page of its own.

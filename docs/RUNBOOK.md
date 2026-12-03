@@ -264,6 +264,15 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 - **Pause an endpoint:** `PATCH /webhooks/<id>` with `{"enabled": false}`; events while it is off are not queued for it. `{"enabled": true}` also clears an auto-disable.
 - **Turning the flag off:** the `webhooks` cursor then holds change feed retention. Delete its row as the owner (`DELETE FROM run_event_cursors WHERE name = 'webhooks'`) if it stays off.
 
+## Failure routing
+
+Enable `RELAY_FAILURE_ROUTING=true` on the production api after applying migration `0036_failure_routing.sql`. Publish a handler with `"trigger": {"type": "on_failure"}` and add `"on_failure": {"workflow_id": "wf_handler"}` to the source workflow before publishing it. Handler templates can read `{{trigger.body.failed_run.id}}`, `workflow_id`, `error_code`, `node_id` and `failed_at` under `trigger.body.failed_run`. Run detail shows `failure_of` on the handler run.
+
+- Use `GET /stats/failures` with `runs:read` to see failure groups in your workspace. The default window is 24 hours, up to 31 days with `from` and `to`. Use `workflowId` to narrow the view. `routed` counts failures with a handler run, including handlers that later failed.
+- Check `relay_change_feed_lag_seconds{consumer="failures"}` when routing is delayed. The `failures` cursor starts at the current feed head when first created.
+- Watch `relay_failure_routes_total{outcome="refused"}` and look for `failure handler refused` in the api log. Use `run_id`, `handler_id` and the logged reason to check the handler's serving version and its active secrets. The cursor passes these misses. Trigger a fresh source run or re-run a finished run after fixing the workflow.
+- A failed handler appears in the same view. Use `POST /runs/{runId}/rerun` to run it again, with `{"confirm": true}`.
+
 ## Cancel or reset
 
 - **Cancel one run:** `POST /runs/<run_id>/cancel`. 200 if it wasn't leased, 202 if a worker holds it, 409 if it already ended.

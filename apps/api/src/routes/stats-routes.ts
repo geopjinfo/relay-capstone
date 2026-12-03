@@ -77,7 +77,7 @@ export function workflowStatsRoutes(controller: StatsController): RouteRegistrar
 }
 
 /**
- * The dead-letter view (REQ-238, D-513): failed runs grouped by error code. Production only,
+ * The dead-letter view (REQ-238): failed runs grouped by error code. Production only,
  * behind RELAY_FAILURE_ROUTING, so the graded route set and OpenAPI stay v1's.
  */
 export function failureStatsRoutes(controller: StatsController): RouteRegistrar {
@@ -88,7 +88,7 @@ export function failureStatsRoutes(controller: StatsController): RouteRegistrar 
         schema: {
           tags: ['runs'],
           description:
-            'Failed runs created in [from, to), at most 31 days, grouped by error code: counts, ' +
+            'Runs that failed in [from, to), at most 31 days, grouped by error code: counts, ' +
             'how many started an on_failure handler, the newest failure and samples; read-only SQL.',
           querystring: FailureStatsQuery,
           response: { 200: FailureStats, 400: ErrorBody, ...always },

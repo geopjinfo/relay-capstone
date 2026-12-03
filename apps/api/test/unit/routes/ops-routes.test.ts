@@ -101,6 +101,7 @@ describe('ops routes', () => {
       'RELAY_PRIORITY',
       'RELAY_RETENTION',
       'RELAY_WEBHOOKS',
+      'RELAY_FAILURE_ROUTING',
     ]);
   });
 

@@ -8,6 +8,7 @@ export {
   isNodeType,
   isTriggerType,
   NODE_TYPES,
+  FAILURE_TRIGGER,
   PARAM_TYPES,
   TRIGGER_TYPES,
   type Branch,
@@ -46,7 +47,6 @@ export {
 } from './schema/json-schema.js';
 export {
   validateDefinition,
-  FAILURE_TRIGGER,
   type PublishError,
   type PublishErrorCode,
   type PublishIssue,

@@ -4,7 +4,6 @@ import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
-  createRepositories,
   createRunEventRepository,
   createUnitOfWork,
   createWorkerPresenceRepository,
@@ -33,12 +32,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import {
-  changeFeedRepositories,
-  wireApi,
-  wireLimitsSweeper,
-  wireRetentionJob,
-} from './wiring.js';
+import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);

@@ -67,6 +67,7 @@ describe('initial migration', () => {
       '0032_sealed_totp',
       '0033_workflow_ui',
       '0034_workflow_builder_drafts',
+      '0036_failure_routing',
     ]);
   });
 
@@ -127,6 +128,35 @@ describe('initial migration', () => {
        SELECT $1, id, definition, 'schedule', $3 FROM workflows WHERE id = $2`,
       [newRunId(), wf, occurrence],
       'runs_schedule_occurrence_key',
+    );
+  });
+
+  it('REQ-238: only on_failure runs carry failure_of and each failed run has one handler', async () => {
+    const wf = await insertWorkflow(db.pool);
+    const failed = await insertQueuedRun(db.pool, { workflowId: wf });
+    const handler = await insertQueuedRun(db.pool, { workflowId: wf });
+    await db.pool.query(`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = $1`, [
+      failed,
+    ]);
+    await rejects(
+      `UPDATE runs SET trigger_type = 'on_failure' WHERE id = $1`,
+      [handler],
+      'runs_failure_of_check',
+    );
+    await rejects(
+      `UPDATE runs SET failure_of = $2 WHERE id = $1`,
+      [handler, failed],
+      'runs_failure_of_check',
+    );
+    await db.pool.query(
+      `UPDATE runs SET trigger_type = 'on_failure', failure_of = $2 WHERE id = $1`,
+      [handler, failed],
+    );
+    await rejects(
+      `INSERT INTO runs (id, workflow_id, definition_snapshot, trigger_type, failure_of)
+       SELECT $1, id, definition, 'on_failure', $3 FROM workflows WHERE id = $2`,
+      [newRunId(), wf, failed],
+      'runs_failure_of_key',
     );
   });
 

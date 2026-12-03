@@ -100,12 +100,12 @@ export const FailureGroup = z.strictObject({
     .int()
     .nonnegative()
     .describe("How many started their workflow's on_failure handler; the rest are dead letters"),
-  last_failed_at: Timestamp.describe("The newest failed run's created_at"),
+  last_failed_at: Timestamp.describe('The newest failure time'),
   workflow_ids: z.array(z.string()).max(10).describe('Up to 10, by id'),
   recent_run_ids: z.array(z.string()).max(10).describe('Up to 10, newest first'),
 });
 
-/** Failed runs created in the window, grouped by error code, most runs first (at most 100). */
+/** Runs that failed in the window, grouped by error code, most runs first (at most 100). */
 export const FailureStats = z.strictObject({
   from: Timestamp,
   to: Timestamp,

@@ -908,6 +908,25 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `from` and `to` are optional RFC 3339 UTC times (default: the 24 hours before now); `from` not before `to`, a window over 31 days, an unknown bucket or an unknown parameter is a 400 `invalid_request`.
 - The queries run in a read-only transaction (`SET LOCAL transaction_read_only = on` before the first one), scoped to the caller's workspace, with no row locks. The route needs `runs:read`.
 
+### REQ-238 Failure routing, part one: on_failure trigger and dead-letter view (v2 Should, G2)
+- The api flag `RELAY_FAILURE_ROUTING` defaults to off in production and is forced off under `graded`.
+- A workflow definition may name a handler with `on_failure: { workflow_id }`. With the flag off, publish refuses the field with `invalid_on_failure`.
+- A handler uses `trigger: { type: "on_failure" }`. Publish returns `unknown_trigger_config` if the flag is off or the trigger carries config.
+- Publish returns `invalid_on_failure` when a workflow names itself (D-510).
+- Publish returns `invalid_on_failure` when a handler definition names another handler (D-512).
+- The `failures` change-feed consumer handles `run.failed` events in the run's workspace. It reads the handler id from the failed run's snapshot and resolves the handler's serving version at fire time (D-510).
+- A run whose `trigger_type` is `on_failure` is ineligible for routing (D-512).
+- The handler receives `{ failed_run: { id, workflow_id, error_code, node_id, failed_at } }`. `error_code` and `node_id` may be null.
+- Migration `0036_failure_routing.sql` adds `on_failure` to `runs.trigger_type` and a text `failure_of` column. `failure_of` is required exactly for `on_failure` runs and stores the source run id.
+- The handler run and its job commit in the same transaction as the feed cursor. A partial unique index on `(workspace_id, failure_of)` prevents a second handler run when the batch replays (D-511).
+- A missing or unpublished handler, a serving trigger of another type, or a missing secret produces a logged and counted refusal. The cursor advances past the refusal.
+- `workflow_changed` rolls back the batch and the relay retries it.
+- Handler runs bypass queue admission.
+- Manual and webhook triggers refuse handler workflows. A finished handler run can be re-run through the existing re-run endpoint.
+- `GET /stats/failures` is available with the flag on and requires `runs:read` in the caller's workspace.
+- The dead-letter view groups failed runs by `error_code` in a bounded time window, optionally for one workflow. Each group has `runs`, `last_failed_at`, `workflow_ids`, `recent_run_ids` ordered newest first, and `routed`, the number with a handler run.
+- `relay_failure_routes_total{outcome}` counts `routed`, `duplicate`, and `refused` after their batches commit.
+
 ## v2 G2 lifecycle and security baseline
 
 ### REQ-223 Secrets store (v2 Must, G2, GR)

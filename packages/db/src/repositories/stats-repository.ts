@@ -53,7 +53,7 @@ export interface FailureGroup {
   readonly runs: number;
   /** How many of them started their workflow's `on_failure` handler. */
   readonly routed: number;
-  /** The newest failure's created_at. */
+  /** The newest failure's finish time. */
   readonly lastFailedAt: Date;
   /** The workflows they belong to, by id, at most FAILURE_GROUP_SAMPLE. */
   readonly workflowIds: readonly string[];
@@ -72,7 +72,7 @@ export interface StatsRepository {
   runStats(query: StatsQuery): Promise<RunStats>;
   /** The same window per workflow, one row for each with a run in it, ordered by id. */
   workflowStats(query: WorkflowStatsQuery): Promise<readonly WorkflowRunStats[]>;
-  /** Failed runs created in the window by error code (REQ-238), most runs first. */
+  /** Runs that failed in the window by error code (REQ-238), most runs first. */
   failureGroups(query: WorkflowStatsQuery): Promise<readonly FailureGroup[]>;
 }
 
@@ -258,8 +258,9 @@ export function createStatsRepository(
       const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`r.workspace_id = ${ws}`;
       const inWf =
         workflowId === undefined ? sql<boolean>`true` : sql<boolean>`r.workflow_id = ${workflowId}`;
-      // One statement, so counts and samples share a snapshot. Failed runs only, over the
-      // created_at range; whether each started a handler is a probe of runs_failure_of_key.
+      // One statement keeps counts and samples on the same snapshot. The created_at fallback
+      // includes older failed rows with no finish time.
+      const failedAt = sql`coalesce(r.finished_at, r.created_at)`;
       const rows = await sql<{
         code: string | null;
         n: string;
@@ -269,18 +270,18 @@ export function createStatsRepository(
         run_ids: string[];
       }>`
         WITH f AS (
-          SELECT r.id, r.workflow_id, r.created_at, r.error->>'code' AS code,
+          SELECT r.id, r.workflow_id, ${failedAt} AS failed_at, r.error->>'code' AS code,
                  EXISTS (SELECT 1 FROM runs h
                           WHERE h.workspace_id = r.workspace_id AND h.failure_of = r.id) AS routed
           FROM runs r
           WHERE r.status = 'failed'
-            AND r.created_at >= ${from}::timestamptz AND r.created_at < ${to}::timestamptz
+            AND ${failedAt} >= ${from}::timestamptz AND ${failedAt} < ${to}::timestamptz
             AND ${inWs} AND ${inWf})
         SELECT code, count(*) AS n, count(*) FILTER (WHERE routed) AS routed,
-               max(created_at) AS last,
+               max(failed_at) AS last,
                (array_agg(DISTINCT workflow_id ORDER BY workflow_id))[1:${FAILURE_GROUP_SAMPLE}]
                  AS workflow_ids,
-               (array_agg(id ORDER BY created_at DESC, id DESC))[1:${FAILURE_GROUP_SAMPLE}]
+               (array_agg(id ORDER BY failed_at DESC, id DESC))[1:${FAILURE_GROUP_SAMPLE}]
                  AS run_ids
         FROM f GROUP BY code
         ORDER BY count(*) DESC, code COLLATE "C" NULLS LAST

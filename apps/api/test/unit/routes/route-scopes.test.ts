@@ -90,6 +90,7 @@ describe('route scopes', () => {
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
+      RELAY_FAILURE_ROUTING: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -124,6 +125,7 @@ describe('route scopes', () => {
       'POST /workflows/:workflowId/trigger': 'runs:write',
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
+      'GET /stats/failures': 'runs:read',
       'GET /stats/workflows': 'runs:read',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',

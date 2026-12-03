@@ -2065,3 +2065,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Size:** a draft's definition is capped at the 1 MiB that `PUT /workflows/{id}` takes, so a committed workflow can always be read and written back.
 - **Locks:** commit locks the workflow row `FOR UPDATE`, then the draft row, then upserts `workflow_ui`. A first layout save (`If-Match: 0`) inserts its `workflow_ui` row first and then takes `KEY SHARE` on the workflow for its foreign key, so the two can deadlock; Postgres aborts one and the unit of work retries it once. Both are short, and the retry turns the loser into an ordinary 409 or a short delay.
 - **Trade-off:** a stale draft is refused rather than merged; the editor shows both and the user picks. A draft holds personal data and secrets in clear text in the database as the workflow row does; retention and erasure by subject cover it when REQ-267's follow-up lands.
+
+## D-510 The source names the handler and the router resolves it at fire time
+
+- **Date** 2026-12-03
+- **Decision** The failed run's `on_failure.workflow_id` comes from its snapshot. The router looks up that workflow's serving version in the same workspace when processing the failure. An unpublished handler is a logged, counted miss and the cursor passes it. The same rule applies to a missing workflow, a serving trigger of another type or a missing secret.
+- **Why** The source snapshot preserves the routing choice made when the run was queued. Handler fixes can serve future routing attempts as soon as they are published.
+
+## D-511 Failure routing commits with the change-feed cursor
+
+- **Date** 2026-12-03
+- **Decision** The `failures` consumer creates the handler run and job in the cursor transaction. A partial unique index on `(workspace_id, failure_of)` prevents duplicate handler runs on replay. A `workflow_changed` result causes a rollback and retry of the batch.
+- **Why** A crash or publish race leaves both the handler write and the cursor available to retry together.
+
+## D-512 Failure handlers cannot chain
+
+- **Date** 2026-12-03
+- **Decision** Publish rejects `on_failure` on a handler definition. The consumer skips failures of runs started with `trigger_type = 'on_failure'`. Those failures appear in the dead-letter view and operators can re-run finished handlers.
+- **Why** A failing handler needs a clear stopping point and a run that operators can inspect.
