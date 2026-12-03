@@ -1,4 +1,10 @@
-import type { ErrorBody, Stats, WorkflowStats } from '@relay/contract';
+import type {
+  ErrorBody,
+  FailureStats,
+  GradedStats,
+  ProductionStats,
+  WorkflowStats,
+} from '@relay/contract';
 import type {
   StatsRequest,
   StatsService,
@@ -7,8 +13,12 @@ import type {
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface StatsController {
-  get(req: StatsRequest): Promise<HttpResult<Stats | ErrorBody>>;
+  get(
+    req: StatsRequest,
+    production: boolean,
+  ): Promise<HttpResult<GradedStats | ProductionStats | ErrorBody>>;
   byWorkflow(req: WorkflowStatsRequest): Promise<HttpResult<WorkflowStats | ErrorBody>>;
+  failures(req: WorkflowStatsRequest): Promise<HttpResult<FailureStats | ErrorBody>>;
 }
 
 /** succeeded / (succeeded + failed + cancelled), or null when none has ended. */
@@ -23,10 +33,11 @@ function successRate(s: {
 
 export function createStatsController(service: StatsService): StatsController {
   return {
-    async get(req) {
+    async get(req, production) {
       const res = await service.get(req);
       if (!res.ok) return toErrorResult(res.error);
       const { from, to, bucket, stats: s } = res.value;
+      const { manual, webhook, on_failure } = s.byTrigger;
       return {
         status: SUCCESS_STATUS.getStats,
         body: {
@@ -37,7 +48,7 @@ export function createStatsController(service: StatsService): StatsController {
           runs: {
             total: s.total,
             by_status: { ...s.byStatus },
-            by_trigger: { ...s.byTrigger },
+            by_trigger: production ? { manual, webhook, on_failure } : { manual, webhook },
           },
           success_rate: successRate(s.byStatus),
           duration_ms: { p50: s.durationP50Ms, p95: s.durationP95Ms },
@@ -65,6 +76,26 @@ export function createStatsController(service: StatsService): StatsController {
             success_rate: successRate(w.byStatus),
             duration_ms: { p50: w.durationP50Ms, p95: w.durationP95Ms },
             last_run_at: w.lastRunAt.toISOString(),
+          })),
+        },
+      };
+    },
+    async failures(req) {
+      const res = await service.failures(req);
+      if (!res.ok) return toErrorResult(res.error);
+      const { from, to, groups } = res.value;
+      return {
+        status: SUCCESS_STATUS.getFailureStats,
+        body: {
+          from,
+          to,
+          groups: groups.map((g) => ({
+            error_code: g.errorCode,
+            runs: g.runs,
+            routed: g.routed,
+            last_failed_at: g.lastFailedAt.toISOString(),
+            workflow_ids: [...g.workflowIds],
+            recent_run_ids: [...g.recentRunIds],
           })),
         },
       };

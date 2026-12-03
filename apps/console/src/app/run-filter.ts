@@ -21,6 +21,7 @@ export const RUN_TRIGGER_FILTERS = [
   'manual',
   'webhook',
   'schedule',
+  'on_failure',
 ] as const satisfies readonly RunSummary['trigger_type'][];
 export type RunTrigger = (typeof RUN_TRIGGER_FILTERS)[number];
 

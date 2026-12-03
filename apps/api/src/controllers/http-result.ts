@@ -54,6 +54,7 @@ export const SUCCESS_STATUS = {
   listRuns: 200,
   getStats: 200,
   getWorkflowStats: 200,
+  getFailureStats: 200,
   getStep: 200,
   cancelEnded: 200,
   cancelRequested: 202,

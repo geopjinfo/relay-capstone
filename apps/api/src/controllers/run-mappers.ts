@@ -140,6 +140,7 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
     duration_ms: durationMs(run.startedAt, run.finishedAt),
     // Only a re-run carries it (REQ-230), so every other run reads as it always has.
     ...(run.rerunOf == null ? {} : { rerun_of: run.rerunOf }),
+    ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };

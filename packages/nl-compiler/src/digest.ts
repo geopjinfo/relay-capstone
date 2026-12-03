@@ -1,4 +1,4 @@
-import type { Catalog, NodeType, ParamSpec, TriggerType } from '@relay/engine';
+import type { Catalog, NodeType, ParamSpec } from '@relay/engine';
 
 // Short notes a model needs that the catalog's shape doesn't carry. Kept next to the digest so a
 // new node type fails here first (the Record is exhaustive over NodeType).
@@ -15,7 +15,7 @@ const NODE_NOTES: Record<NodeType, string> = {
   order_action: 'Refunds or replaces an order. Needs an approval node before it on every path.',
 };
 
-const TRIGGER_NOTES: Record<TriggerType, string> = {
+const TRIGGER_NOTES: Record<Catalog['triggerTypes'][number], string> = {
   webhook:
     'An HTTP POST starts the run; its JSON body is {{trigger.body}}. The server sets the secret.',
   schedule: 'Starts on a 5-field cron expression in trigger.cron.',

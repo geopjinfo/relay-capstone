@@ -156,6 +156,7 @@ Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` ti
 | `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor and filters (`status`, `trigger`, `errorCode`, `createdFrom`, `createdTo`, `idPrefix`); one run with its snapshot and full step trace, or `?steps=summary` without step payloads |
 | `GET /runs/{runId}/steps/{stepSeq}` | One step of a run in full |
 | `GET /stats` | Overview numbers for runs created in a window (default the last 24 hours): counts by status and trigger, success rate, p50/p95 duration, AI tokens, approvals pending, hourly or daily series |
+| `GET /stats/failures` | Dead-letter view with `RELAY_FAILURE_ROUTING` enabled in production (REQ-238). Groups failed runs by error code with counts, most recent failure time, workflow and run ids, and the number that got a handler run. Requires `runs:read` |
 | `POST /runs/{runId}/cancel` | 200 if no worker holds the run, 202 if one does, 409 if it already ended |
 | `GET /approvals?status=pending`, `GET /approvals/{id}` | Pending approvals (add `limit` or `cursor` for keyset pages); one approval |
 | `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
@@ -175,6 +176,8 @@ Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` ti
 | `POST /runs/{id}/erase`, `POST /data/erasure` | Production profile only, owners and admins, never an API key (REQ-267): erase one finished run now (`{"confirm": true}`), or the finished runs whose stored data mentions a person (`{"subject": "lena@example.com", "confirm": true}`, one batch per call, repeat while `more`). Deleted as the purge role; the subject is never stored |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
+
+With `RELAY_FAILURE_ROUTING=true` in production, set `"on_failure": {"workflow_id": "wf_handler"}` on a workflow and publish it. The named workflow uses `"trigger": {"type": "on_failure"}`. Failed runs send their details to the handler once. See [Failure routing](docs/RUNBOOK.md#failure-routing).
 
 - Auth: `Authorization: Bearer <RELAY_DEMO_TOKEN>` on every route except `/hooks`, `/health`, `/ready`, `/docs` and the console's static files.
 - Errors: always `{"error": {"code", "message"}}`. The codes are listed in `/docs`.

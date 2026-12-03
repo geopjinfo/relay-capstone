@@ -4,10 +4,8 @@ import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
-  createRepositories,
   createRunEventRepository,
   createUnitOfWork,
-  createWebhookDeriveRepository,
   createWorkerPresenceRepository,
   pendingApprovalCount,
   weakDatabaseCredential,
@@ -34,7 +32,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
+import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -201,12 +199,12 @@ const app = buildApi(config, {
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
-// The change feed relay (REQ-235, D-335). Its one consumer is the webhook deriver (REQ-237,
-// D-339), with RELAY_WEBHOOKS on; without it the relay only runs retention. Retention runs in
-// both profiles, since the trigger writes run_events in both.
-const feedRepositories = (ex: Parameters<typeof createRepositories>[0]) => ({
-  ...createRepositories(ex),
-  webhookDerive: createWebhookDeriveRepository(ex),
+// The change feed relay (REQ-235, D-335). Its consumers are the webhook deriver (REQ-237,
+// D-339), with RELAY_WEBHOOKS on, and the failure router (REQ-238, D-511), with
+// RELAY_FAILURE_ROUTING on; without either the relay only runs retention. Retention runs in both
+// profiles, since the trigger writes run_events in both.
+const feedRepositories = changeFeedRepositories({
+  secrets: flagOn(config.flags, 'RELAY_SECRETS'),
 });
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
   uow: createUnitOfWork(db, feedRepositories, {
@@ -215,7 +213,10 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     },
   }),
   events: createRunEventRepository(db),
-  consumers: flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : [],
+  consumers: [
+    ...(flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : []),
+    ...(wired.failureRouter === undefined ? [] : [wired.failureRouter]),
+  ],
   pollMs: config.changeFeed.pollMs,
   batchSize: 500,
   retention: {
@@ -228,6 +229,10 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// Seed a missing cursor before accepting work. The relay validates stored cursors when it polls.
+if (wired.failureRouter !== undefined) {
+  await changeFeed.initializeCursor(wired.failureRouter.name);
+}
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =

@@ -48,7 +48,7 @@ export interface RunsTable {
   workflow_id: string;
   definition_snapshot: Json;
   status: Defaulted<RunStatusColumn>;
-  trigger_type: 'manual' | 'webhook' | 'schedule';
+  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
   input: ColumnType<unknown, string | undefined, string>;
   current_node_id: string | null;
   steps_executed: Defaulted<number>;
@@ -73,6 +73,8 @@ export interface RunsTable {
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   rerun_of: Defaulted<string | null>;
+  /** The source failure claimed by a run created by the failures consumer (REQ-238). */
+  failure_of: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */

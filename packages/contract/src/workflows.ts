@@ -140,12 +140,18 @@ export const NodeDefinition = z.strictObject({
   on_false: Edge,
 });
 
+/** v2 (REQ-238): the workflow a failed run of this one starts; it must have an `on_failure` trigger. */
+export const OnFailure = z.strictObject({
+  workflow_id: z.string().min(1).max(100),
+});
+
 export const WorkflowDefinition = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
   usage: WorkflowUsage.optional(),
   trigger: TriggerDefinition,
+  on_failure: OnFailure.optional().describe('The workflow a failed run of this one starts'),
   entry: NodeRef,
   limits: Limits,
   nodes: z.array(NodeDefinition),

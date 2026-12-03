@@ -9,6 +9,7 @@ import type {
   WorkflowSummary,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
 import { locateIssue } from '../lib/issue-location.js';
 import { triggerPath } from '../lib/workflow-facts.js';
@@ -41,7 +42,13 @@ export interface WorkflowController {
   discover(req: { readonly limit: number; readonly cursor?: string }): Res<DiscoveryPage>;
   create(body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
   update(id: string, body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
-  publish(id: string, log: Logger, source: AuditSource): Res<Workflow>;
+  publish(
+    id: string,
+    log: Logger,
+    source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
+  ): Res<Workflow>;
   validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
 }
 
@@ -116,8 +123,8 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         },
       };
     },
-    async publish(id, log, source) {
-      const res = await service.publish(id, log, source);
+    async publish(id, log, source, actor, clientIp) {
+      const res = await service.publish(id, log, source, actor, clientIp);
       return res.ok
         ? {
             status: SUCCESS_STATUS.publishWorkflow,

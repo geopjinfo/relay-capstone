@@ -21,8 +21,10 @@ import {
 } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { canonicalJson } from '../lib/canonical-json.js';
+import { decide, denialMessage, type Actor } from '../lib/permissions.js';
 import { restoreRedacted } from '../lib/redact.js';
 import type { Logger } from '../observability/logger.js';
+import type { SecurityEventSink } from '../observability/security-events.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 import { scheduleSpec } from './schedule-spec.js';
@@ -121,7 +123,13 @@ export interface WorkflowService {
    * The one publish path: validates the stored draft and freezes it as the next version (REQ-220).
    * Rollback (REQ-221) and audit (REQ-215) go through here too.
    */
-  publish(id: string, log: Logger, source: AuditSource): Promise<Result<PublishedWorkflow>>;
+  publish(
+    id: string,
+    log: Logger,
+    source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
+  ): Promise<Result<PublishedWorkflow>>;
   /** A workflow's versions, newest first (REQ-221). */
   listVersions(
     id: string,
@@ -139,6 +147,8 @@ export interface WorkflowService {
     version: number,
     log: Logger,
     source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
   ): Promise<Result<PublishedWorkflow>>;
   /** Publish's checks on a definition that isn't stored; no transaction, no write (REQ-222). */
   validate(definition: WorkflowDefinition): ValidationView;
@@ -198,7 +208,9 @@ const DISCOVERY_LIST = 'workflow-discovery';
 
 export function createWorkflowService(deps: {
   readonly uow: UnitOfWork<Repositories>;
+  readonly workspaceId: string;
   readonly catalog: Catalog;
+  readonly events?: SecurityEventSink;
   /** `toWorkflowPageKey` from the db package: checks a decoded cursor's parts, null if forged. */
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
   /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223) and allows signing (REQ-224). */
@@ -215,6 +227,8 @@ export function createWorkflowService(deps: {
   readonly enforceLimits?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
+  /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
+  readonly failureRouting?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
 }): WorkflowService {
@@ -235,6 +249,7 @@ export function createWorkflowService(deps: {
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
+    failureRouting: deps.failureRouting === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
   };
@@ -278,6 +293,8 @@ export function createWorkflowService(deps: {
     id: string,
     log: Logger,
     source: AuditSource,
+    actor: Actor | undefined,
+    clientIp: string,
     /** Set for a rollback: the version whose definition this publishes again. */
     fromVersion?: number,
   ): Promise<Result<PublishedWorkflow>> => {
@@ -288,6 +305,24 @@ export function createWorkflowService(deps: {
       const [first] = checked.errors;
       const details: ErrorDetail[] = checked.errors.map((e) => ({ ...e }));
       return fail(first.code, first.message, details);
+    }
+    const handler = wf.definition.on_failure;
+    if (handler !== undefined) {
+      if (actor === undefined)
+        return fail('forbidden', 'Failure handler binding needs a platform actor');
+      const action = 'runs:trigger';
+      const verdict = decide(actor, action, {
+        workspaceId: deps.workspaceId,
+        workflowId: handler.workflow_id,
+      });
+      if (!verdict.allowed) {
+        deps.events?.record(
+          { log, ip: clientIp },
+          actor.kind === 'api_key' ? 'api_key_forbidden' : 'session_forbidden',
+          { reason: `${verdict.reason}:${action}` },
+        );
+        return fail('forbidden', denialMessage(verdict, action));
+      }
     }
     const res = await repos.workflows.publish(id, wf.definition);
     if (res.kind === 'not_found') return notFound(id);
@@ -418,7 +453,8 @@ export function createWorkflowService(deps: {
       };
     },
 
-    publish: (id, log, source) => uow.transaction((repos) => publishIn(repos, id, log, source)),
+    publish: (id, log, source, actor, clientIp) =>
+      uow.transaction((repos) => publishIn(repos, id, log, source, actor, clientIp)),
 
     listVersions: (id, page) =>
       uow.transaction(async (repos) => {
@@ -463,7 +499,7 @@ export function createWorkflowService(deps: {
         return ok({ from: a.value, to: b.value });
       }),
 
-    rollback: (id, version, log, source) =>
+    rollback: (id, version, log, source, actor, clientIp) =>
       uow.transaction(async (repos) => {
         const v = await repos.workflows.getVersion(id, version);
         if (v === null) {
@@ -473,7 +509,7 @@ export function createWorkflowService(deps: {
         const res = await repos.workflows.update(id, v.definition, { keepPublished: true });
         if (res.kind === 'not_found') return notFound(id);
         log.info({ workflow_id: id, from_version: version }, 'workflow rollback');
-        return publishIn(repos, id, log, source, version);
+        return publishIn(repos, id, log, source, actor, clientIp, version);
       }),
   };
 }

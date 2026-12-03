@@ -10,7 +10,12 @@ export const NODE_TYPES = [
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
-export const TRIGGER_TYPES = ['webhook', 'schedule', 'manual'] as const;
+export const PACK_TRIGGER_TYPES = ['webhook', 'schedule', 'manual'] as const;
+type PackTriggerType = (typeof PACK_TRIGGER_TYPES)[number];
+
+/** Started by the change feed when a run of a workflow that names this handler fails (REQ-238). */
+export const FAILURE_TRIGGER = 'on_failure';
+export const TRIGGER_TYPES = [...PACK_TRIGGER_TYPES, FAILURE_TRIGGER] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 
 export const PARAM_TYPES = ['string', 'number', 'object'] as const;
@@ -28,6 +33,10 @@ export function isNodeType(value: string): value is NodeType {
 
 export function isTriggerType(value: string): value is TriggerType {
   return TRIGGER_TYPE_SET.has(value);
+}
+
+export function isPackTriggerType(value: string): value is PackTriggerType {
+  return value !== FAILURE_TRIGGER && isTriggerType(value);
 }
 
 export interface ParamSpec {
@@ -61,9 +70,9 @@ export interface TriggerSpec<T extends string = TriggerType> {
 
 export interface Catalog {
   readonly nodeTypes: readonly NodeType[];
-  readonly triggerTypes: readonly TriggerType[];
+  readonly triggerTypes: readonly PackTriggerType[];
   node(type: NodeType): NodeSpec;
-  trigger(type: TriggerType): TriggerSpec;
+  trigger(type: PackTriggerType): TriggerSpec;
 }
 
 /**

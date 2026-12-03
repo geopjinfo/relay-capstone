@@ -23,7 +23,12 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
-import { wireApi, wireRetentionJob, type EventStreamTuning } from '../../src/wiring.js';
+import {
+  wireApi,
+  wireRetentionJob,
+  type EventStreamTuning,
+  type WiredApi,
+} from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -46,6 +51,8 @@ export interface ApiHarness {
   seed(): Promise<void>;
   /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** The failure router main.ts hands the change feed with RELAY_FAILURE_ROUTING on (REQ-238). */
+  readonly failureRouter?: NonNullable<WiredApi['failureRouter']>;
   /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
   readonly bulkProcessor?: BulkProcessor;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
@@ -163,6 +170,7 @@ export async function startApi(
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {
