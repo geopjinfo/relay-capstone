@@ -226,6 +226,16 @@ export {
   WorkflowUiResponse,
 } from './builder.js';
 export {
+  PinParams,
+  PinRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  SampleParams,
+  SampleSummary,
+  SampleUpdateRequest,
+} from './samples.js';
+export {
   CreateWebhookRequest,
   eventTypeOf,
   UpdateWebhookRequest,
