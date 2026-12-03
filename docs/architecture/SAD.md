@@ -1431,6 +1431,7 @@ Logs never carry a secret, token, cookie, password, TOTP code or payload above d
 | Metric | Type | Labels | Answers |
 |---|---|---|---|
 | `relay_queue_depth` | gauge | `state` (`ready`, `leased`, `parked`) | How much work is waiting, and where |
+| `relay_jobs_due_or_leased` | gauge | none | The KEDA query's count of due and leased jobs, capped at 100,000 |
 | `relay_step_schedule_to_start_seconds` | histogram | | Time from a job being due (`run_at`) to a worker claiming it; the first sign that workers are short |
 | `relay_step_duration_seconds` | histogram | `node_type`, `status` | Step latency |
 | `relay_step_attempt_failures_total` | counter | `node_type`, `class` (`transient`, `permanent`) | Failed attempts: transient ones are retried while attempts last, permanent ones aren't |
@@ -1472,6 +1473,7 @@ Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors
 |---|---|
 | `RelayApiDown`, `RelayNoWorkers` (page) | The api's, or every worker's, metrics scrape failing for 2 minutes |
 | `RelayQueueBackingUp` | `relay_queue_depth{state="ready"}` rising for 5 minutes and above 10 |
+| `RelayWorkersSaturated` | The worker Deployment is at the KEDA HPA ceiling and the 15-minute due-work trend stays positive for 15 minutes |
 | `RelayWorkersShort` | p95 of `relay_step_schedule_to_start_seconds` over 5 s for 5 minutes |
 | `RelayReclaimStorm` (page) | `relay_lease_reclaims_total` up by more than 3 in 10 minutes |
 | `RelayRunsFailing` | `failed` over 20% of all endings in 15 minutes: `relay_runs_ended_total` (worker) plus `relay_runs_cancelled_by_api_total` (api) |

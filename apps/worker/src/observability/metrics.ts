@@ -32,6 +32,7 @@ export type WebhookAttemptOutcome = 'succeeded' | 'retrying' | 'dead' | 'release
 
 export interface WorkerMetricSources {
   readonly queueDepth: () => Promise<QueueDepth>;
+  readonly jobsDueOrLeased: () => Promise<number>;
   readonly pool: () => { readonly total: number; readonly idle: number; readonly waiting: number };
   readonly log: Logger;
 }
@@ -75,6 +76,19 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
         // A scrape with the database down still answers; the gauge just has no samples.
         this.reset();
         sources.log.warn({ err }, 'queue depth unavailable for metrics');
+      }
+    },
+  });
+  new Gauge({
+    name: 'relay_jobs_due_or_leased',
+    help: "Due or leased jobs, capped at 100000 (the KEDA query's count)",
+    registers,
+    async collect() {
+      try {
+        this.set(await sources.jobsDueOrLeased());
+      } catch (err) {
+        this.remove();
+        sources.log.warn({ err }, 'due or leased job count unavailable for metrics');
       }
     },
   });
