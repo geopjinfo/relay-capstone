@@ -1588,7 +1588,8 @@ Not in the schema:
 
 | Variable | Zod type and constraint | Default | Required | Compose value |
 |---|---|---|---|---|
-| `PRISM_DATABASE_URL` | url, scheme `postgres:` or `postgresql:` | none | yes | `postgres://relay:relay@postgres:5432/relay` |
+| `PRISM_DATABASE_URL` | url, scheme `postgres:` or `postgresql:` | none | yes | `postgres://prism_gateway:<password>@postgres:5432/relay` |
+| `PRISM_MIGRATION_DATABASE_URL` | PostgreSQL URL for the migration owner (Compose input) | local Relay owner URL | no | `postgres://relay:relay@postgres:5432/relay` |
 | `PRISM_HOST` | string | 127.0.0.1 | no | 0.0.0.0 (the image sets it) |
 | `PRISM_PORT` | int, 1 to 65535 | 8090 | no | 8090 |
 | `PRISM_ALPHA_URL` | url, ending in `/v1` | `http://localhost:9001/v1` | no | `http://mock-llm:9001/v1` |

@@ -1,6 +1,5 @@
 -- Up Migration
--- REQ-597. Role, grant and owner changes take RowExclusive locks on their catalogs.
--- Ownership transfer takes AccessExclusive on the purge function object.
+-- REQ-597. Role and grant changes take RowExclusive locks on their catalogs.
 SET lock_timeout = '5s';
 
 DO $$
@@ -25,16 +24,13 @@ BEGIN
   END IF;
 
   BEGIN
-    GRANT USAGE, CREATE ON SCHEMA prism TO prism_gateway;
+    -- Relay's purge login calls into this schema, so keep DDL with the migrator.
+    GRANT USAGE ON SCHEMA prism TO prism_gateway;
     GRANT SELECT ON prism.keys TO prism_gateway;
     GRANT SELECT, INSERT, UPDATE ON prism.usage TO prism_gateway;
     GRANT SELECT, INSERT, UPDATE, DELETE ON prism.reservations, prism.requests, prism.rate, prism.cache TO prism_gateway;
-
-    -- The purge function must run with Prism privileges even if the gateway changes objects in its schema.
-    ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
-    ALTER SCHEMA prism OWNER TO prism_gateway;
   EXCEPTION WHEN insufficient_privilege THEN
-    RAISE WARNING 'could not assign the Prism schema and purge function to prism_gateway; apply the ownership and grants as a role administrator (RUNBOOK)';
+    RAISE WARNING 'could not grant Prism access to prism_gateway; apply the grants as the Prism migration owner (RUNBOOK)';
   END;
 END
 $$;

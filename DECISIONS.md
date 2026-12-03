@@ -2161,6 +2161,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 ## D-645 Cap the Prism-lite login at its pool size
 
 - **Date:** 2026-12-04
-- **Decision:** REQ-597 provisions `prism_gateway` as a NOLOGIN schema owner with Prism table grants, then the operator enables its login. The gateway verifies the database identity, role attributes and the 10-connection limit before serving. The Prism purge function runs as the same constrained role.
-- **Why:** PostgreSQL enforces the limit across pools and processes. The schema owner and purge function can operate within Prism without privileges on Relay tables.
+- **Decision:** REQ-597 provisions `prism_gateway` as a NOLOGIN role with Prism table grants, then the operator enables its login. The gateway verifies the database identity, role attributes and the 10-connection limit before serving. The migration owner controls the schema, the purge function and the tables it uses.
+- **Why:** PostgreSQL enforces the limit across pools and processes. Keeping DDL with the migration owner protects the Relay purge login from running gateway-controlled SQL.
 - **Trade-off:** The limit is shared across Prism instances. A separate migration credential keeps deployment passwords out of SQL. Managed environments can precreate the role or finish provisioning after a migration warning.

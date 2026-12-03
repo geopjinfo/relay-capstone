@@ -1306,7 +1306,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Integration tests hold a row lock during a purge, verify the request and rate cutoffs, and settle a surviving hold against the reconciled totals.
 
 ### REQ-597 Dedicated Prism-lite database role (v2 Must, G5)
-- The gateway connects as `prism_gateway`, which owns the `prism` schema and receives table grants only within it. The gateway verifies the role and its connection limit at startup. It cannot read Relay runs or steps.
+- The gateway connects as `prism_gateway`, with table grants limited to the `prism` schema. The migration owner controls the schema, purge function and its dependencies so Relay can safely invoke it as `relay_purge`. The gateway verifies the role and its connection limit at startup. It cannot read Relay runs or steps.
 - The login's PostgreSQL `CONNECTION LIMIT` is 10 across gateway instances, matching the pool maximum. The end-to-end test fills the pool's server-side allowance, verifies that PostgreSQL rejects another login, and completes a run through the api and worker while the Prism connections stay open.
 - The migration creates the role as `NOLOGIN`. Operators enable the login with deployment credentials, and precreate it on managed databases where the migrator has no `CREATEROLE`. The migration warns when the operator must finish provisioning.
 

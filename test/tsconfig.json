@@ -40,9 +40,6 @@
     },
     {
       "path": "../apps/trustdesk"
-    },
-    {
-      "path": "../apps/prism-lite"
     }
   ]
 }

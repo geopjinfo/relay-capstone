@@ -45,6 +45,8 @@ export async function migratePrism(options: MigrateOptions): Promise<readonly st
       migrationsTable: 'pgmigrations',
       checkOrder: true,
       advisoryLockMode: 'wait',
+      // Release the reservation constraint lock before building the rate index (D-237).
+      singleTransaction: false,
       log: options.log ?? (() => undefined),
     });
   } finally {

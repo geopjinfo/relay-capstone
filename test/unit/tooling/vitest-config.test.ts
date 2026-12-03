@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import config, { addonExcludes, LEVELS } from '../../../vitest.config.js';
 
@@ -21,6 +22,17 @@ describe('graded suite excludes', () => {
 
   it('excludes nothing in a core workspace', () => {
     expect(addonExcludes('packages/engine')).toEqual([]);
+  });
+
+  it('REQ-597: collects the Prism connection-limit case only in the add-on workspace', () => {
+    const core = new URL('../../e2e/db-roles.e2e.test.ts', import.meta.url);
+    const addon = new URL(
+      '../../../apps/prism-lite/test/e2e/database-role.e2e.test.ts',
+      import.meta.url,
+    );
+    expect(readFileSync(core, 'utf8')).not.toContain('REQ-597');
+    expect(readFileSync(addon, 'utf8')).toContain('REQ-597');
+    expect(addonExcludes('apps/prism-lite')).toEqual(['**']);
   });
 });
 

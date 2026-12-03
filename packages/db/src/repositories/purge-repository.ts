@@ -125,12 +125,18 @@ export function createPurgeRepository(
     },
     async purgePrismBatch(olderThanDays, limit) {
       if (ws !== DEFAULT_SCOPE.workspaceId) return false;
-      // Relay can run before the optional Prism migrations have installed the function.
+      // Relay can run before Prism's migrations. Call only after the trusted owner
+      // controls the routine and the gateway cannot change objects in its schema.
       const installed = await sql`
         SELECT EXISTS (
           SELECT 1 FROM pg_catalog.pg_proc p
           JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
           WHERE n.nspname = 'prism' AND p.proname = 'purge_retention_batch'
+            AND p.proowner = n.nspowner AND p.prosecdef
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'prism_gateway'
+                AND (n.nspowner = r.oid OR pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE'))
+            )
             AND p.pronargs = 2
             AND p.proargtypes[0] = 'integer'::pg_catalog.regtype
             AND p.proargtypes[1] = 'integer'::pg_catalog.regtype

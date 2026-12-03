@@ -6,7 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-- Prism-lite uses a dedicated `prism_gateway` database login (REQ-597, D-645) with a 10-connection server limit and grants confined to its schema. Deployments must provision that login and update the gateway’s `PRISM_DATABASE_URL`.
+- Prism-lite uses a dedicated `prism_gateway` database login (REQ-597, D-645) with a 10-connection server limit and grants confined to Prism tables. The migration owner controls the schema and the purge routine. Deployments must provision the gateway login and set `PRISM_DATABASE_URL`, which the Compose add-ons profile passes to the gateway.
 - Prism-lite retention (REQ-596, D-644) uses the Relay retention job to purge terminal reservations and minute buckets after 24 hours and request logs according to the default workspace’s retention setting. Held reservations and usage totals are preserved.
 - Scale-determinism drill (REQ-641) runs the same seeded pack workload with one worker and across local Compose scales of 1 → 3 → 10 → 1. `pnpm drill:scale` checks the ledger hash and the pack duplication checker, and verifies that a killed worker’s lease is reclaimed while drained workers relinquish their leases.
 - Failure routing, part one (REQ-238, D-510–D-512). Opt in with `RELAY_FAILURE_ROUTING` in production. A workflow can name an `on_failure` handler, which the change feed queues once per failed run. `GET /stats/failures` groups failures by error code and reports how many got a handler run. Migration `0036_failure_routing.sql` and the `relay_failure_routes_total{outcome}` counter track routing.

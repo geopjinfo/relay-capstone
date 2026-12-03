@@ -13,11 +13,17 @@ export async function createPrismPool(connectionString: string): Promise<pg.Pool
       SELECT EXISTS (
         SELECT 1
         FROM pg_catalog.pg_roles r
-        JOIN pg_catalog.pg_namespace n ON n.nspowner = r.oid AND n.nspname = 'prism'
-        JOIN pg_catalog.pg_proc p ON p.pronamespace = n.oid AND p.proname = 'purge_retention_batch'
+        JOIN pg_catalog.pg_namespace n ON n.nspname = 'prism'
+        JOIN pg_catalog.pg_proc p ON p.pronamespace = n.oid
+          AND p.proname = 'purge_retention_batch' AND p.prosecdef
+          AND p.pronargs = 2
+          AND p.proargtypes[0] = 'integer'::pg_catalog.regtype
+          AND p.proargtypes[1] = 'integer'::pg_catalog.regtype
         WHERE r.rolname = 'prism_gateway'
           AND r.rolname = session_user AND r.rolname = current_user
-          AND r.rolcanlogin AND r.rolconnlimit = $1 AND p.proowner = r.oid
+          AND r.rolcanlogin AND r.rolconnlimit = $1 AND p.proowner = n.nspowner
+          AND n.nspowner <> r.oid AND NOT pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE')
+          AND pg_catalog.has_schema_privilege(r.oid, n.oid, 'USAGE')
           AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid)
           AND NOT EXISTS (
