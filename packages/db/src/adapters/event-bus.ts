@@ -1,12 +1,12 @@
 import type { EventBus } from '@relay/platform';
 import type { Kysely } from 'kysely';
-import type { Database } from '../schema/tables.js';
+import type { UnitOfWork } from '../datasource/unit-of-work.js';
 import {
   createRunEventRepository,
   type RunEvent,
   type RunEventRepository,
 } from '../repositories/run-event-repository.js';
-import type { UnitOfWork } from './unit-of-work.js';
+import type { Database } from '../schema/tables.js';
 
 export function createPostgresEventBus(
   db: Kysely<Database>,

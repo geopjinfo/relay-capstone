@@ -347,10 +347,12 @@ async function insertQueuedRunIn(client: {
   return id;
 }
 
-jobWakeContract(() => ({
-  listen: createPostgresJobWake({
-    connectionString: tdb.url,
-    applicationName: 'relay-test-wake-contract',
-  }),
-  publish: () => insertQueuedRun(tdb.pool, { workflowId: wf }),
-}));
+describe('REQ-586: Postgres job wake contract', () => {
+  jobWakeContract(() => ({
+    listen: createPostgresJobWake({
+      connectionString: tdb.url,
+      applicationName: 'relay-test-wake-contract',
+    }),
+    publish: () => insertQueuedRun(tdb.pool, { workflowId: wf }),
+  }));
+});

@@ -35,6 +35,32 @@ describe('import boundaries', () => {
     expect(await ruleIds('apps/api/src/domain/x.ts', port)).toEqual([]);
   });
 
+  it.each([
+    ['apps/prism-lite/src/domain/prices.ts', '../clients/upstream-client.js'],
+    ['apps/trustdesk/src/domain/desk.ts', '../repositories/desk-repository.js'],
+    ['apps/trustdesk/src/domain/dataset.ts', '../data/dataset-files.js'],
+    ['packages/db/src/domain/nested/x.ts', '../../datasource/pool.js'],
+    ['packages/db/src/domain/x.ts', '../adapters/event-bus.js'],
+  ])('REQ-586: %s cannot import the local adapter %s', async (file, adapter) => {
+    expect(await ruleIds(file, `import '${adapter}';`)).toContain(IMPORT_RULE);
+  });
+
+  it('REQ-586: composition can supply a local adapter and domain files can use local domain helpers', async () => {
+    expect(
+      await ruleIds('apps/prism-lite/src/main.ts', "import './clients/upstream-client.js';"),
+    ).toEqual([]);
+    expect(await ruleIds('apps/prism-lite/src/domain/prices.ts', "import './aliases.js';")).toEqual(
+      [],
+    );
+  });
+
+  it('REQ-586: the event bus can use repositories while the data source cannot', async () => {
+    const repository =
+      "import { createRunEventRepository } from '../repositories/run-event-repository.js';";
+    expect(await ruleIds('packages/db/src/datasource/x.ts', repository)).toContain(IMPORT_RULE);
+    expect(await ruleIds('packages/db/src/adapters/event-bus.ts', repository)).toEqual([]);
+  });
+
   it('REQ-333: each sandbox import probe has a requirement title', ({ task }) => {
     const probes = task.suite?.tasks.filter((probe) =>
       probe.name.includes('apps/api/src/sandbox/x.ts'),

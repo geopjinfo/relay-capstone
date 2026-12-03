@@ -93,7 +93,17 @@ const NO_NL = ban(
   'Only api compile-* files and main.ts import the compiler.',
 );
 const NO_ADAPTERS = ban(
-  ['@relay/db', '@relay/clients', 'pg', 'kysely'],
+  [
+    '@relay/db',
+    '@relay/clients',
+    'pg',
+    'kysely',
+    '**/adapters/**',
+    '**/clients/**',
+    '**/data/**',
+    '**/datasource/**',
+    '**/repositories/**',
+  ],
   'Domain code takes infrastructure ports and composition supplies the adapters.',
 );
 const IO = [
@@ -301,6 +311,18 @@ function boundaryBlocks() {
       });
     }
   }
+  blocks.push({
+    files: ['packages/db/src/datasource/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['packages/db'].bans,
+      ban(
+        ['**/adapters/**', '**/repositories/**'],
+        'Database connections and transactions are shared by repositories and adapters.',
+      ),
+    ]),
+  });
   // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
   blocks.push({
     files: ['apps/console/src/motion/**/*.{ts,tsx}'],

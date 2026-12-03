@@ -1,4 +1,4 @@
-export { createPostgresEventBus } from './datasource/event-bus.js';
+export { createPostgresEventBus } from './adapters/event-bus.js';
 export {
   createDb,
   describeQuery,

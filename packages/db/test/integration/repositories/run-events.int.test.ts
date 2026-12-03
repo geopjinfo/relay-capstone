@@ -427,23 +427,25 @@ describe('run events outbox', () => {
   });
 });
 
-eventBusContract(() => {
-  const kysely = createDb(pool);
-  const scoped = createUnitOfWork(kysely, createRepositories, {
-    workspaceId: DEFAULT_WORKSPACE_ID,
+describe('REQ-586: Postgres event bus contract', () => {
+  eventBusContract(() => {
+    const kysely = createDb(pool);
+    const scoped = createUnitOfWork(kysely, createRepositories, {
+      workspaceId: DEFAULT_WORKSPACE_ID,
+    });
+    return {
+      bus: createPostgresEventBus(kysely, scoped),
+      async publish() {
+        const runIds = [
+          await insertQueuedRun(db.pool, { workflowId: wf, input: { private: 'example' } }),
+          await insertQueuedRun(db.pool, { workflowId: wf }),
+        ];
+        const foreignRunId = await insertQueuedRun(db.pool, { workflowId: wf });
+        await db.pool.query(`UPDATE run_events SET workspace_id = 'ws_other' WHERE run_id = $1`, [
+          foreignRunId,
+        ]);
+        return { runIds, foreignRunId };
+      },
+    };
   });
-  return {
-    bus: createPostgresEventBus(kysely, scoped),
-    async publish() {
-      const runIds = [
-        await insertQueuedRun(db.pool, { workflowId: wf, input: { private: 'example' } }),
-        await insertQueuedRun(db.pool, { workflowId: wf }),
-      ];
-      const foreignRunId = await insertQueuedRun(db.pool, { workflowId: wf });
-      await db.pool.query(`UPDATE run_events SET workspace_id = 'ws_other' WHERE run_id = $1`, [
-        foreignRunId,
-      ]);
-      return { runIds, foreignRunId };
-    },
-  };
 });

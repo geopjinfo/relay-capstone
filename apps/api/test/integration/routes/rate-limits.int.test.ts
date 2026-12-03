@@ -286,25 +286,27 @@ describe('rate limits (production)', () => {
     });
   });
 
-  rateLimiterContract(() => {
-    const id = randomUUID();
-    const makeLimiter = (db = h.db) =>
-      createRateLimiter({
-        repo: createRateLimitRepository(db),
-        policy: { windowSeconds: 60, limits: { hook_ip: 2, hook_workflow: 2, api_key: 2 } },
-      });
-    return {
-      id,
-      limiter: makeLimiter(),
-      replica: makeLimiter(),
-      checkAtAge: (seconds) =>
-        h.db.transaction().execute(async (trx) => {
-          // Postgres keeps now() fixed in the transaction, including during the check.
-          await sql`UPDATE rate_limit_buckets SET window_started_at = now() - make_interval(secs => ${seconds})
+  describe('REQ-586: Postgres rate limiter contract', () => {
+    rateLimiterContract(() => {
+      const id = randomUUID();
+      const makeLimiter = (db = h.db) =>
+        createRateLimiter({
+          repo: createRateLimitRepository(db),
+          policy: { windowSeconds: 60, limits: { hook_ip: 2, hook_workflow: 2, api_key: 2 } },
+        });
+      return {
+        id,
+        limiter: makeLimiter(),
+        replica: makeLimiter(),
+        checkAtAge: (seconds) =>
+          h.db.transaction().execute(async (trx) => {
+            // Postgres keeps now() fixed in the transaction, including during the check.
+            await sql`UPDATE rate_limit_buckets SET window_started_at = now() - make_interval(secs => ${seconds})
             WHERE bucket_sha256 = ${bucketKey('api_key', id)}`.execute(trx);
-          return makeLimiter(trx).check('api_key', id);
-        }),
-    };
+            return makeLimiter(trx).check('api_key', id);
+          }),
+      };
+    });
   });
 });
 
