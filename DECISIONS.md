@@ -2151,6 +2151,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Jitter can spread the claims of workers woken by the same notification. Batches can cut claim round trips when several slots free up together.
 - **Trade-off:** Jitter adds wake latency, and batches hold more row locks per transaction. Keep the defaults at 0 and 1 until E-017 measures a gain.
 
+## D-641 SQL sign-off for 0036, 0037 and the batch claim, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** George delegated the hand read of migrations `0036_failure_routing.sql` and `0037_jobs_hygiene.sql` and of `claimBatch` (REQ-238, REQ-644, REQ-645) at his own request, so this sign-off is made on his behalf, not by him. A separate reviewer who didn't build the changes read them line by line against D-037, D-067, D-285, D-639 and D-640, with a read-only `EXPLAIN` of both claim probes. It found no blocker. Lock order (jobs, then runs in id order, then steps), `lease_version` fencing, `SKIP LOCKED` with `LIMIT` above `LockRows`, the reclaim cap per job, and deadlock freedom against decide and cancel all hold. Fixed before sign-off: 0037 now takes ACCESS EXCLUSIVE on `jobs` first instead of upgrading from the index build's SHARE lock, which could deadlock with a concurrent decide or cancel; 0036's comments no longer suggest a prebuild that can't work; the RUNBOOK gains undo steps for both migrations, dry-run in a rolled-back transaction. Open should-fixes and nits are in issue #250.
+- **Why:** the project rule is that a person reads every SQL statement and lock or lease change. George chose to hand that read to a cold reviewer for this batch rather than hold the push.
+- **Trade-off:** no person read this SQL. 0036 still scans `runs` under an exclusive lock, which the RUNBOOK says to cover with a stopped-traffic window on a large table, and the reclaim probe's cost at thousands of leased jobs is unmeasured (#250).
+
 ## D-646 Console settings use the existing session and management routes
 - **Date:** 2026-12-04
 - **Decision:** REQ-252 part one. The signed-in account menu opens three lazy settings pages. API keys use the existing Zod-validated management routes and audit filters. Members and roles explains the permission model and links to member audit events until REQ-435 provides member routes. Theme, motion and view are local browser preferences applied on the root element.
