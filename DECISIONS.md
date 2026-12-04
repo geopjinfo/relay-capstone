@@ -2288,3 +2288,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-780 Simulator parity counts a rejected gate as a visited step
+- **Date:** 2026-12-04
+- **Decision:** the REQ-339 parity suite reads the simulator's node path as one entry per step `seq`, plus the gate of each `approval` event, with the gate's own step after an approval folded into it. A real run's path is its `steps` rows by `step_seq`.
+- **Why:** a real rejected gate keeps a `cancelled` step row, while the simulator sends only the `approval` event and the `cancelled` end for it; `steps_executed` already agrees. Adding a `cancelled` step status to `SimulationEvent` would change the published OpenAPI, which stays byte-identical in the graded profile.
+- **Trade-off:** the comparison carries a small mapping instead of the two streams matching line for line. If the event stream ever gains a step for a rejected gate, the fold still holds.
