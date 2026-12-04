@@ -1938,9 +1938,9 @@ Part two, search on the gateway (D-812):
 Part three, prompt capture on the gateway (D-813):
 
 - `prism.capture_settings` holds one row for the gateway's workspace: capture off and a 7-day retention by default; retention is 1 to 90 days. Migration `prism/0009_prompt_capture.sql`.
-- With capture off, the gateway stores no prompt or answer text. With it on, each call from an authenticated key stores its messages and, for a 200, the answer text in `prism.request_bodies`, against its log row and after it. A call with no valid key stores nothing, and a lost write is logged without changing the reply.
-- Every `{"$secret": "<name>"}` reference in the stored text is masked to `{"$secret":"[Redacted]"}`. An `ai` node's params never resolve a reference (only `http_request` headers and body do, REQ-223), so a reference reaches a prompt only as data a template copied.
+- With capture off, the gateway stores no prompt or answer text. With it on, each call from an authenticated key stores its messages and, for a 200, the answer text in `prism.request_bodies`, against its log row and after it. A call with no valid key stores nothing, nor does one that ends in an internal error (500). A lost write is logged by its error code only, never with the text, and doesn't change the reply. NUL and unpaired surrogates, which jsonb can't hold, are stored as U+FFFD.
+- Every `{"$secret": "<name>"}` reference in the stored text is masked to `{"$secret":"[Redacted]"}`, also when it sits JSON-escaped inside a string (`{\"$secret\":...}`). An `ai` node's params never resolve a reference (only `http_request` headers and body do, REQ-223), so a reference reaches a prompt only as data a template copied.
 - The toggle is read at most once every 5 seconds; a failed read counts as off.
-- The gateway's sweeper deletes bodies older than the retention read at purge time, oldest first in batches, and any body whose log row request retention (REQ-596) already deleted.
+- The gateway's sweeper deletes bodies older than the retention read at purge time, oldest first in batches, and any body whose log row request retention (REQ-596) already deleted; the orphan pass looks only at bodies no newer than the oldest live log row plus an hour.
 
-Part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with it. Until capture lands, the gateway stores no prompt or response content at all.
+Part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with it.

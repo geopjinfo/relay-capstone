@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MASKED_REF, maskSecretRefs } from '../../src/domain/secret-refs.js';
+import { captureText, MASKED_REF, maskSecretRefs } from '../../src/domain/secret-refs.js';
 import {
   CAPTURE_CHECK_MS,
   createGatewayService,
@@ -128,7 +128,60 @@ describe('prompt capture (REQ-419 part three)', () => {
     expect(b.warnings).toContain('capture settings read failed; not capturing');
   });
 
+  it('REQ-419: a lost capture write keeps the reply and logs no text; a lost log row stores no body', async () => {
+    const failing: CaptureStore = {
+      settings: () => Promise.resolve({ enabled: true, retentionDays: 7 }),
+      write: () =>
+        Promise.reject(Object.assign(new Error(`bad text ${PROMPT}`), { code: '22P05' })),
+      purge: () => Promise.resolve(0),
+    };
+    const fields: unknown[] = [];
+    const g = createGatewayService(
+      { attemptTimeoutMs: 1_000, minAttemptMs: 100, defaultMaxTokens: 256, holdGraceMs: 30_000 },
+      {
+        keys: fakeKeys(),
+        meter: fakeMeter(),
+        upstream: scriptedUpstream([ok()]),
+        requests: memoryLog(),
+        capture: failing,
+        log: { warn: (f) => fields.push(f) },
+        newId: () => 'req-1',
+        now: () => 0,
+      },
+    );
+    expect((await g.chat(request())).status).toBe(200);
+    expect(fields).toEqual([{ code: '22P05', request_id: 'req-1' }]);
+
+    const on = store(true);
+    const lostRow = createGatewayService(
+      { attemptTimeoutMs: 1_000, minAttemptMs: 100, defaultMaxTokens: 256, holdGraceMs: 30_000 },
+      {
+        keys: fakeKeys(),
+        meter: fakeMeter(),
+        upstream: scriptedUpstream([ok()]),
+        requests: { write: () => Promise.reject(new Error('connection lost')) },
+        capture: on.capture,
+        log: { warn: () => undefined },
+        newId: () => 'req-2',
+        now: () => 0,
+      },
+    );
+    expect((await lostRow.chat(request())).status).toBe(200);
+    expect(on.bodies).toEqual([]);
+  });
+
+  it('REQ-419: text jsonb cannot hold is replaced, so the write never fails on it', () => {
+    expect(captureText('a\u0000b\ud800c')).toBe('a\ufffdb\ufffdc');
+    expect(captureText('ok \ud83d\ude00')).toBe('ok \ud83d\ude00');
+  });
+
   it('REQ-419: masks every reference shape, escaped quotes included, and leaves other JSON alone', () => {
+    const nested = JSON.stringify({ payload: JSON.stringify({ $secret: 'STRIPE_KEY' }) });
+    expect(maskSecretRefs(nested)).toBe(
+      JSON.stringify({ payload: JSON.stringify({ $secret: '[Redacted]' }) }),
+    );
+    const twice = JSON.stringify({ a: nested });
+    expect(maskSecretRefs(twice)).not.toContain('STRIPE_KEY');
     expect(maskSecretRefs('{"$secret":"a"} and { "$secret" : "b\\"c" }')).toBe(
       `${MASKED_REF} and ${MASKED_REF}`,
     );

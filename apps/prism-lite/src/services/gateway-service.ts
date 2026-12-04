@@ -3,7 +3,7 @@ import { chainFor, type Target } from '../domain/aliases.js';
 import { PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
-import { maskSecretRefs } from '../domain/secret-refs.js';
+import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
   CaptureStore,
@@ -146,12 +146,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         requestId: row.id,
         messages: req.messages.map((m) => ({
           role: m.role ?? 'user',
-          content: maskSecretRefs(m.content),
+          content: captureText(m.content),
         })),
-        answer: answer === null ? null : maskSecretRefs(answer),
+        answer: answer === null ? null : captureText(answer),
       });
     } catch (err) {
-      deps.log.warn({ err, request_id: row.id }, 'prompt capture write failed');
+      // The code only: a database error's context can quote the text it refused.
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      deps.log.warn({ code, request_id: row.id }, 'prompt capture write failed');
     }
   }
 

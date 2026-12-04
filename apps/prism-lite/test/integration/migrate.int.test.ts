@@ -83,7 +83,8 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0008_request_search';
+        DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         DROP INDEX prism.requests_step_key;
         CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
       `);

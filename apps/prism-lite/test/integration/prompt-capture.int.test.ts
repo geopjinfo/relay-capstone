@@ -104,6 +104,19 @@ describe('prompt capture store', () => {
     expect(left.rows).toEqual([{ request_id: 'kept' }]);
   });
 
+  it('REQ-419: without a settings row the purge keeps to the default 7 days', async () => {
+    const capture = createCaptureRepository(db.pool);
+    await logRow('aged');
+    await capture.write(body('aged'));
+    await db.pool.query(`UPDATE prism.request_bodies SET created_at = now() - interval '8 days'`);
+    await db.pool.query('DELETE FROM prism.capture_settings');
+    try {
+      expect(await capture.purge(10)).toBe(1);
+    } finally {
+      await db.pool.query('INSERT INTO prism.capture_settings DEFAULT VALUES');
+    }
+  });
+
   it('REQ-419: retention outside 1 to 90 days and a second settings row are refused', async () => {
     await expect(
       db.pool.query('UPDATE prism.capture_settings SET retention_days = 91'),
