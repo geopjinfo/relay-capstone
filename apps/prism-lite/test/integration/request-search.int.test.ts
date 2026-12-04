@@ -151,6 +151,21 @@ describe('GET /admin/requests', () => {
     expect(seen).toEqual(['r4', 'r3', 'r2', 'r1']);
   });
 
+  it('REQ-419: a well-shaped but impossible cursor or time is 400, not 500', async () => {
+    const forged = Buffer.from(JSON.stringify(['2026-13-45T25:61:61.000000Z', 'x'])).toString(
+      'base64url',
+    );
+    for (const q of [`?cursor=${forged}`, '?from=0000-01-01T00:00:00Z']) {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/admin/requests${q}`,
+        headers: { authorization: `Bearer ${TOKEN}` },
+      });
+      expect(res.statusCode, q).toBe(400);
+      expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+    }
+  });
+
   it('REQ-419: a wrong or missing token is 401 and reads nothing', async () => {
     const wrong = await app.inject({
       method: 'GET',

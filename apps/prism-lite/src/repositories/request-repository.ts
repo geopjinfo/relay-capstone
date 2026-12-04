@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { PrismError } from '../domain/errors.js';
 import type { RequestFinder, RequestLog, RequestSearch, StoredRequest } from '../services/ports.js';
 
 const INSERT = `
@@ -33,6 +34,12 @@ interface Row {
   cache_hit: boolean;
   created_at: string;
 }
+
+const isBadTime = (err: unknown): boolean =>
+  typeof err === 'object' &&
+  err !== null &&
+  'code' in err &&
+  (err.code === '22007' || err.code === '22008');
 
 // LIKE treats `_` and `%` as wildcards, and every run id has a `_`.
 const likePrefix = (s: string): string => `${s.replace(/[\\%_]/g, '\\$&')}:%`;
@@ -110,11 +117,18 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
     async search(q) {
       const { sql, args } = whereOf(q);
       args.push(q.limit);
-      const res = await pool.query<Row>(
-        `${SELECT} ${sql} ORDER BY created_at DESC, id DESC LIMIT $${String(args.length)}`,
-        args,
-      );
-      return res.rows.map(toStored);
+      try {
+        const res = await pool.query<Row>(
+          `${SELECT} ${sql} ORDER BY created_at DESC, id DESC LIMIT $${String(args.length)}`,
+          args,
+        );
+        return res.rows.map(toStored);
+      } catch (err) {
+        // A well-formed time Postgres can't hold (year 0, 30 February) is the caller's error.
+        if (isBadTime(err))
+          throw new PrismError('invalid_request', 'a time filter is not a real time');
+        throw err;
+      }
     },
   };
 }

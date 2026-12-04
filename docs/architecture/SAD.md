@@ -1618,6 +1618,7 @@ Not in the schema:
 | `PRISM_DEMO_KEY` | string, at least 32 characters, or empty for none. Read by the migrate step only; stored as its SHA-256 | none | no | `${PRISM_DEMO_KEY}` from `.env` |
 | `PRISM_DEMO_RPM` | int, positive | 60 | no | default |
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |
+| `PRISM_ADMIN_TOKEN` | string, 32+ characters. The Relay api's bearer token for `GET /admin/requests` (REQ-419); unset or empty, no admin route is served | unset | no | default |
 
 **Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes only `RELAY_DEMO_TOKEN` from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
 

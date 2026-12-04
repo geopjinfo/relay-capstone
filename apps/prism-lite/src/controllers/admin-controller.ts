@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { PrismError } from '../domain/errors.js';
 import {
   decodeCursor,
   RUN_ID,
@@ -94,7 +95,13 @@ export function createAdminController(token: string, log: RequestLogService): Ad
         ...(cursor === undefined ? {} : { cursor }),
         limit: q.limit ?? DEFAULT_LIMIT,
       };
-      return { status: 200, body: await log.search(search) };
+      try {
+        return { status: 200, body: await log.search(search) };
+      } catch (err) {
+        if (err instanceof PrismError && err.code === 'invalid_request')
+          return fail(400, 'invalid_request', err.message);
+        throw err;
+      }
     },
   };
 }

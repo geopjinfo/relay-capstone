@@ -75,6 +75,21 @@ describe('prism migrate', () => {
     ]);
   });
 
+  it('REQ-419: 0008 refuses a prebuilt search index with another definition', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name = '0008_request_search';
+        DROP INDEX prism.requests_step_key;
+        CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/requests_step_key/);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
   it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
     const upgrade = await createTestDatabase();
     try {
