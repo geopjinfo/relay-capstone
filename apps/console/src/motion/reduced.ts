@@ -7,5 +7,7 @@ export function prefersReducedMotion(): boolean {
   const setting = document.documentElement.dataset.motion;
   if (setting === 'reduced') return true;
   if (setting === 'full') return false;
+  // Without matchMedia (jsdom, old embeds) there's no way to ask, so motion stays cut.
+  if (typeof window.matchMedia !== 'function') return true;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 }

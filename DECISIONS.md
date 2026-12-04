@@ -2288,3 +2288,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-790 Live-state motion holds the list order on the client
+- **Date:** 2026-12-04
+- **Decision:** REQ-352 keeps the runs list's on-screen order in the explorer (`useHeldRows`): ids already shown keep their place, ids new on the polled first page wait behind "Show N new runs", and ids from Load more append. The change flash reads `--status-running-bg` from the computed style and tints the row with `motion/mini`, and a paused Live swaps the running chip's turning icon for the still one. A missing `matchMedia` counts as reduced motion.
+- **Why:** ADR-0005 rule 4 says polled data never moves rows, and "Longest first" reshuffled as running runs finished. Holding ids on the client needs no api change. Web Animations can't interpolate `var()` in keyframes, so the tint is resolved first. WCAG 2.2.2 wants the one indefinite motion to stop with the Live control.
+- **Trade-off:** a run that enters the first page because its status now matches the filter also counts as new, which is honest but can surprise. The reduced-motion "updated" mark stays until the row unmounts.

@@ -12,7 +12,7 @@ import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
-import { StatusChip } from '../components/status-chip.js';
+import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
 import { useRun } from '../hooks/use-runs.js';
 
@@ -31,7 +31,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
   return (
     <div className="grid gap-2">
       <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <StatusChip status={run.status} labelled />
+        <LiveStatusChip status={run.status} labelled />
         <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
         <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
         {run.rerun_of !== undefined && (
