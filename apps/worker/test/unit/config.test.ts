@@ -254,6 +254,16 @@ describe('worker config', () => {
     });
   });
 
+  it('REQ-419: the step key and trace headers go to the model only with the AI gateway on', () => {
+    expect(loadWorkerConfig(BASE).ai.stepHeaders).toBe(false);
+    // The v1 add-on path keeps v1's request: graded never sends the new headers.
+    expect(loadWorkerConfig({ ...BASE, AI_PROVIDER: 'prism' }).ai.stepHeaders).toBe(false);
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(prod).ai.stepHeaders).toBe(false);
+    const on = loadWorkerConfig({ ...prod, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' });
+    expect(on.ai.stepHeaders).toBe(true);
+  });
+
   it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {
     expect(loadWorkerConfig(BASE).ssrf.enabled).toBe(false);
     expect(errorFor({ ...BASE, RELAY_SSRF_GUARD: 'true' }).variables).toEqual(['RELAY_SSRF_GUARD']);

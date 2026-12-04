@@ -592,7 +592,13 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       deps.enforceLimits === true && planned.nodeType === 'ai' && cap !== undefined
         ? { aiTokensLeft: Math.max(0, cap - p.aiTokensUsed) }
         : {};
-    const result = await executor.execute(toRun, { attempt, signal: ctx.signal, ...budget });
+    const trace = p.run.traceId === null ? {} : { traceId: p.run.traceId };
+    const result = await executor.execute(toRun, {
+      attempt,
+      signal: ctx.signal,
+      ...budget,
+      ...trace,
+    });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
 

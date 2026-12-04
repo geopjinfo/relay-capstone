@@ -1916,3 +1916,15 @@ Decisions D-760 to D-762.
 - `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
+
+### REQ-419 Request log (v2 Must, G8, size S)
+
+Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
+
+Part one, the step link:
+
+- With `RELAY_AI_GATEWAY` on, every model call sends the step's `{run_id}:{step_seq}` as `Idempotency-Key` and the run's `trace_id` as `X-Relay-Trace-Id`. The repair call sends the same key (D-004); the gateway stores it and never dedupes on it (ADR-0006). A run with no `trace_id` sends the key alone.
+- The gateway's log row for the call carries both, so a step's calls can be found from the step and a run's log lines from the call.
+- With the flag off, which graded forces, the request's headers and body are v1's: neither header is sent (D-811).
+
+Part two, search; part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.
