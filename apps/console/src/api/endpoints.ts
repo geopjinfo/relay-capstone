@@ -27,6 +27,7 @@ import type {
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
+  RerunPreview,
   RerunRequest,
   RerunResponse,
   Run,
@@ -287,6 +288,19 @@ export async function triggerWorkflow(
       body: { input },
       idempotencyKey,
     })
+  ).body;
+}
+
+export async function getRerunPreview(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RerunPreview> {
+  return (
+    await client.request<RerunPreview>(
+      `/runs/${seg(runId)}/rerun/preview`,
+      signal ? { signal } : {},
+    )
   ).body;
 }
 

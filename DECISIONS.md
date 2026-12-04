@@ -2174,3 +2174,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-586a. Use a synchronous Cache port for startup catalog metadata, route permission metadata and the bounded session activity memo. Keep session validity in Postgres and resolve it on every request. Use a separate asynchronous ObjectStore port with a process-local adapter for optional binary storage.
 - **Why:** Catalog and route metadata come from startup inputs and code. The activity memo only debounces writes, so another replica's session revocation is still visible on the next request.
 - **Trade-off:** Cache contents and in-memory objects disappear on process restart. The ObjectStore adapter has no durable storage or cross-replica sharing.
+
+## D-648 Preview re-run impact from the source run
+- **Date:** 2026-12-04
+- **Decision:** REQ-368 exposes `GET /runs/{runId}/rerun/preview` in production for sessions and API keys with the re-run permission. A pure function reads the finished source run's snapshot and trace. Succeeded keyed steps show what already happened. Other keyed steps, including dispatching and failed sends, show what may have happened. Unreached side-effect nodes show what could happen. Approval gates ask again if reached. The signed-in console loads the preview before confirmation.
+- **Why:** A dispatch checkpoint commits before the send, and an incomplete checkpoint cannot tell the operator whether the receiver acted. The trace records each visit separately. The preview needs only reads and creates no execution records.
+- **Trade-off:** “May repeat up to N” counts recorded successful and uncertain sends. The count describes the source trace. A changed input, changed workflow version or different branch outcome can affect what runs and how often. The new run gets its own `{run_id}:{step_seq}` keys, so receivers do not deduplicate its sends against the source run.
