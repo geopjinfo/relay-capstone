@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -50,6 +50,7 @@ function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[]
       ? {
           ...e,
           type: 'insert',
+          ariaRole: 'group' as const,
           data: { back: false, taken: false, ...e.data, name: e.ariaLabel ?? e.id },
         }
       : e,
@@ -92,7 +93,6 @@ function placed(
   laid: readonly StepNode[],
   stepHref: CanvasProps['stepHref'],
   editing: boolean,
-  selected: ReadonlySet<string>,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
@@ -101,7 +101,6 @@ function placed(
     const marker = n.data.kind === 'end' || n.data.kind === 'collapsed';
     return {
       ...n,
-      ...(editing && selected.has(n.id) ? { selected: true } : {}),
       draggable: editing && !marker,
       connectable: false,
       deletable: false,
@@ -116,6 +115,11 @@ function placed(
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
   });
+}
+
+function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
+  if (selected === undefined || selected.size === 0) return nodes;
+  return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
 }
 
 /**
@@ -155,9 +159,6 @@ export function Canvas(props: CanvasProps): JSX.Element {
   });
   const collapsed = folds.from === graph ? folds.keys : pruneCollapsed(folds.keys, graph);
   if (folds.from !== graph) setFolds({ from: graph, keys: collapsed });
-  // Read when the graph changes, so a selection change alone doesn't lay the canvas out again.
-  const selectedRef = useRef(props.selected ?? new Set<string>());
-  selectedRef.current = props.selected ?? new Set<string>();
   // React Flow renders the replacement card separately. Its button ref completes the handoff.
   const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
   const fold = useMemo<FoldControls>(
@@ -185,19 +186,30 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [graph, collapsed, editing],
   );
   const laid = useMemo(() => layoutGraph(shown), [shown]);
-  const initial = useMemo(
-    () => placed(laid.nodes, stepHref, editing, selectedRef.current),
-    [laid, stepHref, editing],
-  );
+  const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial });
-  const nodes = state.from === initial ? state.nodes : initial;
-  if (state.from !== initial) setState({ from: initial, nodes: initial });
+  // After an edit the new graph keeps the editor's selection, so the step actions stay put.
+  const nodes =
+    state.from === initial
+      ? state.nodes
+      : withSelection(initial, editing ? props.selected : undefined);
+  if (state.from !== initial) setState({ from: initial, nodes });
 
   const edges = useMemo(() => {
     const laned = withLanes(nodes, laid.edges);
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
+
+  // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
+  const onSelect = useCallback(
+    ({ nodes: picked }: { nodes: StepNode[] }): void => {
+      onSelectionChange?.(
+        picked.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
+      );
+    },
+    [onSelectionChange],
+  );
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));
@@ -230,17 +242,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
             selectionKeyCode={null}
             multiSelectionKeyCode={editing ? MULTI_SELECT : null}
             deleteKeyCode={null}
-            {...(editing && onSelectionChange !== undefined
-              ? {
-                  onSelectionChange: ({ nodes: picked }: { nodes: StepNode[] }) => {
-                    onSelectionChange(
-                      picked
-                        .filter((n) => n.data.kind === 'step' && n.data.duplicate !== true)
-                        .map((n) => n.id),
-                    );
-                  },
-                }
-              : {})}
+            {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
             edgesFocusable={false}
             zoomOnScroll={false}
             preventScrolling={false}

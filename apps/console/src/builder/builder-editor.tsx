@@ -129,7 +129,9 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     });
   };
   const onSelectionChange = useCallback((next: readonly string[]) => {
-    setSelected(new Set(next));
+    setSelected((prev) =>
+      prev.size === next.length && next.every((id) => prev.has(id)) ? prev : new Set(next),
+    );
   }, []);
 
   const insert = (edge: EdgeRef, type: string): void => {
