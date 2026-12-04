@@ -1752,6 +1752,15 @@ Depends on REQ-243 and REQ-252. Decision D-681.
 - Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
 - Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.
 
+### REQ-434 Workspace settings (v2 Must, G9, size S)
+
+Depends on REQ-430 and REQ-432. Decision D-683.
+
+- Workspace overview shows the served workspace name and ID read-only using the provisioned default workspace identity.
+- In production, an owner or admin can open Runtime limits to see every registered quota's effective value, source, last database editor and timestamp. Env overrides name the variable to change and are read-only. The profile and rate limit window are read-only, and System continues to show boot flags.
+- Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
+- Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
