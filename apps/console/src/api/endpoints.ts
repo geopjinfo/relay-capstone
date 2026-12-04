@@ -291,11 +291,20 @@ export async function triggerWorkflow(
   ).body;
 }
 
-/** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
-export async function getRerunPreview(client: ApiClient, runId: string): Promise<RerunPreview> {
-  return (await client.request<RerunPreview>(`/runs/${seg(runId)}/rerun/preview`)).body;
+export async function getRerunPreview(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RerunPreview> {
+  return (
+    await client.request<RerunPreview>(
+      `/runs/${seg(runId)}/rerun/preview`,
+      signal ? { signal } : {},
+    )
+  ).body;
 }
 
+/** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
 export async function rerunRun(
   client: ApiClient,
   runId: string,

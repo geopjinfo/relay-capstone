@@ -54,7 +54,8 @@ export function createRerunPreviewService(
 ): (runId: string) => Promise<Result<RerunPreview>> {
   return (runId) =>
     uow.transaction(async ({ runs, steps }) => {
-      const run = await runs.load(runId);
+      // Hold the source row against retention and erasure until the trace has been read.
+      const run = await runs.load(runId, { keyShare: true });
       if (run === null) return fail('not_found', `Run ${runId} not found`);
       if (!FINISHED.has(run.status)) {
         return fail(

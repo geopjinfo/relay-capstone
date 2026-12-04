@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { RerunPreview, Workflow } from '@relay/contract';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
 import { runOf, workflowFor } from '../support/fixtures.js';
@@ -227,21 +227,65 @@ describe('run actions on run detail (signed in)', () => {
     expect(posts(calls)).toEqual([]);
   });
 
-  it('REQ-368: refuses confirmation when the preview fails', async () => {
+  it('REQ-368: refuses confirmation when a fresh preview fails after an earlier success', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
-        [`GET ${previewPath}`]: () => apiError(403, 'forbidden', 'Preview forbidden'),
+        [`GET ${previewPath}`]: vi
+          .fn(() => apiError(403, 'forbidden', 'Preview forbidden'))
+          .mockReturnValueOnce(json(200, preview)),
       },
     });
-    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const open = await screen.findByRole('button', { name: 'Re-run' });
+    await user.click(open);
+    const firstDialog = within(await screen.findByRole('alertdialog'));
+    expect(await firstDialog.findByText(/May repeat up to 2/)).toBeVisible();
+    await user.click(firstDialog.getByRole('button', { name: 'Cancel' }));
+    await user.click(open);
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
     expect(await dialog.findByText(/Preview forbidden/)).toBeVisible();
     expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
     expect(posts(calls)).toEqual([]);
+  });
+
+  it('REQ-368: retries a busy preview after Retry-After and keeps confirmation disabled while waiting', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_done',
+      routes: {
+        'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: vi
+          .fn(() => json(200, preview))
+          .mockReturnValueOnce(apiError(503, 'database_busy', 'Try again', { 'retry-after': '2' })),
+      },
+    });
+    const open = await screen.findByRole('button', { name: 'Re-run' });
+    const previewCalls = () => calls.filter((call) => call.path === previewPath);
+    expect(previewCalls()).toHaveLength(0);
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(open);
+      const dialog = within(screen.getByRole('alertdialog'));
+      const confirm = dialog.getByRole('button', { name: 'Re-run' });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1999);
+      });
+      expect(previewCalls()).toHaveLength(1);
+      expect(confirm).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      expect(previewCalls()).toHaveLength(2);
+      expect(dialog.getByText(/May repeat up to 2/)).toBeVisible();
+      expect(confirm).toBeEnabled();
+      expect(posts(calls)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('REQ-251: a finished run offers Re-run; the same input and original version send only the confirm', async () => {

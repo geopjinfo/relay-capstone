@@ -1,9 +1,10 @@
 import { useRef, useState, type JSX } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { RerunPreview, Run } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { getRerunPreview } from '../api/endpoints.js';
 import { parseJsonObject } from '../app/json-input.js';
+import { queryKeys } from '../hooks/query-keys.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
 import { useRerun } from '../hooks/use-run-actions.js';
 import { Button } from './button.js';
@@ -74,10 +75,17 @@ export function RerunButton(props: { run: Run }): JSX.Element {
   const rerun = useRerun(run.run_id);
   const [open, setOpen] = useState(false);
   const { client } = useApi();
-  const preview = useMutation({
-    mutationFn: () => getRerunPreview(client, run.run_id),
+  const preview = useQuery({
+    queryKey: queryKeys.rerunPreview(run.run_id),
+    queryFn: ({ signal }) => getRerunPreview(client, run.run_id, signal),
+    enabled: open,
+    subscribed: open,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-  const canConfirm = preview.isSuccess;
+  const previewSettled = preview.fetchStatus === 'idle';
+  const canConfirm = previewSettled && preview.isSuccess;
+  const previewFailed = previewSettled && preview.isError;
   const [submitted, setSubmitted] = useState(false);
   const [prepared, setPrepared] = useState(false);
   const [version, setVersion] = useState<'original' | 'current'>('original');
@@ -133,7 +141,6 @@ export function RerunButton(props: { run: Run }): JSX.Element {
           }
           setError(null);
           setSubmitted(false);
-          preview.mutate();
           setOpen(true);
         }}
       >
@@ -153,8 +160,8 @@ export function RerunButton(props: { run: Run }): JSX.Element {
         }}
         onSubmit={submit}
       >
-        {preview.isPending && <p role="status">Loading re-run preview…</p>}
-        {preview.isError && <ErrorBanner error={preview.error} />}
+        {!canConfirm && !previewFailed && <p role="status">Loading re-run preview…</p>}
+        {previewFailed && <ErrorBanner error={preview.error} />}
         {canConfirm && <ImpactPreview preview={preview.data} />}
         <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm">
           <legend className="mb-1">Version</legend>

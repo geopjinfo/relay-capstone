@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
+import type { RunRepository, RunState, StepRepository } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
-import { describe, expect, it } from 'vitest';
-import { deriveRerunPreview } from '../../../src/services/rerun-preview.js';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createRerunPreviewService,
+  deriveRerunPreview,
+} from '../../../src/services/rerun-preview.js';
 
 const catalog = loadCatalog(
   JSON.parse(
@@ -66,5 +70,52 @@ describe('deriveRerunPreview', () => {
     ]);
     expect(result.idempotency_key_format).toBe('{run_id}:{step_seq}');
     expect(result.may_repeat_up_to).toBe(1);
+  });
+});
+
+describe('createRerunPreviewService', () => {
+  it('REQ-368: holds the source run against deletion before reading its trace', async () => {
+    const run: RunState = {
+      id: 'run_x',
+      workflowId: 'wf_a',
+      status: 'succeeded',
+      snapshot: {
+        id: 'wf_a',
+        name: 'A',
+        trigger: { type: 'manual' },
+        entry: 'send',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [{ id: 'send', type: 'notify', params: {}, next: null }],
+      },
+      triggerType: 'manual',
+      input: {},
+      currentNodeId: null,
+      stepsExecuted: 1,
+      aiTokensUsed: 0,
+      error: null,
+      cancelRequestedAt: null,
+      reclaimCount: 0,
+      traceId: null,
+      traceParent: null,
+      createdAt: new Date(0),
+      startedAt: new Date(0),
+      finishedAt: new Date(0),
+      workspaceId: 'ws_default',
+      secretPins: {},
+    };
+    const load = vi.fn<RunRepository['load']>().mockResolvedValue(run);
+    const listSummariesForRun = vi
+      .fn<StepRepository['listSummariesForRun']>()
+      .mockResolvedValue([]);
+    const service = createRerunPreviewService(
+      { transaction: (fn) => fn({ runs: { load }, steps: { listSummariesForRun } }) },
+      catalog,
+    );
+
+    await service(run.id);
+
+    expect(load).toHaveBeenCalledWith(run.id, { keyShare: true });
+    expect(listSummariesForRun).toHaveBeenCalledWith(run.id);
+    expect(load).toHaveBeenCalledBefore(listSummariesForRun);
   });
 });
