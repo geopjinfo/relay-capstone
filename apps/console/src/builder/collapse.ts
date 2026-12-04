@@ -140,3 +140,21 @@ export function collapse(graph: Graph, collapsed: ReadonlySet<string>): Graph {
     }),
   };
 }
+
+/**
+ * The collapsed keys whose branch still holds a step. An edit can delete a condition or empty
+ * its branch; without this, a branch filled again later would come back already collapsed.
+ */
+export function pruneCollapsed(collapsed: ReadonlySet<string>, graph: Graph): ReadonlySet<string> {
+  if (collapsed.size === 0) return collapsed;
+  const ends = new Set(graph.nodes.filter((n) => n.data.kind === 'end').map((n) => n.id));
+  const live = new Set(
+    graph.edges.flatMap((e) =>
+      e.data?.branch === undefined || ends.has(e.target)
+        ? []
+        : [branchKey(e.source, e.data.branch)],
+    ),
+  );
+  const kept = new Set([...collapsed].filter((k) => live.has(k)));
+  return kept.size === collapsed.size ? collapsed : kept;
+}

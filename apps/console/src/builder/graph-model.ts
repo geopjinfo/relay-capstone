@@ -50,6 +50,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly branch?: 'Yes' | 'No';
   /** A back edge's return lane, right of every card; set by layout. */
   readonly laneX?: number;
+  /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
+  readonly name?: string;
 }
 
 export type StepNode = Node<StepCardData, 'step'>;
