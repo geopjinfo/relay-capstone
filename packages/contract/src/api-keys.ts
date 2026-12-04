@@ -4,7 +4,7 @@ import { Timestamp } from './common.js';
 /**
  * What an API key may do (REQ-212). Read and write are split per resource, and deciding an
  * approval is its own scope, so a CI key that triggers runs can't approve its own gates. The
- * `api_keys_scopes_check` constraint in migration 0004 lists the same set (a test checks).
+ * `api_keys_scopes_check` constraint in migration 0039 lists the same set (a test checks).
  */
 export const API_KEY_SCOPES = [
   'workflows:read',
@@ -13,6 +13,7 @@ export const API_KEY_SCOPES = [
   'runs:write',
   'approvals:read',
   'approvals:decide',
+  'settings:manage',
 ] as const;
 export const ApiKeyScope = z.enum(API_KEY_SCOPES);
 export type ApiKeyScope = z.infer<typeof ApiKeyScope>;

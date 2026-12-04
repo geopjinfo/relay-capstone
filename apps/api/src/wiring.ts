@@ -129,6 +129,7 @@ import { rerunRoutes } from './routes/rerun-routes.js';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
+import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
@@ -804,7 +805,9 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
-      ...(production ? [settingsRoutes(createSettingsController(settings))] : []),
+      ...(production
+        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        : []),
       compileRoutes(
         createCompileController(
           w.compile === undefined

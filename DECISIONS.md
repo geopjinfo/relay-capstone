@@ -2193,6 +2193,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
 - **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
 
+## D-684 Show the feature flag registry in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-443 adds Features under System. The production-only `GET /admin/features` endpoint serves metadata from the typed registry alongside the API's resolved flags to signed-in users with any workspace role. Graded sessions see an availability message. The page shows each boot environment variable, profile availability and the current profile's default. The REQ-430 runtime settings registry currently contains quotas only.
+- **Why:** Operators can see which settings the deployment is using and which environment variables to change. The view serves the registry at request time and keeps server configuration names out of the static console bundle.
+- **Trade-off:** The endpoint reports the API process's settings. Worker-only flags are listed with their registry metadata and display unavailable for their current value and source.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
@@ -2294,3 +2300,14 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-685 Give API keys one scope for runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-446 adds `settings:manage` as the single new API key scope for listing, reading and updating production runtime settings. These are the only admin routes that accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration. Migration `0039_api_key_settings_scope.sql` drops and re-adds the scope CHECK as `NOT VALID` under a five-second `lock_timeout`. The runner commits each migration separately, so 0039 releases its `ACCESS EXCLUSIVE` lock before `0040_validate_api_key_scopes.sql` scans existing rows with `VALIDATE CONSTRAINT` under a `SHARE UPDATE EXCLUSIVE` lock.
+- **Why:** Operators can automate quota changes without a browser session. Writes use the existing version check and record the key ID in the audit trail. The replacement CHECK enforces the expanded scope list for new writes as soon as it is installed.
+- **Trade-off:** One grant bundles reads with writes, so even automation that only reads settings needs write authority. Existing keys keep their grants, and operators must apply migration 0039 before issuing a key with the new scope.
+
+## D-687 SQL sign-off for 0039 and 0040, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0039_api_key_settings_scope.sql` and `0040_validate_api_key_scopes.sql` (REQ-446, D-685) is made on his behalf, not by him. A separate reviewer who didn't build the change read it against 0004, 0037 and 0038. The widened check keeps `cardinality(scopes) >= 1` and the six original scopes in order, adds only `settings:manage`, and keeps the constraint name `api_keys_scopes_check`. Its one finding was fixed before sign-off: VALIDATE ran in the same migration transaction and so held ACCESS EXCLUSIVE for the scan. It now runs alone in 0040 under SHARE UPDATE EXCLUSIVE.
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. Between 0039 and 0040 the check is enforced for new writes but existing rows are not yet validated, which is safe here because every existing row already passes the narrower check.
