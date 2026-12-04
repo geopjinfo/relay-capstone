@@ -152,6 +152,7 @@ describe('route scopes', () => {
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
+      RELAY_RECOVERY: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -202,6 +203,8 @@ describe('route scopes', () => {
       'POST /runs/:runId/cancel': 'runs:write',
       'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',
+      'GET /runs/:runId/recover': 'runs:write',
+      'POST /runs/:runId/recover': 'runs:write',
       'POST /bulk-actions/cancel': 'runs:write',
       'POST /bulk-actions/rerun': 'runs:write',
       'GET /bulk-actions/:bulkActionId': 'runs:read',
@@ -284,6 +287,30 @@ describe('route scopes', () => {
       }
     } finally {
       await Promise.all([graded.close(), production.close()]);
+    }
+  });
+
+  it('REQ-581: both recovery routes return 404 in graded and with production admission off', async () => {
+    const profiles = await Promise.all([
+      platformRoutesFor({}),
+      platformRoutesFor({ RELAY_PROFILE: 'production' }),
+    ]);
+    try {
+      for (const api of profiles) {
+        for (const method of ['GET', 'POST'] as const) {
+          expect(
+            (
+              await api.inject({
+                method,
+                url: '/runs/run_disabled/recover',
+                ...(method === 'POST' ? { payload: { confirm: true } } : {}),
+              })
+            ).statusCode,
+          ).toBe(404);
+        }
+      }
+    } finally {
+      await Promise.all(profiles.map((api) => api.close()));
     }
   });
 

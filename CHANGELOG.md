@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Failed-run recovery (REQ-581, D-686) previews and resumes from committed successful steps in production behind `RELAY_RECOVERY`, preserving the failed source and requiring fresh approval where needed.
 - Threat model v2 (REQ-492, D-730) extends the STRIDE model to the AI gateway and BYOK keys, connections and chat approvals, the code step, OpenAPI import, the chaos demo and the Git flow (boundaries B8 to B15), with eight new abuse cases and residual risks. Each threat names the REQ that holds its control or the reason it is accepted, and a unit test keeps it that way.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.
 - Workspace overview shows the workspace name and ID, and Runtime limits lets production owners and admins review quota sources and last changes, then edit versioned quotas (REQ-434, D-683).

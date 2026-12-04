@@ -274,3 +274,12 @@ export {
   type BootSetting,
   type WorkspaceSetting,
 } from './settings.js';
+export {
+  ProductionRunResponse,
+  ProductionStep,
+  RecoverRequest,
+  RecoveryChild,
+  RecoveryCreated,
+  RecoveryConflict,
+  RecoveryPreview,
+} from './recovery.js';

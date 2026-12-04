@@ -1,7 +1,7 @@
 <!-- doc: vetted 2026-12-04 -->
 # ADR-0009: Failed-run recovery
 
-- **Status:** Proposed
+- **Status:** Accepted (D-686)
 - **Date:** 2026-12-04
 
 ## Context

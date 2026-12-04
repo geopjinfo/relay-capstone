@@ -79,6 +79,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.
     run_event_cursors: ['INSERT', 'SELECT', 'UPDATE'],
+    run_recoveries: ['INSERT', 'SELECT'],
     runs: ['INSERT', 'SELECT', 'UPDATE'],
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).

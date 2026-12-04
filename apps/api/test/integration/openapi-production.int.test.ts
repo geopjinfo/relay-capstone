@@ -17,6 +17,7 @@ const FULL_PRODUCTION = {
   RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
   RELAY_WEBHOOKS: 'true',
   RELAY_FAILURE_ROUTING: 'true',
+  RELAY_RECOVERY: 'true',
 };
 
 let h: ApiHarness;

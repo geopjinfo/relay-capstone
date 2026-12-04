@@ -136,6 +136,7 @@ describe('profile and flag registry', () => {
       ['RELAY_PRIORITY', false, 'default'],
       ['RELAY_RETENTION', false, 'default'],
       ['RELAY_WEBHOOKS', false, 'default'],
+      ['RELAY_RECOVERY', false, 'default'],
       ['RELAY_FAILURE_ROUTING', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([

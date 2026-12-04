@@ -36,6 +36,9 @@ export interface StepRecord {
   readonly startedAt: Date;
   readonly finishedAt: Date | null;
   readonly durationMs: number | null;
+  readonly carriedFrom?: { readonly runId: string; readonly stepSeq: number };
+  readonly approvalMessage?: string;
+  readonly dispatchState?: 'pending' | 'unknown' | 'no_effect';
 }
 
 /** The run's one open row, which a resume reuses with its step_seq and key (SAD 9b). */
@@ -70,6 +73,8 @@ export interface StepWrite {
   readonly resumeAfterMs?: number;
   /** How long the attempt ran before this checkpoint; backdates a new row's started_at. */
   readonly elapsedMs?: number;
+  /** The worker proved that this execution of the dispatch made no upstream send. */
+  readonly dispatchProvedNoEffect?: boolean;
 }
 
 export type StepWriteOutcome = 'inserted' | 'updated';
@@ -136,6 +141,10 @@ const SUMMARY_COLUMNS = [
   'finished_at',
   'duration_ms',
   'workspace_id',
+  'carried_from_run_id',
+  'carried_from_step_seq',
+  'approval_message',
+  'dispatch_state',
 ] as const;
 
 const toJson = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v));
@@ -161,6 +170,11 @@ function toStep(row: Selectable<StepsTable>): StepRecord {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     durationMs: row.duration_ms,
+    ...(row.carried_from_run_id == null || row.carried_from_step_seq == null
+      ? {}
+      : { carriedFrom: { runId: row.carried_from_run_id, stepSeq: row.carried_from_step_seq } }),
+    ...(row.approval_message == null ? {} : { approvalMessage: row.approval_message }),
+    ...(row.dispatch_state == null ? {} : { dispatchState: row.dispatch_state }),
   };
 }
 
@@ -290,6 +304,10 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
               idempotency_key: sql<
                 string | null
               >`coalesce(steps.idempotency_key, excluded.idempotency_key)`,
+              // The DB also invalidates evidence on dispatch by workers from before recovery.
+              ...(step.dispatchProvedNoEffect === true
+                ? { dispatch_state: 'no_effect' as const }
+                : {}),
               resolved_input: sql<
                 string | null
               >`coalesce(excluded.resolved_input, steps.resolved_input)`,

@@ -79,6 +79,9 @@ export interface RunsTable {
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */
   event_seq: Defaulted<number>;
+  recovery_of: Defaulted<string | null>;
+  recovery_failure_of: Defaulted<string | null>;
+  recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface StepsTable {
@@ -101,6 +104,10 @@ export interface StepsTable {
   started_at: Defaulted<Date>;
   finished_at: Timestamp | null;
   duration_ms: number | null;
+  carried_from_run_id: Defaulted<string | null>;
+  carried_from_step_seq: Defaulted<number | null>;
+  approval_message: Defaulted<string | null>;
+  dispatch_state: Defaulted<'pending' | 'unknown' | 'no_effect' | null>;
   workspace_id: Defaulted<string>;
 }
 

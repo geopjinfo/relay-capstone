@@ -21,6 +21,7 @@ export const ENGINE_FEATURES = [
   'enforced_limits',
   'priority_credit',
   'failure_routing',
+  'failed_run_recovery',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -44,8 +45,10 @@ export function requiredFeatures(run: {
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'>;
   readonly triggerType?: string;
+  readonly recovery?: boolean;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
+  if (run.recovery === true) needs.push('failed_run_recovery');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

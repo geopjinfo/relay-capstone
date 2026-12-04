@@ -39,6 +39,11 @@ export interface PlanInput {
   readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
   readonly lastSensitiveStepSeq: number | null;
+  readonly recoveryContinuation?: {
+    readonly gateNodeId: string;
+    readonly gateStepSeq: number;
+    readonly message: string;
+  };
 }
 
 export interface PlannedStep {
@@ -80,6 +85,26 @@ type Built =
 
 function buildStep(input: PlanInput, node: NodeDef, nodeType: NodeType, stepSeq: number): Built {
   const spec = input.catalog.node(nodeType);
+  const literal = input.recoveryContinuation;
+  if (
+    nodeType === 'approval' &&
+    literal?.gateNodeId === node.id &&
+    literal.gateStepSeq === stepSeq
+  ) {
+    return {
+      ok: true,
+      planned: {
+        runId: input.runId,
+        stepSeq,
+        node,
+        nodeType,
+        spec,
+        input: { message: literal.message },
+        isSideEffect: false,
+        idempotencyKey: null,
+      },
+    };
+  }
   const params = node.params ?? {};
   const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };

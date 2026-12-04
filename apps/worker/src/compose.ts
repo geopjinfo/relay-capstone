@@ -88,12 +88,14 @@ export function guardedDispatcher(
 export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly enforceLimits: boolean;
+  readonly recovery?: boolean;
 }): EngineFeature[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
+    ...(on.recovery === true ? (['failed_run_recovery'] as const) : []),
   ];
 }
 
@@ -199,6 +201,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     enforceLimits: config.enforceLimits,
   });
   const features = declaredFeatures({
+    recovery: config.profile === 'production',
     secrets: secrets !== null,
     enforceLimits: config.enforceLimits,
   });

@@ -1,0 +1,148 @@
+import { randomUUID } from 'node:crypto';
+import type { RecoveryCreated, RecoveryPreview } from '@relay/contract';
+import type { Repositories, RecoveryRepository, RunState, UnitOfWork } from '@relay/db';
+import type { Catalog } from '@relay/engine';
+import type { z } from 'zod';
+import type { AuditSource } from '../lib/audit-source.js';
+import { startRunTrace } from '../observability/tracing.js';
+import { recordAudit } from './audit.js';
+import { planRecovery, recoveryRefusal } from './recovery-plan.js';
+type RecoveryRepositories = Pick<
+  Repositories,
+  'runs' | 'steps' | 'jobs' | 'approvals' | 'audit'
+> & {
+  readonly recovery: RecoveryRepository;
+};
+type Plan = z.infer<typeof RecoveryPreview>;
+type RecoveryResult =
+  { ok: false } | { ok: true; value: { plan: Plan; created?: z.infer<typeof RecoveryCreated> } };
+type Confirmation = { kind: 'confirm'; actor: AuditSource };
+type Operation = Confirmation | { kind: 'preview' };
+
+interface RecoveryDeps {
+  readonly uow: UnitOfWork<RecoveryRepositories>;
+  readonly catalog: Catalog;
+  readonly stepCeiling: number;
+  readonly priorityOffsetMs?: number;
+  readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
+}
+
+const ok = <T>(value: T) => ({ ok: true, value }) as const;
+
+export function createRecoveryService(deps: RecoveryDeps) {
+  async function readPlan(repos: RecoveryRepositories, run: RunState) {
+    const steps = await repos.steps.listSummariesForRun(run.id);
+    if (steps.some((step) => step.finishedAt === null)) return recoveryRefusal('invalid_boundary');
+    const approvals = await repos.approvals.listForRun(run.id);
+    const approved = new Map(
+      approvals.filter((a) => a.status === 'approved').map((a) => [a.stepSeq, a]),
+    );
+    return planRecovery(
+      run,
+      steps.map((step) => {
+        const row = approved.get(step.stepSeq);
+        return row?.nodeId === step.nodeId ? { ...step, approvalMessage: row.message } : step;
+      }),
+      deps.catalog,
+      deps.stepCeiling,
+    );
+  }
+
+  async function recover(runId: string, operation: Operation) {
+    const result = await deps.uow.transaction<RecoveryResult>(async (repos) => {
+      // Job first. Existing approval rows are only read after the run is known terminal.
+      const job = operation.kind === 'confirm' ? await repos.jobs.lockForUpdate(runId) : null;
+      const run = await repos.runs.load(
+        runId,
+        operation.kind === 'confirm' ? { forUpdate: true } : { keyShare: true },
+      );
+      if (run === null) return { ok: false };
+      const existing = await repos.recovery.existing(run.id);
+      if (existing !== null) {
+        const plan: Plan =
+          existing.status === null
+            ? recoveryRefusal('recovery_child_purged')
+            : {
+                outcome: 'existing_child',
+                run_id: existing.id,
+                status: existing.status,
+                recovery_of: run.id,
+              };
+        return ok({ plan });
+      }
+      if (run.status !== 'failed') return ok({ plan: recoveryRefusal('run_not_failed') });
+      const jobState =
+        operation.kind === 'preview' ? await repos.recovery.sourceJobState(run.id) : job?.state;
+      if (jobState !== undefined && jobState !== 'done') {
+        return ok({ plan: recoveryRefusal('source_job_active') });
+      }
+
+      const planned = await readPlan(repos, run);
+      if (planned.outcome === 'ineligible') return ok({ plan: planned });
+      if (!(await repos.recovery.isPublished(run.workflowId))) {
+        return ok({ plan: recoveryRefusal('workflow_not_published') });
+      }
+      if (
+        deps.admission !== undefined &&
+        (await repos.jobs.dueReadyUpTo(deps.admission.maxReadyJobs)) >= deps.admission.maxReadyJobs
+      ) {
+        return ok({ plan: recoveryRefusal('queue_full') });
+      }
+
+      const { continuation, ...plan } = planned;
+      if (operation.kind === 'preview') return ok({ plan });
+      const priorityMs =
+        run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
+      const childId = `run_${randomUUID()}`;
+      const trace = startRunTrace(run.workflowId);
+      try {
+        const inserted = await repos.recovery.insertChild({
+          source: run,
+          childId,
+          userId: operation.actor.actorType === 'user' ? operation.actor.actorId : null,
+          currentNode: continuation?.gateNodeId ?? plan.restart.node_id,
+          carried: plan.carried_step_count,
+          priorityCredit: priorityMs > 0,
+          continuation,
+          traceId: trace.traceId,
+          traceParent: trace.traceParent,
+        });
+        if (!inserted) return ok({ plan: recoveryRefusal('workflow_not_published') });
+        await repos.recovery.link(run.id, childId, plan.restart.step_seq);
+        await repos.recovery.copyPrefix(run.id, childId);
+        await repos.jobs.enqueue(childId, priorityMs);
+        await recordAudit(repos.audit, operation.actor, {
+          area: 'runs',
+          action: 'recovered',
+          targetType: 'run',
+          targetId: childId,
+          summary: {
+            workflow_id: run.workflowId,
+            workflow_version: run.workflowVersion ?? null,
+            recovery_of: run.id,
+            carried_step_count: plan.carried_step_count,
+          },
+        });
+        return ok({
+          plan,
+          created: { run_id: childId, status: 'queued', recovery_of: run.id } as const,
+        });
+      } finally {
+        trace.end();
+      }
+    });
+    if (
+      result.ok &&
+      operation.kind === 'confirm' &&
+      result.value.plan.outcome === 'ineligible' &&
+      result.value.plan.reason === 'queue_full'
+    ) {
+      deps.admission?.onRefused();
+    }
+    return result;
+  }
+
+  return { recover };
+}
+
+export type RecoveryService = ReturnType<typeof createRecoveryService>;

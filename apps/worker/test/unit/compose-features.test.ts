@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { declaredFeatures } from '../../src/compose.js';
 
 describe('declared engine features', () => {
+  it('REQ-581: production workers declare recovery independently of API admission', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false, recovery: true })).toContain(
+      'failed_run_recovery',
+    );
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
+      'failed_run_recovery',
+    );
+  });
+
   it('REQ-234: a worker declares enforced_limits only with RELAY_ENFORCE_LIMITS on', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
       'enforced_limits',

@@ -3,6 +3,7 @@ import type {
   RunListFilter,
   RunPageKey,
   RunRepository,
+  RecoveryRepository,
   RunState,
   RunSummary,
   StepRecord,
@@ -21,6 +22,7 @@ export interface RunTrace {
   readonly steps: readonly StepRecord[];
   /** Gate step_seq to the approval it created. */
   readonly approvalBySeq: ReadonlyMap<number, string>;
+  readonly recoveryChildId?: string;
 }
 
 /** One page of the run list, newest first (REQ-030, SAD 13.1.8). */
@@ -53,6 +55,7 @@ export interface RunRepositories {
   readonly runs: Pick<RunRepository, 'load' | 'listPage'>;
   readonly steps: Pick<StepRepository, 'listForRun' | 'listSummariesForRun' | 'getForRun'>;
   readonly approvals: Pick<ApprovalRepository, 'listForRun'>;
+  readonly recovery?: Pick<RecoveryRepository, 'existing'>;
 }
 
 /**
@@ -82,9 +85,11 @@ export function createRunService(deps: {
             ? await repos.steps.listSummariesForRun(runId)
             : await repos.steps.listForRun(runId);
         const approvals = await repos.approvals.listForRun(runId);
+        const recovery = await repos.recovery?.existing(runId);
         return ok({
           run,
           steps,
+          ...(recovery == null ? {} : { recoveryChildId: recovery.id }),
           approvalBySeq: new Map(approvals.map((a) => [a.stepSeq, a.id])),
         });
       }),

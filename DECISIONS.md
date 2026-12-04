@@ -2212,6 +2212,13 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
 - **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
 
+## D-686 Enable failed-run recovery under ADR-0009
+
+- **Date:** 2026-12-04
+- **Decision:** Accept [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. In production, `RELAY_RECOVERY` enables a read-only plan and an explicitly confirmed recovery. The creation transaction holds the failed source and the published workflow, reserves the source once, materializes the successful prefix through a workspace-checked function, and enqueues and audits the child. The worker resumes from the stored cursor and uses the saved literal message and continuation for a re-asked gate.
+- **Why:** The failed run stays terminal and its completed effects stay accounted for. An unknown dispatch outcome blocks recovery. The database invalidates earlier no-effect evidence at a fresh dispatch checkpoint, including checkpoints written by workers deployed before recovery.
+- **Trade-off:** The child retains the original version and secret pins. It spends the remaining step and token budget and can require fresh approval. Keep workers that declare `failed_run_recovery` available until admitted children finish.
+
 ## D-644 Apply the default workspace retention to Prism-lite
 
 - **Date:** 2026-12-04

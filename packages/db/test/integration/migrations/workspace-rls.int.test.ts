@@ -47,6 +47,7 @@ const TENANT_TABLES = [
   'workflow_samples',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
+  'run_recoveries',
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
@@ -137,6 +138,11 @@ beforeAll(async () => {
   const homeWf = await insertWorkflow(db.pool);
   homeRun = await insertQueuedRun(db.pool, { workflowId: homeWf });
   await gate(homeRun, 'apr_home', 'ws_default');
+  await db.pool.query(
+    `INSERT INTO run_recoveries (workspace_id, source_run_id, child_run_id, boundary_seq)
+     VALUES ('ws_default', $1, $2, 1)`,
+    [homeRun, newRunId()],
+  );
   otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
   otherRun = newRunId();
   await db.pool.query(

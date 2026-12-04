@@ -895,6 +895,13 @@ stateDiagram-v2
 
 During a `delay` or a retry wait the run stays `running`; the job is `ready` with a future `run_at` and no lease. There's no extra status, because the set is fixed (D-009).
 
+**Failed-run recovery (REQ-581, D-686).** Recovery uses the existing initial `queued`
+state for a new child and keeps the source in `failed`. The state set and transitions stay
+frozen. The child loads its materialized successful prefix and execution cursor on claim.
+Carried rows use their source sequence and output and have no live attempt or dispatch key.
+A re-asked approval parks and resumes through the existing approval transitions, then
+continues at the saved node. [ADR-0009](../adr/0009-failed-run-recovery.md)
+
 **Step statuses.** `dispatching` (key persisted, call may be in flight), `retry_wait` (an attempt failed with a transient error and `next_attempt_at` is set), `waiting` (delay or approval), `succeeded`, `failed`, `cancelled` (a waiting step on a run that got cancelled). `dispatching`, `retry_wait` and `waiting` are the open statuses: a run has at most one open row, and resume reuses it. `condition` is written once, in its checkpoint. An `ai` step is written once too, unless a transport error puts it in `retry_wait`.
 
 | Step status from | To | Written by |
