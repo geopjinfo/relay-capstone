@@ -124,7 +124,14 @@ export const API_ENV_SCHEMA = z
         'must be IP addresses or CIDR ranges, comma-separated',
       ),
     // The AI gateway's admin API (REQ-419, ADR-0006); required and used only with RELAY_AI_GATEWAY on.
-    AI_GATEWAY_ADMIN_URL: z.url().optional(),
+    AI_GATEWAY_ADMIN_URL: z
+      .url({ protocol: /^https?$/ })
+      // The token goes in a header; credentials in the URL would be a second, logged secret.
+      .refine(
+        (v) => new URL(v).username === '' && new URL(v).password === '',
+        'must not carry a user or password',
+      )
+      .optional(),
     AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
     AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.

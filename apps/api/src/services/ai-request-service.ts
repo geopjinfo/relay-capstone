@@ -8,7 +8,8 @@ export interface AiRequestService {
   list(params: Readonly<Record<string, string>>): Promise<Result<AiRequestList>>;
 }
 
-const UNAVAILABLE = 'the AI gateway could not answer; try again later';
+// The same words as any other internal error, so the reply doesn't say which service failed.
+const UNAVAILABLE = 'Internal error';
 
 export function createAiRequestService(deps: {
   readonly gateway: GatewayAdmin;

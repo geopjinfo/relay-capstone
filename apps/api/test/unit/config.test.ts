@@ -322,6 +322,18 @@ describe('api config', () => {
     });
     expect(short.variables).toEqual(['AI_GATEWAY_ADMIN_TOKEN']);
     expect(short.message).not.toContain('hunter2');
+    // A scheme other than http(s), or one left off, is refused at startup rather than on first call.
+    for (const url of ['prism-lite:8090', 'file:///etc/passwd', 'http://u:p@prism:8090']) {
+      expect(
+        errorFor({
+          ...PROD,
+          RELAY_AI_GATEWAY: 'true',
+          AI_GATEWAY_ADMIN_URL: url,
+          AI_GATEWAY_ADMIN_TOKEN: token,
+        }).variables,
+        url,
+      ).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    }
     expect(
       errorFor({
         ...BASE,

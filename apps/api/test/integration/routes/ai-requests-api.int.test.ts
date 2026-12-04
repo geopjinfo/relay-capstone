@@ -223,6 +223,8 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     ['step_seq without run_id', '?step_seq=2'],
     ['a run id that is not one', '?run_id=wf_x'],
     ['a limit over 200', '?limit=201'],
+    ['a step number past its range', '?run_id=run_abc&step_seq=1234567890'],
+    ['a cursor over 400 characters', `?cursor=${'a'.repeat(401)}`],
     ['a local time', '?from=2026-01-01T00:00:00'],
     ['a status outside HTTP', '?status=99'],
     ['fallback that is not a boolean', '?fallback=yes'],
@@ -248,50 +250,57 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     });
   });
 
-  it.each<[string, (req: IncomingMessage, res: ServerResponse) => void]>([
+  it.each<[string, string, (req: IncomingMessage, res: ServerResponse) => void]>([
     [
       'refuses our token',
+      'status_401',
       (_req, res) => {
         json(res, 401, { error: { code: 'unauthorized', message: 'no' } });
       },
     ],
     [
       'fails',
+      'status_500',
       (_req, res) => {
         json(res, 500, { error: { code: 'internal', message: 'db down' } });
       },
     ],
     [
       'answers a shape the api does not know',
+      'unexpected_shape',
       (_req, res) => {
         json(res, 200, { requests: [{ ...ROW, prompt: 'leaked text' }], next_cursor: null });
       },
     ],
     [
       'answers text that is not JSON',
+      'unparsed_json',
       (_req, res) => {
         res.writeHead(200, JSON_TYPE).end('{"requests": [');
       },
     ],
     [
       'does not answer within the timeout',
+      'upstream_timeout',
       () => {
         // Never answers; the api's 300 ms timeout ends the call.
       },
     ],
   ])(
     'REQ-419: when the gateway %s the caller gets a 500 that names neither the gateway nor its token',
-    async (_name, reply) => {
+    async (_name, reason, reply) => {
       gw.reply = reply;
       logs.length = 0;
       const res = await get('/ai/requests');
       expect(res.statusCode, res.body).toBe(500);
-      expect(errorOf(res.body).code).toBe('internal_error');
+      expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      expect(res.body).not.toMatch(/gateway/i);
       expect(res.body).not.toContain(gw.url);
       expect(res.body).not.toContain('leaked text');
       expect(res.body).not.toContain('db down');
       const logged = logs.join('');
       expect(logged).toContain('ai gateway request log unavailable');
+      expect(logged).toContain(`"reason":"${reason}"`);
       expect(logged).not.toContain(ADMIN_TOKEN);
       expect(logged).not.toContain('leaked text');
     },
