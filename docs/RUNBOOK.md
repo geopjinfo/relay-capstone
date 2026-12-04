@@ -600,6 +600,10 @@ docker compose exec -T postgres psql -U relay -c \
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
+For a running production API, use an owner or admin session to read `/settings/runtime`. The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. Send `PUT /settings/runtime/{key}` with `x-relay-csrf: 1` and a JSON body such as `{"version":0,"value":700}`. Use version 0 for a new row. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
+
+Check `source` in the response. An explicit quota env variable wins even after a database write. To use the stored value, remove the env override and restart the API. The rate window and profile may only be set at startup.
+
 Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
 
 Watch `relay_rate_limited_total{scope}`. A steady `hook_workflow` count means a sender with the secret is sending more than the workflow's limit: raise it if the traffic is real, or rotate the secret if it leaked. A high `hook_ip` count is one client, or one IPv6 /64, flooding: block it at the proxy. To see the hottest buckets now:
@@ -763,7 +767,7 @@ What changes with N replicas:
 - **Event streams.** `RELAY_EVENTS_MAX_STREAMS` (500) and the 20 streams per caller are per process, so the deployment holds up to N times each. A client whose replica stops reconnects to another with `Last-Event-ID` and misses nothing within the 10,000-event replay cap; past it the client gets `reset` and refetches.
 - **Bulk actions.** `RELAY_BULK_RATE_PER_SECOND` is per process: divide the rate you want by N.
 - **Scheduler, bulk processor, limits sweeper.** Every replica runs them; claims keep them apart. Nothing to elect or pin.
-- **Rate limits, login lockout, queue admission.** One shared count in Postgres; the numbers you set are deployment-wide.
+- **Rate limits, login lockout, queue admission.** Counts are shared in Postgres. Rate limit quotas can be stored per workspace, with deployment-wide env overrides.
 - **Auth audit sampling.** Up to 10 rows per kind per minute per replica. `relay_security_events_total` still counts every event.
 - **Database connections and load.** Each replica opens up to `DATABASE_POOL_MAX`; keep N times that plus the workers' pools under Postgres's `max_connections` (see "Database connections exhausted"). Each replica also polls `run_events` while it has streams open, and runs the scheduler, bulk and change-feed polls, so idle database load grows with N.
 - **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.

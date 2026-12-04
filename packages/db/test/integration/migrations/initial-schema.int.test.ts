@@ -72,6 +72,7 @@ describe('initial migration', () => {
       '0035_workflow_samples',
       '0036_failure_routing',
       '0037_jobs_hygiene',
+      '0038_workspace_settings',
     ]);
   });
 

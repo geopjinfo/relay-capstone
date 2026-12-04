@@ -374,6 +374,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
   registerDocs(app, deps.version ?? '0.0.0', {
     guard: flagOn(config.flags, 'RELAY_DOCS_AUTH') ? requireToken : null,
     strictCsp: securityHeaders,
+    production: config.profile === 'production',
   });
   if (deps.consoleDir !== undefined) {
     registerConsole(
