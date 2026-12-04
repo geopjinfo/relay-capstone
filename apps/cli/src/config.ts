@@ -21,28 +21,31 @@ export interface CliConfig {
   readonly token?: string;
   /** Where `relay login` writes and `relay logout` deletes. */
   readonly loginFile: string;
+  /** Why the file there was ignored, when it isn't a saved login. */
+  readonly loginProblem?: string;
 }
 
 export function loginFilePath(xdgConfigHome: string | undefined): string {
   return join(xdgConfigHome ?? join(homedir(), '.config'), 'relay', 'config.json');
 }
 
-/** The saved login, null when there is none, or a message when the file is unreadable. */
+/** The saved login, null when there is none, or why the file there can't be used. */
 function readLogin(path: string): SavedLogin | null | string {
+  const problem = `ignoring ${path}: not a saved login; run relay logout, then relay login`;
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
   } catch (err) {
     if (err instanceof Error && 'code' in err && err.code === 'ENOENT') return null;
-    throw err;
+    return err instanceof Error ? `${problem} (${err.message})` : problem;
   }
   try {
     const parsed = SAVED_LOGIN.safeParse(JSON.parse(text));
     if (parsed.success) return parsed.data;
   } catch {
-    // Falls through to the message: a hand-edited file that isn't JSON.
+    // Falls through to the problem: a hand-edited file that isn't JSON.
   }
-  return `${path} is not a saved login; run relay logout, then relay login`;
+  return problem;
 }
 
 /**
@@ -64,8 +67,9 @@ export function loadCliConfig(
   }
   const { RELAY_URL, RELAY_TOKEN, XDG_CONFIG_HOME } = parsed.data;
   const loginFile = loginFilePath(XDG_CONFIG_HOME);
-  const saved = readLogin(loginFile);
-  if (typeof saved === 'string') return { ok: false, message: saved };
+  const read = readLogin(loginFile);
+  // A broken file must not block logout, login or a run with env credentials.
+  const saved = typeof read === 'string' ? null : read;
   const url = RELAY_URL ?? saved?.url ?? DEFAULT_URL;
   const token = RELAY_TOKEN ?? (saved?.url === url ? saved.token : undefined);
   return {
@@ -74,6 +78,7 @@ export function loadCliConfig(
       url,
       ...(token === undefined ? {} : { token }),
       loginFile,
+      ...(typeof read === 'string' ? { loginProblem: read } : {}),
     },
   };
 }

@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -78,6 +87,10 @@ const writes = (calls: readonly Call[]) =>
 describe('relay CLI workflow files', () => {
   it('REQ-502: login checks the token from stdin, saves it 0600, and logout deletes it', async () => {
     const loginFile = join(tmp(), 'relay', 'config.json');
+    // An old file with loose permissions is replaced, not written into.
+    mkdirSync(join(loginFile, '..'), { recursive: true });
+    writeFileSync(loginFile, '{}');
+    chmodSync(loginFile, 0o644);
     const api = fakeApi({ 'GET /workflows': json([]) });
     const ok = await run(['login', '--url', 'https://relay.example'], api.fetch, {
       config: testConfig(loginFile),
@@ -128,6 +141,15 @@ describe('relay CLI workflow files', () => {
       'relay: --url must be an http or https url',
     ]);
     expect(refused.calls).toHaveLength(1);
+    const down = await run(
+      ['login', '--url', 'http://127.0.0.1:9'],
+      () => Promise.reject(new TypeError('fetch failed')),
+      { config: testConfig(loginFile), readStdin: () => Promise.resolve('tok') },
+    );
+    expect([down.code, down.err]).toEqual([
+      EXIT.failed,
+      ["relay: can't reach http://127.0.0.1:9: fetch failed"],
+    ]);
   });
 
   it('REQ-502: the saved login is read back, env wins, and its token only goes to its url', () => {
@@ -152,10 +174,33 @@ describe('relay CLI workflow files', () => {
       config: { url: 'https://elsewhere.example', loginFile },
     });
     save('{"token": 1}');
-    expect(loadCliConfig({ XDG_CONFIG_HOME })).toEqual({
-      ok: false,
-      message: `${loginFile} is not a saved login; run relay logout, then relay login`,
+    const problem = `ignoring ${loginFile}: not a saved login; run relay logout, then relay login`;
+    expect(loadCliConfig({ XDG_CONFIG_HOME, RELAY_TOKEN: 'tok_env' })).toEqual({
+      ok: true,
+      config: { url: 'http://localhost:8080', token: 'tok_env', loginFile, loginProblem: problem },
     });
+  });
+
+  it('REQ-502: a broken login file is ignored with a warning and logout still removes it', async () => {
+    const XDG_CONFIG_HOME = tmp();
+    const loginFile = join(XDG_CONFIG_HOME, 'relay', 'config.json');
+    mkdirSync(loginFile, { recursive: true });
+    const unreadable = loadCliConfig({ XDG_CONFIG_HOME });
+    expect(unreadable.ok && unreadable.config.loginProblem).toMatch(/^ignoring .*EISDIR/);
+    rmSync(loginFile, { recursive: true });
+    writeFileSync(loginFile, 'not json');
+    const loaded = loadCliConfig({ XDG_CONFIG_HOME });
+    if (!loaded.ok) throw new Error('config refused');
+    const api = fakeApi({
+      'GET /runs/run_1': json({ run_id: 'run_1', status: 'succeeded', steps: [], error: null }),
+    });
+    const tailed = await run(['tail', 'run_1'], api.fetch, { config: loaded.config });
+    expect([tailed.code, tailed.err]).toEqual([
+      EXIT.ok,
+      [`relay: ${loaded.config.loginProblem ?? ''}`],
+    ]);
+    const out = await run(['logout'], undefined, { config: loaded.config });
+    expect([out.code, out.err, existsSync(loginFile)]).toEqual([EXIT.ok, [], false]);
   });
 
   it('REQ-502: pull writes the serving version as stable sorted JSON', async () => {
@@ -185,7 +230,7 @@ describe('relay CLI workflow files', () => {
     const refused = await run(['pull', 'wf_cli'], draftOnly.fetch, { cwd });
     expect([refused.code, refused.err]).toEqual([
       EXIT.failed,
-      ['wf_cli has never been published; pull --draft takes the stored draft'],
+      ['wf_cli has no serving version; pull --draft takes the stored draft'],
     ]);
     const out = join(cwd, 'draft.json');
     const draft = await run(['pull', 'wf_cli', '--draft', '--out', out], draftOnly.fetch);
@@ -263,7 +308,7 @@ describe('relay CLI workflow files', () => {
       'GET /workflows/wf_cli/versions': json(versions(null, true)),
     });
     expect((await run(['diff', file(served)], draftOnly.fetch)).out).toEqual([
-      'comparing with the draft of wf_cli (never published)',
+      'comparing with the draft of wf_cli (nothing serves)',
       '~ name: "Old" -> "CLI"',
     ]);
   });
@@ -354,6 +399,74 @@ describe('relay CLI workflow files', () => {
     expect([res.code, res.err]).toEqual([
       EXIT.failed,
       ['422 validation_failed: definition is invalid', '  unknown_node_type: nodes.0.type'],
+    ]);
+  });
+
+  /** A server where an update without live edit takes wf_cli out of service (D-024). */
+  function unpublishing(extra: Record<string, (call: Call) => Response>, graded = false) {
+    let serving = true;
+    const api = server({
+      'GET /workflows/wf_cli': () => json(workflow(serving ? 'published' : 'draft'))(),
+      'GET /workflows/wf_cli/versions': () =>
+        graded ? notFound() : json(versions(serving ? 2 : null, !serving))(),
+      'PUT /workflows/wf_cli': () => {
+        serving = false;
+        return json(workflow('draft'))();
+      },
+      'POST /workflows/wf_cli/versions/2/rollback': () => {
+        serving = true;
+        return json(workflow('published'))();
+      },
+      ...extra,
+    });
+    return api;
+  }
+  const refusedPublish = json(
+    { error: { code: 'forbidden', message: 'needs workflows:publish' } },
+    403,
+  );
+
+  it('REQ-502: a failed publish after the update puts back the version that served', async () => {
+    const prod = unpublishing({ 'POST /workflows/wf_cli/publish': refusedPublish });
+    const res = await run(['deploy', file({ ...served, name: 'X' })], prod.fetch);
+    expect([res.code, res.err]).toEqual([
+      EXIT.failed,
+      ['403 forbidden: needs workflows:publish', 'restored wf_cli version 2, which served before'],
+    ]);
+    expect(prod.calls.at(-1)?.path).toBe('/workflows/wf_cli/versions/2/rollback');
+
+    let publishes = 0;
+    const graded = unpublishing(
+      {
+        'POST /workflows/validate': notFound,
+        'POST /workflows/wf_cli/publish': () =>
+          ++publishes === 1
+            ? json({ error: { code: 'unknown_node_type', message: 'bad' } }, 422)()
+            : json(workflow('published'))(),
+      },
+      true,
+    );
+    const back = await run(['deploy', file({ ...served, name: 'X' })], graded.fetch);
+    expect(back.err).toEqual([
+      '422 unknown_node_type: bad',
+      'restored wf_cli, which served before',
+    ]);
+    const puts = graded.calls.filter((c) => c.method === 'PUT');
+    expect(puts.map((c): unknown => JSON.parse(c.body))).toEqual([
+      { ...served, name: 'X' },
+      served,
+    ]);
+  });
+
+  it('REQ-502: deploy says the workflow no longer serves when the restore fails too', async () => {
+    const api = unpublishing({
+      'POST /workflows/wf_cli/publish': refusedPublish,
+      'POST /workflows/wf_cli/versions/2/rollback': refusedPublish,
+    });
+    const res = await run(['deploy', file({ ...served, name: 'X' })], api.fetch);
+    expect(res.err).toEqual([
+      '403 forbidden: needs workflows:publish',
+      'wf_cli is now a draft and nothing serves; fix the file and deploy again',
     ]);
   });
 

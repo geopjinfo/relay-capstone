@@ -214,6 +214,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     io.out(LICENCE_URL);
     return EXIT.ok;
   }
+  if (io.config.loginProblem !== undefined && command !== 'logout') {
+    io.err(`relay: ${io.config.loginProblem}`);
+  }
   const client = createRelayClient({
     baseUrl: io.config.url,
     ...(io.config.token === undefined ? {} : { token: io.config.token }),

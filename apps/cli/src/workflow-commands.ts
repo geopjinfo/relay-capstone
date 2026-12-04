@@ -1,8 +1,9 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { createRelayClient, type RelayClient } from '@relay/sdk';
 import {
+  ApiFailure,
   apiFailure,
   EXIT,
   isDefinition,
@@ -93,15 +94,22 @@ export async function login(io: FileIo, url: string): Promise<ExitCode> {
     token,
     ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
   });
-  const res = await client.GET('/workflows', { params: { query: { limit: '1' } } });
+  const res = await client
+    .GET('/workflows', { params: { query: { limit: '1' } } })
+    .catch((err: unknown) => {
+      if (!(err instanceof TypeError)) throw err;
+      throw new ApiFailure([`relay: can't reach ${url}: ${err.message}`]);
+    });
   if (res.data === undefined) throw apiFailure(res.response.status, res.error);
   const saved: SavedLogin = { url, token };
   const dir = dirname(io.config.loginFile);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   chmodSync(dir, 0o700);
-  writeFileSync(io.config.loginFile, `${JSON.stringify(saved)}\n`, { mode: 0o600 });
-  // writeFileSync's mode only applies to a new file; an old login file keeps its own otherwise.
-  chmodSync(io.config.loginFile, 0o600);
+  // A fresh 0600 file renamed over the old one, so the token never sits in a looser file.
+  const fresh = `${io.config.loginFile}.${String(process.pid)}.tmp`;
+  rmSync(fresh, { force: true });
+  writeFileSync(fresh, `${JSON.stringify(saved)}\n`, { mode: 0o600, flag: 'wx' });
+  renameSync(fresh, io.config.loginFile);
   io.out(`logged in to ${url}`);
   return EXIT.ok;
 }
@@ -129,7 +137,7 @@ export async function pull(
   const remote = await remoteOf(client, workflowId);
   if (remote.kind === 'missing') throw remote.failure;
   if (!opts.draft && remote.kind === 'draft') {
-    io.err(`${workflowId} has never been published; pull --draft takes the stored draft`);
+    io.err(`${workflowId} has no serving version; pull --draft takes the stored draft`);
     return EXIT.failed;
   }
   const definition = opts.draft ? remote.stored : remote.definition;
@@ -162,13 +170,57 @@ export async function diff(
   }
   io.out(
     remote.kind === 'draft'
-      ? `comparing with the draft of ${local.id} (never published)`
+      ? `comparing with the draft of ${local.id} (nothing serves)`
       : `comparing with ${local.id}${versionText(remote.version) || ' as published'}`,
   );
   const lines = diffLines(remote.definition, redactLocal(local));
   for (const line of lines) io.out(line);
   if (lines.length === 0) io.out('no changes');
   return exitCode && lines.length > 0 ? EXIT.changed : EXIT.ok;
+}
+
+/**
+ * Without live edit, the update in `deploy` took the workflow out of service (D-024). If publish
+ * then fails, put back the version that served: rollback where the profile has versions, else the
+ * same update and publish with the served definition, whose `[Redacted]` values keep what's stored.
+ */
+async function restoreServing(
+  client: RelayClient,
+  before: Extract<Remote, { kind: 'serving' }>,
+  workflowId: string,
+  failure: ApiFailure,
+): Promise<ApiFailure> {
+  const path = { workflowId };
+  const lines = [...failure.lines];
+  const notServing = `${workflowId} is now a draft and nothing serves; fix the file and deploy again`;
+  try {
+    const now = await remoteOf(client, workflowId);
+    if (now.kind === 'serving') return failure;
+    if (before.version !== null) {
+      const back = await client.POST('/workflows/{workflowId}/versions/{version}/rollback', {
+        params: { path: { workflowId, version: String(before.version) } },
+        body: null,
+      });
+      if (back.data === undefined) throw apiFailure(back.response.status, back.error);
+    } else {
+      if (!isDefinition(before.definition)) throw new ApiFailure(['served definition unreadable']);
+      const put = await client.PUT('/workflows/{workflowId}', {
+        params: { path },
+        body: before.definition,
+      });
+      if (put.data === undefined) throw apiFailure(put.response.status, put.error);
+      const again = await client.POST('/workflows/{workflowId}/publish', {
+        params: { path },
+        body: null,
+      });
+      if (again.data === undefined) throw apiFailure(again.response.status, again.error);
+    }
+    lines.push(`restored ${workflowId}${versionText(before.version)}, which served before`);
+  } catch (err) {
+    if (!(err instanceof ApiFailure || err instanceof TypeError)) throw err;
+    lines.push(notServing);
+  }
+  return new ApiFailure(lines);
 }
 
 export async function deploy(
@@ -212,7 +264,12 @@ export async function deploy(
     params: { path },
     body: null,
   });
-  if (published.data === undefined) throw apiFailure(published.response.status, published.error);
+  if (published.data === undefined) {
+    const failure = apiFailure(published.response.status, published.error);
+    throw remote.kind === 'serving'
+      ? await restoreServing(client, remote, workflowId, failure)
+      : failure;
+  }
   for (const w of published.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);
   const after = await remoteOf(client, workflowId);
   io.out(`deployed ${workflowId}${after.kind === 'serving' ? versionText(after.version) : ''}`);
