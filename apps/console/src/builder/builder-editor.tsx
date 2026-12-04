@@ -214,12 +214,9 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     );
   };
   const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
-    const result = deleteSteps(definition, picked, choices);
-    if (result.ok) {
-      const left = new Set(result.definition.nodes.map((n) => n.id));
-      forget(ids.filter((id) => !left.has(id)));
-    }
-    apply(result, `Deleted ${picked.join(', ')}.`, []);
+    // Names stay, so undoing a delete brings the step back named; insert and paste clear a
+    // reused id's name instead.
+    apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
   };
   const startDelete = (): void => {
     const conditions = picked.filter((id) =>
