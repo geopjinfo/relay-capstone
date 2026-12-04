@@ -4,8 +4,9 @@ import type { FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
 import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { useAdminSettings } from '../hooks/use-admin-settings.js';
+import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
 import { FeaturesPage } from './features-page.js';
@@ -110,9 +111,18 @@ function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
 }
 
 export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
-  const settings = useAdminSettings(page === 'features');
+  // Switching queries must run the access check again, even when the data is cached.
+  return <AdminSettingsPage key={page === 'features' ? 'features' : 'settings'} page={page} />;
+}
+
+function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
+  const features = page === 'features';
+  const settings = useAdminSettings(features);
   const verified = settings.isSuccess && settings.isFetchedAfterMount ? settings.data : undefined;
-  const writable = verified?.writable === true;
+  const featuresWritable = useAdminFeaturesAccess(
+    features && verified?.boot.profile === 'production',
+  );
+  const writable = features ? featuresWritable : verified?.writable === true;
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -219,22 +229,25 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
           {SETTINGS_PAGES[page]}
         </h1>
         {graded && <p>Admin is read-only in the graded profile.</p>}
-        {settings.isError && (
-          <div role="alert">
-            <p>
-              {settings.error instanceof ApiError
-                ? 'Could not verify Admin settings.'
-                : settings.error.message}
-            </p>
-            <Button
-              variant="secondary"
-              disabled={settings.isFetching}
-              onClick={() => void settings.refetch()}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
+        {settings.isError &&
+          (features && settings.error instanceof ApiError ? (
+            <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
+          ) : (
+            <div role="alert">
+              <p>
+                {settings.error instanceof ApiError
+                  ? 'Could not verify Admin settings.'
+                  : settings.error.message}
+              </p>
+              <Button
+                variant="secondary"
+                disabled={settings.isFetching}
+                onClick={() => void settings.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ))}
         {content()}
       </section>
     </div>

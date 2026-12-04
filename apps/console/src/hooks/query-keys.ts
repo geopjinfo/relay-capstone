@@ -47,6 +47,7 @@ export const queryKeys = {
   flags: () => ['ops', 'flags'] as const,
   adminSettings: () => ['admin', 'settings'] as const,
   adminFeatures: () => ['admin', 'features'] as const,
+  adminFeaturesAccess: () => ['admin', 'features', 'access'] as const,
   retention: () => ['admin', 'retention'] as const,
   runtimeSettings: () => ['settings', 'runtime'] as const,
   apiKeys: () => ['api-keys'] as const,

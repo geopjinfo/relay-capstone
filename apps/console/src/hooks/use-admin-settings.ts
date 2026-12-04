@@ -20,24 +20,29 @@ export function useAdminSettings(features: boolean) {
             : 'Could not verify the deployment flags.',
         );
       }
-      let boot = flags.data;
-      let registry;
+      const boot = flags.data;
       if (features && boot.profile === 'production') {
-        const response = await client.request<unknown>('/admin/features', {
-          signal,
-          cookieOnly: true,
-        });
+        const response = await client.request<unknown>('/admin/features', { signal });
         const parsed = FeatureFlagsResponse.safeParse(response.body);
         if (!parsed.success) throw new Error('Could not verify the deployment flags.');
-        boot = parsed.data;
-        registry = parsed.data.registry;
+        return { boot: parsed.data, registry: parsed.data.registry, writable: false };
       }
       const writable =
         boot.profile === 'production' && (await canReadWorkspaceAudit(client, signal));
-      return { boot, writable, registry };
+      return { boot, writable };
     },
     refetchOnMount: 'always',
     // A background check could unmount a form while it is issuing a one-time credential.
     staleTime: Infinity,
   });
+}
+
+export function useAdminFeaturesAccess(enabled: boolean): boolean {
+  const { client } = useApi();
+  const access = useQuery({
+    queryKey: queryKeys.adminFeaturesAccess(),
+    queryFn: ({ signal }) => canReadWorkspaceAudit(client, signal),
+    enabled,
+  });
+  return enabled && access.isSuccess && access.isFetchedAfterMount && access.data;
 }
