@@ -1629,8 +1629,9 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Reusable factory-based contracts exercise feed ordering and redelivery, payload-free wake fan-out, and rate limit isolation, window accuracy and expiry against Postgres. ESLint prevents engine and domain code from importing the adapters.
 
 ### REQ-586a Cache and ObjectStore ports (v2 Must, G14)
-- Add Cache ports for catalog, session and route lookups.
-- Add an optional ObjectStore port and adapter for exports and large payloads.
+- D-647 defines a synchronous Cache port for the existing process-local catalog, session activity and route permission metadata. Catalog data is built at startup, route lookups retain their GET/HEAD and docs rules, and the bounded activity memo preserves the session touch debounce. Postgres checks session validity on every request.
+- The optional ObjectStore port has an in-memory adapter for exports and large payloads. It stores and returns independent byte copies, replaces an existing key on put, treats delete as idempotent and lists keys in order by optional prefix.
+- Reusable contracts cover cache expiry and invalidation and object put, get, delete and list. ESLint bans adapters in engine and nested domain files and database barrel imports in datasource files. The Postgres wake contract verifies an empty notification payload and callback fan-out.
 
 ## v2 G7b no-code builder
 

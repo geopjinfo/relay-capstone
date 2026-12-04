@@ -2168,3 +2168,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-586. Define the event feed, job wake and fixed-window rate limiter ports in `packages/platform`. Bind the existing Postgres implementations in api wiring and worker composition and use the same adapters in graded.
 - **Why:** Stable ids from the committed run feed support ordered replay. Payload-free job wakes keep the existing poll fallback, and rate limits keep the database clock and atomic bucket updates.
 - **Trade-off:** The first change covers the existing feed, listener and bucket store. Cache and optional ObjectStore follow in part two.
+
+## D-647 Keep catalog and route metadata and session activity local to the API process
+- **Date:** 2026-12-04
+- **Decision:** REQ-586a. Use a synchronous Cache port for startup catalog metadata, route permission metadata and the bounded session activity memo. Keep session validity in Postgres and resolve it on every request. Use a separate asynchronous ObjectStore port with a process-local adapter for optional binary storage.
+- **Why:** Catalog and route metadata come from startup inputs and code. The activity memo only debounces writes, so another replica's session revocation is still visible on the next request.
+- **Trade-off:** Cache contents and in-memory objects disappear on process restart. The ObjectStore adapter has no durable storage or cross-replica sharing.

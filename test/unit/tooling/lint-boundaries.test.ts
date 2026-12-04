@@ -24,6 +24,19 @@ async function ruleIds(filePath: string, code: string): Promise<string[]> {
 
 // CODING_STANDARDS §4: one row of the dependency table per case.
 describe('import boundaries', () => {
+  it.each([
+    ['packages/engine/src/x.ts', '../../db/src/adapters/event-bus.js'],
+    ['apps/trustdesk/src/services/domain/nested/x.ts', '../../../repositories/desk.js'],
+    ['apps/api/src/routes/domain/x.ts', '../../services/workflow-service.js'],
+    ['apps/console/src/motion/domain/x.ts', '../../adapters/cache.js'],
+    ['apps/api/src/routes/compile-domain/domain/x.ts', '../../../adapters/cache.js'],
+    ['packages/db/src/datasource/x.ts', '../index.js'],
+    ['packages/db/src/datasource/nested/x.ts', '../../index.js'],
+    ['packages/db/src/datasource/x.ts', '@relay/db'],
+  ])('REQ-586a: %s rejects the import %s', async (file, specifier) => {
+    expect(await ruleIds(file, `import '${specifier}';`)).toContain(IMPORT_RULE);
+  });
+
   it('REQ-586: engine and domain use ports while composition imports Postgres adapters', async () => {
     const adapter = "import { createPostgresEventBus } from '@relay/db';";
     expect(await ruleIds('packages/engine/src/x.ts', adapter)).toContain(IMPORT_RULE);

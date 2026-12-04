@@ -48,6 +48,7 @@ import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
@@ -570,6 +571,7 @@ export function wireApi(w: Wiring): WiredApi {
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
+    lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
       findActive: async (hash, idle) => {
         try {
@@ -676,7 +678,7 @@ export function wireApi(w: Wiring): WiredApi {
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
-          catalogRoutes(createCatalogController(w.catalogFiles)),
+          catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(
             createBuilderController(
               createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),

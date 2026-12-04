@@ -1,5 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import type { EventBus, JobWake, RateLimiter, RateVerdict, RunEvent } from '@relay/platform';
+import type {
+  Cache,
+  EventBus,
+  JobWake,
+  ObjectStore,
+  RateLimiter,
+  RateVerdict,
+  RunEvent,
+} from '@relay/platform';
 
 export function eventBusContract(
   factory: () => {
@@ -57,16 +65,23 @@ export function jobWakeContract(
   factory: () => {
     listen: JobWake;
     publish: () => Promise<unknown>;
+    observePayloads: () => Promise<{
+      payloads: readonly (string | undefined)[];
+      stop: () => Promise<void>;
+    }>;
   },
 ): void {
-  it('REQ-586: the job wake adapter fans out commit hints without a payload', async () => {
-    const { listen, publish } = factory();
+  it('REQ-586a: the job wake adapter fans out commit hints and Postgres sends an empty payload', async () => {
+    const { listen, publish, observePayloads } = factory();
+    const raw = await observePayloads();
     const first = vi.fn();
     const second = vi.fn();
     const subscribe = (onNotify: () => void) =>
       listen({ onNotify, onUp: () => undefined, onDown: () => undefined });
-    const sessions = [subscribe(first), subscribe(second)];
+    const sessions: ReturnType<JobWake>[] = [];
     try {
+      sessions.push(subscribe(first));
+      sessions.push(subscribe(second));
       await vi.waitFor(() => {
         expect(first.mock.calls).toEqual([[]]);
         expect(second.mock.calls).toEqual([[]]);
@@ -75,10 +90,77 @@ export function jobWakeContract(
       await vi.waitFor(() => {
         expect(first.mock.calls).toEqual([[], []]);
         expect(second.mock.calls).toEqual([[], []]);
+        expect(raw.payloads).toEqual(['']);
       });
     } finally {
-      await Promise.all(sessions.map((session) => session.stop()));
+      await Promise.all([...sessions.map((session) => session.stop()), raw.stop()]);
     }
+  });
+}
+
+export function cacheContract(
+  factory: () => { cache: Cache<string>; advance: (ms: number) => void },
+): void {
+  it('REQ-586a: cache entries miss at expiry and a replacement gets its own TTL', () => {
+    const { cache, advance } = factory();
+    expect(cache.get('catalog')).toBeUndefined();
+    cache.put('catalog', 'initial', 10);
+    advance(9);
+    expect(cache.get('catalog')).toBe('initial');
+    cache.put('catalog', 'replacement', 10);
+    advance(1);
+    expect(cache.get('catalog')).toBe('replacement');
+    advance(9);
+    expect(cache.get('catalog')).toBeUndefined();
+    cache.put('catalog', 'live');
+    cache.put('catalog', 'disabled', 0);
+    expect(cache.get('catalog')).toBeUndefined();
+  });
+
+  it('REQ-586a: invalidation is idempotent and leaves other cache keys intact', () => {
+    const { cache, advance } = factory();
+    cache.put('catalog', 'nodes');
+    cache.put('route', 'GET');
+    advance(60_000);
+    expect(cache.get('catalog')).toBe('nodes');
+    cache.invalidate('catalog');
+    cache.invalidate('catalog');
+    expect(cache.get('catalog')).toBeUndefined();
+    expect(cache.get('route')).toBe('GET');
+    cache.put('catalog', 'triggers');
+    expect(cache.get('catalog')).toBe('triggers');
+  });
+}
+
+export function objectStoreContract(factory: () => ObjectStore): void {
+  it('REQ-586a: object put copies bytes, get returns independent bytes, and put overwrites', async () => {
+    const store = factory();
+    expect(await store.get('exports/a')).toBeUndefined();
+    const source = Buffer.from([0, 255]);
+    await store.put('exports/a', source);
+    source[0] = 123;
+    const read = await store.get('exports/a');
+    expect(read).toEqual(Uint8Array.of(0, 255));
+    if (read === undefined) throw new Error('expected an object');
+    read[1] = 123;
+    expect(await store.get('exports/a')).toEqual(Uint8Array.of(0, 255));
+    await store.put('exports/a', new Uint8Array());
+    expect(await store.get('exports/a')).toEqual(new Uint8Array());
+  });
+
+  it('REQ-586a: object list filters by prefix and delete is idempotent', async () => {
+    const store = factory();
+    expect(await store.list()).toEqual([]);
+    for (const key of ['exports/b', 'payloads/a', 'exports/a']) {
+      await store.put(key, Uint8Array.of(42));
+    }
+    expect(await store.list()).toEqual(['exports/a', 'exports/b', 'payloads/a']);
+    expect(await store.list('exports/')).toEqual(['exports/a', 'exports/b']);
+    expect(await store.list('missing/')).toEqual([]);
+    await store.delete('exports/a');
+    await store.delete('exports/a');
+    expect(await store.get('exports/a')).toBeUndefined();
+    expect(await store.list()).toEqual(['exports/b', 'payloads/a']);
   });
 }
 
