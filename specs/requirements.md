@@ -1752,6 +1752,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Recent steps: the last five types picked in this browser, newest first, listed above the rest and never twice. They live in localStorage under `relay.builder.recent-steps`, hold only type names, and a type the catalog no longer has is left out. Malformed or blocked storage reads as none and never stops a pick.
 - Keyboard: the search box has focus on open; Down moves into the list, the arrow keys move between steps, Enter on a step adds it, and Enter in the search box adds the only match (and does nothing while several match). Cancel and Escape return focus to what opened the picker; after a pick, focus goes to the step actions heading (REQ-316).
 
+### REQ-510 Step categories, icons and legend (v2 Must, G7b)
+- Eight categories in the contract's order, each with a Lucide icon from `components/icons.ts` and a text label: Trigger `zap`, AI `sparkles`, Condition `git-branch`, Approval `user-check`, App or API `plug`, Code `braces`, Wait `hourglass`, End `flag`.
+- Each category has a muted hue token pair, `--cat-<category>-fg` and `--cat-<category>-bg`, in the light theme and both dark blocks. The fg on its bg reaches 4.5:1 (the label is set on the tile), and the fg against the card surface and the trigger card's subtle fill reaches 3:1 (the icon stays visible where the tile fades). A unit test checks both in each theme.
+- Ultraviolet stays reserved for selection and the run trace: no category token reuses an accent, link, focus or secondary colour, and every category hue sits at least 30 degrees from the accent's.
+- Colour is never the only signal: wherever a category's hue shows, its icon and its label show too.
+- In the builder each step card shows its type's category, the trigger card shows the Trigger icon beside its word, and each row of the step picker shows its step's category (Other for a type with no overlay). A card's accessible name carries its category too, so the words on it are all in its name. The read-only graph view doesn't, since it loads no catalog.
+- The builder page has a "Step categories" legend listing all eight with icon, label and what each does. It moves into the Steps pane when REQ-317 lands.
+
 ### REQ-318 Generated form panel (v2 Must, G7b)
 - Selecting one step in the builder shows its settings, generated in the console from the step type's `params_schema` and `ui` overlay on `GET /catalog` (REQ-311): one field per schema property in schema order, labelled by the overlay (else the param name), with the overlay's help (else the schema's `description`) and placeholder, and required fields marked.
 - The renderer reads only `type`, `enum`, `required`, `minimum`, `maximum` and `description`. It compiles no schema: the console has no Ajv and no `eval`, and the server stays the validator (ADR-0004).

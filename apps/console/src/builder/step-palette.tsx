@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import type { CatalogNode, StepCategory } from '@relay/contract';
 import { FormDialog } from '../components/form-dialog.js';
+import { CATEGORIES, CategoryMark } from './categories.js';
 import { readRecent, rememberStep } from './recent-steps.js';
 
 export interface PaletteStep {
@@ -11,17 +12,6 @@ export interface PaletteStep {
   readonly category: StepCategory | null;
 }
 
-// In the contract's category order, which the filter lists them in.
-const CATEGORY_NAMES: Readonly<Record<StepCategory, string>> = {
-  trigger: 'Trigger',
-  ai: 'AI',
-  condition: 'Condition',
-  approval: 'Approval',
-  app: 'App or API',
-  code: 'Code',
-  wait: 'Wait',
-  end: 'End',
-};
 const OTHER = 'other';
 
 /** The catalog's steps as the palette lists them: the overlay's plain name, else the type. */
@@ -71,9 +61,7 @@ export function StepPalette(props: {
   const rest = shown.filter((s) => !recent.includes(s.type));
   const present = new Set<string>(props.steps.map((s) => s.category ?? OTHER));
   const categories = [
-    ...Object.entries(CATEGORY_NAMES)
-      .filter(([c]) => present.has(c))
-      .map(([value, label]) => ({ value, label })),
+    ...CATEGORIES.filter((c) => present.has(c.id)).map((c) => ({ value: c.id, label: c.label })),
     ...(present.has(OTHER) ? [{ value: OTHER, label: 'Other' }] : []),
   ];
   const reset = (): void => {
@@ -115,10 +103,11 @@ export function StepPalette(props: {
               pick(s.type);
             }}
           />
-          <span className="grid">
+          <span className="grid flex-1">
             <span>{s.name}</span>
             {s.description !== '' && <span className="text-xs text-fg-muted">{s.description}</span>}
           </span>
+          <CategoryMark category={s.category} />
         </label>
       ))}
     </fieldset>
