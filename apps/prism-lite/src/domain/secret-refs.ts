@@ -5,7 +5,12 @@ export const MASKED_REF = '{"$secret":"[Redacted]"}';
 const SECRET_REF = /\{\s*"\$secret"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}/g;
 // The same object serialised again inside a JSON string (`{\"$secret\":\"name\"}`), as a model
 // answer or a repair turn quotes it; one backslash run escapes every quote alike.
-const ESCAPED_REF = /\{\s*(\\+)"\$secret\1"\s*:\s*\1"[^"\\]*\1"\s*\}/g;
+// Pretty-printed inside a string, its whitespace is the escapes \n, \r and \t.
+const WS = String.raw`(?:\s|\\+[nrt])*`;
+const ESCAPED_REF = new RegExp(
+  String.raw`\{${WS}(\\+)"\$secret\1"${WS}:${WS}\1"[^"\\]*\1"${WS}\}`,
+  'g',
+);
 
 // Postgres jsonb refuses NUL and unpaired surrogates, and its error quotes the text around them.
 const UNPAIRED = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;

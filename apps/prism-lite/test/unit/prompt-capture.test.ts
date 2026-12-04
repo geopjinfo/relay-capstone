@@ -180,6 +180,8 @@ describe('prompt capture (REQ-419 part three)', () => {
     expect(maskSecretRefs(nested)).toBe(
       JSON.stringify({ payload: JSON.stringify({ $secret: '[Redacted]' }) }),
     );
+    const pretty = JSON.stringify({ p: JSON.stringify({ $secret: 'K' }, null, 2) });
+    expect(maskSecretRefs(pretty)).not.toContain('"K');
     const twice = JSON.stringify({ a: nested });
     expect(maskSecretRefs(twice)).not.toContain('STRIPE_KEY');
     expect(maskSecretRefs('{"$secret":"a"} and { "$secret" : "b\\"c" }')).toBe(
