@@ -138,6 +138,20 @@ export const RerunResponse = z.strictObject({
   workflow_version: z.int().positive(),
 });
 
+const RerunEffect = z.strictObject({ node_id: z.string(), step_seq: z.int().positive() });
+
+/** Source-run impact, without step payloads or writes (REQ-368). */
+export const RerunPreview = z.strictObject({
+  already_happened: z.array(RerunEffect),
+  may_have_happened: z.array(RerunEffect),
+  could_happen: z.array(z.strictObject({ node_id: z.string() })),
+  gates: z.array(z.strictObject({ node_id: z.string(), action: z.literal('ask_again') })),
+  may_repeat_up_to: z.int().nonnegative(),
+  idempotency_key_format: z.literal('{run_id}:{step_seq}'),
+});
+
+export type RerunPreview = z.infer<typeof RerunPreview>;
+
 /** A step without its payloads: `GET /runs/{runId}?steps=summary` (REQ-227). */
 export const StepSummary = Step.omit({ input: true, output: true, attempts: true });
 

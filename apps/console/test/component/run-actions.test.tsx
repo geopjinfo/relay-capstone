@@ -2,7 +2,7 @@
 import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { Workflow } from '@relay/contract';
+import type { RerunPreview, Workflow } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
@@ -180,13 +180,77 @@ const finished = runOf(WF, {
   error: { code: 'http_error', message: 'upstream 500' },
 });
 
+const previewPath = '/runs/run_done/rerun/preview';
+const preview: RerunPreview = {
+  already_happened: [{ node_id: 'notify_customer', step_seq: 1 }],
+  may_have_happened: [{ node_id: 'send_receipt', step_seq: 2 }],
+  could_happen: [{ node_id: 'refund_order' }],
+  gates: [{ node_id: 'manager', action: 'ask_again' }],
+  may_repeat_up_to: 2,
+  idempotency_key_format: '{run_id}:{step_seq}',
+};
+
 describe('run actions on run detail (signed in)', () => {
+  it('REQ-368: shows side effects, gates and the key caveat before confirmation', async () => {
+    const user = userEvent.setup();
+    let finishPreview: (response: Response) => void = () => undefined;
+    const response = new Promise<Response>((resolve) => {
+      finishPreview = resolve;
+    });
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_done',
+      routes: {
+        'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => response,
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
+    expect(posts(calls)).toEqual([]);
+    finishPreview(json(200, preview));
+    expect(await dialog.findByText(/May repeat up to 2/)).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Re-run' })).toBeEnabled();
+    expect(dialog.getByRole('list', { name: 'Already happened' })).toHaveTextContent(
+      'notify_customer',
+    );
+    expect(dialog.getByRole('list', { name: 'May have happened' })).toHaveTextContent(
+      'send_receipt',
+    );
+    expect(dialog.getByRole('list', { name: 'Could happen' })).toHaveTextContent('refund_order');
+    expect(dialog.getByText(/manager.*Ask again/)).toBeVisible();
+    expect(dialog.getByText(/not deduplicated against the original run/)).toHaveTextContent(
+      '{run_id}:{step_seq}',
+    );
+    expect(posts(calls)).toEqual([]);
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(posts(calls)).toEqual([]);
+  });
+
+  it('REQ-368: refuses confirmation when the preview fails', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_done',
+      routes: {
+        'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => apiError(403, 'forbidden', 'Preview forbidden'),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
+    expect(await dialog.findByText(/Preview forbidden/)).toBeVisible();
+    expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
+    expect(posts(calls)).toEqual([]);
+  });
+
   it('REQ-251: a finished run offers Re-run; the same input and original version send only the confirm', async () => {
     const user = userEvent.setup();
     const { calls } = renderSignedIn({
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => json(200, preview),
         'POST /runs/run_done/rerun': () =>
           json(202, {
             run_id: 'run_again',
@@ -220,6 +284,7 @@ describe('run actions on run detail (signed in)', () => {
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => json(200, preview),
         'POST /runs/run_done/rerun': () =>
           json(202, {
             run_id: 'run_b',
@@ -252,6 +317,7 @@ describe('run actions on run detail (signed in)', () => {
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => json(200, preview),
         'POST /runs/run_done/rerun': () => apiError(403, 'forbidden', 'your role cannot re-run'),
       },
     });
@@ -280,6 +346,7 @@ describe('run actions on run detail (signed in)', () => {
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => json(200, preview),
         'POST /runs/run_done/rerun': () => apiError(422, 'invalid_request', 'bad input'),
       },
     });
@@ -306,6 +373,7 @@ describe('run actions on run detail (signed in)', () => {
       hash: '#/runs/run_done',
       routes: {
         'GET /runs/run_done': () => json(200, finished),
+        [`GET ${previewPath}`]: () => json(200, preview),
         'POST /runs/run_done/rerun': () =>
           json(202, {
             run_id: 'run_c',
@@ -361,12 +429,13 @@ describe('run actions on run detail (signed in)', () => {
     expect(screen.queryByRole('button', { name: 'Re-run' })).toBeNull();
   });
 
-  it('REQ-251: a token tab keeps v1 run page, with no Re-run on a finished run', async () => {
-    renderConsole({
+  it('REQ-251, REQ-368: a token tab keeps v1 run page and makes no preview call', async () => {
+    const { calls } = renderConsole({
       hash: '#/runs/run_done',
       routes: { 'GET /runs/run_done': () => json(200, finished) },
     });
     await screen.findByRole('heading', { name: 'Run run_done' });
     expect(screen.queryByRole('button', { name: 'Re-run' })).toBeNull();
+    expect(calls.some((call) => call.path === previewPath)).toBe(false);
   });
 });
