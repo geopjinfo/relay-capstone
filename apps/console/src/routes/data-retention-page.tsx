@@ -118,7 +118,11 @@ function ErasureForm({
   const [confirmation, setConfirmation] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [result, setResult] = useState<{ message: string; nextBatch?: boolean }>();
+  const [result, setResult] = useState<{
+    message: string;
+    batch?: { held: number; live: number; more: boolean };
+  }>();
+  const batch = result?.batch;
   const run = kind === 'run';
   const runId = target.trim();
   const subject = SubjectErasureRequest.safeParse({ subject: target, confirm: true });
@@ -141,16 +145,19 @@ function ErasureForm({
         setTarget('');
       } else if (subject.success) {
         const { erased, held, live, more } = await eraseSubject(client, subject.data);
-        const nextBatch = more || held > 0 || live > 0;
         setResult({
           message: `Erased: ${String(erased)}. Held: ${String(held)}. Live: ${String(live)}.`,
-          nextBatch,
+          batch: { held, live, more },
         });
-        if (!nextBatch) setTarget('');
+        if (!more && held === 0 && live === 0) setTarget('');
+      }
+      // Subject batches return counts only. Drop cached lists and details that may contain erased data.
+      for (const queryKey of [queryKeys.runs(), queryKeys.approvals()]) {
+        cache.removeQueries({ queryKey, type: 'inactive' });
+        // The operator may have navigated to one of these queries while erasure was pending.
+        void cache.resetQueries({ queryKey, type: 'active' });
       }
       void Promise.all([
-        cache.invalidateQueries({ queryKey: queryKeys.runs() }),
-        cache.invalidateQueries({ queryKey: queryKeys.approvals() }),
         cache.invalidateQueries({ queryKey: queryKeys.allWorkflowStats() }),
         cache.invalidateQueries({ queryKey: queryKeys.audit() }),
       ]);
@@ -220,13 +227,16 @@ function ErasureForm({
       <div role="status" className="wrap-anywhere">
         {pending && 'Erasing…'}
         {result !== undefined && <p className="m-0">{result.message}</p>}
-        {result?.nextBatch === true && (
-          <p className="m-0">
-            More runs may remain. Wait for live runs to finish or held runs to be released, then
-            confirm again.
-          </p>
+        {batch?.more === true && <p className="m-0">Confirm again to erase the next batch.</p>}
+        {batch !== undefined && batch.held > 0 && (
+          <p className="m-0">Retry held runs after they’re released.</p>
         )}
-        {result?.nextBatch === false && <p className="m-0">No further batches indicated.</p>}
+        {batch !== undefined && batch.live > 0 && (
+          <p className="m-0">Retry live runs after they finish.</p>
+        )}
+        {batch !== undefined && !batch.more && batch.held === 0 && batch.live === 0 && (
+          <p className="m-0">No further batches indicated.</p>
+        )}
       </div>
       {error !== undefined && <ErrorBanner error={error} />}
     </form>

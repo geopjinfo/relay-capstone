@@ -3,8 +3,10 @@ import '../support/dom.js';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
+import { runOf, stepOf } from '../support/fixtures.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
 
 const PAGE = '#/settings/admin/data';
@@ -248,6 +250,8 @@ it('REQ-441: subject erasure validates the subject and requires confirmation for
   await user.click(erase);
   expect(await form.findByText('Erased: 2. Held: 1. Live: 3.')).toBeInTheDocument();
   expect(form.getByText(/confirm again/i)).toBeInTheDocument();
+  expect(form.getByText('Retry held runs after they’re released.')).toBeInTheDocument();
+  expect(form.getByText('Retry live runs after they finish.')).toBeInTheDocument();
   expect(erase).toBeDisabled();
   await user.type(confirmation, 'ERASE');
   await user.click(erase);
@@ -258,4 +262,80 @@ it('REQ-441: subject erasure validates the subject and requires confirmation for
     '{"subject":"customer@example.com","confirm":true}',
     '{"subject":"customer@example.com","confirm":true}',
   ]);
+});
+
+it.each([
+  ['run ID', 'Run ID', 'run_1', 'Erase run', 'Run run_1 was erased.'],
+  ['subject', 'Subject', 'customer_1', 'Erase matching runs', 'Erased: 1. Held: 0. Live: 0.'],
+])(
+  'REQ-441: erasure by %s evicts cached run and approval data',
+  async (kind, field, value, button, message) => {
+    const user = userEvent.setup();
+    const runPage = '#/runs/run_1';
+    const run = runOf('wf_slow_fulfillment', {
+      status: 'succeeded',
+      finished_at: '2026-11-29T10:00:00Z',
+      input: { customer: 'customer_1' },
+      steps: [stepOf({ step_seq: 1, node_id: 'notify', type: 'notify' })],
+    });
+    let erased = false;
+    const { queryClient } = renderSignedIn({
+      hash: runPage,
+      routes: {
+        ...routes,
+        'GET /runs/run_1': () =>
+          erased ? apiError(404, 'not_found', 'Run was not found.') : json(200, run),
+        'POST /runs/run_1/erase': () => {
+          erased = true;
+          return json(200, { run_id: 'run_1', erased: true });
+        },
+        'POST /data/erasure': () => {
+          erased = true;
+          return json(200, { erased: 1, held: 0, live: 0, more: false });
+        },
+      },
+    });
+    expect(await screen.findByRole('table', { name: 'Step timeline' })).toBeInTheDocument();
+    const approvalKey = queryKeys.approval('apr_1');
+    queryClient.setQueryData(approvalKey, { run_id: 'run_1', message: 'Approve customer_1' });
+
+    window.location.hash = PAGE;
+    const form = within(await screen.findByRole('form', { name: `Erase by ${kind}` }));
+    await user.type(form.getByRole('textbox', { name: field }), value);
+    await user.type(form.getByRole('textbox', { name: 'Type ERASE to confirm' }), 'ERASE');
+    await user.click(form.getByRole('button', { name: button }));
+    expect(await form.findByText(message)).toBeInTheDocument();
+
+    window.location.hash = runPage;
+    expect(await screen.findByRole('alert')).toHaveTextContent('Run was not found.');
+    expect(screen.queryByText('Trigger input')).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Step timeline' })).not.toBeInTheDocument();
+    expect(queryClient.getQueryState(approvalKey)).toBeUndefined();
+  },
+);
+
+it('REQ-441: a full subject erasure batch with no held or live runs can be confirmed again immediately', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({
+    hash: PAGE,
+    routes: {
+      ...routes,
+      'POST /data/erasure': () => json(200, { erased: 500, held: 0, live: 0, more: true }),
+    },
+  });
+  const form = within(await screen.findByRole('form', { name: 'Erase by subject' }));
+  const subject = form.getByRole('textbox', { name: 'Subject' });
+  const confirmation = form.getByRole('textbox', { name: 'Type ERASE to confirm' });
+  const erase = form.getByRole('button', { name: 'Erase matching runs' });
+  await user.type(subject, 'customer_1');
+  await user.type(confirmation, 'ERASE');
+  await user.click(erase);
+
+  expect(await form.findByText('Erased: 500. Held: 0. Live: 0.')).toBeInTheDocument();
+  expect(form.getByText('Confirm again to erase the next batch.')).toBeInTheDocument();
+  expect(form.queryByText(/wait for|retry held runs|retry live runs/i)).not.toBeInTheDocument();
+  expect(subject).toHaveValue('customer_1');
+  expect(confirmation).toHaveValue('');
+  await user.type(confirmation, 'ERASE');
+  expect(erase).toBeEnabled();
 });
