@@ -1,3 +1,4 @@
+import type { JobWake, WakeHooks, WakeSession } from '@relay/platform';
 import pg from 'pg';
 
 /** The channel the `jobs_wake` trigger notifies when a job becomes claimable now (REQ-236). */
@@ -18,18 +19,15 @@ export interface ListenerConfig {
   readonly maxBackoffMs?: number;
 }
 
-export interface ListenerHooks {
-  /** A notification on the channel. Also called once after every (re)connect, for what was missed. */
-  readonly onNotify: () => void;
-  readonly onUp: () => void;
-  readonly onDown: (err: unknown, retryInMs: number) => void;
-}
+export type ListenerHooks = WakeHooks;
 
-export interface Listener {
+export interface Listener extends WakeSession {
   /** True while the session is connected and listening. */
   listening(): boolean;
-  /** Stops reconnecting and closes the session. */
-  stop(): Promise<void>;
+}
+
+export function createPostgresJobWake(config: ListenerConfig): JobWake {
+  return (hooks) => startListener(config, JOB_READY_CHANNEL, hooks);
 }
 
 const DEFAULTS = {

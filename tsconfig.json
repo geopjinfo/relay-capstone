@@ -1,6 +1,7 @@
 {
   "files": [],
   "references": [
+    { "path": "./packages/platform" },
     {
       "path": "./packages/engine"
     },

@@ -49,9 +49,9 @@ describe('StatusChip', () => {
   it('REQ-242: a running status turns only when motion is allowed, with a still icon otherwise', () => {
     const { container } = renderUi(<StatusChip status="running" />);
     const [turning, still] = container.querySelectorAll('svg');
-    expect(turning?.getAttribute('class')).toMatch(/motion-safe:animate-/);
-    expect(turning?.getAttribute('class')).toMatch(/motion-reduce:hidden/);
-    expect(still?.getAttribute('class')).toMatch(/motion-safe:hidden/);
+    expect(turning?.getAttribute('class')).toMatch(/animate-/);
+    expect(turning?.getAttribute('class')).toMatch(/motion-cut:hidden/);
+    expect(still?.getAttribute('class')).toMatch(/motion-cut:inline/);
   });
 
   it('REQ-242: an unknown status still shows its text', () => {

@@ -92,6 +92,20 @@ const NO_NL = ban(
   ['@relay/nl-compiler'],
   'Only api compile-* files and main.ts import the compiler.',
 );
+const NO_ADAPTERS = ban(
+  [
+    '@relay/db',
+    '@relay/clients',
+    'pg',
+    'kysely',
+    '**/adapters/**',
+    '**/clients/**',
+    '**/data/**',
+    '**/datasource/**',
+    '**/repositories/**',
+  ],
+  'Domain code takes infrastructure ports and composition supplies the adapters.',
+);
 const IO = [
   'fs',
   'fs/*',
@@ -266,6 +280,10 @@ function boundaryBlocks() {
       files: ['**/src/**/*.{ts,tsx}'],
       rules: { ...syntax(...PROCESS_ENV), ...imports([...BASE, NO_NL]) },
     },
+    {
+      files: ['**/src/**/domain/**/*.{ts,tsx}'],
+      rules: imports([...BASE, NO_NL, NO_ADAPTERS]),
+    },
     // Only an app's config.ts reads env; a package never does.
     { files: ['apps/*/src/config.ts'], rules: syntax() },
     // The console may lazy-load routes; its import ban covers the bundler's static graph.
@@ -281,6 +299,10 @@ function boundaryBlocks() {
       files: [`${dir}/src/**/*.{ts,tsx}`],
       rules: imports([...BASE, NO_NL, ...row.bans]),
     });
+    blocks.push({
+      files: [`${dir}/src/**/domain/**/*.{ts,tsx}`],
+      rules: imports([...BASE, NO_NL, ...row.bans, NO_ADAPTERS]),
+    });
     if (!row.layered) continue;
     for (const [layer, bans] of Object.entries(LAYERS)) {
       blocks.push({
@@ -289,6 +311,18 @@ function boundaryBlocks() {
       });
     }
   }
+  blocks.push({
+    files: ['packages/db/src/datasource/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['packages/db'].bans,
+      ban(
+        ['**/adapters/**', '**/repositories/**'],
+        'Database connections and transactions are shared by repositories and adapters.',
+      ),
+    ]),
+  });
   // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
   blocks.push({
     files: ['apps/console/src/motion/**/*.{ts,tsx}'],

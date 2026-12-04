@@ -1191,6 +1191,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - A run's page has the run actions as one component, `RunActions`, sized for the run header: Cancel run (v1's button and outcomes, REQ-035) and, once the run has finished, Re-run. Re-run opens a confirm saying it starts a new run with its own id and that side effects may happen again, with the version (the one this run used, the default, or the one that serves now) and the input (the same, or edited as JSON, prefilled with this run's). Confirming sends `POST /runs/{id}/rerun` with `confirm: true`, the version, and the input only when edited; the new run is announced with a link and focus moves there.
 - Cancel or Escape in a confirm sends nothing and returns focus to the button that opened it; a refusal shows the api's error and puts focus back on that button, and Re-run reopens with the choices as sent. Cancel run keeps its place when Re-run loads, so a cancel in flight is never sent twice. The impact preview before a re-run is REQ-368.
 
+### REQ-252 Login, user menu and settings (v2 Must, G4b)
+- The part-one settings links are in the signed-in user's menu, alongside Sign out. The menu works with the keyboard and Escape returns focus to its trigger. The existing local and SSO sign-in, session cookie and token prompt follow REQ-211. A token tab makes no calls to settings APIs.
+- Members and roles describes the workspace roles and links to the member audit log. Operators manage the roster, roles and workflow grants with `user-access` until the REQ-435 member API exists.
+- API keys lists key prefixes, scopes, timestamps and revocation status. Admins and owners can create a key with named scopes and optional expiry, copy the full key from the create response once, and confirm revocation. The full key is discarded when the notice closes or the page is left. Each key links to its audit history. A forbidden or disabled API is explained on the page.
+- Appearance applies Theme (System, Light, Dark, REQ-309), Motion (System, Reduced, Full, REQ-348) and View (Simple, Developer, REQ-359) across the console and keeps the choices in this browser. The defaults are System theme, System motion and Developer view. Simple view uses plain labels and hides the dotted grids.
+- Sign-in, the user menu and settings pages fit 320 CSS px in light and dark. Secrets, inbound and outbound webhooks, and schedules remain part two.
+
 ### REQ-253a Live updates by polling (v2 Must, G4b)
 - A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
 - The top bar shows a Live toggle (a button with `aria-pressed`, named "Live updates") that pauses and resumes every poll on the page (WCAG 2.2.2); resuming reads what is on screen at once. Beside it, how fresh the data is ("Updated 12 s ago", ticking each second, not a live region), or Paused, Offline, or "Can't reach Relay. Retrying." when the last poll of something on screen failed on the network or a 5xx.
@@ -1621,6 +1628,19 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A passing draft is stored, then an approval shows it with its citations. Approve sends it; reject ends the run `cancelled` with the draft never sent.
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
+
+## v2 G14 infrastructure
+
+### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)
+- D-642 defines the event feed, job wake and rate limiter ports in `packages/platform`. The api and worker composition roots supply the Postgres adapters, including wherever these features are enabled in the graded profile.
+- Run event pages deliver committed events in order. Readers resume from a stable event id and can re-read an event until they advance their cursor. SSE carries run and workflow ids and transition metadata. Replay and cursor checks are workspace-scoped.
+- Job wake notifications carry no payload. A reconnect wakes the poll loop, which remains the fallback for missed notifications.
+- REQ-260 buckets share a fixed window across replicas. The first check at expiry starts a new window. The existing idle bucket sweep still runs.
+- Reusable factory-based contracts exercise feed ordering and redelivery, payload-free wake fan-out, and rate limit isolation, window accuracy and expiry against Postgres. ESLint prevents engine and domain code from importing the adapters.
+
+### REQ-586a Cache and ObjectStore ports (v2 Must, G14)
+- Add Cache ports for catalog, session and route lookups.
+- Add an optional ObjectStore port and adapter for exports and large payloads.
 
 ## v2 G7b no-code builder
 
