@@ -2187,6 +2187,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
 
+## D-683 Use the versioned runtime settings API in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-434 uses the production settings routes at `/settings/runtime` after Admin verifies owner or admin access. Each editor uses the registry's integer bounds and the version returned by the API. The console reloads on a conflict and asks the user to review the resulting value before saving again. Env overrides and boot values are read-only.
+- **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
+- **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
@@ -2231,3 +2237,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-316's commands (insert, delete, Connect to…, set entry, paste) are pure functions in `apps/console/src/builder/edits.ts` and `clipboard.ts` that take a definition and return a new one or a typed refusal. Undo and redo keep whole definitions, 100 deep (`history.ts`). Deleting a condition asks which branch to keep, and the steps only the dropped branch reached go with it, found by comparing what the entry reaches before and after. Copy writes `{"kind":"relay.steps","version":1,"nodes":[...]}` as `text/plain` only, with credential headers redacted. Paste parses it by hand, strictly (params at most 64 levels deep), gives every pasted step a fresh id and pastes credential headers empty. A command that names an id two steps share is refused. A workflow with every step deleted has an empty `entry`, drawn as the trigger's End pill.
 - **Why:** pure commands are easy to test exhaustively and let undo be a stack of values, with no inverse operations to get wrong. Whole definitions are small (seeds are under 3 KB), so 100 of them cost little. Plain text keeps markup out of the clipboard and works with any editor. The console loads contract types only, so it can't run zod, and a unit test holds the hand-written parser to the contract's `NodeDefinition` and redaction rule. Pasting credentials empty rather than as `[Redacted]` matters because REQ-314 restores a placeholder by node id, and a fresh id can still be one a stored or drafted step had (a copy deleted earlier), which would bring back that step's token.
 - **Trade-off:** edits are page state until the builder saves drafts through REQ-314's routes, so a reload drops them. The canvas controls that call these commands land in a second PR under the same REQ.
+
+## D-730 Threat-model v2 areas before they are built
+- **Date:** 2026-12-04
+- **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
+- **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
+- **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.

@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { RELAY_PROFILES } from './relay-profiles.js';
+
+export { RELAY_PROFILES } from './relay-profiles.js';
 
 /** `graded` keeps v1 behaviour for the pack's checks; `production` is the hosted shape (REQ-201). */
-export const RELAY_PROFILES = ['graded', 'production'] as const;
 export const RelayProfile = z.enum(RELAY_PROFILES);
 export type RelayProfile = z.infer<typeof RelayProfile>;
 
