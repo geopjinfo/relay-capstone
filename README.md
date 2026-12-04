@@ -97,7 +97,7 @@ Config comes from env, validated at startup: a bad value stops the process and n
 
 The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals.
 
-In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **System** shows the boot profile and the API's feature flags, and **Limits** is reserved for runtime settings.
+In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **System** shows the boot profile and the API's feature flags, and **Limits** is reserved for runtime settings. When run retention is enabled, **Data and retention** lets production owners and admins set how long finished runs are kept and erase runs by ID or subject.
 
 The screenshots below show the demo-token console running the seeds against the mock world.
 

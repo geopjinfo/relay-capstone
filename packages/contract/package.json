@@ -17,6 +17,11 @@
       "@relay/source": "./src/event-stream.ts",
       "types": "./dist/event-stream.d.ts",
       "default": "./dist/event-stream.js"
+    },
+    "./retention": {
+      "@relay/source": "./src/retention.ts",
+      "types": "./dist/retention.d.ts",
+      "default": "./dist/retention.js"
     }
   },
   "dependencies": {

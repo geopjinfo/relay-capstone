@@ -1729,3 +1729,12 @@ Depends on REQ-243 and REQ-252. Decision D-681.
 - Production owners and admins manage workspace settings using the existing APIs. Editors, approvers and viewers can read the workspace guidance and permitted workflow and system information. Management-only pages show an access message on direct links. Schedule controls in Admin are reserved for owners and admins. The API remains the authority for every operation.
 - Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
 - Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.
+
+### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
+
+Depends on REQ-267 and REQ-432. Decision D-682.
+
+- Settings → Admin → Data and retention shows the workspace's current run retention when the production API enables it. Owners and admins can save 1 to 3650 days or keep finished runs indefinitely. The screen explains that the purge permanently deletes finished runs and their associated data.
+- The screen uses Admin's access check on entry and before each write. Other production roles get an access message. Graded shows read-only guidance because its retention routes are disabled. Demo-token navigation and requests are unchanged.
+- Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
+- Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
