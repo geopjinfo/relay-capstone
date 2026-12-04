@@ -47,7 +47,6 @@ function describeEvent(event: SimulationEvent): string {
   }
 }
 
-/** `relay test <file>` (REQ-502): the simulator (REQ-333) in this process, with no server. */
 /** A fixtures file's problems, worded like the schema's, so a bad file is `invalid`, not usage. */
 function fixtureProblems(
   text: string,
@@ -77,6 +76,7 @@ function fixtureProblems(
   return { fixtures, problems };
 }
 
+/** `relay test <file>` (REQ-502): the simulator (REQ-333) in this process, with no server. */
 export async function testCommand(
   io: { readonly out: (line: string) => void; readonly err: (line: string) => void },
   file: string,
