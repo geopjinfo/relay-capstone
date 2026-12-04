@@ -356,7 +356,11 @@ describe('REQ-586a: Postgres job wake contract', () => {
     }),
     publish: () => insertQueuedRun(tdb.pool, { workflowId: wf }),
     observePayloads: async () => {
-      const client = new pg.Client({ connectionString: tdb.url });
+      const client = new pg.Client({
+        connectionString: tdb.url,
+        connectionTimeoutMillis: 2_000,
+        query_timeout: 2_000,
+      });
       const payloads: (string | undefined)[] = [];
       client.on('notification', (msg) => {
         if (msg.channel === JOB_READY_CHANNEL) payloads.push(msg.payload);

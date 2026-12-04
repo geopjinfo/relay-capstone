@@ -24,6 +24,33 @@ describe('in-memory cache contract', () => {
       },
     };
   });
+
+  it('REQ-586a: writes reclaim unread expired entries before applying capacity', () => {
+    let time = 0;
+    const cache = createMemoryCache({ now: () => time, clearAtCapacity: 2 });
+    cache.put('live', 'keep');
+    cache.put('expired', 'discard', 10);
+
+    time = 10;
+    cache.put('new', 'added');
+
+    expect(cache.get('live')).toBe('keep');
+    expect(cache.get('new')).toBe('added');
+    expect(cache.get('expired')).toBeUndefined();
+  });
+
+  it('REQ-586a: the default cache evicts its oldest entry at capacity', () => {
+    const cache = createMemoryCache<number>();
+    for (let key = 0; key < 10_000; key += 1) cache.put(String(key), key);
+
+    cache.put('1', -1);
+    expect(cache.get('0')).toBe(0);
+
+    cache.put('overflow', 10_000);
+    expect(cache.get('0')).toBeUndefined();
+    expect(cache.get('1')).toBe(-1);
+    expect(cache.get('overflow')).toBe(10_000);
+  });
 });
 
 describe('in-memory object store contract', () => {
@@ -34,8 +61,7 @@ it('REQ-586a: the catalog is built at startup, reused, and rebuilt after invalid
   const cache = createMemoryCache<CatalogResponse>();
   const pack = { nodes: [], triggers: [] };
   const controller = createCatalogController({ pack, extension: null }, cache);
-  const first = controller.get().body;
-  expect(cache.get('catalog')).toBe(first);
+  const first = cache.get('catalog');
   expect(first).toMatchObject({ pack, extension: null });
   expect(controller.get().body).toBe(first);
 
