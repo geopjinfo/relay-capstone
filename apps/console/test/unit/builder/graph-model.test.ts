@@ -178,4 +178,12 @@ describe('builder graph model', () => {
       [TRIGGER_ID, graph.nodes[1]?.id],
     ]);
   });
+
+  it('REQ-318: a plain step name rides on the card beside the id, and a blank one is left out', () => {
+    const graph = buildGraph(triage, undefined, { refund_gate: 'Refund approval', route: '  ' });
+    const data = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(data('refund_gate')).toMatchObject({ label: 'refund_gate', name: 'Refund approval' });
+    expect(data('route')).not.toHaveProperty('name');
+    expect(data('classify')).not.toHaveProperty('name');
+  });
 });

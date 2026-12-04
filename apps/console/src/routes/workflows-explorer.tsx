@@ -4,7 +4,8 @@ import { hrefFor } from '../app/router.js';
 import { formatRate, runsHref } from '../app/workflow-stats.js';
 import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
-import { EmptyState } from '../components/empty-state.js';
+import { TeachingEmptyState } from '../components/teaching-empty-state.js';
+import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
@@ -84,9 +85,7 @@ export function WorkflowsExplorer(): JSX.Element {
       {list.isPending && <Loading />}
       {list.error !== null && <ErrorBanner error={list.error} />}
       {list.isSuccess && list.workflows.length === 0 && (
-        <EmptyState title="No workflows yet">
-          Create one through the API with POST /workflows, then publish it to start runs.
-        </EmptyState>
+        <TeachingEmptyState copy={EMPTY_STATES.workflows} />
       )}
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">

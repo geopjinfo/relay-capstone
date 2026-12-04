@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   claimProblems,
   APPROVAL_LABELS,
+  EMPTY_STATES,
   GLOSSARY,
   RUN_LABELS,
   STEP_LABELS,
@@ -217,6 +218,45 @@ describe('voice and copy (REQ-307)', () => {
     for (const text of catalogue) {
       for (const why of claimProblems(text)) problems.push(`copy.ts: "${text}" (${why})`);
     }
+    expect(problems).toEqual([]);
+  });
+});
+
+describe('teaching empty states (REQ-366)', () => {
+  const entries = Object.entries(EMPTY_STATES);
+
+  it('REQ-366: each screen has a title, one concept sentence, one action and one link', () => {
+    expect(Object.keys(EMPTY_STATES).sort()).toEqual([
+      'decidedApprovals',
+      'pendingApprovals',
+      'runs',
+      'workflows',
+    ]);
+    for (const [, e] of entries) {
+      expect(e.title).not.toBe('');
+      // One sentence: a single full stop, at the end.
+      expect(e.concept).toMatch(/^[^.]+\.$/);
+      expect(e.action.label).not.toBe('');
+      expect(e.action.href).toMatch(/^(#\/|\/docs$)/);
+      expect(e.link.label).not.toBe('');
+      expect(e.link.href).toMatch(/^https:\/\/github\.com\/[^#]+#[a-z-]+$/);
+    }
+  });
+
+  it("REQ-366: the concept is the glossary sentence for the screen's term", () => {
+    const plain = (term: string) => GLOSSARY.find((g) => g.term === term)?.plain;
+    expect(EMPTY_STATES.workflows.concept).toBe(plain('Workflow'));
+    expect(EMPTY_STATES.runs.concept).toBe(plain('Run'));
+    expect(EMPTY_STATES.pendingApprovals.concept).toBe(plain('Approval'));
+    expect(EMPTY_STATES.decidedApprovals.concept).toBe(plain('Approval'));
+  });
+
+  it('REQ-366: the empty-state words pass the voice check', () => {
+    const problems = entries.flatMap(([key, e]) =>
+      [e.title, e.concept, e.action.label, e.link.label].flatMap((text) =>
+        claimProblems(text).map((why) => `${key}: "${text}" (${why})`),
+      ),
+    );
     expect(problems).toEqual([]);
   });
 });

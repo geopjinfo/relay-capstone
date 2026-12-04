@@ -283,3 +283,27 @@ export function deleteSteps(
       }),
   });
 }
+
+/**
+ * One param of one step set to `value`, or removed when it's undefined (REQ-318). Values aren't
+ * checked here: the form checks what it can and publish has the last word.
+ */
+export function setParam(
+  definition: WorkflowDefinition,
+  id: string,
+  key: string,
+  value: unknown,
+): EditResult {
+  const repeated = refuseRepeated(definition, [id]);
+  if (repeated !== null) return repeated;
+  if (!definition.nodes.some((n) => n.id === id))
+    return fail('unknown_node', `There's no step ${id}.`);
+  return done({
+    ...definition,
+    nodes: definition.nodes.map((n) => {
+      if (n.id !== id) return n;
+      const rest = Object.fromEntries(Object.entries(n.params ?? {}).filter(([k]) => k !== key));
+      return { ...n, params: value === undefined ? rest : { ...rest, [key]: value } };
+    }),
+  });
+}

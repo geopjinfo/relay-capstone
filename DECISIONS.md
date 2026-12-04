@@ -2267,6 +2267,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Focus and announcements:** after a panel action or a dialog's submit, focus goes to the panel's heading, since the button pressed may be gone. Undo, Redo and Set as entry are never disabled (a disabled focused button drops focus to the page); they say "Nothing to undo." instead. The status line counts its messages so the same words twice are read twice. The builder keeps its edits across background refetches of the workflow.
 - **Trade-off:** the "+" buttons come before the cards in tab order, since React Flow draws edges first. A loop edge and an edge into a collapsed chip have no "+"; they're changed from the source step's actions. Every edit lays the canvas out again, dropping dragged positions, until REQ-313's sidecar keeps them. Safari fires `copy` and `paste` on a focused card only in some versions; a real-browser check comes with REQ-256's builder flows.
 
+## D-750 The builder's form panel is rendered in-house and edits land as they're typed
+- **Date:** 2026-12-04
+- **Decision:** REQ-318's settings form is built in the console from `GET /catalog`'s `params_schema` and overlay by a small renderer that reads `type`, `enum`, `required`, `minimum`, `maximum` and `description` and nothing else. Each field keeps its own text; a value that parses goes into the definition at once through a `setParam` command, and one that doesn't stays in the field with an inline error while the definition keeps the last good value. The undo history coalesces edits to the same field, so undo takes back a whole value rather than one keystroke. Plain step names are page state shown above the id on the card, kept apart from the id.
+- **Why:** ADR-0004 keeps the server the only validator, and the derived schemas use a handful of keywords, so a generic JSON Schema form library or Ajv in the bundle would add weight and an `eval`-shaped risk under the CSP for no gain. Landing values as typed keeps the canvas, copy and undo looking at one definition, with no Save step to forget; the coalescing keeps the 100-step history useful.
+- **Trade-off:** a name change isn't an undo step, since names aren't part of the definition; it joins the history when the sidecar (REQ-313) and drafts (REQ-314) are wired in. Unknown types and params outside the catalog get a notice, not a raw editor; the JSON developer view is REQ-324. The trigger's config form is the trigger wizard's (REQ-329).
+
 ## D-730 Threat-model v2 areas before they are built
 - **Date:** 2026-12-04
 - **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
@@ -2310,6 +2316,18 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-800 Keep the step picker's recent steps in this browser
+- **Date:** 2026-12-04
+- **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
+- **Why:** recent steps are a convenience for one person at one browser and hold only catalog type names, so there is nothing to protect or share. A server-side list would need a migration and an endpoint for a hint.
+- **Trade-off:** the list doesn't follow a person to another browser or device, and it is shared by every workspace opened in the same browser. Moving it to a per-user preference is cheap later if anyone asks.
+
+## D-770 Empty states teach from the glossary and link the README
+- **Date:** 2026-12-04
+- **Decision:** the signed-in workflows, runs and approvals lists (REQ-366) share one `TeachingEmptyState` fed from `EMPTY_STATES` in `copy/copy.ts`. The concept sentence is read from the glossary entry, not written again. The action is the next step from that screen (workflows → the API reference at `/docs`, since workflows are created through the api today; runs → Workflows; pending approvals → Runs; decided → the pending tab). The one link opens the README section on the public repo in a new tab. The filtered "No matching runs" state and the v1 token pages keep their copy, since the graded tests read it.
+- **Why:** one source for each concept means the help popovers (REQ-364) and the empty states can't drift. The README already explains each concept with diagrams, and it is the doc a visitor to the repo reads first.
+- **Trade-off:** the link points at `main` on GitHub, so a console built from an older tag links today's README, and a renamed README heading breaks an anchor silently. When the in-console glossary panel (REQ-364) lands, the link should move there. The workflows action needs the api's `/docs` to be reachable, which a production deployment may guard, and the Vite dev server doesn't proxy `/docs` (the REQ-042 proxy list is pinned to the contract routes), so in `pnpm dev` the API reference is on the api's own port.
+
 ## D-685 Give API keys one scope for runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-446 adds `settings:manage` as the single new API key scope for listing, reading and updating production runtime settings. These are the only admin routes that accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration. Migration `0039_api_key_settings_scope.sql` drops and re-adds the scope CHECK as `NOT VALID` under a five-second `lock_timeout`. The runner commits each migration separately, so 0039 releases its `ACCESS EXCLUSIVE` lock before `0040_validate_api_key_scopes.sql` scans existing rows with `VALIDATE CONSTRAINT` under a `SHARE UPDATE EXCLUSIVE` lock.
@@ -2321,6 +2339,36 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0039_api_key_settings_scope.sql` and `0040_validate_api_key_scopes.sql` (REQ-446, D-685) is made on his behalf, not by him. A separate reviewer who didn't build the change read it against 0004, 0037 and 0038. The widened check keeps `cardinality(scopes) >= 1` and the six original scopes in order, adds only `settings:manage`, and keeps the constraint name `api_keys_scopes_check`. Its one finding was fixed before sign-off: VALIDATE ran in the same migration transaction and so held ACCESS EXCLUSIVE for the scan. It now runs alone in 0040 under SHARE UPDATE EXCLUSIVE.
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. Between 0039 and 0040 the check is enforced for new writes but existing rows are not yet validated, which is safe here because every existing row already passes the narrower check.
+
+## D-780 Simulator parity counts a rejected gate as a visited step
+- **Date:** 2026-12-04
+- **Decision:** the REQ-339 parity suite reads the simulator's node path as one entry per step `seq`, plus the gate of each `approval` event, with the gate's own step after an approval folded into it. A real run's path is its `steps` rows by `step_seq`.
+- **Why:** a real rejected gate keeps a `cancelled` step row, while the simulator sends only the `approval` event and the `cancelled` end for it; `steps_executed` already agrees. Adding a `cancelled` step status to `SimulationEvent` would change the published OpenAPI, which stays byte-identical in the graded profile.
+- **Trade-off:** the comparison carries a small mapping instead of the two streams matching line for line. If the event stream ever gains a step for a rejected gate, the fold still holds.
+
+## D-760 ADR-0006 settles where the AI gateway's keys live and how it is switched on
+- **Date:** 2026-12-04
+- **Decision:** [ADR-0006](docs/adr/0006-ai-gateway.md) (REQ-410) adopts the G8 design rules: only the gateway holds provider keys, the worker holds one gateway virtual key per workspace, the console talks only to the Relay api, the definition shape doesn't change, and Relay keeps owning retries. The gateway deploys as its own service (image, schema, migrations, login) under `RELAY_PROFILE=production`. Product surfaces call it the AI gateway; the internal Prism-lite name stays in the package, schema, env, `x-prism-*` headers and key prefix.
+- **Why:** every later G8 REQ (REQ-411 to REQ-427) depends on these choices, and a key holder or retry owner picked per REQ would drift. Renaming the internals would break the D-235 migrations and recorded trace meta for a name users never see.
+- **Trade-off:** one more network hop on every production AI call, and two names for one service, which the ADR's Naming section spells out.
+
+## D-761 One worker flag turns the gateway on, and graded keeps its v1 add-on path
+- **Date:** 2026-12-04
+- **Decision:** `RELAY_AI_GATEWAY` joins the flag registry, read by the worker: forced off under graded, off by default under production. With it on, the worker needs `AI_PROVIDER=prism`; under production, `AI_PROVIDER=prism` needs it on. Under graded, `AI_PROVIDER=prism` keeps working as the v1 add-on, an operator's choice.
+- **Why:** a production stack with only one of the two set routes AI calls somewhere other than the operator meant, so both halves fail at startup and name the variable. The plan's rule that graded forces `AI_PROVIDER=mock` would take away a setting graded already accepts after the `v1.0-graded` tag; forcing the flag off under graded keeps every G8 feature out of graded without that.
+- **Trade-off:** a production worker that already used `AI_PROVIDER=prism` must add the flag before it restarts. No v2 release has shipped, so no deployed stack has that shape yet.
+
+## D-762 The gateway refuses the graded profile and leaves Helm packaging for later
+- **Date:** 2026-12-04
+- **Decision:** Prism-lite reads `RELAY_PROFILE` and exits with a config error naming it when the value is `graded`; unset or empty it runs as the local add-on, and a value other than `graded` or `production` is refused. A compose test holds that core services never start the gateway or depend on it. The Helm chart gets the gateway's Deployment, Service, migration Job and secret, off by default, as a separate change.
+- **Why:** the acceptance asks that graded refuses to start the gateway; a worker flag alone can't stop a gateway process from starting in a graded deployment that hands it the profile. The add-on profile in compose doesn't pass `RELAY_PROFILE` to the gateway, so the v1 add-on demo keeps working, and that is also the guard's limit: a gateway that isn't told the profile can't refuse it. Chart templates plus their render checks would double this change for a deployment nobody runs before REQ-411 gives the gateway workspace keys.
+- **Trade-off:** `RELAY_PROFILE` is the one Relay variable the gateway shares, an exception to D-235. A host run from `.env.example` (which sets `graded`) needs `RELAY_PROFILE=` in front of the gateway and its migrate step. Until the chart change lands, a production gateway is deployed beside the chart from the same image, following the RUNBOOK steps.
+
+## D-790 Live-state motion holds the list order on the client
+- **Date:** 2026-12-04
+- **Decision:** REQ-352 keeps the runs list's on-screen order in the explorer (`useHeldRows`): ids already shown keep their place, ids new on the polled first page wait behind "Show N new runs", and ids from Load more append. The change flash reads `--status-running-bg` from the computed style and tints the row with `motion/mini`, and a paused Live swaps the running chip's turning icon for the still one. A missing `matchMedia` counts as reduced motion.
+- **Why:** ADR-0005 rule 4 says polled data never moves rows, and "Longest first" reshuffled as running runs finished. Holding ids on the client needs no api change. Web Animations can't interpolate `var()` in keyframes, so the tint is resolved first. WCAG 2.2.2 wants the one indefinite motion to stop with the Live control.
+- **Trade-off:** a run that enters the first page because its status now matches the filter also counts as new, which is honest but can surprise. The reduced-motion "updated" mark stays until the row unmounts.
 
 
 ## D-691 SQL sign-off for 0043, made on George's behalf
