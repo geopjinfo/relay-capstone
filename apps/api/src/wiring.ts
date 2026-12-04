@@ -325,17 +325,24 @@ export function wireRetentionJob(w: {
   readonly metrics?: Pick<ApiMetrics, 'runsPurged'>;
   readonly retention: { readonly batch: number; readonly everyMs: number };
 }): RetentionJob {
+  // The purge repository scopes its own batches because the purge role crosses workspaces.
+  const purgeUow = createUnitOfWork(w.purgeDb, (ex) => ({
+    purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+  }));
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
       (ex) => createRepositories(ex, DEFAULT_SCOPE),
       apiHooks(w.logger),
     ),
-    // No relay.workspace_id here: the purge role's policies don't read it (0006), so the
-    // repository's own workspace filter is what keeps a purge to its workspace (D-328).
-    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
-      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
-    })),
+    purgeUow,
+    purgePrismBatch: async (days, limit) => {
+      const result = await purgeUow.transaction(async ({ purge }) => ({
+        ok: true,
+        full: await purge.purgePrismBatch(days, limit),
+      }));
+      return result.full;
+    },
     workspaceId: DEFAULT_SCOPE.workspaceId,
     batch: w.retention.batch,
     everyMs: w.retention.everyMs,

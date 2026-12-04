@@ -25,19 +25,33 @@ export interface MigrateOptions {
  * sees them (D-235), then seeds the demo key. Returns the names applied.
  */
 export async function migratePrism(options: MigrateOptions): Promise<readonly string[]> {
-  const applied = await runner({
-    databaseUrl: options.databaseUrl,
-    dir: MIGRATIONS_DIR,
-    direction: 'up',
-    schema: 'prism',
-    createSchema: true,
-    migrationsSchema: 'prism',
-    createMigrationsSchema: true,
-    migrationsTable: 'pgmigrations',
-    checkOrder: true,
-    advisoryLockMode: 'wait',
-    log: options.log ?? (() => undefined),
+  const client = new pg.Client({ connectionString: options.databaseUrl });
+  // PostgreSQL sends role provisioning warnings as notices on the migration connection.
+  client.on('notice', (notice) => {
+    if (notice.severity === 'WARNING' && notice.message !== undefined)
+      options.log?.(notice.message);
   });
+  let applied: Awaited<ReturnType<typeof runner>>;
+  try {
+    await client.connect();
+    applied = await runner({
+      dbClient: client,
+      dir: MIGRATIONS_DIR,
+      direction: 'up',
+      schema: 'prism',
+      createSchema: true,
+      migrationsSchema: 'prism',
+      createMigrationsSchema: true,
+      migrationsTable: 'pgmigrations',
+      checkOrder: true,
+      advisoryLockMode: 'wait',
+      // Commit the reservation constraint replacement before validation or index builds.
+      singleTransaction: false,
+      log: options.log ?? (() => undefined),
+    });
+  } finally {
+    await client.end();
+  }
   if (options.demoKey !== undefined) {
     const pool = new pg.Pool({ connectionString: options.databaseUrl, max: 1 });
     try {

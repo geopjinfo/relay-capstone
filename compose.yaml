@@ -189,7 +189,7 @@ services:
     profiles: ["addons"]
     command: ["node", "dist/migrate-main.js"]
     environment:
-      PRISM_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      PRISM_DATABASE_URL: ${PRISM_MIGRATION_DATABASE_URL:-postgres://relay:relay@postgres:5432/relay}
       # Unset, no key is seeded and every call is a 401; compose reads it from .env.
       PRISM_DEMO_KEY: ${PRISM_DEMO_KEY:-}
     depends_on:
@@ -203,7 +203,7 @@ services:
     profiles: ["addons"]
     environment:
       NODE_ENV: production
-      PRISM_DATABASE_URL: postgres://relay:relay@postgres:5432/relay
+      PRISM_DATABASE_URL: ${PRISM_DATABASE_URL:-}
       PRISM_PORT: "8090"
       PRISM_ALPHA_URL: http://mock-llm:9001/v1
       PRISM_BETA_URL: http://mock-llm-beta:9002/v1

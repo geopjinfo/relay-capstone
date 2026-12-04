@@ -8,7 +8,11 @@ import {
 } from '../../../src/services/retention-service.js';
 
 /** A job over in-memory repos; `batches` is what each purge transaction returns, in order. */
-function setup(days: number | null, batches: PurgeBatch[]) {
+function setup(
+  days: number | null,
+  batches: PurgeBatch[],
+  purgePrismBatch?: (days: number | null, limit: number) => Promise<boolean>,
+) {
   const audits: unknown[] = [];
   const purgeCalls: [number, number][] = [];
   const purged: number[] = [];
@@ -41,6 +45,7 @@ function setup(days: number | null, batches: PurgeBatch[]) {
   const job = createRetentionJob({
     apiUow,
     purgeUow,
+    ...(purgePrismBatch === undefined ? {} : { purgePrismBatch }),
     workspaceId: 'ws_default',
     batch: 100,
     everyMs: 60_000,
@@ -102,6 +107,31 @@ describe('retention job (REQ-267)', () => {
     );
     expect(await job.pass()).toBe(RETENTION_MAX_ROUNDS);
     expect(purgeCalls).toHaveLength(RETENTION_MAX_ROUNDS);
+  });
+
+  it('REQ-596: runs Prism batches with the workspace setting, even when run retention is off', async () => {
+    for (const days of [null, 30]) {
+      const calls: [number | null, number][] = [];
+      const { job } = setup(days, [], (retention, limit) => {
+        calls.push([retention, limit]);
+        return Promise.resolve(calls.length === 1);
+      });
+      expect(await job.pass()).toBe(0);
+      expect(calls).toEqual([
+        [days, 100],
+        [days, 100],
+      ]);
+    }
+  });
+
+  it('REQ-596: caps full Prism batches per pass', async () => {
+    let calls = 0;
+    const { job } = setup(null, [], () => {
+      calls += 1;
+      return Promise.resolve(true);
+    });
+    await job.pass();
+    expect(calls).toBe(RETENTION_MAX_ROUNDS);
   });
 
   it('REQ-267: start and stop leave no timer behind', async () => {
