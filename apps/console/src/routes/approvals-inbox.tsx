@@ -11,6 +11,7 @@ import { stringifySearch } from '../app/search.js';
 import { ApprovalDetail } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
+import { EmptyState } from '../components/empty-state.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
 import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -129,7 +130,7 @@ function InboxPanes(props: {
         )}
         {inbox.isPending && <Loading />}
         {inbox.error !== null && <ErrorBanner error={inbox.error} />}
-        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && (
+        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision === null && (
           <TeachingEmptyState
             copy={
               filter.tab === 'pending'
@@ -137,6 +138,23 @@ function InboxPanes(props: {
                 : EMPTY_STATES.decidedApprovals
             }
           />
+        )}
+        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision !== null && (
+          <EmptyState
+            title="No matching approvals"
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  onChange({ ...filter, decision: null, approval: null });
+                }}
+              >
+                Show every decision
+              </Button>
+            }
+          >
+            No decided approval is {filter.decision}.
+          </EmptyState>
         )}
         {inbox.isSuccess && rows.length === 0 && inbox.hasMore && (
           <p className="m-0 text-sm text-fg-muted">

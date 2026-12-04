@@ -251,6 +251,19 @@ describe('runs list v2', () => {
     expect(window.location.hash).toBe('#/workflows');
   });
 
+  it('REQ-366: one workflow with no runs says so and links that workflow, not the workspace lesson', async () => {
+    renderSignedIn({
+      hash: '#/runs?workflowId=wf_runaway',
+      routes: { 'GET /runs?workflowId=wf_runaway': () => json(200, page([])) },
+    });
+    const empty = await screen.findByRole('region', { name: 'No runs of this workflow yet' });
+    expect(within(empty).getByRole('link', { name: 'Open the workflow' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_runaway',
+    );
+    expect(screen.queryByRole('region', { name: 'No runs yet' })).toBeNull();
+  });
+
   it('REQ-246: no match shows a named empty state whose action clears the filters', async () => {
     const user = userEvent.setup();
     renderSignedIn({

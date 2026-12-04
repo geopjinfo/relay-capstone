@@ -164,7 +164,7 @@ export const EMPTY_STATES = {
   workflows: {
     title: 'No workflows yet',
     concept: plainFor('Workflow'),
-    action: { label: 'Create one with POST /workflows', href: '/docs' },
+    action: { label: 'Open the API reference', href: '/docs' },
     link: { label: 'See the demo workflows', href: `${README}#demo-workflows` },
   },
   runs: {

@@ -197,9 +197,10 @@ describe('v2 workflows list (signed in)', () => {
       'A set of steps that run in order each time something starts it.',
     );
     expect(within(empty).getAllByRole('link')).toHaveLength(2);
-    expect(
-      within(empty).getByRole('link', { name: 'Create one with POST /workflows' }),
-    ).toHaveAttribute('href', '/docs');
+    expect(within(empty).getByRole('link', { name: 'Open the API reference' })).toHaveAttribute(
+      'href',
+      '/docs',
+    );
     const learn = within(empty).getByRole('link', { name: /See the demo workflows/ });
     expect(learn).toHaveAccessibleName(/opens in a new tab/);
     expect(learn).toHaveAttribute('target', '_blank');

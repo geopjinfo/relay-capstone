@@ -448,6 +448,23 @@ describe('approvals inbox', () => {
     expect(window.location.hash).toBe('#/approvals');
   });
 
+  it('REQ-366: a decision facet with no match says so and clears the facet, not the teaching state', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/approvals?tab=decided&decision=rejected',
+      routes: {
+        'GET /approvals?status=rejected&limit=50': () => json(200, page([])),
+        'GET /approvals?limit=50': () => json(200, page([])),
+      },
+    });
+    const empty = await screen.findByRole('region', { name: 'No matching approvals' });
+    expect(empty).toHaveTextContent('No decided approval is rejected.');
+    expect(screen.queryByRole('region', { name: 'No decided approvals' })).toBeNull();
+    await user.click(within(empty).getByRole('button', { name: 'Show every decision' }));
+    expect(await screen.findByRole('region', { name: 'No decided approvals' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/approvals?tab=decided');
+  });
+
   it('REQ-247: a decided page made only of pending rows says to load more', async () => {
     renderSignedIn({
       hash: '#/approvals?tab=decided',

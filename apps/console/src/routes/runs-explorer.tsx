@@ -14,7 +14,7 @@ import {
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runListChange } from '../app/run-list-change.js';
-import { Button } from '../components/button.js';
+import { Button, buttonClass } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
 import { TeachingEmptyState } from '../components/teaching-empty-state.js';
@@ -210,9 +210,28 @@ export function RunsExplorer(props: {
           )}
           {first.isPending && <Loading />}
           {first.isError && <ErrorBanner error={first.error} />}
-          {first.isSuccess && rows.length === 0 && !isFiltered(filter) && (
-            <TeachingEmptyState copy={EMPTY_STATES.runs} />
-          )}
+          {first.isSuccess &&
+            rows.length === 0 &&
+            !isFiltered(filter) &&
+            filter.workflowId === null && <TeachingEmptyState copy={EMPTY_STATES.runs} />}
+          {first.isSuccess &&
+            rows.length === 0 &&
+            !isFiltered(filter) &&
+            filter.workflowId !== null && (
+              <EmptyState
+                title="No runs of this workflow yet"
+                action={
+                  <a
+                    href={hrefFor({ name: 'workflow', workflowId: filter.workflowId })}
+                    className={buttonClass('secondary')}
+                  >
+                    Open the workflow
+                  </a>
+                }
+              >
+                A run starts when its trigger fires or someone presses Run now.
+              </EmptyState>
+            )}
           {first.isSuccess && rows.length === 0 && isFiltered(filter) && (
             <EmptyState
               title="No matching runs"
