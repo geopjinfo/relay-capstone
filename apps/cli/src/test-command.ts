@@ -33,7 +33,8 @@ function describeEvent(event: SimulationEvent): string {
     case 'step': {
       const why = event.error === undefined ? '' : ` ${event.error.code}`;
       const pinned = event.pinned === true ? ' (pinned)' : '';
-      return `step ${String(event.seq)} ${event.node_id} (${event.node_type}) ${event.status}${why}${pinned}`;
+      const attempt = event.attempt > 1 ? ` (attempt ${String(event.attempt)})` : '';
+      return `step ${String(event.seq)} ${event.node_id} (${event.node_type}) ${event.status}${why}${attempt}${pinned}`;
     }
     case 'approval':
       return `approval ${event.node_id} ${event.decision}`;
@@ -47,8 +48,37 @@ function describeEvent(event: SimulationEvent): string {
 }
 
 /** `relay test <file>` (REQ-502): the simulator (REQ-333) in this process, with no server. */
+/** A fixtures file's problems, worded like the schema's, so a bad file is `invalid`, not usage. */
+function fixtureProblems(
+  text: string,
+  opts: { readonly stopAfter: string | undefined },
+): {
+  readonly fixtures: Record<string, unknown>;
+  readonly problems: readonly string[];
+} {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { fixtures: {}, problems: ['(root): the fixtures file is not valid JSON'] };
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { fixtures: {}, problems: ['(root): the fixtures file must be a JSON object'] };
+  }
+  const fixtures = Object.fromEntries(Object.entries(value));
+  const problems: string[] = [];
+  if ('definition' in fixtures) {
+    problems.push('definition: comes from the definition file, not the fixtures');
+  }
+  const fileStop = fixtures['stop_after'];
+  if (opts.stopAfter !== undefined && fileStop !== undefined && fileStop !== opts.stopAfter) {
+    problems.push('stop_after: the fixtures and --stop-after name different nodes');
+  }
+  return { fixtures, problems };
+}
+
 export async function testCommand(
-  io: { readonly out: (line: string) => void },
+  io: { readonly out: (line: string) => void; readonly err: (line: string) => void },
   file: string,
   opts: { readonly fixtures: string | undefined; readonly stopAfter: string | undefined },
   catalog: Catalog = packCatalog(),
@@ -58,10 +88,15 @@ export async function testCommand(
     printShapeIssues(definition, io.out);
     return EXIT.failed;
   }
-  const fixtures =
+  const { fixtures, problems } =
     opts.fixtures === undefined
-      ? {}
-      : jsonObject(await readFile(opts.fixtures, 'utf8'), opts.fixtures);
+      ? { fixtures: {}, problems: [] }
+      : fixtureProblems(await readFile(opts.fixtures, 'utf8'), opts);
+  if (problems.length > 0) {
+    for (const p of problems) io.out(`error invalid_request: ${p}`);
+    io.out('invalid');
+    return EXIT.failed;
+  }
   const parsed = SimulateRequest.safeParse({
     ...fixtures,
     definition,
@@ -70,8 +105,7 @@ export async function testCommand(
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const where = issue.path.join('.') || '(root)';
-      const keys = 'keys' in issue ? ` ${issue.keys.join(', ')}` : '';
-      io.out(`error invalid_request: ${where}: ${issue.message}${keys}`);
+      io.out(`error invalid_request: ${where}: ${issue.message}`);
     }
     io.out('invalid');
     return EXIT.failed;
@@ -81,6 +115,10 @@ export async function testCommand(
     stepCeiling: DEFAULT_STEP_CEILING,
     onEvent: (event) => {
       io.out(describeEvent(event));
+    },
+    // Local and the caller's own input, so the cause is worth showing in full.
+    onError: (err) => {
+      io.err(err instanceof Error ? (err.stack ?? err.message) : String(err));
     },
   });
   if (!result.ok) {

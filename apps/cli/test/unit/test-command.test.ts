@@ -99,7 +99,126 @@ describe('relay test', () => {
     expect(odd.code).toBe(EXIT.failed);
     expect(odd.out.at(-1)).toBe('invalid');
     expect(odd.out.some((l) => l.startsWith('error invalid_request: ai:'))).toBe(true);
-    expect(odd.out.some((l) => l.includes('extra'))).toBe(true);
+    expect(odd.out).toContain('error invalid_request: (root): Unrecognized key: "extra"');
+  });
+
+  it('REQ-502: a fixtures file that is not an object, or that names a definition or another stop, is invalid', async () => {
+    const cases: [unknown, string][] = [
+      [[], 'error invalid_request: (root): the fixtures file must be a JSON object'],
+      [
+        { definition: {} },
+        'error invalid_request: definition: comes from the definition file, not the fixtures',
+      ],
+      [
+        { stop_after: 'auto_ok' },
+        'error invalid_request: stop_after: the fixtures and --stop-after name different nodes',
+      ],
+    ];
+    for (const [fixtures, line] of cases) {
+      const res = await run(
+        ['test', file(expense), '--fixtures', file(fixtures), '--stop-after', 'is_large'],
+        noServer,
+      );
+      expect([res.code, res.out]).toEqual([EXIT.failed, [line, 'invalid']]);
+    }
+    const notJson = join(mkdtempSync(join(tmpdir(), 'relay-test-')), 'fx.json');
+    writeFileSync(notJson, '{');
+    const broken = await run(['test', file(expense), '--fixtures', notJson], noServer);
+    expect([broken.code, broken.out[0]]).toEqual([
+      EXIT.failed,
+      'error invalid_request: (root): the fixtures file is not valid JSON',
+    ]);
+  });
+
+  it('REQ-502: ai, http and pin fixtures reach the steps, retries show their attempt', async () => {
+    const definition = {
+      id: 'wf_fx',
+      name: 'fixtures',
+      trigger: { type: 'manual' },
+      entry: 'ask',
+      limits: { max_steps: 10 },
+      nodes: [
+        {
+          id: 'ask',
+          type: 'ai',
+          params: {
+            prompt: 'p',
+            output_schema: {
+              type: 'object',
+              properties: { v: { type: 'string', enum: ['a', 'b'] } },
+              required: ['v'],
+            },
+          },
+          next: 'call',
+        },
+        {
+          id: 'call',
+          type: 'http_request',
+          params: { method: 'GET', url: 'https://x.test' },
+          next: 'say',
+        },
+        {
+          id: 'say',
+          type: 'notify',
+          params: { channel: 'chat', to: '#c', message: 'x' },
+          next: null,
+        },
+      ],
+    };
+    const res = await run(
+      [
+        'test',
+        file(definition),
+        '--fixtures',
+        file({
+          ai: { ask: { answer: { v: 'b' } } },
+          http: { call: { status: 503 } },
+          pins: { say: { ok: true } },
+        }),
+      ],
+      noServer,
+    );
+    expect(res.out[0]).toBe('step 1 ask (ai) succeeded');
+    expect(res.out).toContain('step 2 call (http_request) retry upstream_http (attempt 2)');
+    expect(res.out.at(-1)).toMatch(/^end failed after 2 steps: upstream_http: /);
+    expect(res.code).toBe(EXIT.failed);
+    const pinned = await run(
+      [
+        'test',
+        file(definition),
+        '--fixtures',
+        file({ pins: { call: { s: 1 }, say: { ok: true } } }),
+      ],
+      noServer,
+    );
+    expect(pinned.out.slice(1)).toEqual([
+      'step 2 call (http_request) succeeded (pinned)',
+      'step 3 say (notify) succeeded (pinned)',
+      'end succeeded after 3 steps',
+    ]);
+  });
+
+  it('REQ-502: a run past the event budget ends budget_exceeded and exits 1', async () => {
+    const loop = {
+      id: 'wf_loop',
+      name: 'loop',
+      trigger: { type: 'manual' },
+      entry: 'again',
+      limits: { max_steps: 1000 },
+      nodes: [
+        {
+          id: 'again',
+          type: 'notify',
+          params: { channel: 'chat', to: '#c', message: 'x' },
+          next: 'again',
+        },
+      ],
+    };
+    const res = await run(['test', file(loop)], noServer);
+    expect([res.code, res.out.at(-1)]).toEqual([
+      EXIT.failed,
+      expect.stringMatching(/^end budget_exceeded after \d+ steps/),
+    ]);
   });
 
   it('REQ-502: a failed step names its error and the run cap still applies', async () => {

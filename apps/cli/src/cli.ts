@@ -74,7 +74,7 @@ Commands:
   diff <file.json>                Compare a file with the serving version
       --exit-code                 Exit 4 when there are changes
   test <file.json>                Simulate the definition here, with no server (exit 0 on success)
-      --fixtures <file.json>      trigger.body, ai, http, approvals and pins, as /sandbox/simulate
+      --fixtures <file.json>      trigger, ai, http, approvals, pins and stop_after, as /sandbox/simulate
       --stop-after <nodeId>       End after this node succeeds
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
