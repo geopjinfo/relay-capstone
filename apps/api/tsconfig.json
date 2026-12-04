@@ -9,6 +9,7 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../packages/platform" },
     {
       "path": "../../packages/engine"
     },

@@ -10,7 +10,7 @@ import {
   createRepositories,
   createWebhookRepository,
   createWebhookDeriveRepository,
-  createRunEventRepository,
+  createPostgresEventBus,
   setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
@@ -847,25 +847,8 @@ function webhookEndpointRoutesFor(
 function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
   if (!on) return [];
   const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
-  // Every workspace, for the one tail per process; replay reads through the scoped unit of work.
-  const feed = createRunEventRepository(w.db);
   const streams = createEventStreams({
-    after: (p, n) => feed.after(p, n),
-    head: () => feed.head(),
-    replay: async (p, n) =>
-      (
-        await uow.transaction(async (r) => ({
-          ok: true,
-          events: await r.runEvents.afterInWorkspace(p, n),
-        }))
-      ).events,
-    exists: async (p) =>
-      (
-        await uow.transaction(async (r) => ({
-          ok: true,
-          found: await r.runEvents.existsInWorkspace(p),
-        }))
-      ).found,
+    ...createPostgresEventBus(w.db, uow),
     ...tuning,
     log: w.logger,
   });

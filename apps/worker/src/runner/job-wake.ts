@@ -1,23 +1,15 @@
+import type { JobWake, WakeSession } from '@relay/platform';
 import type { Logger } from '../observability/logger.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 
-/** What a LISTEN session reports; the composition root binds it to the database. */
-export interface WakeHooks {
-  readonly onNotify: () => void;
-  readonly onUp: () => void;
-  readonly onDown: (err: unknown, retryInMs: number) => void;
-}
-
-export interface WakeSession {
-  stop(): Promise<void>;
-}
+export type { WakeHooks, WakeSession } from '@relay/platform';
 
 /**
  * REQ-236, D-338: a LISTEN session that wakes the poll loop when a job becomes claimable now.
  * Only a hint: the poll loop still polls, so a dropped session costs latency, never a run.
  */
 export function startJobWake(
-  listen: (hooks: WakeHooks) => WakeSession,
+  listen: JobWake,
   deps: {
     readonly wake: () => void;
     readonly logger: Logger;
