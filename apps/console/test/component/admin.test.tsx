@@ -333,18 +333,22 @@ it.each([
   'REQ-434: saves $key within the registry bounds at version $version',
   async ({ name, key, version }) => {
     const user = userEvent.setup();
+    let current = limits;
     const { calls } = renderSignedIn({
       hash: '#/settings/admin/limits',
       routes: {
-        [`GET ${runtimePath}`]: () => json(200, limits),
-        [`PUT ${runtimePath}/${key}`]: () =>
-          json(200, {
+        [`GET ${runtimePath}`]: () => json(200, current),
+        [`PUT ${runtimePath}/${key}`]: () => {
+          const updated = {
             ...storedLimit,
             key,
             value: 1_000_000,
             version: version + 1,
             changed_by: 'usr_new',
-          }),
+          };
+          current = current.map((setting) => (setting.key === key ? updated : setting));
+          return json(200, updated);
+        },
       },
     });
     const row = within(await screen.findByRole('article', { name }));
@@ -372,6 +376,97 @@ it.each([
     expect(writes[0]?.headers.get('x-relay-csrf')).toBe('1');
   },
 );
+
+it('REQ-434: saves the effective default as a workspace override at version 0', async () => {
+  const user = userEvent.setup();
+  let current = limits;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, current),
+      [`PUT ${runtimePath}/api_key`]: () => {
+        const updated = { ...storedLimit, key: 'api_key', value: 600, version: 1 };
+        current = current.map((setting) => (setting.key === updated.key ? updated : setting));
+        return json(200, updated);
+      },
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Requests per API key' }));
+  expect(row.getByText('Default')).toBeInTheDocument();
+  const save = row.getByRole('button', { name: 'Save' });
+  expect(save).toBeEnabled();
+  await user.click(save);
+
+  expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
+  expect(row.getByText('Database')).toBeInTheDocument();
+  expect(row.getByRole('spinbutton')).toHaveValue(600);
+  expect(row.getByRole('button', { name: 'Save' })).toBeDisabled();
+  expect(calls.filter(({ method }) => method === 'PUT')).toMatchObject([
+    { path: `${runtimePath}/api_key`, body: JSON.stringify({ version: 0, value: 600 }) },
+  ]);
+});
+
+it('REQ-434: reopening Runtime limits during a save cannot restore a stale version', async () => {
+  const user = userEvent.setup();
+  let finishWrite: (response: Response) => void = () => undefined;
+  const pendingWrite = new Promise<Response>((resolve) => {
+    finishWrite = resolve;
+  });
+  let finishOldRead: (response: Response) => void = () => undefined;
+  const pendingOldRead = new Promise<Response>((resolve) => {
+    finishOldRead = resolve;
+  });
+  let reads = 0;
+  let current = storedLimit;
+  const { calls, queryClient } = renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => {
+        reads += 1;
+        return reads === 2 ? pendingOldRead : json(200, [current]);
+      },
+      [`PUT ${runtimePath}/hook_ip`]: () => {
+        if (current.version === 4) return pendingWrite;
+        current = { ...current, version: 6, value: 520 };
+        return json(200, current);
+      },
+    },
+  });
+  const input = await screen.findByRole('spinbutton');
+  await user.clear(input);
+  await user.type(input, '500');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'PUT')).toHaveLength(1);
+  });
+  await user.click(screen.getByRole('link', { name: 'Workspace overview' }));
+  await screen.findByText('Default workspace');
+  await user.click(screen.getByRole('link', { name: 'Runtime limits' }));
+  await waitFor(() => {
+    expect(reads).toBe(2);
+  });
+
+  current = { ...storedLimit, version: 5, value: 500 };
+  finishWrite(json(200, current));
+  await waitFor(() => {
+    expect(queryClient.isMutating()).toBe(0);
+  });
+  finishOldRead(json(200, [storedLimit]));
+  await waitFor(() => {
+    expect(screen.getByRole('spinbutton')).toBeEnabled();
+  });
+  expect(screen.getByRole('spinbutton')).toHaveValue(500);
+  expect(reads).toBe(3);
+
+  await user.clear(screen.getByRole('spinbutton'));
+  await user.type(screen.getByRole('spinbutton'), '520');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
+    JSON.stringify({ version: 4, value: 500 }),
+    JSON.stringify({ version: 5, value: 520 }),
+  ]);
+});
 
 it('REQ-434: a 409 reloads the current version before a fresh save', async () => {
   const user = userEvent.setup();

@@ -48,7 +48,8 @@ function LimitEditor({
   const [value, setValue] = useState(String(setting.value));
   const { bounds, schema } = RUNTIME_SETTINGS[setting.key];
   const parsed = schema.safeParse(Number(value));
-  const canSave = parsed.success && parsed.data !== setting.value && !busy;
+  const canSave =
+    parsed.success && !busy && (setting.source !== 'database' || parsed.data !== setting.value);
 
   return (
     <form
@@ -106,12 +107,11 @@ export function RuntimeSettingsPage(): JSX.Element {
         return 'conflict' as const;
       }
     },
-    onSuccess: (updated) => {
+    onSuccess: async (updated) => {
       if (updated === 'conflict') return;
-      cache.setQueryData<Awaited<ReturnType<typeof listRuntimeSettings>>>(queryKey, (current) =>
-        current?.map((setting) => (setting.key === updated.key ? updated : setting)),
-      );
+      await cache.cancelQueries({ queryKey });
       void cache.invalidateQueries({ queryKey: queryKeys.audit() });
+      await cache.invalidateQueries({ queryKey });
     },
   });
 
