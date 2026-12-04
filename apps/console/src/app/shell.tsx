@@ -20,7 +20,10 @@ import { useCurrentRoute } from './current-route.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
-import { confirmLeavingDuringKeyCreation } from './settings.js';
+import {
+  confirmLeavingDuringKeyCreation,
+  confirmLeavingDuringWebhookIssuance,
+} from './settings.js';
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -161,8 +164,9 @@ export function Shell(): JSX.Element {
         onSignOut={() => {
           if (
             route.name === 'settings' &&
-            route.page === 'api-keys' &&
-            !confirmLeavingDuringKeyCreation(queryClient)
+            ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+              (route.page === 'outbound-webhooks' &&
+                !confirmLeavingDuringWebhookIssuance(queryClient)))
           )
             return;
           const methods = session.methods;
