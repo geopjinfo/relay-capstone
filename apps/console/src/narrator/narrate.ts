@@ -218,9 +218,6 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
 
   const walk = (from: string | null | undefined, depth: number): NarratedStep[] => {
     const out: NarratedStep[] = [];
-    if (depth > MAX_DEPTH) {
-      return [{ node_id: null, text: 'More steps follow, nested too deep to tell here.' }];
-    }
     const mine: string[] = [];
     for (let id = from; ;) {
       if (id === null || id === undefined || id === '') {
@@ -237,6 +234,10 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
           ? `Goes back to ${clean(id)}.`
           : `Continues at ${clean(id)}, described above.`;
         out.push({ node_id: null, text });
+        break;
+      }
+      if (depth > MAX_DEPTH) {
+        out.push({ node_id: null, text: 'More steps follow, nested too deep to tell here.' });
         break;
       }
       told.add(id);
