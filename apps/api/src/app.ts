@@ -29,6 +29,7 @@ import type { ApiMetrics } from './observability/metrics.js';
 import { REQUEST_ID_HEADER, requestIdFor } from './observability/request-id.js';
 import { abortRequestSpan, endRequestSpan, startRequestSpan } from './observability/tracing.js';
 import { createPlatformAuth } from './routes/auth-prehandler.js';
+import { createMemoryCache } from './adapters/memory-cache.js';
 import type { ApiKeyVerifier } from './lib/api-key.js';
 import type { SessionVerifier } from './lib/session-token.js';
 import type { AccessResolver } from './lib/permissions.js';
@@ -367,6 +368,7 @@ export function buildApi(config: ApiConfig, deps: ApiDeps): RelayFastify {
     access: sessionsOn ? (deps.access ?? null) : null,
     events: deps.securityEvents ?? null,
     rateLimiter: deps.rateLimiter ?? null,
+    routePermissions: createMemoryCache(),
   });
   // In production /docs takes the same credentials as a platform route (REQ-269).
   registerDocs(app, deps.version ?? '0.0.0', {

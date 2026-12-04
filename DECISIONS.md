@@ -2169,6 +2169,24 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Stable ids from the committed run feed support ordered replay. Payload-free job wakes keep the existing poll fallback, and rate limits keep the database clock and atomic bucket updates.
 - **Trade-off:** The first change covers the existing feed, listener and bucket store. Cache and optional ObjectStore follow in part two.
 
+## D-647 Keep catalog and route metadata and session activity local to the API process
+- **Date:** 2026-12-04
+- **Decision:** REQ-586a. Use a synchronous Cache port for startup catalog metadata, route permission metadata and the bounded session activity memo. Keep session validity in Postgres and resolve it on every request. Use a separate asynchronous ObjectStore port with a process-local adapter for optional binary storage.
+- **Why:** Catalog and route metadata come from startup inputs and code. The activity memo only debounces writes, so another replica's session revocation is still visible on the next request.
+- **Trade-off:** Cache contents and in-memory objects disappear on process restart. The ObjectStore adapter has no durable storage or cross-replica sharing.
+
+## D-648 Preview re-run impact from the source run
+- **Date:** 2026-12-04
+- **Decision:** REQ-368 exposes `GET /runs/{runId}/rerun/preview` in production for sessions and API keys with the re-run permission. A pure function reads the finished source run's snapshot and trace. Succeeded keyed steps show what already happened. Other keyed steps, including dispatching and failed sends, show what may have happened. Unreached side-effect nodes show what could happen. Approval gates ask again if reached. The signed-in console loads the preview before confirmation.
+- **Why:** A dispatch checkpoint commits before the send, and an incomplete checkpoint cannot tell the operator whether the receiver acted. The trace records each visit separately. The preview needs only reads and creates no execution records.
+- **Trade-off:** “May repeat up to N” counts recorded successful and uncertain sends. The count describes the source trace. A changed input, changed workflow version or different branch outcome can affect what runs and how often. The new run gets its own `{run_id}:{step_seq}` keys, so receivers do not deduplicate its sends against the source run.
+
+## D-681 Put workspace administration under Settings → Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-432 groups Workspace, Access, Automation, Limits and System under `#/settings/admin`. The existing management URLs redirect with history replacement. Appearance stays in the account menu and the audit log keeps its address. Management requires a production profile from `/ops/flags` and owner or admin access verified through the existing production audit list endpoint. Admin checks access on entry and again before pause or resume.
+- **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
+- **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
+
 ## D-644 Apply the default workspace retention to Prism-lite
 
 - **Date:** 2026-12-04

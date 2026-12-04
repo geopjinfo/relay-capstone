@@ -1192,11 +1192,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Cancel or Escape in a confirm sends nothing and returns focus to the button that opened it; a refusal shows the api's error and puts focus back on that button, and Re-run reopens with the choices as sent. Cancel run keeps its place when Re-run loads, so a cancel in flight is never sent twice. The impact preview before a re-run is REQ-368.
 
 ### REQ-252 Login, user menu and settings (v2 Must, G4b)
-- The part-one settings links are in the signed-in user's menu, alongside Sign out. The menu works with the keyboard and Escape returns focus to its trigger. The existing local and SSO sign-in, session cookie and token prompt follow REQ-211. A token tab makes no calls to settings APIs.
+- The settings links are in the signed-in user's menu, alongside Sign out. The menu works with the keyboard and Escape returns focus to its trigger. The existing local and SSO sign-in, session cookie and token prompt follow REQ-211. A token tab makes no calls to settings APIs.
 - Members and roles describes the workspace roles and links to the member audit log. Operators manage the roster, roles and workflow grants with `user-access` until the REQ-435 member API exists.
 - API keys lists key prefixes, scopes, timestamps and revocation status. Admins and owners can create a key with named scopes and optional expiry, copy the full key from the create response once, and confirm revocation. The full key is discarded when the notice closes or the page is left. Each key links to its audit history. A forbidden or disabled API is explained on the page.
 - Appearance applies Theme (System, Light, Dark, REQ-309), Motion (System, Reduced, Full, REQ-348) and View (Simple, Developer, REQ-359) across the console and keeps the choices in this browser. The defaults are System theme, System motion and Developer view. Simple view uses plain labels and hides the dotted grids.
-- Sign-in, the user menu and settings pages fit 320 CSS px in light and dark. Secrets, inbound and outbound webhooks, and schedules remain part two.
+- Secrets lists names, current versions and version history. Admins and owners can write a new version with a masked value and confirm revocation of an active version. The input clears on submission, and the value is kept out of displayed content, browser storage and query caches.
+- Inbound webhooks lists published webhook workflows with a copyable `POST /hooks/{workflowId}` URL and explains the `X-Relay-Secret` header and optional Standard Webhooks signing. The workflow definition controls the configuration. Stored values are never shown.
+- Outbound webhooks lists endpoints, subscriptions and status. Admins and owners can create or edit endpoints, enable or disable them, rotate their signing secrets and delete them. The signing secret can be copied once after creation or rotation and is discarded on copy, dismissal or leaving the page. Recent deliveries can be filtered by state and queued for redelivery.
+- Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
+- Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
 
 ### REQ-253a Live updates by polling (v2 Must, G4b)
 - A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
@@ -1495,6 +1499,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
+## v2 G7g operator safety
+
+### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
+- Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
+- From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.
+- Show “May repeat up to N” for the total recorded sends in the first two lists and explain that keys are scoped to a run (`{run_id}:{step_seq}`), so the new run's sends are not deduplicated against the source. The preview describes the source snapshot and trace. Edited inputs or a different version can change the path and number of sends.
+- The signed-in console loads and displays the preview before enabling confirmation. A failed preview shows its error and leaves confirmation unavailable. Preview and dismissal send no re-run request.
+
 ## v2 G7h landing page
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)
@@ -1639,8 +1651,9 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Reusable factory-based contracts exercise feed ordering and redelivery, payload-free wake fan-out, and rate limit isolation, window accuracy and expiry against Postgres. ESLint prevents engine and domain code from importing the adapters.
 
 ### REQ-586a Cache and ObjectStore ports (v2 Must, G14)
-- Add Cache ports for catalog, session and route lookups.
-- Add an optional ObjectStore port and adapter for exports and large payloads.
+- D-647 defines a synchronous Cache port for the existing process-local catalog, session activity and route permission metadata. Catalog data is built at startup, route lookups retain their GET/HEAD and docs rules, and the bounded activity memo preserves the session touch debounce. Postgres checks session validity on every request.
+- The optional ObjectStore port has an in-memory adapter for exports and large payloads. It stores and returns independent byte copies, replaces an existing key on put, treats delete as idempotent and lists keys in order by optional prefix.
+- Reusable contracts cover cache expiry and invalidation and object put, get, delete and list. ESLint bans adapters in engine and nested domain files and database barrel imports in datasource files. The Postgres wake contract verifies an empty notification payload and callback fan-out.
 
 ## v2 G7b no-code builder
 
@@ -1714,3 +1727,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
 - It writes no row and makes no network call: `apps/api/src/sandbox/` may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+
+## v2 G9 administration
+
+### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
+
+Depends on REQ-243 and REQ-252. Decision D-681.
+
+- Signed-in users open Settings → Admin. The Admin navigation groups Workspace, Access (members and API keys), Automation (secrets, inbound and outbound webhooks, schedules), Limits and System. At narrow widths the navigation reflows above the content. Links work by keyboard and announce the current page.
+- Existing management pages use Admin addresses. Their old addresses redirect with history replacement, and their workflows, audit links and one-time credential safeguards keep working. Personal appearance and the audit log keep their own settings addresses.
+- Production owners and admins manage workspace settings using the existing APIs. Editors, approvers and viewers can read the workspace guidance and permitted workflow and system information. Management-only pages show an access message on direct links. Schedule controls in Admin are reserved for owners and admins. The API remains the authority for every operation.
+- Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
+- Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.

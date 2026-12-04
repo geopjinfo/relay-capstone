@@ -13,6 +13,7 @@ export function FormDialog(props: {
   title: string;
   description: ReactNode;
   submit: string;
+  submitDisabled?: boolean;
   onCancel: () => void;
   onSubmit: () => void;
   returnFocus: boolean;
@@ -45,7 +46,11 @@ export function FormDialog(props: {
               {props.children}
               <div className="flex justify-end gap-2">
                 <AlertDialog.Close className={buttonClass('secondary')}>Cancel</AlertDialog.Close>
-                <button type="submit" className={buttonClass('primary')}>
+                <button
+                  type="submit"
+                  disabled={props.submitDisabled}
+                  className={buttonClass('primary')}
+                >
                   {props.submit}
                 </button>
               </div>

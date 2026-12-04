@@ -11,16 +11,50 @@ export function confirmLeavingDuringKeyCreation(cache: QueryClient): boolean {
   );
 }
 
-export const SETTINGS_PAGES = {
+export const WEBHOOK_SECRET_ISSUANCE = { mutationKey: ['webhooks', 'issue-secret'] } as const;
+
+export function confirmLeavingDuringWebhookIssuance(cache: QueryClient): boolean {
+  return (
+    cache.isMutating(WEBHOOK_SECRET_ISSUANCE) === 0 ||
+    window.confirm(
+      'A signing secret is still being issued. If you leave now, it may become active before you can copy it. Leave anyway?',
+    )
+  );
+}
+
+const LEGACY_SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',
+  secrets: 'Secrets',
+  'inbound-webhooks': 'Inbound webhooks',
+  'outbound-webhooks': 'Outbound webhooks',
+  schedules: 'Schedules',
   appearance: 'Appearance',
+} as const;
+
+export const SETTINGS_PAGES = {
+  ...LEGACY_SETTINGS_PAGES,
+  admin: 'Admin',
+  limits: 'Runtime limits',
+  system: 'System',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
 
-export function isSettingsPage(value: string | undefined): value is SettingsPageId {
-  return value !== undefined && Object.hasOwn(SETTINGS_PAGES, value);
+export type AdminSectionId = Exclude<SettingsPageId, 'appearance' | 'admin'>;
+
+export function isLegacySettingsPage(
+  value: string | undefined,
+): value is keyof typeof LEGACY_SETTINGS_PAGES {
+  return value !== undefined && Object.hasOwn(LEGACY_SETTINGS_PAGES, value);
+}
+
+export function isAdminSection(value: string | undefined): value is AdminSectionId {
+  return (
+    value === 'limits' ||
+    value === 'system' ||
+    (isLegacySettingsPage(value) && value !== 'appearance')
+  );
 }
 
 export const APPEARANCE = {

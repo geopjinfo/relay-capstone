@@ -139,6 +139,7 @@ export {
   RunParams,
   RunQuery,
   RunResponse,
+  RerunPreview,
   RerunRequest,
   RerunResponse,
   RUN_STATUSES,

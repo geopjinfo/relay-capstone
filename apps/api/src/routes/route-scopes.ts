@@ -1,3 +1,4 @@
+import type { Cache } from '@relay/platform';
 import { ANY_KEY, KEY_SCOPE, NO_KEY, type Action, type KeyScope } from '../lib/permissions.js';
 
 export { ANY_KEY, NO_KEY };
@@ -72,6 +73,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
+  'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
   // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
   'POST /bulk-actions/cancel': on('runs:cancel'),
@@ -121,13 +123,24 @@ export const DOCS_PERMISSION: RoutePermission = on('flags:read');
  * The route's permission: a platform route's from the table, or the docs one for /docs and its
  * files. HEAD is a GET without the body, so it needs the GET one.
  */
-export function permissionFor(method: string, url: string | undefined): RoutePermission | null {
+export function permissionFor(
+  method: string,
+  url: string | undefined,
+  cache?: Cache<RoutePermission>,
+): RoutePermission | null {
   if (url === undefined) return null;
   const verb = method === 'HEAD' ? 'GET' : method;
   // Swagger UI's own routes, checked only with RELAY_DOCS_AUTH (REQ-269). Kept out of the table,
   // which lists the platform routes.
   if (verb === 'GET' && (url === '/docs' || url.startsWith('/docs/'))) return DOCS_PERMISSION;
-  return ROUTE_PERMISSIONS[`${verb} ${url}`] ?? null;
+  const key = `${verb} ${url}`;
+  const cached = cache?.get(key);
+  if (cached !== undefined) return cached;
+  const permission = ROUTE_PERMISSIONS[key];
+  // Only registered entries enter the cache, so arbitrary request paths cannot grow it.
+  if (permission === undefined) return null;
+  cache?.put(key, permission);
+  return permission;
 }
 
 /** The scope for a request, or null for a route that is neither a platform route nor /docs. */

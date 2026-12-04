@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Navigate,
   useRouterState,
   type RouterHistory,
 } from '@tanstack/react-router';
@@ -25,7 +26,7 @@ import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
 import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
-import { isSettingsPage } from './settings.js';
+import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
@@ -330,10 +331,17 @@ const auditRoute = createRoute({
   },
 });
 
-const SettingsPage = lazy(async () => {
+const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
-  return { default: module.SettingsPage };
+  return { default: module.AppearancePage };
 });
+
+const AdminPage = lazy(async () => {
+  const module = await import('../routes/admin-page.js');
+  return { default: module.AdminPage };
+});
+
+const SIGN_IN_FOR_SETTINGS = 'Settings need a signed-in session.';
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -341,13 +349,40 @@ const settingsRoute = createRoute({
   component: function SettingsRoute(): JSX.Element {
     const { page } = settingsRoute.useParams();
     const signedIn = useSignedIn();
-    if (!isSettingsPage(page)) return <NotFoundPage />;
-    if (!signedIn) return <p>Settings need a signed-in session.</p>;
+    if (!isLegacySettingsPage(page)) return <NotFoundPage />;
+    if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
+    if (page !== 'appearance')
+      return <Navigate to="/settings/admin/$page" params={{ page }} replace />;
     return (
       <Suspense fallback={<Loading />}>
-        <SettingsPage key={page} page={page} />
+        <AppearancePage />
       </Suspense>
     );
+  },
+});
+
+function SignedInAdmin({ page }: { page: 'admin' | AdminSectionId }): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <AdminPage page={page} />
+    </Suspense>
+  );
+}
+
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/admin',
+  component: () => <SignedInAdmin page="admin" />,
+});
+
+const adminSectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/admin/$page',
+  component: function AdminSectionRoute(): JSX.Element {
+    const { page } = adminSectionRoute.useParams();
+    return isAdminSection(page) ? <SignedInAdmin page={page} /> : <NotFoundPage />;
   },
 });
 
@@ -378,6 +413,8 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   auditRoute,
   settingsRoute,
+  adminRoute,
+  adminSectionRoute,
   signInRoute,
 ]);
 

@@ -117,9 +117,13 @@ describe('console build', () => {
       '/approvals',
       '/audit-events',
       '/auth',
+      '/catalog/workflows',
       '/events',
       '/hooks',
+      '/ops/flags',
       '/runs',
+      '/secrets',
+      '/webhooks',
       '/workflows',
     ]);
     for (const route of CONTRACT_ROUTES) {
@@ -128,6 +132,12 @@ describe('console build', () => {
       expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
     }
     expect(consoleConfig.server?.port).toBe(5173);
+  });
+
+  it('REQ-432: dev server proxies the Admin boot settings route to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/ops/flags'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
   });
   it('REQ-083: the built index.html has no inline script, style or event handler', () => {
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');

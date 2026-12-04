@@ -48,6 +48,7 @@ import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
@@ -105,6 +106,7 @@ import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
+import { createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -577,6 +579,7 @@ export function wireApi(w: Wiring): WiredApi {
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
+    lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
       findActive: async (hash, idle) => {
         try {
@@ -683,7 +686,7 @@ export function wireApi(w: Wiring): WiredApi {
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
-          catalogRoutes(createCatalogController(w.catalogFiles)),
+          catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
           builderRoutes(
             createBuilderController(
               createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
@@ -694,7 +697,9 @@ export function wireApi(w: Wiring): WiredApi {
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
-          rerunRoutes(createRerunController(triggerService)),
+          rerunRoutes(
+            createRerunController(triggerService, createRerunPreviewService(uow, w.catalog)),
+          ),
           bulkActionRoutes(
             createBulkActionController(
               createBulkActionService({ uow: triggerUow, maxRuns: bulk.maxRuns }),
