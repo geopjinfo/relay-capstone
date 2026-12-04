@@ -271,7 +271,7 @@ It lives in `apps/prism-lite`, in the existing `apps/*` workspace glob (D-235). 
 
 ### Config and compose
 
-`--profile addons` adds `mock-llm-beta` (`mock_provider.py --name beta` on 9002), `prism-migrate` (one-shot, after Relay's `migrate`; it seeds the `demo` key from `PRISM_DEMO_KEY`) and `prism-lite` (8090). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Its env is the Prism-lite table in SAD section 13. Set the provisioned gateway’s `PRISM_DATABASE_URL` in `.env` and keep `PRISM_MIGRATION_DATABASE_URL` on the migration owner, as described in the runbook. To point the worker at it, set `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` and `AI_API_KEY` to the demo key in a compose override, the way DEMO.md does for a real model.
+`--profile addons` adds `mock-llm-beta` (`mock_provider.py --name beta` on 9002), `prism-migrate` (one-shot, after Relay's `migrate`; it seeds the `demo` key from `PRISM_DEMO_KEY`) and `prism-lite` (8090). Off by default: core compose doesn't start it, and `AI_PROVIDER` defaults to `mock`. Its env is the Prism-lite table in SAD section 13. Set the provisioned gateway’s `PRISM_DATABASE_URL` in `.env` and keep `PRISM_MIGRATION_DATABASE_URL` on the migration owner, as described in the runbook. To point the worker at it, set `AI_BASE_URL=http://prism-lite:8090/v1`, `AI_MODEL=fast` and `AI_API_KEY` to the demo key in a compose override, the way DEMO.md does for a real model. In production it is the AI gateway, behind the worker's `RELAY_AI_GATEWAY` flag, and it refuses to start with `RELAY_PROFILE=graded` ([ADR-0006](../adr/0006-ai-gateway.md), REQ-410).
 
 ### Tests
 

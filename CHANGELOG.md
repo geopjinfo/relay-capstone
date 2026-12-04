@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- [ADR-0006](docs/adr/0006-ai-gateway.md) and the AI gateway in production (REQ-410, D-760–D-762): the worker's `RELAY_AI_GATEWAY` flag (forced off under graded, off by default under production) sends every `ai` step through Prism-lite, called the AI gateway in product surfaces, and requires `AI_PROVIDER=prism`; under production `AI_PROVIDER=prism` now needs the flag. The gateway refuses to start with `RELAY_PROFILE=graded`, and the RUNBOOK lists the production deployment steps.
 - `pnpm cli:bundle` (REQ-502 part three, D-745) builds the `relay` CLI as one file with esbuild 0.28.2: workspace packages, dependencies, the CLI's package.json and the pack catalog inlined, beside a manifest with no dependencies and the licence files, so `pnpm dlx` runs it from a tarball with no workspace.
 - `relay test <file>` (REQ-502 part two, D-744) simulates a definition in the CLI's own process with no server: `--fixtures` takes the `POST /sandbox/simulate` fixtures, `--stop-after` ends early, and the exit code is 0 only when the simulation succeeds or stops where asked.
 - Builder editing commands, part one (REQ-316, D-720): insert a step on any edge, delete with a branch choice for conditions, Connect to…, set entry, multi-select delete, copy and paste as plain-text JSON with fresh ids and redacted credential headers, and a 100-step undo and redo history. The canvas controls follow in part two.

@@ -75,6 +75,13 @@ describe('profile and flag registry', () => {
             ?.description,
         },
         {
+          name: 'RELAY_AI_GATEWAY',
+          value: false,
+          source: 'default',
+          graded: 'forced_off',
+          description: FLAG_REGISTRY.find((f) => f.name === 'RELAY_AI_GATEWAY')?.description,
+        },
+        {
           name: 'RELAY_SSRF_GUARD',
           value: false,
           source: 'default',

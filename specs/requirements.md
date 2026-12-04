@@ -1836,3 +1836,16 @@ Extends REQ-228. Decisions D-740 to D-745.
 - `relay test <file>` runs the simulator (REQ-333) in the CLI's own process with no server and no network call, and prints one line per step, approval and the end. `--fixtures <file>` takes the rest of a `POST /sandbox/simulate` body (`trigger.body`, `ai`, `http`, `approvals`, `pins`, `stop_after`), checked by the same schema (a `definition` key, or a `stop_after` that differs from `--stop-after`, is refused rather than silently replaced); `--stop-after <nodeId>` ends after that node. The definition gets publish's checks with every optional v2 feature on (D-744). A definition or fixtures publish or the schema would refuse (including a fixtures file that isn't a JSON object) print each error and `invalid` and exit 1 before any step runs. Exit 0 when the simulation ends `succeeded`, or `stopped` at the node asked for; 1 when it ends `failed`, `cancelled` or `budget_exceeded`.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
+
+## v2 G8 AI gateway
+
+### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
+
+Decisions D-760 to D-762.
+
+- [ADR-0006](../docs/adr/0006-ai-gateway.md) records the G8 design rules: only the gateway holds provider keys (envelope-encrypted in the `prism` schema, write-only, shown as the last 4 characters and a fingerprint), and the worker holds one gateway virtual key per workspace in Relay's secrets store; the console talks only to the Relay api, which proxies gateway admin calls behind `can()` and audits them; the workflow definition doesn't change and the run snapshot pins the route version; the gateway makes one pass per call and Relay owns retries.
+- Every product surface calls Prism-lite the "AI gateway". The internal name stays in the package, schema, login, `PRISM_*` env, `x-prism-*` headers and `prism_` key prefix (ADR-0006, Naming).
+- The gateway runs as its own service with its own image, schema, migrations and database login under `RELAY_PROFILE=production`; the RUNBOOK's "AI gateway (production)" section lists the deployment steps.
+- `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
+- The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
+- Core `docker compose up` never starts a gateway service or makes a core service depend on one.

@@ -60,6 +60,18 @@ describe('compose', () => {
     );
   });
 
+  it('REQ-410: the core stack never starts the gateway or waits on it', () => {
+    const start = compose.indexOf('\nservices:\n');
+    const end = compose.slice(start + 1).search(/\n[a-z]/);
+    const section = compose.slice(start, end === -1 ? undefined : start + 1 + end);
+    const services = [...section.matchAll(/\n {2}([a-z][\w-]*):\n/g)].map((m) => m[1] ?? '');
+    const core = services.filter((name) => !/profiles: \[/.test(block(name)));
+    expect(core).toEqual(
+      expect.arrayContaining(['postgres', 'mock-world', 'mock-llm', 'migrate', 'api', 'worker']),
+    );
+    for (const name of core) expect(block(name), name).not.toMatch(/prism/);
+  });
+
   it('REQ-127: the core worker still talks to the mock, not Prism-lite', () => {
     expect(block('worker')).toMatch(/AI_BASE_URL: http:\/\/mock-llm:9001\/v1/);
     expect(block('worker')).not.toMatch(/prism/);

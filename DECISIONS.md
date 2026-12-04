@@ -2288,3 +2288,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-760 ADR-0006 settles where the AI gateway's keys live and how it is switched on
+- **Date:** 2026-12-04
+- **Decision:** [ADR-0006](docs/adr/0006-ai-gateway.md) (REQ-410) adopts the G8 design rules: only the gateway holds provider keys, the worker holds one gateway virtual key per workspace, the console talks only to the Relay api, the definition shape doesn't change, and Relay keeps owning retries. The gateway deploys as its own service (image, schema, migrations, login) under `RELAY_PROFILE=production`. Product surfaces call it the AI gateway; the internal Prism-lite name stays in the package, schema, env, `x-prism-*` headers and key prefix.
+- **Why:** every later G8 REQ (REQ-411 to REQ-427) depends on these choices, and a key holder or retry owner picked per REQ would drift. Renaming the internals would break the D-235 migrations and recorded trace meta for a name users never see.
+- **Trade-off:** one more network hop on every production AI call, and two names for one service, which the ADR's Naming section spells out.
+
+## D-761 One worker flag turns the gateway on, and graded keeps its v1 add-on path
+- **Date:** 2026-12-04
+- **Decision:** `RELAY_AI_GATEWAY` joins the flag registry, read by the worker: forced off under graded, off by default under production. With it on, the worker needs `AI_PROVIDER=prism`; under production, `AI_PROVIDER=prism` needs it on. Under graded, `AI_PROVIDER=prism` keeps working as the v1 add-on, an operator's choice.
+- **Why:** a production stack with only one of the two set routes AI calls somewhere other than the operator meant, so both halves fail at startup and name the variable. The plan's rule that graded forces `AI_PROVIDER=mock` would take away a setting graded already accepts after the `v1.0-graded` tag; forcing the flag off under graded keeps every G8 feature out of graded without that.
+- **Trade-off:** a production worker that already used `AI_PROVIDER=prism` must add the flag before it restarts. No v2 release has shipped, so no deployed stack has that shape yet.
+
+## D-762 The gateway refuses the graded profile and leaves Helm packaging for later
+- **Date:** 2026-12-04
+- **Decision:** Prism-lite reads `RELAY_PROFILE` and exits with a config error naming it when the value is `graded`; unset or empty it runs as the local add-on, and a value other than `graded` or `production` is refused. A compose test holds that core services never start the gateway or depend on it. The Helm chart gets the gateway's Deployment, Service, migration Job and secret, off by default, as a separate change.
+- **Why:** the acceptance asks that graded refuses to start the gateway; the gateway is the one place that check can't be skipped by leaving a worker flag off. The add-on profile in compose doesn't pass `RELAY_PROFILE` to the gateway, so the v1 add-on demo keeps working. Chart templates plus their render checks would double this change for a deployment nobody runs before REQ-411 gives the gateway workspace keys.
+- **Trade-off:** `RELAY_PROFILE` is the one Relay variable the gateway shares, an exception to D-235. Until the chart change lands, a production gateway is deployed beside the chart from the same image, following the RUNBOOK steps.
+
