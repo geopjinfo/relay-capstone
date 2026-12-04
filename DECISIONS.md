@@ -2232,6 +2232,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
 
+## D-730 Threat-model v2 areas before they are built
+- **Date:** 2026-12-04
+- **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
+- **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
+- **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.
+
 ## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
 - **Date:** 2026-12-04
 - **Decision:** `relay login` (REQ-502) reads the token from standard input, checks it with `GET /workflows?limit=1`, and saves `{url, token}` to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), mode 0600 in a 0700 directory. `RELAY_URL` and `RELAY_TOKEN` win over the file, and the saved token is used only when the effective url is the saved one.

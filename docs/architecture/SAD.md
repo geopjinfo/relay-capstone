@@ -1374,7 +1374,7 @@ One gap we don't control, in the provided mock world: it checks its key cache be
 - **Body limits.** 1 MiB on the pack routes (Fastify's default), and smaller per-route limits under production (REQ-269, `apps/api/src/routes/body-limits.ts`); the table in section 13.1.9 lists them.
 - **Response headers.** `nosniff` and `no-referrer` on every response, and a strict CSP on `/console/`, set in one `onSend` hook. The table and the checks are in 5.9.
 - **Rate limits.** Built in REQ-260 (above, without a new dependency) for hooks per address and per workflow and for API keys, and in REQ-216 per sign-in account. Signed-in sessions and the demo token are not rate limited, and sign-in has no per-address limit; both are written exceptions in the ASVS report ([asvs-l2-report.md](../asvs-l2-report.md)).
-- **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
+- **Threat model.** The STRIDE model (assets, trust boundaries, threats per boundary, abuse cases and residual risk) is [threat-model.md](threat-model.md) (REQ-208, extended to the v2 gateway, integrations, code step, OpenAPI import, chaos demo and Git flow by REQ-492). The OWASP API Top 10 mapping and the dependency policy are in 13.1.7.
 
 
 ### 11.1 ASVS Level 2 reference
