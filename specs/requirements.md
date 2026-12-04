@@ -1822,6 +1822,17 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
 
+## v2 G10 integrations
+
+### REQ-467 Outbound run-event webhooks (v2 Must, G10, size S)
+
+Depends on REQ-237. Decision D-690.
+
+- With production outbound webhooks enabled, endpoints can subscribe to `run.succeeded`, `run.failed`, `run.cancelled` and `run.waiting_approval` alongside `run.queued` and `run.running`. The contract enum defines the accepted values, and the console's outbound webhook create and edit forms expose the same values as checkboxes.
+- The existing webhook consumer derives one delivery per matching endpoint and committed run transition in its cursor transaction. Rolled-back transitions produce no delivery. The existing workspace, workflow, enabled and endpoint creation-time filters apply.
+- Each delivery uses a stable `webhook-id` for its endpoint and feed event. The existing worker signs and retries deliveries and uses the same ID and stored body on each attempt and on manual redelivery. Receivers can deduplicate repeated sends by that ID.
+- The API initializes the webhook cursor before serving requests when outbound webhooks are enabled. Graded OpenAPI and demo-token behaviour are unchanged.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)

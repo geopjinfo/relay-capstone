@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
+import type { WebhookEventType } from '@relay/contract';
 import type pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -105,7 +106,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${String(addr.port)}`;
   await db.pool.query(
     `INSERT INTO webhook_endpoints (id, workspace_id, url, event_types, secret_ciphertext)
-     VALUES ($1, $2, $3, '{run.succeeded}', $4)`,
+     VALUES ($1, $2, $3, '{run.succeeded,run.waiting_approval}', $4)`,
     [ENDPOINT, WS, `${base}/hook?token=t`, sealed],
   );
 });
@@ -126,19 +127,16 @@ beforeEach(async () => {
 });
 
 let n = 0;
-async function delivery(fields: Record<string, unknown> = {}): Promise<string> {
+async function delivery(
+  fields: Record<string, unknown> = {},
+  type: WebhookEventType = 'run.succeeded',
+): Promise<string> {
   n += 1;
   const id = `msg_${n.toString(16).padStart(24, '0')}`;
   await db.pool.query(
     `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload)
-     VALUES ($1, $2, $3, $4, 'run.succeeded', $5)`,
-    [
-      id,
-      WS,
-      ENDPOINT,
-      `1-${String(n)}`,
-      { type: 'run.succeeded', data: { run_id: `run_${String(n)}` } },
-    ],
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [id, WS, ENDPOINT, `1-${String(n)}`, type, { type, data: { run_id: `run_${String(n)}` } }],
   );
   for (const [k, v] of Object.entries(fields)) {
     await db.pool.query(`UPDATE webhook_deliveries SET ${k} = $2 WHERE id = $1`, [id, v]);
@@ -260,6 +258,30 @@ describe('webhook sender', () => {
     await sender().pass();
     expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 2, last_error: null });
     expect((await endpoint()).failing_since).toBeNull();
+  });
+
+  it('REQ-467: a retried approval event keeps its signed webhook ID and body', async () => {
+    const id = await delivery({}, 'run.waiting_approval');
+    answer = 503;
+    expect(await sender().pass()).toBe(1);
+    expect(await row(id)).toMatchObject({ state: 'pending', attempts: 1 });
+
+    answer = 200;
+    await db.pool.query('UPDATE webhook_deliveries SET next_attempt_at = now() WHERE id = $1', [
+      id,
+    ]);
+    expect(await sender().pass()).toBe(1);
+    expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 2 });
+    expect(received).toHaveLength(2);
+    const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+    for (const { headers, body } of received) {
+      expect(body).toBe(received[0]?.body);
+      expect(JSON.parse(body)).toMatchObject({ type: 'run.waiting_approval' });
+      expect(headers['webhook-id']).toBe(id);
+      const timestamp = String(headers['webhook-timestamp']);
+      const mac = createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64');
+      expect(headers['webhook-signature']).toBe(`v1,${mac}`);
+    }
   });
 
   it('REQ-237: the schedule spans about three days, and the attempt after the last wait gives up as dead', async () => {
