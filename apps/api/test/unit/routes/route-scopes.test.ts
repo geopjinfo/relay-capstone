@@ -1,3 +1,4 @@
+import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
@@ -67,6 +68,7 @@ async function platformRoutesFor(
     ...(config.secrets === null
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
+    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -241,6 +243,9 @@ describe('route scopes', () => {
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -318,6 +323,7 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /ai/requests': 'no_key',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
@@ -389,7 +395,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446: no key can call a key management, secrets, audit, webhook or retention route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419: no key can call a key management, secrets, audit, webhook, retention or AI request log route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -408,6 +414,7 @@ describe('route scopes', () => {
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',
+        'GET /ai/requests',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

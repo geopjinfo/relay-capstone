@@ -123,6 +123,10 @@ export const API_ENV_SCHEMA = z
         (list) => list.every(isAddressOrRange),
         'must be IP addresses or CIDR ranges, comma-separated',
       ),
+    // The AI gateway's admin API (REQ-419, ADR-0006); required and used only with RELAY_AI_GATEWAY on.
+    AI_GATEWAY_ADMIN_URL: z.url().optional(),
+    AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
+    AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
@@ -237,6 +241,12 @@ export interface ApiConfig {
   /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
   readonly rateLimits: RateLimitPolicy | null;
   readonly settingsEnv: SettingsEnv;
+  /** The gateway's admin API, set only when RELAY_AI_GATEWAY is on (REQ-419). The token is never logged. */
+  readonly aiGateway: {
+    readonly adminUrl: string;
+    readonly adminToken: string;
+    readonly timeoutMs: number;
+  } | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -309,6 +319,7 @@ export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
+  'AI_GATEWAY_ADMIN_TOKEN',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -382,6 +393,11 @@ export function loadApiConfig(
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
+          .filter((name) => parsed.data[name] === undefined)
+          .map((name) => ({ path: name, message: 'is required with RELAY_AI_GATEWAY=true' }))
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -444,6 +460,16 @@ export function loadApiConfig(
           },
         }
       : null,
+    aiGateway:
+      flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
+      e.AI_GATEWAY_ADMIN_URL !== undefined &&
+      e.AI_GATEWAY_ADMIN_TOKEN !== undefined
+        ? {
+            adminUrl: e.AI_GATEWAY_ADMIN_URL,
+            adminToken: e.AI_GATEWAY_ADMIN_TOKEN,
+            timeoutMs: e.AI_GATEWAY_TIMEOUT_MS,
+          }
+        : null,
     secrets: keks?.ok === true ? keks.keks : null,
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,

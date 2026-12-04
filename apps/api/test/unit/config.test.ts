@@ -298,6 +298,52 @@ describe('api config', () => {
     ).toEqual(['RELAY_SECRETS']);
   });
 
+  it('REQ-419: the gateway request log needs the admin URL and token when on, never echoes the token, and is refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    const token = 'g'.repeat(40);
+    const on = loadApiConfig({
+      ...PROD,
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_TOKEN: token,
+    }).aiGateway;
+    expect(on).toEqual({ adminUrl: 'http://prism:8080', adminToken: token, timeoutMs: 5_000 });
+    // Off, the settings aren't required or used.
+    expect(loadApiConfig({ ...PROD, AI_GATEWAY_ADMIN_TOKEN: token }).aiGateway).toBeNull();
+    expect(errorFor({ ...PROD, RELAY_AI_GATEWAY: 'true' }).variables).toEqual([
+      'AI_GATEWAY_ADMIN_URL',
+      'AI_GATEWAY_ADMIN_TOKEN',
+    ]);
+    const short = errorFor({
+      ...PROD,
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_TOKEN: 'hunter2-hunter2',
+    });
+    expect(short.variables).toEqual(['AI_GATEWAY_ADMIN_TOKEN']);
+    expect(short.message).not.toContain('hunter2');
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_AI_GATEWAY: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+        AI_GATEWAY_ADMIN_TOKEN: token,
+      }).variables,
+    ).toEqual(['RELAY_AI_GATEWAY']);
+    // Like the other api secrets (REQ-276), the token can come from a mounted file.
+    const fromFile = loadApiConfig(
+      {
+        ...PROD,
+        RELAY_AI_GATEWAY: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+        AI_GATEWAY_ADMIN_TOKEN_FILE: '/run/secrets/prism-admin',
+      },
+      (p) => (p === '/run/secrets/prism-admin' ? `${token}\n` : ''),
+    );
+    expect(fromFile.aiGateway?.adminToken).toBe(token);
+  });
+
   it('REQ-211: OIDC sign-in needs its provider settings, https or a loopback http issuer, and the callback path', () => {
     const OIDC = {
       ...BASE,

@@ -15,6 +15,7 @@ import { loadCatalog } from '@relay/engine';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -141,6 +142,7 @@ export async function startApi(
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
     ...(config.secrets === null
       ? {}
       : {

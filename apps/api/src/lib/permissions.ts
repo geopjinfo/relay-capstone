@@ -20,6 +20,7 @@ export const ACTIONS = [
   'secrets:manage',
   'webhooks:manage',
   'audit:read',
+  'ai:read',
   'data:manage',
   'settings:manage',
 ] as const;
@@ -75,6 +76,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'webhooks:manage': NO_KEY,
   // The trail names every actor and key; a leaked key must not be able to map the workspace.
   'audit:read': NO_KEY,
+  // Call metadata spans every workflow's runs and costs; a person reads it in the console.
+  'ai:read': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
@@ -96,6 +99,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'workflows:read': 'viewer',
   'runs:read': 'viewer',
   'approvals:read': 'viewer',
+  'ai:read': 'viewer',
   'approvals:decide': 'approver',
   'workflows:write': 'editor',
   'workflows:publish': 'editor',

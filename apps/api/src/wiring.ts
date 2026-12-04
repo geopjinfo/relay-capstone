@@ -151,6 +151,10 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createAiRequestController } from './controllers/ai-request-controller.js';
+import { createAiRequestService } from './services/ai-request-service.js';
+import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 
@@ -210,6 +214,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
+  readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
@@ -547,6 +553,22 @@ export function wireApi(w: Wiring): WiredApi {
         ),
       ]
     : [];
+  // The gateway's request log (REQ-419) exists only with its flag on, and then it needs the client.
+  if (flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway === undefined) {
+    throw new Error(
+      'RELAY_AI_GATEWAY is on but the api was wired without the gateway admin client',
+    );
+  }
+  const aiRoutes =
+    flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
+      ? [
+          aiRequestRoutes(
+            createAiRequestController(
+              createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
+            ),
+          ),
+        ]
+      : [];
   // The secrets store (REQ-223) exists only with its flag on, and then it needs the KEKs.
   if (flagOn(flags.flags, 'RELAY_SECRETS') && w.secretCipher === undefined) {
     throw new Error('RELAY_SECRETS is on but the api was wired without a secret cipher');
@@ -848,6 +870,7 @@ export function wireApi(w: Wiring): WiredApi {
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],

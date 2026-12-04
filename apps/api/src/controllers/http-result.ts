@@ -67,6 +67,7 @@ export const SUCCESS_STATUS = {
   createApiKey: 201,
   listApiKeys: 200,
   listAuditEvents: 200,
+  listAiRequests: 200,
   verifyAudit: 200,
   exportAudit: 200,
   simulate: 200,

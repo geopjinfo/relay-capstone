@@ -113,6 +113,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
+  'GET /ai/requests': on('ai:read'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */
