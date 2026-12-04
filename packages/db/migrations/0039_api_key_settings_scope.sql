@@ -1,5 +1,5 @@
 -- Up Migration
--- Runtime settings API keys (REQ-446, D-685). Existing keys keep their scopes.
+-- Install the expanded scope check under lock_timeout and release ACCESS EXCLUSIVE before 0040 scans existing rows (REQ-446, D-685).
 SET lock_timeout = '5s';
 
 ALTER TABLE api_keys
@@ -9,6 +9,3 @@ ALTER TABLE api_keys
     AND scopes <@ ARRAY['workflows:read', 'workflows:write', 'runs:read', 'runs:write',
                         'approvals:read', 'approvals:decide', 'settings:manage']::text[]
   ) NOT VALID;
-
--- Validate the existing rows separately from installing the check for new writes.
-ALTER TABLE api_keys VALIDATE CONSTRAINT api_keys_scopes_check;

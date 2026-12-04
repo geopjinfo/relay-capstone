@@ -8,6 +8,11 @@ import { createTestDatabase, type TestDatabase } from '../../../../../test/harne
 
 let db: TestDatabase;
 
+const insertApiKey = `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes)
+                      VALUES ($1, 'ws_default', 'admin', 'rly_test_abcd1234', $2, $3)`;
+const apiKeyScopeValidation = `SELECT convalidated FROM pg_constraint
+                               WHERE conrelid = 'api_keys'::regclass AND conname = 'api_keys_scopes_check'`;
+
 beforeAll(async () => {
   db = await createTestDatabase();
 });
@@ -35,7 +40,7 @@ async function insertStep(
 describe('initial migration', () => {
   it('D-060, REQ-446: running migrate again applies nothing', async () => {
     expect(await migrate({ databaseUrl: db.url })).toEqual([]);
-    const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations');
+    const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY id');
     expect(res.rows.map((r) => r.name)).toEqual([
       '0001_init',
       '0002_runs_list_index',
@@ -75,26 +80,62 @@ describe('initial migration', () => {
       '0037_jobs_hygiene',
       '0038_workspace_settings',
       '0039_api_key_settings_scope',
+      '0040_validate_api_key_scopes',
     ]);
   });
 
-  it('REQ-446: the validated API key scope constraint accepts settings:manage and rejects an unknown scope', async () => {
-    const { rows } = await db.pool.query<{ convalidated: boolean }>(
-      `SELECT convalidated FROM pg_constraint
-       WHERE conrelid = 'api_keys'::regclass AND conname = 'api_keys_scopes_check'`,
-    );
+  it('REQ-446: the validated API key scope constraint accepts new and original scopes and rejects unknown and empty scopes', async () => {
+    const { rows } = await db.pool.query<{ convalidated: boolean }>(apiKeyScopeValidation);
     expect(rows).toEqual([{ convalidated: true }]);
-    const insert = `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes)
-                    VALUES ($1, 'ws_default', 'admin', 'rly_test_abcd1234', $2, $3)`;
     const hash = (id: string) => createHash('sha256').update(id).digest();
     await expect(
-      db.pool.query(insert, ['key_settings', hash('key_settings'), ['settings:manage']]),
+      db.pool.query(insertApiKey, ['key_settings', hash('key_settings'), ['settings:manage']]),
+    ).resolves.toMatchObject({ rowCount: 1 });
+    await expect(
+      db.pool.query(insertApiKey, ['key_runs', hash('key_runs'), ['runs:read']]),
     ).resolves.toMatchObject({ rowCount: 1 });
     await rejects(
-      insert,
+      insertApiKey,
       ['key_unknown', hash('key_unknown'), ['settings:manage', 'settings:unknown']],
       'api_keys_scopes_check',
     );
+    await rejects(insertApiKey, ['key_empty', hash('key_empty'), []], 'api_keys_scopes_check');
+  });
+
+  it('REQ-446: a key created before 0039 survives replacement and validation of the scope constraint', async () => {
+    const fresh = await createTestDatabase({ empty: true });
+    try {
+      const migrations = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+      const before0039 = migrations.indexOf('0039_api_key_settings_scope.sql');
+      const before0040 = migrations.indexOf('0040_validate_api_key_scopes.sql');
+      expect(await migrate({ databaseUrl: fresh.url, count: before0039 })).toContain(
+        '0038_workspace_settings',
+      );
+      const keyId = 'key_before_0039';
+      const scopes = ['runs:read'];
+      await fresh.pool.query(insertApiKey, [
+        keyId,
+        createHash('sha256').update(keyId).digest(),
+        scopes,
+      ]);
+
+      expect(await migrate({ databaseUrl: fresh.url, count: before0040 - before0039 })).toEqual([
+        '0039_api_key_settings_scope',
+      ]);
+      const installed = await fresh.pool.query<{ convalidated: boolean }>(apiKeyScopeValidation);
+      expect(installed.rows).toEqual([{ convalidated: false }]);
+
+      expect(await migrate({ databaseUrl: fresh.url })).toContain('0040_validate_api_key_scopes');
+      const validated = await fresh.pool.query<{ convalidated: boolean }>(apiKeyScopeValidation);
+      expect(validated.rows).toEqual([{ convalidated: true }]);
+      const key = await fresh.pool.query<{ scopes: string[] }>(
+        'SELECT scopes FROM api_keys WHERE id = $1',
+        [keyId],
+      );
+      expect(key.rows).toEqual([{ scopes }]);
+    } finally {
+      await fresh.drop();
+    }
   });
 
   it('REQ-644: jobs reserves heap space and vacuums at a lower scale factor', async () => {
