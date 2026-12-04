@@ -57,6 +57,24 @@ describe('console router', () => {
     for (const route of routes) expect(resolve(hrefFor(route))).toEqual(route);
   });
 
+  it('REQ-432: Admin addresses agree with the shell route, including legacy and invalid paths', () => {
+    for (const hash of [
+      '#/settings/admin',
+      '#/settings/admin/members',
+      '#/settings/admin/system',
+      '#/settings/api-keys',
+      '#/settings/appearance',
+      '#/settings/admin/appearance',
+      '#/settings/admin/unknown',
+      '#/settings/admin/system/extra',
+    ])
+      expect(resolve(hash)).toEqual(parseHash(hash));
+
+    const route = { name: 'settings', page: 'members' } as const;
+    expect(hrefFor(route)).toBe('#/settings/admin/members');
+    expect(resolve(hrefFor(route))).toEqual(route);
+  });
+
   it('REQ-315: the builder address resolves like parseHash, and nothing deeper does', () => {
     for (const hash of [
       '#/workflows/wf_expense_approval/builder',

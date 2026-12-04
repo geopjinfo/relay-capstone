@@ -20,7 +20,10 @@ import { useCurrentRoute } from './current-route.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
-import { confirmLeavingDuringKeyCreation } from './settings.js';
+import {
+  confirmLeavingDuringKeyCreation,
+  confirmLeavingDuringWebhookIssuance,
+} from './settings.js';
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -161,8 +164,9 @@ export function Shell(): JSX.Element {
         onSignOut={() => {
           if (
             route.name === 'settings' &&
-            route.page === 'api-keys' &&
-            !confirmLeavingDuringKeyCreation(queryClient)
+            ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+              (route.page === 'outbound-webhooks' &&
+                !confirmLeavingDuringWebhookIssuance(queryClient)))
           )
             return;
           const methods = session.methods;
@@ -209,7 +213,14 @@ export function Shell(): JSX.Element {
     { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
     // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
     ...(signedIn
-      ? [{ label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' }]
+      ? [
+          { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
+          {
+            label: 'Settings',
+            href: hrefFor({ name: 'settings', page: 'admin' }),
+            current: route.name === 'settings' && route.page !== 'appearance',
+          },
+        ]
       : []),
   ];
 

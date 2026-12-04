@@ -419,7 +419,7 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
 - **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
 - **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
-- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Preview side effects before confirming.** In the signed-in console, open Re-run or call `GET /runs/{id}/rerun/preview` with an API key that can trigger the run’s workflow. The read-only preview shows which sends already happened, may have happened, or could happen if reached. Gates ask again if reached. The possible repeat count covers recorded sends from the source run. Edited input and a different workflow version can change the execution path. Idempotency keys use `{run_id}:{step_seq}`, so re-run sends are not deduplicated against the original. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger sequence from before the re-run.
 - **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
 
 ## Bulk cancel and re-run
@@ -450,6 +450,12 @@ With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps 
 - **On a large table.** Migration 0028 builds `runs_finished_idx` in the migration's transaction. On a big `runs` table, build it first with `CREATE INDEX CONCURRENTLY runs_finished_idx ON runs (workspace_id, finished_at, id) WHERE finished_at IS NOT NULL;` (Indexes on a large table); the migration then skips it.
 - **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
 - **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
+
+## Console administration (REQ-432)
+
+Open **Settings → Admin** in a signed-in console. Production owners and admins can manage API keys, secrets, outbound webhooks and schedule pause or resume. Inbound URLs come from published workflows. To change workspace membership or roles, use `user-access` until member management is available.
+
+Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes. **Limits** is a placeholder until the runtime settings API is available.
 
 ## Schedules
 

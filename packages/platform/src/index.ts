@@ -64,3 +64,24 @@ export interface RateLimitBuckets {
   /** Deletes up to the given number of buckets idle past the cutoff. */
   sweep(olderThanSeconds: number, limit: number): Promise<number>;
 }
+
+/** Synchronous cache for process-local lookups. The caller owns the source of truth. */
+export interface Cache<Value> {
+  /** A missing or expired entry returns undefined. */
+  get(key: string): Value | undefined;
+  /** Replaces the value and its TTL. Omit the TTL for no expiry, or pass 0 to expire immediately. */
+  put(key: string, value: Value, ttlMs?: number): void;
+  /** Removing a missing key succeeds. */
+  invalidate(key: string): void;
+}
+
+export interface ObjectStore {
+  /** Stores a snapshot of the bytes, replacing any existing object with this key. */
+  put(key: string, bytes: Uint8Array): Promise<void>;
+  /** Returns an independent copy of the bytes, or undefined if the key is absent. */
+  get(key: string): Promise<Uint8Array | undefined>;
+  /** Removing a missing key succeeds. */
+  delete(key: string): Promise<void>;
+  /** Returns matching keys in lexicographic order. Omit the prefix to list all keys. */
+  list(prefix?: string): Promise<string[]>;
+}

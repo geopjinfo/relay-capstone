@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
+import type { Cache } from '@relay/platform';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
@@ -39,6 +40,8 @@ export interface PlatformAuthOptions {
   readonly events?: SecurityEventSink | null;
   /** Counts each API key's requests, production only (REQ-260); null is no limit. */
   readonly rateLimiter?: RateLimiter | null;
+  /** Metadata for registered routes. Access checks still use the current actor. */
+  readonly routePermissions?: Cache<RoutePermission>;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -111,7 +114,7 @@ export function createPlatformAuth(
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
-      return sessionAuth(sessions, access, events, req, reply);
+      return sessionAuth(sessions, access, events, req, reply, opts.routePermissions);
     }
     // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
     if (header === undefined) return unauthorized(reply);
@@ -173,7 +176,7 @@ export function createPlatformAuth(
       denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
-    const route = permissionFor(req.method, req.routeOptions.url);
+    const route = permissionFor(req.method, req.routeOptions.url, opts.routePermissions);
     if (route === null) {
       denied('no_key_route');
       return forbidden(reply, 'API keys can not call this route');
@@ -205,6 +208,7 @@ async function sessionAuth(
   events: SecurityEventSink | null,
   req: FastifyRequest,
   reply: FastifyReply,
+  routePermissions: Cache<RoutePermission> | undefined,
 ): Promise<void> {
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) {
@@ -242,7 +246,7 @@ async function sessionAuth(
     role: member.role,
     grants: member.grants,
   };
-  const route = permissionFor(req.method, req.routeOptions.url);
+  const route = permissionFor(req.method, req.routeOptions.url, routePermissions);
   if (route === null) {
     events?.record(req, 'session_forbidden', { reason: 'no_session_route' });
     return forbidden(reply, 'Signed-in users can not call this route');

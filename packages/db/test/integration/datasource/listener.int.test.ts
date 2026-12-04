@@ -1,5 +1,6 @@
 import { createServer, connect as tcpConnect, type Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import pg from 'pg';
 import { createPostgresJobWake, JOB_READY_CHANNEL, startListener, type Listener } from '@relay/db';
 import { insertQueuedRun, insertWorkflow } from '../../../../../test/harness/builders.js';
 import { jobWakeContract } from '../../../../../test/harness/platform-contract.js';
@@ -347,12 +348,31 @@ async function insertQueuedRunIn(client: {
   return id;
 }
 
-describe('REQ-586: Postgres job wake contract', () => {
+describe('REQ-586a: Postgres job wake contract', () => {
   jobWakeContract(() => ({
     listen: createPostgresJobWake({
       connectionString: tdb.url,
       applicationName: 'relay-test-wake-contract',
     }),
     publish: () => insertQueuedRun(tdb.pool, { workflowId: wf }),
+    observePayloads: async () => {
+      const client = new pg.Client({
+        connectionString: tdb.url,
+        connectionTimeoutMillis: 2_000,
+        query_timeout: 2_000,
+      });
+      const payloads: (string | undefined)[] = [];
+      client.on('notification', (msg) => {
+        if (msg.channel === JOB_READY_CHANNEL) payloads.push(msg.payload);
+      });
+      try {
+        await client.connect();
+        await client.query(`LISTEN ${JOB_READY_CHANNEL}`);
+        return { payloads, stop: () => client.end() };
+      } catch (err) {
+        await client.end();
+        throw err;
+      }
+    },
   }));
 });

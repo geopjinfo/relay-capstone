@@ -3,6 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
 import { renderConsole, renderSignedIn, TEST_SESSION } from '../support/render.js';
@@ -25,7 +26,7 @@ afterEach(() => {
   delete document.documentElement.dataset.view;
 });
 
-it('REQ-252, REQ-084: the keyboard account menu opens an accessible Members and roles page', async () => {
+it('REQ-252, REQ-084: the keyboard account menu closes and Members and roles is accessible from Settings', async () => {
   const user = userEvent.setup();
   renderSignedIn({ hash: '#/workflows' });
   const account = await screen.findByRole('button', { name: 'Ops' });
@@ -34,8 +35,8 @@ it('REQ-252, REQ-084: the keyboard account menu opens an accessible Members and 
   expect(await screen.findByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(account).toHaveFocus();
-  await user.click(account);
-  await user.click(await screen.findByRole('menuitem', { name: 'Members and roles' }));
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
   expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
   expect(screen.getByText('viewer')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Member audit log' })).toHaveAttribute(
@@ -151,8 +152,8 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     },
   });
   const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-  await user.click(await screen.findByRole('button', { name: 'Ops' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+  await user.click(await screen.findByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'API keys' }));
   expect(await screen.findByLabelText('Key name')).toBeInTheDocument();
   expect(reload()).toBe(true);
   await user.type(screen.getByLabelText('Key name'), 'Deploy');
@@ -166,14 +167,14 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     const workflows = screen.getByRole('link', { name: 'Workflows' });
     await user.click(workflows);
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe('#/settings/api-keys');
+    expect(window.location.hash).toBe('#/settings/admin/api-keys');
     expect(create).toBeInTheDocument();
     expect(reload()).toBe(false);
 
     window.history.back();
     await waitFor(() => {
       expect(confirm).toHaveBeenCalledTimes(2);
-      expect(window.location.hash).toBe('#/settings/api-keys');
+      expect(window.location.hash).toBe('#/settings/admin/api-keys');
     });
     expect(create).toBeInTheDocument();
 
@@ -186,8 +187,7 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     });
 
     confirm.mockReturnValue(true);
-    await user.click(screen.getByRole('button', { name: 'Ops' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Members and roles' }));
+    await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
     expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(4);
     expect(reload()).toBe(true);
@@ -196,11 +196,43 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     await waitFor(() => {
       expect(queryClient.isMutating()).toBe(0);
     });
-    await user.click(screen.getByRole('button', { name: 'Ops' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+    await user.click(await screen.findByRole('link', { name: 'API keys' }));
     expect(await screen.findByText(KEY.prefix)).toBeInTheDocument();
     expect(screen.queryByText('rly_test_late_value')).not.toBeInTheDocument();
   } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('REQ-432: an Admin anchor preserves the page title and protects pending API key creation on sign-out', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    release = () => {
+      resolve(json(201, { ...KEY, key: 'rly_test_anchored_value' }));
+    };
+  });
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/api-keys#admin-title',
+    routes: {
+      'GET /api-keys': () => json(200, { api_keys: [] }),
+      'POST /api-keys': () => response,
+    },
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    await user.type(await screen.findByLabelText('Key name'), 'Anchored key');
+    await user.click(screen.getByLabelText('runs:read'));
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(document.title).toBe('API keys · Relay');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('still being created'));
+    expect(calls.some(({ path }) => path === '/auth/logout')).toBe(false);
+    release();
+    expect(await screen.findByText('rly_test_anchored_value')).toBeInTheDocument();
+  } finally {
+    release();
     confirm.mockRestore();
   }
 });
@@ -242,4 +274,83 @@ it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view wit
   await user.selectOptions(screen.getByLabelText('Motion'), 'full');
   expect(document.documentElement).toHaveAttribute('data-theme', 'system');
   expect(document.documentElement).toHaveAttribute('data-motion', 'full');
+});
+
+it('REQ-252: API keys explains a disabled endpoint and hides the create form', async () => {
+  renderSignedIn({
+    hash: '#/settings/api-keys',
+    routes: { 'GET /api-keys': () => apiError(404, 'not_found', 'Route disabled') },
+  });
+  expect(
+    await screen.findByText('API keys are unavailable in this environment.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create API key' })).not.toBeInTheDocument();
+});
+
+it('REQ-252: API keys retries a broken list and reports a conflicting key name', async () => {
+  const user = userEvent.setup();
+  let reads = 0;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/api-keys',
+    routes: {
+      'GET /api-keys': () =>
+        ++reads === 1
+          ? apiError(500, 'internal_error', 'Could not load API keys')
+          : json(200, { api_keys: [] }),
+      'POST /api-keys': () => apiError(409, 'conflict', 'That key name is already in use'),
+    },
+  });
+  const error = await screen.findByRole('alert');
+  expect(error).toHaveTextContent('Could not load API keys');
+  await user.click(within(error).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No API keys yet.')).toBeInTheDocument();
+  const create = screen.getByRole('button', { name: 'Create API key' });
+  await user.type(screen.getByLabelText('Key name'), 'Deploy');
+  await user.click(create);
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  await user.click(screen.getByLabelText('runs:read'));
+  const expiry = '2027-01-02T10:30';
+  await user.type(screen.getByLabelText('Expires (optional, local time)'), expiry);
+  await user.click(create);
+  expect(await screen.findByText('That key name is already in use')).toBeInTheDocument();
+  expect(screen.getByLabelText('Key name')).toHaveValue('Deploy');
+  expect(calls.find(({ method }) => method === 'POST')?.body).toBe(
+    JSON.stringify({
+      name: 'Deploy',
+      scopes: ['runs:read'],
+      expires_at: new Date(expiry).toISOString(),
+    }),
+  );
+});
+
+it('REQ-252: a failed API key refresh and revoke leave the key visible with separate errors', async () => {
+  const user = userEvent.setup();
+  let fail = false;
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/api-keys',
+    routes: {
+      'GET /api-keys': () =>
+        fail
+          ? apiError(502, 'bad_gateway', 'Could not refresh API keys')
+          : json(200, { api_keys: [KEY] }),
+      'POST /api-keys/key_1/revoke': () => apiError(409, 'conflict', 'Could not revoke the key'),
+    },
+  });
+  const revoke = await screen.findByRole('button', { name: 'Revoke Deploy' });
+  fail = true;
+  await queryClient.invalidateQueries({ queryKey: queryKeys.apiKeys() });
+  const refreshError = await screen.findByText('Could not refresh API keys');
+  expect(screen.getByText(KEY.prefix)).toBeInTheDocument();
+  fail = false;
+  await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => {
+    expect(refreshError).not.toBeInTheDocument();
+  });
+  await user.click(revoke);
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
+  );
+  expect(await screen.findByText('Could not revoke the key')).toBeInTheDocument();
+  expect(revoke).toBeEnabled();
+  expect(screen.queryByText('Revoked', { exact: true })).not.toBeInTheDocument();
 });
