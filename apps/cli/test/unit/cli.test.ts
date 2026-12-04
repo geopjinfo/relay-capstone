@@ -2,51 +2,9 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { EXIT, LICENCE_URL, runCli, versionLine } from '../../src/cli.js';
+import { EXIT, LICENCE_URL, versionLine } from '../../src/cli.js';
 import { loadCliConfig } from '../../src/config.js';
-
-interface Call {
-  readonly method: string;
-  readonly path: string;
-  readonly headers: Headers;
-  readonly body: string;
-}
-
-/** A fake api: each handler answers one `METHOD /path`, in order of the calls it gets. */
-function fakeApi(routes: Record<string, (call: Call) => Response>) {
-  const calls: Call[] = [];
-  const fetch = async (request: Request): Promise<Response> => {
-    const url = new URL(request.url);
-    const call = {
-      method: request.method,
-      path: url.pathname + url.search,
-      headers: request.headers,
-      body: await request.text(),
-    };
-    calls.push(call);
-    const handler = routes[`${call.method} ${url.pathname}`];
-    return handler === undefined ? Response.json({}, { status: 599 }) : handler(call);
-  };
-  return { calls, fetch };
-}
-
-function run(argv: string[], fetch?: (r: Request) => Promise<Response>) {
-  const out: string[] = [];
-  const err: string[] = [];
-  let clock = 0;
-  const done = runCli(argv, {
-    out: (l) => out.push(l),
-    err: (l) => err.push(l),
-    config: { url: 'http://relay.test', token: 'tok_cli' },
-    ...(fetch === undefined ? {} : { fetch }),
-    sleep: (ms) => {
-      clock += ms;
-      return Promise.resolve();
-    },
-    now: () => clock,
-  });
-  return done.then((code) => ({ code, out, err }));
-}
+import { fakeApi, run } from '../support/fake-api.js';
 
 const definition = {
   id: 'wf_cli',
@@ -80,8 +38,11 @@ describe('relay CLI', () => {
   it('REQ-228: help prints usage; no command or an unknown one is a usage error', async () => {
     expect((await run(['help'])).code).toBe(EXIT.ok);
     expect((await run([])).code).toBe(EXIT.usage);
-    const unknown = await run(['deploy']);
-    expect([unknown.code, unknown.err[0]]).toEqual([EXIT.usage, 'relay: unknown command deploy']);
+    const unknown = await run(['frobnicate']);
+    expect([unknown.code, unknown.err[0]]).toEqual([
+      EXIT.usage,
+      'relay: unknown command frobnicate',
+    ]);
     expect((await run(['tail', 'run_1', '--timeout', '0'])).code).toBe(EXIT.usage);
     expect((await run(['publish'])).code).toBe(EXIT.usage);
     expect((await run(['publish', 'wf_cli', '--nope'])).code).toBe(EXIT.usage);
@@ -276,12 +237,16 @@ describe('relay CLI', () => {
   });
 
   it('REQ-228: config reads RELAY_URL and RELAY_TOKEN and refuses a bad URL', () => {
-    expect(loadCliConfig({})).toEqual({ ok: true, config: { url: 'http://localhost:8080' } });
-    expect(loadCliConfig({ RELAY_URL: 'https://relay.example', RELAY_TOKEN: 't' })).toEqual({
+    const XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'relay-cfg-'));
+    const loginFile = join(XDG_CONFIG_HOME, 'relay', 'config.json');
+    expect(loadCliConfig({ XDG_CONFIG_HOME })).toEqual({
       ok: true,
-      config: { url: 'https://relay.example', token: 't' },
+      config: { url: 'http://localhost:8080', loginFile },
     });
-    expect(loadCliConfig({ RELAY_URL: 'not a url' }).ok).toBe(false);
+    expect(
+      loadCliConfig({ RELAY_URL: 'https://relay.example', RELAY_TOKEN: 't', XDG_CONFIG_HOME }),
+    ).toEqual({ ok: true, config: { url: 'https://relay.example', token: 't', loginFile } });
+    expect(loadCliConfig({ RELAY_URL: 'not a url', XDG_CONFIG_HOME }).ok).toBe(false);
   });
 
   it('REQ-485: --version prints the version and the Apache-2.0 licence without calling the api', async () => {

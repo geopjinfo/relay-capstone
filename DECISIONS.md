@@ -2237,3 +2237,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
 - **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
 - **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.
+
+## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
+- **Date:** 2026-12-04
+- **Decision:** `relay login` (REQ-502) reads the token from standard input, checks it with `GET /workflows?limit=1`, and saves `{url, token}` to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), mode 0600 in a 0700 directory. `RELAY_URL` and `RELAY_TOKEN` win over the file, and the saved token is used only when the effective url is the saved one.
+- **Why:** a token on the command line lands in shell history and the process list. Tying the token to its url means `RELAY_URL=https://other relay pull ...` can't hand the saved token to another server.
+- **Trade-off:** the token sits in a plain file, as with `gh` and `docker`; there is no OS keychain support. A broken login file is ignored with a warning rather than refused, so `logout` can always clean it up. A terminal can't hide typed input without a dependency, so login takes only a piped token.
+
+## D-741 Diff and deploy compare a redacted file with the serving version on the client
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` and `relay deploy` (REQ-502) read the serving version (`GET /workflows/{id}/versions`, falling back to the published definition where the profile has no version routes), redact the local file's `trigger.secret` and credential headers as reads do (REQ-045), and diff them in the CLI with nodes matched by id. `deploy` skips the write when there's no change and the draft hasn't moved; `--force` writes anyway. `deploy` runs `POST /workflows/validate` first, so an invalid file never replaces a draft. Without live edit the update takes a serving workflow out of service (D-024), so when publish then fails, `deploy` puts back the version that served: rollback (REQ-221) where versions exist, else the same update and publish with the served definition.
+- **Why:** the server's diff (REQ-221) only compares stored versions, and a file isn't stored. Redacting the file is the only fair comparison against a read that never returns secrets, and it keeps local secrets out of CI logs.
+- **Trade-off:** a change to a secret alone is invisible to `diff` and to the skip check, so it needs `deploy --force`. Between the update and the restore the workflow briefly doesn't serve, and a restore can fail too (a key without `workflows:publish`), which `deploy` reports by name. A dropped connection on publish gets the same restore. Without versions the restore keeps what's stored now, so a secret the file rotated stays, and `deploy` says so. A server-side atomic "update and publish" would close that window, and is left for later.
+
+## D-742 Exit code 4 for `diff --exit-code`
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` exits 0 after any successful comparison, as `git diff` does; `--exit-code` makes it exit 4 when there are changes. 1, 2 and 3 keep their REQ-228 meanings.
+- **Why:** a CI job has to tell "the workflow drifted" from "the api refused or was unreachable". Reusing 1 would make those the same.
+- **Trade-off:** one more code for scripts to know; the usage text and README list it.
