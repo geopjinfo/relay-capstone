@@ -9,6 +9,7 @@ import { useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { InboundWebhooksPage } from './inbound-webhooks-page.js';
 import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
+import { RuntimeSettingsPage } from './runtime-settings-page.js';
 import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
 import { Members } from './settings-page.js';
@@ -126,7 +127,7 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
   }
 
   function content(): JSX.Element | null {
-    if (page === 'admin' || page === 'system' || isManagementPage(page)) {
+    if (page === 'admin' || page === 'system' || page === 'limits' || isManagementPage(page)) {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
@@ -136,11 +137,24 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
     switch (page) {
       case 'admin':
         return (
-          <p>
-            {writable
-              ? 'You can manage this workspace.'
-              : 'Your workspace access is read-only here.'}
-          </p>
+          <>
+            <p>
+              {writable
+                ? 'You can manage this workspace.'
+                : 'Your workspace access is read-only here.'}
+            </p>
+            {/* The API serves DEFAULT_SCOPE, seeded by migration 0003. */}
+            <dl className="m-0 grid gap-2 rounded-control border border-border bg-surface p-3">
+              <div>
+                <dt className="text-fg-muted">Workspace name</dt>
+                <dd className="m-0">Default workspace</dd>
+              </div>
+              <div>
+                <dt className="text-fg-muted">Workspace ID</dt>
+                <dd className="m-0 font-mono">ws_default</dd>
+              </div>
+            </dl>
+          </>
         );
       case 'members':
         return <Members audit={writable} />;
@@ -162,7 +176,9 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
           </>
         );
       case 'limits':
-        return <p>Runtime settings are unavailable in this version.</p>;
+        if (graded) return <p>Runtime settings are unavailable in this version.</p>;
+        if (!writable) return <p>Only admins and owners can view runtime settings.</p>;
+        return <RuntimeSettingsPage />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
     }

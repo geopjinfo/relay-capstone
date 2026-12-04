@@ -16,6 +16,7 @@ export const CONTRACT_ROUTES = [
   '/audit-events',
   '/catalog/workflows',
   '/secrets',
+  '/settings/runtime',
   '/webhooks',
 ] as const;
 const API_ORIGIN = 'http://localhost:8080';

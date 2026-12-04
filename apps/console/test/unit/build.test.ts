@@ -123,6 +123,7 @@ describe('console build', () => {
       '/ops/flags',
       '/runs',
       '/secrets',
+      '/settings/runtime',
       '/webhooks',
       '/workflows',
     ]);
@@ -136,6 +137,11 @@ describe('console build', () => {
 
   it('REQ-432: dev server proxies the Admin boot settings route to the api unchanged', () => {
     const entry = (consoleConfig.server?.proxy ?? {})['/ops/flags'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+  it('REQ-434: dev server proxies runtime settings reads and writes to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/settings/runtime'];
     expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
     expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
   });

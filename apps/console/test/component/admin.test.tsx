@@ -251,3 +251,235 @@ it('REQ-432: a demo-token tab cannot use Admin and keeps its existing navigation
   expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument();
   expect(calls).toHaveLength(0);
 });
+
+const storedLimit = {
+  key: 'hook_ip',
+  scope: 'workspace',
+  value: 450,
+  source: 'database',
+  readonly: false,
+  version: 4,
+  changed_by: 'usr_operator',
+  changed_at: '2026-12-04T12:30:00.000Z',
+};
+
+const limits = [
+  storedLimit,
+  {
+    ...storedLimit,
+    key: 'hook_workflow',
+    value: 700,
+    source: 'env',
+  },
+  {
+    ...storedLimit,
+    key: 'api_key',
+    value: 600,
+    source: 'default',
+    version: 0,
+    changed_by: null,
+    changed_at: null,
+  },
+  { key: 'profile', scope: 'boot', value: 'production', source: 'env', readonly: true },
+  { key: 'rate_window_seconds', scope: 'boot', value: 60, source: 'default', readonly: true },
+];
+
+const runtimePath = '/settings/runtime';
+
+it('REQ-434: Workspace overview shows the provisioned workspace identity without an API call', async () => {
+  const { calls } = renderSignedIn({ hash: '#/settings/admin' });
+  const overview = within(await screen.findByRole('region', { name: 'Admin' }));
+  expect(await overview.findByText('Default workspace')).toBeInTheDocument();
+  expect(overview.getByText('ws_default')).toBeInTheDocument();
+  expect(overview.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(calls.some(({ path }) => path.startsWith('/workspace') || path === runtimePath)).toBe(
+    false,
+  );
+});
+
+it('REQ-434: Limits shows effective values, provenance and read-only env and boot settings', async () => {
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: { [`GET ${runtimePath}`]: () => json(200, limits) },
+  });
+  const stored = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  expect(stored.getByText('450')).toBeInTheDocument();
+  expect(stored.getByText('Database')).toBeInTheDocument();
+  expect(stored.getByText('usr_operator')).toBeInTheDocument();
+  expect(stored.getByText(storedLimit.changed_at)).toHaveAttribute(
+    'datetime',
+    storedLimit.changed_at,
+  );
+  const env = within(screen.getByRole('article', { name: 'Hooks per workflow' }));
+  expect(env.getByText('700')).toBeInTheDocument();
+  expect(env.getByText('Environment variable')).toBeInTheDocument();
+  expect(env.getByText('RELAY_RATE_HOOK_WORKFLOW')).toBeInTheDocument();
+  expect(env.queryByRole('spinbutton')).not.toBeInTheDocument();
+  const defaults = within(screen.getByRole('article', { name: 'Requests per API key' }));
+  expect(defaults.getByText('Default')).toBeInTheDocument();
+  expect(defaults.getByRole('spinbutton')).toHaveValue(600);
+  const boot = within(screen.getByRole('region', { name: 'Boot settings' }));
+  expect(boot.getByText('RELAY_PROFILE')).toBeInTheDocument();
+  expect(boot.getByText('RELAY_RATE_WINDOW_SECONDS')).toBeInTheDocument();
+  expect(boot.getByText('60')).toBeInTheDocument();
+  expect(boot.queryByRole('spinbutton')).not.toBeInTheDocument();
+  expect(await axeViolations(document.body)).toEqual([]);
+});
+
+it.each([
+  { name: 'Hooks per client address', key: 'hook_ip', version: 4 },
+  { name: 'Requests per API key', key: 'api_key', version: 0 },
+])(
+  'REQ-434: saves $key within the registry bounds at version $version',
+  async ({ name, key, version }) => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/limits',
+      routes: {
+        [`GET ${runtimePath}`]: () => json(200, limits),
+        [`PUT ${runtimePath}/${key}`]: () =>
+          json(200, {
+            ...storedLimit,
+            key,
+            value: 1_000_000,
+            version: version + 1,
+            changed_by: 'usr_new',
+          }),
+      },
+    });
+    const row = within(await screen.findByRole('article', { name }));
+    const input = row.getByRole('spinbutton');
+    const save = row.getByRole('button', { name: 'Save' });
+    expect(input).toHaveAttribute('min', '1');
+    expect(input).toHaveAttribute('max', '1000000');
+    for (const invalid of ['', '0', '1000001', '2.5']) {
+      await user.clear(input);
+      if (invalid !== '') await user.type(input, invalid);
+      expect(save).toBeDisabled();
+    }
+    expect(calls.filter(({ method }) => method === 'PUT')).toHaveLength(0);
+    await user.clear(input);
+    await user.type(input, '1000000');
+    await user.click(save);
+    expect(await row.findByText('usr_new')).toBeInTheDocument();
+    expect(row.getByText('1000000')).toBeInTheDocument();
+    const writes = calls.filter(({ method }) => method === 'PUT');
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({
+      path: `${runtimePath}/${key}`,
+      body: JSON.stringify({ version, value: 1_000_000 }),
+    });
+    expect(writes[0]?.headers.get('x-relay-csrf')).toBe('1');
+  },
+);
+
+it('REQ-434: a 409 reloads the current version before a fresh save', async () => {
+  const user = userEvent.setup();
+  let current = storedLimit;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, [current, ...limits.slice(1)]),
+      [`PUT ${runtimePath}/hook_ip`]: ({ body }) => {
+        if (body === JSON.stringify({ version: 4, value: 500 })) {
+          current = { ...current, value: 520, version: 5, changed_by: 'usr_other' };
+          return apiError(409, 'revision_conflict', 'Setting changed');
+        }
+        current = { ...current, value: 530, version: 6 };
+        return json(200, current);
+      },
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  await user.clear(row.getByRole('spinbutton'));
+  await user.type(row.getByRole('spinbutton'), '500');
+  await user.click(row.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/latest settings were loaded/i)).toBeInTheDocument();
+  expect(row.getByRole('spinbutton')).toHaveValue(520);
+  expect(row.getByText('usr_other')).toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'PUT')).toHaveLength(1);
+  await user.clear(row.getByRole('spinbutton'));
+  await user.type(row.getByRole('spinbutton'), '530');
+  await user.click(row.getByRole('button', { name: 'Save' }));
+  expect(await row.findByText('530')).toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
+    JSON.stringify({ version: 4, value: 500 }),
+    JSON.stringify({ version: 5, value: 530 }),
+  ]);
+});
+
+it.each([
+  { profile: 'production', message: 'Only admins and owners can view runtime settings.' },
+  { profile: 'graded', message: 'Runtime settings are unavailable in this version.' },
+])(
+  'REQ-434: $profile without management access makes no runtime settings calls',
+  async ({ profile, message }) => {
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/limits',
+      routes: {
+        'GET /ops/flags': () => json(200, { profile, flags: [] }),
+        'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+      },
+    });
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+    expect(calls.some(({ path }) => path.startsWith(runtimePath))).toBe(false);
+  },
+);
+
+it('REQ-434: a failed conflict reload hides editors until a fresh read succeeds', async () => {
+  const user = userEvent.setup();
+  let reloadFailed = false;
+  let current = storedLimit;
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () =>
+        reloadFailed ? apiError(403, 'forbidden', 'Read denied') : json(200, [current]),
+      [`PUT ${runtimePath}/hook_ip`]: () => {
+        reloadFailed = true;
+        current = { ...storedLimit, version: 5, value: 700, readonly: true };
+        return apiError(409, 'revision_conflict', 'Setting changed');
+      },
+    },
+  });
+  const input = await screen.findByRole('spinbutton');
+  await user.clear(input);
+  await user.type(input, '500');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  const error = await screen.findByRole('alert');
+  expect(error).toHaveTextContent('Read denied');
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  expect(await screen.findByText('A setting changed before you could save.')).toBeInTheDocument();
+
+  reloadFailed = false;
+  await user.click(within(error).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('700')).toBeInTheDocument();
+  expect(screen.getByText('Read-only')).toBeInTheDocument();
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+});
+
+it('REQ-434: a rejected save leaves the current value and draft available for review', async () => {
+  const user = userEvent.setup();
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, [storedLimit]),
+      [`PUT ${runtimePath}/hook_ip`]: () => apiError(403, 'forbidden', 'Write denied'),
+    },
+  });
+  const input = await screen.findByRole('spinbutton');
+  await user.clear(input);
+  await user.type(input, '500');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Write denied');
+  expect(screen.getByText('450')).toBeInTheDocument();
+  expect(input).toHaveValue(500);
+});
+
+it('REQ-434: a demo-token tab makes no calls when opened directly at Runtime limits', async () => {
+  const { calls } = renderConsole({ hash: '#/settings/admin/limits' });
+  expect(await screen.findByText('Settings need a signed-in session.')).toBeInTheDocument();
+  expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument();
+  expect(calls).toHaveLength(0);
+});

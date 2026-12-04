@@ -2187,6 +2187,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
 
+## D-683 Use the versioned runtime settings API in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-434 uses the production settings routes at `/settings/runtime` after Admin verifies owner or admin access. Each editor uses the registry's integer bounds and the version returned by the API. The console reloads on a conflict and asks the user to review the resulting value before saving again. Env overrides and boot values are read-only.
+- **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
+- **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.

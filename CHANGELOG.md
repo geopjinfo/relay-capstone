@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Workspace overview shows the workspace name and ID, and Runtime limits lets production owners and admins review quota sources and last changes, then edit versioned quotas (REQ-434, D-683).
 - Settings → Admin (REQ-432, D-681) groups workspace access and automation, read-only boot settings, and a placeholder for runtime limits. Existing management links redirect to Admin.
 - Read-only re-run preview (REQ-368, D-648) shows possible repeat sends and fresh approval gates before the signed-in console confirms a re-run.
 - Workspace admins can view and update versioned rate limit quotas without an API restart, with env precedence and audited changes (REQ-430, D-649).
