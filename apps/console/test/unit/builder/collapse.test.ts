@@ -219,6 +219,19 @@ describe('builder collapse', () => {
       ['y', 'notify', null],
     ]);
     expect([...pruneCollapsed(keys, buildGraph(emptied))]).toEqual([branchKey('route', 'Yes')]);
+    // Yes pointed at a step the No branch also reaches owns nothing, so it's open again.
+    const shared = definitionOf([
+      ['route', 'condition', 'n', 'n'],
+      ['n', 'notify', null],
+    ]);
+    expect([...pruneCollapsed(keys, buildGraph(shared))]).toEqual([]);
+    // Yes looping back above the condition owns nothing either.
+    const loop = definitionOf([
+      ['a', 'notify', 'route'],
+      ['route', 'condition', 'a', 'n'],
+      ['n', 'notify', null],
+    ]);
+    expect([...pruneCollapsed(keys, buildGraph(loop))]).toEqual([branchKey('route', 'No')]);
     const unchanged = new Set([branchKey('route', 'Yes')]);
     expect(pruneCollapsed(unchanged, full)).toBe(unchanged);
   });

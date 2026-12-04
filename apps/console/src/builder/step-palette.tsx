@@ -25,6 +25,9 @@ export function StepPalette(props: {
   open: boolean;
   where: string;
   steps: readonly PaletteStep[];
+  /** Said instead of the list while the catalog loads or after it failed. */
+  notice: string | null;
+  returnFocus: boolean;
   onPick: (type: string) => void;
   onCancel: () => void;
 }): JSX.Element {
@@ -50,7 +53,7 @@ export function StepPalette(props: {
       description={props.where}
       submit="Add step"
       submitDisabled={picked === null}
-      returnFocus
+      returnFocus={props.returnFocus}
       onCancel={() => {
         close();
         props.onCancel();
@@ -75,7 +78,11 @@ export function StepPalette(props: {
       </label>
       <fieldset className="m-0 grid max-h-72 gap-1 overflow-y-auto border-0 p-0">
         <legend className="mb-1 text-sm font-medium">Step</legend>
-        {shown.length === 0 && <p className="m-0 text-sm text-fg-muted">No step matches.</p>}
+        {props.notice !== null ? (
+          <p className="m-0 text-sm text-fg-muted">{props.notice}</p>
+        ) : (
+          shown.length === 0 && <p className="m-0 text-sm text-fg-muted">No step matches.</p>
+        )}
         {shown.map((s) => (
           <label key={s.type} className="flex items-start gap-2 text-sm">
             <input

@@ -70,7 +70,13 @@ describe('builder editing', () => {
 
   it('REQ-316: undo and redo step through edits, by button and by key on the canvas', async () => {
     const { canvas, user } = await openBuilder();
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(status()).toHaveTextContent('Nothing to undo.');
+    // The same words again still change the live region, so they're read again.
+    const before = status().textContent;
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(status().textContent).not.toBe(before);
     await select(user, card(canvas, 'notify_support'));
     await user.click(screen.getByRole('button', { name: 'Delete step' }));
     await waitFor(() => {
@@ -115,10 +121,13 @@ describe('builder editing', () => {
     expect(status()).toHaveTextContent('notify_support Then now goes to notify_customer.');
     await user.click(screen.getByRole('button', { name: 'Set as entry' }));
     expect(status()).toHaveTextContent('The trigger now starts at notify_support.');
-    expect(screen.getByRole('button', { name: 'Set as entry' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Set as entry' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
-  it('REQ-316: Shift+click adds steps to the selection, which delete together', async () => {
+  it('REQ-316: Shift with Enter adds steps to the selection, which delete together, and focus stays in the panel', async () => {
     const { canvas, user } = await openBuilder();
     await select(user, card(canvas, 'refund_gate'));
     await user.keyboard('{Shift>}');
@@ -131,6 +140,9 @@ describe('builder editing', () => {
     });
     expect(within(canvas).queryByText('refund_gate')).toBeNull();
     expect(status()).toHaveTextContent('Deleted refund_gate, issue_refund.');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'No step selected' })).toHaveFocus();
+    });
   });
 
   it('REQ-316: copy puts the selection on the clipboard as plain text, and paste adds a copy', async () => {
@@ -164,5 +176,96 @@ describe('builder editing', () => {
     const { container, canvas, user } = await openBuilder();
     await select(user, card(canvas, 'route'));
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-316: "Add a step" on a way out adds there, and focus lands on the new step\'s actions', async () => {
+    const { canvas, user } = await openBuilder();
+    await select(user, card(canvas, 'route'));
+    await user.click(screen.getByRole('button', { name: 'Add a step on No' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    expect(
+      within(dialog).getByText('The new step goes after route, on its No branch.'),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole('radio', { name: /Send a message/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    const heading = await screen.findByRole('heading', { name: 'Step notify' });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+    });
+    expect(screen.getByRole('combobox', { name: 'Then: connect to' })).toHaveValue(
+      'notify_support',
+    );
+  });
+
+  it('REQ-316: the palette says when the step list is loading or failed', async () => {
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+        'GET /catalog': () => json(503, { error: { code: 'unavailable', message: 'down' } }),
+      },
+    });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Add a first step' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    expect(
+      await within(dialog).findByText(/Loading the steps|The step list didn't load/),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-316: "+" sits on the trigger edge and End pills but not on a loop', async () => {
+    renderSignedIn({
+      hash: '#/workflows/wf_runaway/builder',
+      routes: {
+        'GET /workflows/wf_runaway': () => json(200, workflowFor('wf_runaway')),
+        'GET /catalog': () => json(200, CATALOG),
+      },
+    });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('check_order');
+    const names = within(canvas)
+      .getAllByRole('button', { name: /^Add a step: / })
+      .map((b) => b.getAttribute('aria-label'));
+    expect(names).toContain('Add a step: Manual trigger to check_order');
+    expect(names).toContain('Add a step: done to the end');
+    expect(names.some((n) => n?.includes('loops back') === true)).toBe(false);
+  });
+
+  it('REQ-316: Ctrl+Y and Cmd+Z work on the canvas, and no shortcut acts from a form field', async () => {
+    const { canvas, user } = await openBuilder();
+    await select(user, card(canvas, 'notify_support'));
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(within(canvas).queryByText('notify_support')).toBeNull();
+    });
+    fireEvent.keyDown(card(canvas, 'classify'), { key: 'z', metaKey: true });
+    expect(await within(canvas).findByText('notify_support')).toBeInTheDocument();
+    fireEvent.keyDown(card(canvas, 'classify'), { key: 'y', ctrlKey: true });
+    await waitFor(() => {
+      expect(within(canvas).queryByText('notify_support')).toBeNull();
+    });
+    await select(user, card(canvas, 'classify'));
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Then: connect to' }), {
+      key: 'z',
+      ctrlKey: true,
+    });
+    expect(within(canvas).queryByText('notify_support')).toBeNull();
+  });
+
+  it('REQ-316: with nothing selected, paste adds the copied steps at the start', async () => {
+    const { canvas } = await openBuilder();
+    const text = JSON.stringify({
+      kind: 'relay.steps',
+      version: 1,
+      nodes: [{ id: 'hello', type: 'notify', next: null }],
+    });
+    const paste = createEvent.paste(card(canvas, 'classify'));
+    Object.defineProperty(paste, 'clipboardData', { value: { getData: () => text } });
+    fireEvent(card(canvas, 'classify'), paste);
+    expect(await within(canvas).findByText('hello_copy')).toBeInTheDocument();
+    expect(
+      within(canvas).getByRole('button', { name: 'Add a step: Webhook trigger to hello_copy' }),
+    ).toBeInTheDocument();
   });
 });

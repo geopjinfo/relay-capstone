@@ -45,12 +45,16 @@ function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[]
   const steps = new Set(
     nodes.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
   );
+  // A step added into a collapsed branch would land out of sight, inside the chip.
+  const chips = new Set(nodes.filter((n) => n.data.kind === 'collapsed').map((n) => n.id));
   return edges.map((e) =>
-    e.type === 'smoothstep' && edgeRefOf(e, (id) => steps.has(id)) !== null
+    e.type === 'smoothstep' && !chips.has(e.target) && edgeRefOf(e, (id) => steps.has(id)) !== null
       ? {
           ...e,
           type: 'insert',
           ariaRole: 'group' as const,
+          // Selecting the edge would clear the step selection the "+" is meant to act beside.
+          selectable: false,
           data: { back: false, taken: false, ...e.data, name: e.ariaLabel ?? e.id },
         }
       : e,

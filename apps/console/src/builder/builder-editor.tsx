@@ -1,4 +1,13 @@
-import { useCallback, useId, useMemo, useState, type JSX, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
@@ -51,7 +60,10 @@ function WayOut(props: {
 }): JSX.Element {
   const { node, port } = props;
   const current = node[port] ?? '';
-  const [target, setTarget] = useState(current);
+  // Follows the definition when an edit (or undo) changes where this way out goes.
+  const [choice, setChoice] = useState({ from: current, target: current });
+  if (choice.from !== current) setChoice({ from: current, target: current });
+  const target = choice.from === current ? choice.target : current;
   const selectId = useId();
   const name = PORT_NAMES[port];
   return (
@@ -62,12 +74,12 @@ function WayOut(props: {
           id={selectId}
           value={target}
           onChange={(e) => {
-            setTarget(e.target.value);
+            setChoice({ from: current, target: e.target.value });
           }}
           className="rounded-control border px-2 py-1"
         >
           <option value="">End</option>
-          {props.ids.map((id) => (
+          {[...new Set(props.ids)].map((id) => (
             <option key={id} value={id}>
               {id === node.id ? `${id} (itself, a loop)` : id}
             </option>
@@ -77,7 +89,6 @@ function WayOut(props: {
       <Button
         variant="secondary"
         className={SMALL}
-        disabled={target === current}
         onClick={() => {
           props.onConnect(target === '' ? null : target);
         }}
@@ -102,13 +113,33 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   );
   const definition = history.present;
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [status, setStatus] = useState('');
+  // A counter, so the same words twice still change the live region and are read again.
+  const [said, setSaid] = useState({ text: '', n: 0 });
+  const setStatus = useCallback((text: string) => {
+    setSaid((prev) => ({ text, n: prev.n + 1 }));
+  }, []);
+  // After a panel action the button pressed may be gone; focus goes to the panel's heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [focusHeading, setFocusHeading] = useState(0);
+  useEffect(() => {
+    if (focusHeading > 0) heading.current?.focus();
+  }, [focusHeading]);
+  const toHeading = (): void => {
+    setFocusHeading((n) => n + 1);
+  };
+  // Cancel returns focus to what opened a dialog; a submit sends it to the heading instead.
+  const [dialogReturn, setDialogReturn] = useState(true);
   const [palette, setPalette] = useState<EdgeRef | null>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const catalog = useCatalog();
+  const paletteNotice = catalog.isPending
+    ? 'Loading the steps…'
+    : catalog.isError
+      ? "The step list didn't load. Close this and try again."
+      : null;
   const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
   const graph = useMemo(() => buildGraph(definition), [definition]);
-  const ids = definition.nodes.map((n) => n.id);
+  const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
 
@@ -122,11 +153,14 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     setStatus(said);
   };
   const step = (move: typeof undo, verb: string): void => {
-    setHistory((h) => {
-      const next = move(h);
-      setStatus(next === h ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
-      return next;
-    });
+    const next = move(history);
+    setStatus(next === history ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
+    setHistory(next);
+  };
+  const openPalette = (edge: EdgeRef): void => {
+    if (catalog.isError) void catalog.refetch();
+    setDialogReturn(true);
+    setPalette(edge);
   };
   const onSelectionChange = useCallback((next: readonly string[]) => {
     setSelected((prev) =>
@@ -149,8 +183,13 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     const conditions = picked.filter((id) =>
       definition.nodes.some((n) => n.id === id && isCondition(n)),
     );
-    if (conditions.length === 0) remove({});
-    else setDeleting(Object.fromEntries(conditions.map((id) => [id, 'keep_yes' as const])));
+    if (conditions.length === 0) {
+      remove({});
+      toHeading();
+    } else {
+      setDialogReturn(true);
+      setDeleting(Object.fromEntries(conditions.map((id) => [id, 'keep_yes' as const])));
+    }
   };
   const pasteTarget = (): EdgeRef | null => {
     if (picked.length === 0) return { trigger: true };
@@ -189,10 +228,11 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   return (
     <div className="grid gap-3">
       <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
+        {/* Never disabled: a button disabled under focus drops focus to the page. */}
         <Button
           variant="secondary"
           className={SMALL}
-          disabled={!canUndo(history)}
+          aria-disabled={!canUndo(history)}
           onClick={() => {
             step(undo, 'Undo');
           }}
@@ -202,7 +242,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         <Button
           variant="secondary"
           className={SMALL}
-          disabled={!canRedo(history)}
+          aria-disabled={!canRedo(history)}
           onClick={() => {
             step(redo, 'Redo');
           }}
@@ -210,7 +250,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           Redo
         </Button>
       </div>
-      <InsertContext.Provider value={setPalette}>
+      <InsertContext.Provider value={openPalette}>
         <div
           onKeyDown={onKeyDown}
           onCopy={(e) => {
@@ -237,10 +277,11 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         </div>
       </InsertContext.Provider>
       <p role="status" className="m-0 min-h-5 text-sm">
-        {status}
+        {said.text}
+        {said.n % 2 === 1 ? '\u00a0' : ''}
       </p>
       <section aria-labelledby="step-actions" className="grid gap-2 rounded-control border p-3">
-        <h2 id="step-actions" className="m-0 text-base">
+        <h2 id="step-actions" ref={heading} tabIndex={-1} className="m-0 text-base">
           {picked.length === 0
             ? 'No step selected'
             : picked.length === 1
@@ -258,7 +299,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
                 variant="secondary"
                 className={SMALL}
                 onClick={() => {
-                  setPalette({ trigger: true });
+                  openPalette({ trigger: true });
                 }}
               >
                 Add a first step
@@ -275,13 +316,17 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
                 port={port}
                 ids={ids}
                 onConnect={(target) => {
+                  if (target === (only[port] ?? null)) {
+                    setStatus(`${only.id} ${PORT_NAMES[port]} already goes to ${target ?? 'End'}.`);
+                    return;
+                  }
                   apply(
                     connect(definition, { from: only.id, port }, target),
                     `${only.id} ${PORT_NAMES[port]} now goes to ${target ?? 'End'}.`,
                   );
                 }}
                 onAdd={() => {
-                  setPalette({ from: only.id, port });
+                  openPalette({ from: only.id, port });
                 }}
               />
             ))}
@@ -289,8 +334,12 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
               <Button
                 variant="secondary"
                 className={SMALL}
-                disabled={definition.entry === only.id}
+                aria-disabled={definition.entry === only.id}
                 onClick={() => {
+                  if (definition.entry === only.id) {
+                    setStatus(`The trigger already starts at ${only.id}.`);
+                    return;
+                  }
                   apply(setEntry(definition, only.id), `The trigger now starts at ${only.id}.`);
                 }}
               >
@@ -301,7 +350,13 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         )}
         {picked.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            <Button variant="destructive" className={SMALL} onClick={startDelete}>
+            <Button
+              variant="destructive"
+              className={SMALL}
+              onClick={() => {
+                startDelete();
+              }}
+            >
               {picked.length === 1 ? 'Delete step' : 'Delete steps'}
             </Button>
           </div>
@@ -311,12 +366,16 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         open={palette !== null}
         where={palette === null ? '' : whereOf(palette)}
         steps={steps}
+        notice={paletteNotice}
+        returnFocus={dialogReturn}
         onCancel={() => {
           setPalette(null);
         }}
         onPick={(type) => {
           if (palette !== null) insert(palette, type);
+          setDialogReturn(false);
           setPalette(null);
+          toHeading();
         }}
       />
       <FormDialog
@@ -324,13 +383,15 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         title={picked.length === 1 ? 'Delete step' : 'Delete steps'}
         description="A condition's way in goes on through the branch you keep. Steps only the other branch reached are deleted with it. Undo brings them back."
         submit="Delete"
-        returnFocus
+        returnFocus={dialogReturn}
         onCancel={() => {
           setDeleting(null);
         }}
         onSubmit={() => {
           if (deleting !== null) remove(deleting);
+          setDialogReturn(false);
           setDeleting(null);
+          toHeading();
         }}
       >
         {Object.entries(deleting ?? {}).map(([id, choice]) => (

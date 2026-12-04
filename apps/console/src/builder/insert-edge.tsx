@@ -62,7 +62,8 @@ export function InsertEdge(props: EdgeProps<GraphEdge>): JSX.Element {
             className="graph-insert-button nodrag nopan"
             aria-label={`Add a step: ${data?.name ?? id}`}
             title="Add a step here"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               insert(ref);
             }}
           >

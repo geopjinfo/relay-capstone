@@ -23,8 +23,8 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && (
-        // A new read of the workflow starts the edit history again.
-        <BuilderEditor key={workflow.data.updated_at} definition={workflow.data.definition} />
+        // The first read seeds the edits; a background refetch must not throw them away.
+        <BuilderEditor key={workflowId} definition={workflow.data.definition} />
       )}
     </section>
   );

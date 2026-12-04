@@ -7,7 +7,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Added
 - Builder editing commands, part one (REQ-316, D-720): insert a step on any edge, delete with a branch choice for conditions, Connect to…, set entry, multi-select delete, copy and paste as plain-text JSON with fresh ids and redacted credential headers, and a 100-step undo and redo history. The canvas controls follow in part two.
-- Builder edit controls, part two (REQ-316, D-721): "+" on each forward edge opens a palette of the catalog's steps, a step actions panel offers Connect to…, Add a step, Set as entry and Delete with a branch choice, Shift+click multi-selects, and Ctrl/Cmd+C, V, Z and Shift+Z copy, paste, undo and redo on the canvas. An edit forgets a collapsed branch it emptied or removed.
+- Builder edit controls, part two (REQ-316, D-721): "+" on each forward edge opens a palette of the catalog's steps, a step actions panel offers Connect to…, Add a step, Set as entry and Delete with a branch choice, Shift+click multi-selects, and Ctrl/Cmd+C, V, Z, Shift+Z and Y copy, paste, undo and redo on the canvas. The dev server now proxies `/catalog`. An edit forgets a collapsed branch it emptied or removed.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.
 - Settings → Admin (REQ-432, D-681) groups workspace access and automation, read-only boot settings, and a placeholder for runtime limits. Existing management links redirect to Admin.
 - Read-only re-run preview (REQ-368, D-648) shows possible repeat sends and fresh approval gates before the signed-in console confirms a re-run.
