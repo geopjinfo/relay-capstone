@@ -2276,12 +2276,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a CI job has to tell "the workflow drifted" from "the api refused or was unreachable". Reusing 1 would make those the same.
 - **Trade-off:** one more code for scripts to know; the usage text and README list it.
 
-## D-743 The simulator is its own package (amends D-536)
-- **Date:** 2026-12-04
-- **Decision:** `apps/api/src/sandbox` moves to `packages/sandbox` (`@relay/sandbox`) with no change in behaviour. It adds `simulateRequest`, which runs publish's checks, the `stop_after` check and the simulation, the steps the api's worker thread entry did inline. The REQ-333 no-I/O lint ban that D-536 put on `apps/api/src/sandbox/` moves with it, as a row for the package.
-- **Why:** `relay test` (REQ-502) runs the simulator with no server, and apps can't import apps. One function for checks and run keeps the CLI's answer the same as `POST /sandbox/simulate`.
-- **Trade-off:** one more workspace package to build and reference. The api still owns the worker thread, budgets and the concurrency cap; the CLI runs in its own process and trusts its own input.
-
 ## D-744 `relay test` checks with every optional feature on, and a stop counts as a pass
 - **Date:** 2026-12-04
 - **Decision:** `relay test` (REQ-502) runs `simulateRequest` from `@relay/sandbox` on the pack catalog with every optional publish check on (secrets, signed and deduped webhooks, usage, schedules, failure routing, priority, both enforced limits) and the worker's default step ceiling. Fixtures come from a file in the `POST /sandbox/simulate` shape, checked by the contract's own schema. It exits 0 when the simulation ends `succeeded`, or `stopped` at the node `--stop-after` or the fixtures asked for, since that is the run the caller wanted ("test up to here"); every other end is 1.
