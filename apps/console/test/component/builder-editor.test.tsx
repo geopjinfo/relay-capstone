@@ -272,4 +272,24 @@ describe('builder editing', () => {
       within(canvas).getByRole('button', { name: 'Add a step: Webhook trigger to hello_copy' }),
     ).toBeInTheDocument();
   });
+
+  it('REQ-327: the builder narrates the workflow and the narration follows each edit', async () => {
+    const { canvas, user } = await openBuilder();
+    const story = screen.getByRole('region', { name: 'What this workflow does' });
+    expect(story).toHaveTextContent('Starts when a webhook arrives.');
+    expect(story).toHaveTextContent(
+      'route Checks whether classify\'s category is "refund_request".',
+    );
+    expect(story).toHaveTextContent('A run takes at most 50 steps.');
+    await user.click(within(canvas).getByRole('button', { name: 'Add a step: classify to route' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(dialog).getByRole('radio', { name: /Wait/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    expect(await within(story).findByText('delay')).toBeInTheDocument();
+    expect(story).toHaveTextContent('delay Waits (not set).');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(within(story).queryByText('delay')).toBeNull();
+    });
+  });
 });

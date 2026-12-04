@@ -12,6 +12,7 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
+import { Narration } from '../narrator/narration.js';
 import { Canvas } from './canvas.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import {
@@ -140,6 +141,10 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       ? "The step list didn't load. Close this and try again."
       : null;
   const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
+  const typeNames = useMemo(
+    () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
+    [catalog.data],
+  );
   // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
@@ -415,6 +420,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           </div>
         )}
       </section>
+      <Narration definition={definition} names={typeNames} />
       <StepPalette
         open={palette !== null}
         where={palette === null ? '' : whereOf(palette)}
