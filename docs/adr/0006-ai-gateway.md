@@ -24,12 +24,14 @@ G8 turns it into a product feature: workspaces bring their own provider keys, an
 
 | Setting | Graded | Production |
 |---|---|---|
-| `RELAY_AI_GATEWAY` (worker, flag registry) | Forced off: setting it on is a startup error | Off by default. On means every `ai` step goes through the gateway, so the worker refuses to start unless `AI_PROVIDER=prism` |
-| `AI_PROVIDER=prism` (worker) | Allowed as the v1 add-on path, an operator's choice, unchanged | Refused unless `RELAY_AI_GATEWAY=true`, so a production stack can't half-enable the gateway |
+| `RELAY_AI_GATEWAY` (worker, flag registry) | Forced off: setting it on is a startup error | Off by default. On means the operator routes `ai` steps through the gateway, so the worker refuses to start unless `AI_PROVIDER=prism`. Mutually exclusive with `RELAY_AI_STRUCTURED_OUTPUT`, which needs `direct` |
+| `AI_PROVIDER=prism` (worker) | Allowed as the v1 add-on path, an operator's choice, unchanged | Refused unless `RELAY_AI_GATEWAY=true`, so the provider label and the flag can't disagree |
 | Gateway process with `RELAY_PROFILE=graded` | Refuses to start, naming `RELAY_PROFILE` | Starts |
 | Core `docker compose up` | Never starts the gateway or waits on it; a test holds it | Not applicable |
 
-The gateway reads `RELAY_PROFILE` only to refuse `graded`. That is the one Relay variable it shares; everything else stays under its own `PRISM_` prefix (D-235). Unset, it runs as the add-on beside a local stack, as it does today.
+The gateway reads `RELAY_PROFILE` only to refuse `graded`. That is the one Relay variable it shares; everything else stays under its own `PRISM_` prefix (D-235). Unset or empty, it runs as the add-on beside a local stack, as compose's `--profile addons` runs it today. A host run from `.env.example`, which sets `RELAY_PROFILE=graded`, starts it with `RELAY_PROFILE=` in front.
+
+These checks compare config labels; they don't inspect `AI_BASE_URL`. A worker whose base URL points at the gateway under `direct`, or at a provider under `prism`, still starts. The checks catch the common misconfiguration, and the key-leak grep (REQ-427) and per-workspace keys (REQ-411) carry the rest.
 
 **Naming.** Every product surface calls it the **AI gateway**: console screens, settings, user docs and audit event labels. Prism-lite stays the internal name where renaming would break a contract or a migration: the `apps/prism-lite` package, the `prism` schema and login, the `PRISM_*` env, the `x-prism-*` response headers Relay copies into step meta, and the `prism_` prefix on external keys (REQ-423).
 
@@ -44,7 +46,7 @@ The gateway reads `RELAY_PROFILE` only to refuse `graded`. That is the one Relay
 
 ## Consequences
 
-- Graded runs never reach a real provider through the gateway: the flag is refused, the gateway refuses the profile, and the core stack doesn't start it.
+- No G8 feature can run under graded: the flag is refused, the gateway refuses a graded profile it is given, and the core stack doesn't start it. An operator who runs the add-on profile and points a graded worker at it with `AI_PROVIDER=prism` still can; that is the v1 add-on path, kept on purpose.
 - Production needs one switch on the worker plus a deployed gateway with its own database login. The RUNBOOK's AI gateway section lists the steps.
 - Each G8 REQ builds on these rules and cites this ADR. A change to any of them (key holder, retry owner, definition shape) needs a new ADR that supersedes this one.
 - The Helm chart doesn't deploy the gateway yet; it follows as its own change with the gateway's Deployment, Service, migration Job and secret off by default. Until then a production gateway is deployed beside the chart from the same image.

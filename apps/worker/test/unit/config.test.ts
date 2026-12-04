@@ -231,21 +231,23 @@ describe('worker config', () => {
     expect(on.ai.structuredOutput).toBe(true);
   });
 
-  it('REQ-410: the AI gateway is refused under graded, off by default, and the only provider while on', () => {
-    expect(loadWorkerConfig(BASE).ai.gateway).toBe(false);
+  it('REQ-410: the AI gateway flag is refused under graded, off by default, and needs AI_PROVIDER=prism', () => {
+    const gateway = (env: Record<string, string>) =>
+      loadWorkerConfig(env).flags.find((f) => f.name === 'RELAY_AI_GATEWAY')?.value;
+    expect(gateway(BASE)).toBe(false);
     expect(errorFor({ ...BASE, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' }).variables).toEqual(
       ['RELAY_AI_GATEWAY'],
     );
     // The v1 add-on path under graded is unchanged: Prism-lite stays an operator's choice there.
     expect(loadWorkerConfig({ ...BASE, AI_PROVIDER: 'prism' }).ai.provider).toBe('prism');
     const prod = { ...BASE, RELAY_PROFILE: 'production' };
-    expect(loadWorkerConfig(prod).ai.gateway).toBe(false);
+    expect(gateway(prod)).toBe(false);
     // Under production the gateway is one switch: prism without the flag, or the flag without
     // prism, is a startup error naming the variable to fix.
     expect(errorFor({ ...prod, AI_PROVIDER: 'prism' }).variables).toEqual(['AI_PROVIDER']);
     expect(errorFor({ ...prod, RELAY_AI_GATEWAY: 'true' }).variables).toEqual(['RELAY_AI_GATEWAY']);
     const on = loadWorkerConfig({ ...prod, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' });
-    expect(on.ai).toMatchObject({ provider: 'prism', gateway: true });
+    expect(on.ai.provider).toBe('prism');
     expect(on.flags.find((f) => f.name === 'RELAY_AI_GATEWAY')).toMatchObject({
       value: true,
       source: 'env',

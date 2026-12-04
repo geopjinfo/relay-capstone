@@ -69,7 +69,15 @@ describe('compose', () => {
     expect(core).toEqual(
       expect.arrayContaining(['postgres', 'mock-world', 'mock-llm', 'migrate', 'api', 'worker']),
     );
-    for (const name of core) expect(block(name), name).not.toMatch(/prism/);
+    const profiled = services.filter((name) => !core.includes(name));
+    for (const name of core) {
+      expect(block(name), name).not.toMatch(/prism/);
+      // A core service that waits on a profiled one would pull it into the graded stack.
+      for (const other of profiled)
+        expect(block(name), `${name} -> ${other}`).not.toMatch(
+          new RegExp(`\\n\\s+(${other}:\\s*\\{|- ${other}\\n)`),
+        );
+    }
   });
 
   it('REQ-127: the core worker still talks to the mock, not Prism-lite', () => {

@@ -178,8 +178,6 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;
-    /** RELAY_AI_GATEWAY: ai steps go through the AI gateway (REQ-410, ADR-0006). */
-    readonly gateway: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -261,7 +259,7 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'direct'
       ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
       : []),
-    // ADR-0006: in production the gateway is one switch, so a half-set pair fails loudly.
+    // ADR-0006: the flag and the provider label must agree, so a half-set pair fails loudly.
     ...(parsed.success &&
     profile.ok &&
     flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
@@ -341,7 +339,6 @@ export function loadWorkerConfig(
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
-      gateway: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,
