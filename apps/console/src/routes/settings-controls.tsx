@@ -12,6 +12,10 @@ export const SETTINGS_CARD =
 export const SETTINGS_LABEL = 'grid min-w-0 max-w-72 gap-1 label-caps';
 export const SETTINGS_INPUT = 'min-w-0 font-sans text-sm tracking-normal normal-case';
 
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403;
+}
+
 export function usePublishedTriggers() {
   const { client } = useApi();
   return useQuery({
@@ -30,10 +34,9 @@ export function SettingsReadState({
   unavailable?: string;
 }): JSX.Element {
   if (query.isPending) return <Loading />;
-  if (query.error instanceof ApiError) {
-    if (query.error.status === 403 && forbidden !== undefined) return <p>{forbidden}</p>;
-    if (query.error.status === 404 && unavailable !== undefined) return <p>{unavailable}</p>;
-  }
+  if (isForbidden(query.error) && forbidden !== undefined) return <p>{forbidden}</p>;
+  if (query.error instanceof ApiError && query.error.status === 404 && unavailable !== undefined)
+    return <p>{unavailable}</p>;
   return (
     <ErrorBanner
       error={query.error}

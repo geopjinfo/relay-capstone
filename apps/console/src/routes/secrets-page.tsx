@@ -9,11 +9,30 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Time } from '../components/time.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import {
+  isForbidden,
   SETTINGS_CARD,
   SETTINGS_INPUT,
   SETTINGS_LABEL,
   SettingsReadState,
 } from './settings-controls.js';
+
+const SECRET_VALUE_MAX = 16_384;
+
+async function readSecretFile(file: File): Promise<string> {
+  const bytes = await new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(reader.result);
+      else reject(new Error('Could not read the secret file.'));
+    };
+    reader.onerror = () => {
+      reject(new Error('Could not read the secret file.'));
+    };
+    reader.readAsArrayBuffer(file);
+  });
+  // Preserve a leading BOM and reject invalid UTF-8 instead of changing the submitted value.
+  return new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
+}
 
 export function SecretsPage(): JSX.Element {
   const { client } = useApi();
@@ -25,6 +44,7 @@ export function SecretsPage(): JSX.Element {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const refresh = async () => {
     await Promise.all([
       cache.invalidateQueries({ queryKey: queryKeys.secrets() }),
@@ -38,13 +58,27 @@ export function SecretsPage(): JSX.Element {
     const form = event.currentTarget;
     const fields = new FormData(form);
     const name = fields.get('name');
-    const value = fields.get('value');
-    if (typeof name !== 'string' || typeof value !== 'string' || value === '') return;
+    const typed = fields.get('value');
+    const input = fileInput.current;
+    const file = input?.files?.item(0);
+    if (typeof name !== 'string' || typeof typed !== 'string') return;
     // The value belongs only to this request. Don't put it in React state or mutation variables.
     form.reset();
+    if (input !== null) input.value = '';
     setSaving(true);
     setSaveMessage('');
     try {
+      let value = typed;
+      if (file !== null && file !== undefined) {
+        // UTF-8 needs at most four bytes per character. Bound the read before decoding.
+        value = file.size <= SECRET_VALUE_MAX * 4 ? await readSecretFile(file).catch(() => '') : '';
+      }
+      if (value.length === 0 || value.length > SECRET_VALUE_MAX) {
+        setSaveMessage(
+          `Enter a secret value or choose a UTF-8 file with 1 to ${String(SECRET_VALUE_MAX)} characters.`,
+        );
+        return;
+      }
       await putSecret(client, name, { value });
       await refresh();
       setSaveMessage('Secret version saved.');
@@ -56,7 +90,8 @@ export function SecretsPage(): JSX.Element {
     }
   }
 
-  if (secrets.data === undefined) {
+  // A refetch can be forbidden while React Query still holds an earlier successful read.
+  if (isForbidden(secrets.error) || secrets.data === undefined) {
     return (
       <SettingsReadState
         query={secrets}
@@ -95,11 +130,29 @@ export function SecretsPage(): JSX.Element {
             className={SETTINGS_INPUT}
             name="value"
             type="password"
-            maxLength={16384}
-            required
+            maxLength={SECRET_VALUE_MAX}
             autoComplete="new-password"
+            onPaste={(event) => {
+              if (!/[\r\n]/.test(event.clipboardData.getData('text/plain'))) return;
+              // Password inputs strip line breaks before the form can validate the value.
+              event.preventDefault();
+              event.currentTarget.value = '';
+              setSaveMessage('Choose a UTF-8 file for a multiline secret.');
+            }}
           />
         </label>
+        <label className={SETTINGS_LABEL}>
+          Secret file
+          <input
+            className={SETTINGS_INPUT}
+            type="file"
+            ref={fileInput}
+            aria-describedby="secret-file-help"
+          />
+        </label>
+        <p id="secret-file-help" className="m-0 text-sm">
+          For multiline values, choose a UTF-8 file. Its contents replace the typed value.
+        </p>
         <Button type="submit" className="justify-self-start" disabled={saving}>
           Save secret version
         </Button>
@@ -165,7 +218,13 @@ function SecretVersions({
     },
   });
 
-  if (detail.data === undefined) return <SettingsReadState query={detail} />;
+  if (isForbidden(detail.error) || detail.data === undefined)
+    return (
+      <SettingsReadState
+        query={detail}
+        forbidden="Only admins and owners can read secret versions."
+      />
+    );
   return (
     <>
       <h3 ref={heading} tabIndex={-1} className="m-0 text-sm">

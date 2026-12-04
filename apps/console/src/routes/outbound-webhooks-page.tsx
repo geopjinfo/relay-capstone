@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateWebhookRequest } from '@relay/contract';
+import type { CreateWebhookRequest, Webhook } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
 import {
@@ -16,7 +16,13 @@ import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js
 import { ErrorBanner } from '../components/error-banner.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
-import { SETTINGS_CARD, SettingsReadState } from './settings-controls.js';
+import {
+  isForbidden,
+  SETTINGS_CARD,
+  SETTINGS_INPUT,
+  SETTINGS_LABEL,
+  SettingsReadState,
+} from './settings-controls.js';
 import { WebhookDeliveries } from './webhook-deliveries.js';
 import { WebhookForm } from './webhook-form.js';
 
@@ -32,9 +38,36 @@ type Confirmation = {
 
 export function OutboundWebhooksPage(): JSX.Element {
   const { client } = useApi();
+  const webhooks = useQuery({
+    queryKey: queryKeys.webhooks(),
+    queryFn: ({ signal }) => listWebhooks(client, signal),
+  });
+  // Unmount management on access loss so any unclaimed signing secret is discarded as well.
+  if (isForbidden(webhooks.error) || webhooks.data === undefined)
+    return (
+      <SettingsReadState
+        query={webhooks}
+        forbidden="Only admins and owners can manage outbound webhooks."
+        unavailable="Outbound webhooks are unavailable in this environment."
+      />
+    );
+  return (
+    <WebhookManagement
+      webhooks={webhooks.data}
+      readError={webhooks.isError && <SettingsReadState query={webhooks} />}
+    />
+  );
+}
+
+function WebhookManagement({
+  webhooks,
+  readError,
+}: {
+  webhooks: Webhook[];
+  readError: JSX.Element | false;
+}): JSX.Element {
+  const { client } = useApi();
   const cache = useQueryClient();
-  const queryKey = queryKeys.webhooks();
-  const webhooks = useQuery({ queryKey, queryFn: ({ signal }) => listWebhooks(client, signal) });
   const [editing, setEditing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
@@ -47,6 +80,7 @@ export function OutboundWebhooksPage(): JSX.Element {
   const [notice, setNotice] = useState<'Webhook created' | 'Signing secret rotated' | null>(null);
   const [copyState, setCopyState] = useState<'ready' | 'copying' | 'copied' | 'failed'>('ready');
   const noticeHeading = useRef<HTMLHeadingElement>(null);
+  const manualCopy = useRef<HTMLInputElement>(null);
   const done = useRef<HTMLButtonElement>(null);
 
   useCredentialNavigationGuard(WEBHOOK_SECRET_ISSUANCE, confirmLeavingDuringWebhookIssuance);
@@ -58,6 +92,7 @@ export function OutboundWebhooksPage(): JSX.Element {
       // The browser can restore the page from memory after navigation.
       visit.current = null;
       credential.current = null;
+      if (manualCopy.current !== null) manualCopy.current.value = '';
       setNotice(null);
     }
     startVisit();
@@ -73,10 +108,21 @@ export function OutboundWebhooksPage(): JSX.Element {
   useEffect(() => {
     if (notice !== null) noticeHeading.current?.focus();
   }, [notice]);
+  useEffect(() => {
+    const field = manualCopy.current;
+    if (notice === null || copyState !== 'failed' || field === null || credential.current === null)
+      return;
+    field.value = credential.current;
+    field.focus();
+    field.select();
+    return () => {
+      field.value = '';
+    };
+  }, [copyState, notice]);
 
   async function refresh(): Promise<void> {
     await Promise.all([
-      cache.invalidateQueries({ queryKey }),
+      cache.invalidateQueries({ queryKey: queryKeys.webhooks() }),
       cache.invalidateQueries({ queryKey: queryKeys.audit() }),
     ]);
   }
@@ -89,7 +135,7 @@ export function OutboundWebhooksPage(): JSX.Element {
         command.kind === 'create'
           ? await createWebhook(client, command.body)
           : await rotateWebhookSecret(client, command.id);
-      // Keep the value available only to the clipboard handler for this visit.
+      // Keep the value out of the mutation result and available only for this visit.
       if (startedDuring !== null && startedDuring === visit.current) {
         if (command.kind === 'create') createButton.current?.form?.reset();
         credential.current = issued.secret;
@@ -149,12 +195,16 @@ export function OutboundWebhooksPage(): JSX.Element {
     try {
       await navigator.clipboard.writeText(secret);
       if (credential.current !== secret) return;
-      credential.current = null;
-      setCopyState('copied');
-      done.current?.focus();
+      finishCopy();
     } catch {
       if (credential.current === secret) setCopyState('failed');
     }
+  }
+
+  function finishCopy(): void {
+    credential.current = null;
+    setCopyState('copied');
+    done.current?.focus();
   }
 
   function ask(
@@ -176,15 +226,6 @@ export function OutboundWebhooksPage(): JSX.Element {
     });
   }
 
-  if (webhooks.data === undefined)
-    return (
-      <SettingsReadState
-        query={webhooks}
-        forbidden="Only admins and owners can manage outbound webhooks."
-        unavailable="Outbound webhooks are unavailable in this environment."
-      />
-    );
-
   const busy = issue.isPending || change.isPending || notice !== null;
   return (
     <>
@@ -202,8 +243,33 @@ export function OutboundWebhooksPage(): JSX.Element {
           <p id="issued-webhook-help" className="m-0">
             Copy the signing secret now. Relay only makes it available here once.
           </p>
+          {copyState === 'failed' && (
+            <>
+              <p role="alert" id="manual-copy-help" className="m-0">
+                Automatic copy is unavailable. Use your browser’s Copy command on the selected
+                value.
+              </p>
+              <label className={SETTINGS_LABEL}>
+                Signing secret
+                <input
+                  ref={manualCopy}
+                  className={SETTINGS_INPUT}
+                  readOnly
+                  aria-describedby="manual-copy-help"
+                  onCopy={(event) => {
+                    const secret = credential.current;
+                    if (secret === null) return;
+                    // A browser Copy event can carry the value even if async clipboard access is denied.
+                    event.clipboardData.setData('text/plain', secret);
+                    event.preventDefault();
+                    finishCopy();
+                  }}
+                />
+              </label>
+            </>
+          )}
           <div className="flex flex-wrap gap-2">
-            {copyState !== 'copied' && (
+            {(copyState === 'ready' || copyState === 'copying') && (
               <Button
                 aria-disabled={copyState === 'copying'}
                 onClick={() => {
@@ -230,11 +296,6 @@ export function OutboundWebhooksPage(): JSX.Element {
               Signing secret copied.
             </p>
           )}
-          {copyState === 'failed' && (
-            <p role="alert" className="m-0">
-              Could not copy the signing secret. Check clipboard access and try again.
-            </p>
-          )}
         </section>
       )}
       <WebhookForm
@@ -245,16 +306,16 @@ export function OutboundWebhooksPage(): JSX.Element {
           issue.mutate({ kind: 'create', body });
         }}
       />
-      {webhooks.isError && <SettingsReadState query={webhooks} />}
+      {readError}
       {issue.isError && (
         <p role="alert">
           Could not issue a signing secret. Check the webhook settings and try again.
         </p>
       )}
       {change.isError && <ErrorBanner error={change.error} />}
-      {webhooks.data.length === 0 && <p>No outbound webhooks yet.</p>}
+      {webhooks.length === 0 && <p>No outbound webhooks yet.</p>}
       <ul className="m-0 grid gap-2 p-0" role="list">
-        {webhooks.data.map((webhook) => (
+        {webhooks.map((webhook) => (
           <li key={webhook.id} className={SETTINGS_CARD}>
             <h2 className="m-0 text-base">{webhook.description || 'Webhook endpoint'}</h2>
             <p className="m-0 break-all">{webhook.url}</p>

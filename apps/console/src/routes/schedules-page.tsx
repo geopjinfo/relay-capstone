@@ -3,10 +3,12 @@ import { Link } from '@tanstack/react-router';
 import { useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
 import { changeSchedule, getSchedule } from '../api/endpoints.js';
+import { POLLED, useLive } from '../app/live.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Time } from '../components/time.js';
+import { focusRefetch, LIST_POLL_MS, pollInterval } from '../hooks/polling.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import {
   SETTINGS_CARD,
@@ -61,17 +63,27 @@ export function SchedulesPage(): JSX.Element {
 function ScheduleDetails({ id, name }: { id: string; name: string }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
+  const live = useLive();
   const queryKey = queryKeys.schedule(id);
-  const schedule = useQuery({ queryKey, queryFn: ({ signal }) => getSchedule(client, id, signal) });
+  const schedule = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => getSchedule(client, id, signal),
+    // The scheduler advances fire times even when this page makes no changes.
+    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
+    refetchOnWindowFocus: focusRefetch(live),
+    refetchOnReconnect: focusRefetch(live),
+    meta: POLLED,
+  });
   const [confirm, setConfirm] = useState(false);
   const actionButton = useRef<HTMLButtonElement>(null);
   const change = useMutation({
     mutationFn: (action: 'pause' | 'resume') => changeSchedule(client, id, action),
-    onSuccess: async (updated) => {
-      await cache.cancelQueries({ queryKey });
-      cache.setQueryData(queryKey, updated);
-      void cache.invalidateQueries({ queryKey });
-      void cache.invalidateQueries({ queryKey: queryKeys.audit() });
+    onSuccess: async () => {
+      // A late response must not recreate the schedule entry after sign-out clears the cache.
+      await Promise.all([
+        cache.invalidateQueries({ queryKey }),
+        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+      ]);
     },
   });
 

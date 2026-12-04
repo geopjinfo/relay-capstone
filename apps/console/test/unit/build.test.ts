@@ -117,9 +117,12 @@ describe('console build', () => {
       '/approvals',
       '/audit-events',
       '/auth',
+      '/catalog/workflows',
       '/events',
       '/hooks',
       '/runs',
+      '/secrets',
+      '/webhooks',
       '/workflows',
     ]);
     for (const route of CONTRACT_ROUTES) {

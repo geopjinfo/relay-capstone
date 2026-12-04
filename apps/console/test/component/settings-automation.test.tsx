@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type {
   DiscoveredWorkflow,
@@ -10,6 +10,7 @@ import type {
   WebhookDelivery,
 } from '@relay/contract';
 import { afterEach, expect, it, vi } from 'vitest';
+import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
 import { renderSignedIn } from '../support/render.js';
@@ -409,5 +410,235 @@ it('REQ-252: outbound signing secrets are discarded when a document leaves durin
   } finally {
     respond(json(200, { ...WEBHOOK, secret: 'whsec_late_fixture' }));
     confirm.mockRestore();
+  }
+});
+
+it('REQ-213: a forbidden refetch hides cached secret metadata and version controls', async () => {
+  const user = userEvent.setup();
+  let forbidden = false;
+  const denied = () => apiError(403, 'forbidden', 'Viewer role');
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () =>
+        forbidden
+          ? denied()
+          : json(200, {
+              secrets: [{ name: 'DEPLOY', current_version: 1, versions: 1, updated_at: DATE }],
+            }),
+      'GET /secrets/DEPLOY': () =>
+        forbidden
+          ? denied()
+          : json(200, { name: 'DEPLOY', current_version: 1, versions: [SECRET_VERSION] }),
+    },
+  });
+
+  await user.click(await screen.findByRole('button', { name: 'Versions for DEPLOY' }));
+  expect(
+    await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' }),
+  ).toBeInTheDocument();
+  forbidden = true;
+  await queryClient.invalidateQueries({ queryKey: queryKeys.secret('DEPLOY') });
+  expect(
+    await screen.findByText('Only admins and owners can read secret versions.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Revoke DEPLOY version 1' })).not.toBeInTheDocument();
+
+  await queryClient.invalidateQueries({ queryKey: queryKeys.secrets() });
+  expect(await screen.findByText('Only admins and owners can manage secrets.')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'DEPLOY' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Save secret version' })).not.toBeInTheDocument();
+});
+
+it('REQ-213: a forbidden refetch hides cached webhook URLs and management controls', async () => {
+  const user = userEvent.setup();
+  let forbidden = false;
+  const denied = () => apiError(403, 'forbidden', 'Viewer role');
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => (forbidden ? denied() : json(200, { webhooks: [WEBHOOK] })),
+      'GET /webhooks/whk_1/deliveries?limit=100': () =>
+        forbidden ? denied() : json(200, { deliveries: [DELIVERY] }),
+    },
+  });
+
+  expect(await screen.findByText(WEBHOOK.url)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'View deliveries' }));
+  expect(await screen.findByRole('button', { name: 'Redeliver msg_1' })).toBeInTheDocument();
+  forbidden = true;
+  await queryClient.invalidateQueries({ queryKey: queryKeys.webhookDeliveries(WEBHOOK.id, '') });
+  expect(
+    await screen.findByText('Only admins and owners can read webhook deliveries.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Redeliver msg_1' })).not.toBeInTheDocument();
+
+  await queryClient.invalidateQueries({ queryKey: queryKeys.webhooks() });
+  expect(
+    await screen.findByText('Only admins and owners can manage outbound webhooks.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(WEBHOOK.url)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Rotate signing secret' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Create webhook' })).not.toBeInTheDocument();
+});
+
+it('REQ-223: a secret file preserves line endings and clears after submission', async () => {
+  const user = userEvent.setup();
+  const value = '\uFEFFfirst\r\nsecond\nthird\r\n';
+  const { calls } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () => json(200, { secrets: [] }),
+      'PUT /secrets/DEPLOY': () => json(201, SECRET_VERSION),
+    },
+  });
+
+  await user.type(await screen.findByLabelText('Secret name'), 'DEPLOY');
+  const password = screen.getByLabelText('Secret value');
+  await user.click(password);
+  await user.paste(value);
+  expect(password).toHaveValue('');
+  expect(screen.getByText('Choose a UTF-8 file for a multiline secret.')).toBeInTheDocument();
+  const file = screen.getByLabelText('Secret file');
+  await user.upload(file, new File([value], 'secret.txt', { type: 'text/plain' }));
+  await user.click(screen.getByRole('button', { name: 'Save secret version' }));
+  expect(file).toHaveValue('');
+  expect(await screen.findByText('Secret version saved.')).toBeInTheDocument();
+  expect(calls.find(({ method }) => method === 'PUT')?.body).toBe(JSON.stringify({ value }));
+  expect(document.body).not.toHaveTextContent('second');
+});
+
+it.each(['copy', 'dismiss', 'navigate', 'pagehide'] as const)(
+  'REQ-252: a blocked clipboard write allows manual signing-secret copy and discards it on %s',
+  async (action) => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, 'writeText')
+      .mockRejectedValue(new DOMException('Clipboard access denied', 'NotAllowedError'));
+    const secret = 'whsec_manual_fixture';
+    try {
+      renderSignedIn({
+        hash: '#/settings/outbound-webhooks',
+        routes: {
+          'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }),
+          'POST /webhooks/whk_1/rotate-secret': () => json(200, { ...WEBHOOK, secret }),
+        },
+      });
+      await checkConfirmation(
+        user,
+        await screen.findByRole('button', { name: 'Rotate signing secret' }),
+        'Rotate',
+      );
+      expect(screen.queryByRole('textbox', { name: 'Signing secret' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: 'Copy signing secret' }));
+      const field = await screen.findByRole('textbox', { name: 'Signing secret' });
+      expect(field).toHaveValue(secret);
+      expect(field).toHaveFocus();
+      const setData = vi.fn();
+      if (action === 'copy') {
+        fireEvent.copy(field, { clipboardData: { setData } });
+        expect(setData).toHaveBeenCalledWith('text/plain', secret);
+        expect(screen.getByText('Signing secret copied.')).toBeInTheDocument();
+      } else if (action === 'dismiss') {
+        await user.click(screen.getByRole('button', { name: 'Done' }));
+      } else if (action === 'navigate') {
+        await user.click(screen.getByRole('link', { name: 'Workflows' }));
+        await screen.findByRole('heading', { name: 'Workflows' });
+      } else {
+        act(() => {
+          window.dispatchEvent(new Event('pagehide'));
+          expect(field).toHaveValue('');
+          window.dispatchEvent(new Event('pageshow'));
+        });
+      }
+      expect(field).not.toBeInTheDocument();
+      expect(field).toHaveValue('');
+      expect(screen.queryByRole('button', { name: 'Copy signing secret' })).not.toBeInTheDocument();
+    } finally {
+      write.mockRestore();
+    }
+  },
+);
+
+it('REQ-211: a pause response that arrives after sign-out leaves the query cache empty', async () => {
+  const user = userEvent.setup();
+  let respond: (response: Response) => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    respond = resolve;
+  });
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, { workflows: [PUBLISHED], next_cursor: null }),
+      'GET /workflows/nightly/schedule': () => json(200, SCHEDULE),
+      'POST /workflows/nightly/schedule/pause': () => response,
+      'POST /auth/logout': () => new Response(null, { status: 204 }),
+    },
+  });
+  await checkConfirmation(
+    user,
+    await screen.findByRole('button', { name: 'Pause schedule' }),
+    'Pause',
+  );
+  const mutation = queryClient.getMutationCache().getAll()[0];
+  expect(mutation?.state.status).toBe('pending');
+  await user.click(screen.getByRole('button', { name: 'Ops' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  await screen.findByRole('heading', { name: 'Sign in to Relay' });
+  expect(queryClient.getQueryCache().getAll()).toEqual([]);
+
+  respond(json(200, { ...SCHEDULE, paused: true }));
+  await waitFor(() => {
+    expect(mutation?.state.status).toBe('success');
+  });
+  expect(queryClient.getQueryCache().getAll()).toEqual([]);
+});
+
+it('REQ-233: the selected schedule refreshes its next and last fire while open', async () => {
+  const user = userEvent.setup();
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const next = '2026-11-30T10:00:00Z';
+    let current: Schedule = SCHEDULE;
+    const { calls, container, unmount } = renderSignedIn({
+      hash: '#/settings/schedules',
+      routes: {
+        'GET /catalog/workflows?limit=50': () =>
+          json(200, { workflows: [PUBLISHED], next_cursor: null }),
+        'GET /workflows/nightly/schedule': () => json(200, current),
+      },
+    });
+    try {
+      expect(await screen.findByText('Never')).toBeInTheDocument();
+      expect(container.querySelector('time')).toHaveAttribute('datetime', DATE);
+      current = { ...SCHEDULE, next_fire_at: next, last_fired_at: DATE };
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      await waitFor(() => {
+        const times = container.querySelectorAll('time');
+        expect(times).toHaveLength(2);
+        expect(times[0]).toHaveAttribute('datetime', next);
+        expect(times[1]).toHaveAttribute('datetime', DATE);
+      });
+
+      const live = screen.getByRole('button', { name: 'Live updates' });
+      const reads = () => calls.filter(({ path }) => path === '/workflows/nightly/schedule');
+      await user.click(live);
+      const pausedAt = reads().length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(reads()).toHaveLength(pausedAt);
+      await user.click(live);
+      await waitFor(() => {
+        expect(reads()).toHaveLength(pausedAt + 1);
+      });
+    } finally {
+      unmount();
+    }
+  } finally {
+    vi.useRealTimers();
   }
 });

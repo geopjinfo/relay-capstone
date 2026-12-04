@@ -6,7 +6,7 @@ import { listWebhookDeliveries } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { Time } from '../components/time.js';
 import { queryKeys } from '../hooks/query-keys.js';
-import { SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
+import { isForbidden, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
 function isDeliveryState(value: string): value is WebhookDelivery['state'] | '' {
   return value === '' || value === 'pending' || value === 'succeeded' || value === 'dead';
@@ -27,6 +27,13 @@ export function WebhookDeliveries({
     queryKey: queryKeys.webhookDeliveries(id, state),
     queryFn: ({ signal }) => listWebhookDeliveries(client, id, state, signal),
   });
+  if (isForbidden(deliveries.error))
+    return (
+      <SettingsReadState
+        query={deliveries}
+        forbidden="Only admins and owners can read webhook deliveries."
+      />
+    );
   return (
     <>
       <h3 className="m-0 text-sm">Recent deliveries</h3>
