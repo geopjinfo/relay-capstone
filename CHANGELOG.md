@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Threat model v2 (REQ-492, D-730) extends the STRIDE model to the AI gateway and BYOK keys, connections and chat approvals, the code step, OpenAPI import, the chaos demo and the Git flow (boundaries B8 to B15), with eight new abuse cases and residual risks. Each threat names the REQ that holds its control or the reason it is accepted, and a unit test keeps it that way.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.
 - Settings → Admin (REQ-432, D-681) groups workspace access and automation, read-only boot settings, and a placeholder for runtime limits. Existing management links redirect to Admin.
 - Read-only re-run preview (REQ-368, D-648) shows possible repeat sends and fresh approval gates before the signed-in console confirms a re-run.

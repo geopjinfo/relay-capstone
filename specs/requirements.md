@@ -709,6 +709,13 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - It has abuse cases with the test or drill that proves each outcome, and states plainly the ones that succeed today (SSRF, webhook floods).
 - SAD section 11 and CODING_STANDARDS link to it, and a PR that adds a boundary, credential or outbound call updates it.
 
+### REQ-492 Threat model v2 (v2 Must, G12)
+- `docs/architecture/threat-model.md` extends the REQ-208 model to the AI gateway and bring-your-own-key provider keys, connections and integrations (including chat approvals and vendor callbacks), the code step, OpenAPI imports, the chaos demo and the Git flow, as boundaries B8 to B15 in the boundary table, each with its own STRIDE section.
+- Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
+- It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
+- A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+
 ### REQ-206 Doc debt (v2 Must, G0)
 - SAD section 17 rows say what the code does now: decided rows name their D-entry, rows a v2 REQ builds say `planned (v2)` with the REQ, and no row still reads "proposal" for something decided.
 - SAD section 18 rows that are mitigated in code say `closed`, and each deferred design whose trigger fired names the v2 REQ that builds it.
