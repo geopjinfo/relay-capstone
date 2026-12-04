@@ -1761,6 +1761,15 @@ Depends on REQ-430 and REQ-432. Decision D-683.
 - Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
 - Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
 
+### REQ-443 Features in Admin (v2 Must, G9, size S)
+
+Depends on REQ-201 and REQ-430. Decision D-684.
+
+- In production, users with any signed-in workspace role can open Features under System in Settings → Admin. The page lists every flag in the typed registry with its description, default for the active profile, and availability in production or in both profiles.
+- The production-only, session-authenticated `GET /admin/features` returns the registry metadata and the API process’s resolved values and sources. If the API does not report a flag, including worker-only flags, the page marks its current value and source as unavailable.
+- Boot flags are read-only and identify the environment variable to change. The page offers no workspace toggle. If the runtime settings registry marks a flag as workspace-settable, show it read-only with that designation.
+- Graded sessions see a production availability message in Features. Demo-token sessions keep their existing navigation and requests.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)

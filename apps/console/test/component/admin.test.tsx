@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
+import { FLAG_REGISTRY, resolveProfile } from '@relay/contract';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
@@ -250,6 +251,133 @@ it('REQ-432: a demo-token tab cannot use Admin and keeps its existing navigation
       .map((link) => link.textContent),
   ).toEqual(['Workflows', 'Runs', 'Approvals']);
   expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument();
+  expect(calls).toHaveLength(0);
+});
+
+const featuresPath = '/admin/features';
+
+function featureRegistry() {
+  return FLAG_REGISTRY.map(({ name, description, graded, defaults }) => ({
+    name,
+    description,
+    graded,
+    default: defaults.production,
+  }));
+}
+
+it('REQ-443: Features under System lists registry flags with live API values and profile defaults', async () => {
+  const user = userEvent.setup();
+  const boot = resolveProfile({ RELAY_PROFILE: 'production', RELAY_API_KEYS: 'false' }, 'api');
+  if (!boot.ok) throw new Error('Invalid test boot configuration');
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/system',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: boot.profile, flags: boot.flags }),
+      [`GET ${featuresPath}`]: () =>
+        json(200, {
+          profile: boot.profile,
+          flags: boot.flags,
+          registry: featureRegistry(),
+        }),
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+    },
+  });
+  await screen.findByText('RELAY_PROFILE');
+  const systemGroup = screen.getByRole('heading', { name: 'System', level: 2 }).parentElement;
+  if (systemGroup === null) throw new Error('Missing System navigation group');
+  const featuresLink = within(systemGroup).getByRole('link', { name: 'Features' });
+  featuresLink.focus();
+  await user.keyboard('{Enter}');
+  const features = within(await screen.findByRole('region', { name: 'Features' }));
+  expect(featuresLink).toHaveAttribute('aria-current', 'page');
+  expect(window.location.hash).toBe('#/settings/admin/features');
+  expect(await features.findAllByRole('heading', { level: 2 })).toHaveLength(FLAG_REGISTRY.length);
+  for (const { name, description } of FLAG_REGISTRY) {
+    const flag = within(features.getByRole('article', { name }));
+    expect(flag.getByText(description)).toBeInTheDocument();
+  }
+
+  const keys = within(features.getByRole('article', { name: 'RELAY_API_KEYS' }));
+  expect(keys.getByText('Current value').nextElementSibling).toHaveTextContent(/^Off$/);
+  expect(keys.getByText('Source').nextElementSibling).toHaveTextContent('Environment variable');
+  expect(keys.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(keys.getByText('Profiles').nextElementSibling).toHaveTextContent('Production only');
+  const tracing = within(features.getByRole('article', { name: 'OTEL_ENABLED' }));
+  expect(tracing.getByText('Source').nextElementSibling).toHaveTextContent('Profile default');
+  expect(tracing.getByText('Profiles').nextElementSibling).toHaveTextContent(
+    'Graded and production',
+  );
+  const worker = within(features.getByRole('article', { name: 'RELAY_SSRF_GUARD' }));
+  expect(worker.getByText('Current value').nextElementSibling).toHaveTextContent(/^Unavailable$/);
+  expect(worker.getByText('Source').nextElementSibling).toHaveTextContent(/^Unavailable$/);
+  expect(worker.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(features.getByText(/environment variable named in its heading/)).toBeInTheDocument();
+  expect(features.queryByRole('button')).not.toBeInTheDocument();
+  expect(features.queryByRole('switch')).not.toBeInTheDocument();
+  expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+  expect(calls.some(({ path }) => path === '/settings/runtime')).toBe(false);
+  expect(await axeViolations(document.body)).toEqual([]);
+});
+
+it('REQ-443: Features validates the production response and retries in a viewer session', async () => {
+  const user = userEvent.setup();
+  let valid = false;
+  const boot = resolveProfile({ RELAY_PROFILE: 'production', OTEL_ENABLED: 'true' }, 'api');
+  if (!boot.ok) throw new Error('Invalid test boot configuration');
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: boot.profile, flags: boot.flags }),
+      [`GET ${featuresPath}`]: () =>
+        json(200, {
+          profile: boot.profile,
+          flags: valid ? boot.flags : [{ value: 'true' }],
+          registry: featureRegistry(),
+        }),
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+    },
+  });
+  const alert = within(await screen.findByRole('alert'));
+  expect(alert.getByText('Could not verify the deployment flags.')).toBeInTheDocument();
+  expect(screen.queryByRole('article', { name: 'OTEL_ENABLED' })).not.toBeInTheDocument();
+  valid = true;
+  await user.click(alert.getByRole('button', { name: 'Retry' }));
+  const tracing = within(await screen.findByRole('article', { name: 'OTEL_ENABLED' }));
+  expect(tracing.getByText('Current value').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(tracing.getByText('Default').nextElementSibling).toHaveTextContent(/^Off$/);
+  const keys = within(screen.getByRole('article', { name: 'RELAY_API_KEYS' }));
+  expect(keys.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(calls.filter(({ path }) => path === featuresPath)).toHaveLength(2);
+  expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+  expect(calls.some(({ path }) => path === '/settings/runtime')).toBe(false);
+});
+
+it('REQ-443: graded shows Features availability without requesting the production route', async () => {
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: { 'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }) },
+  });
+  expect(await screen.findByText('Features are available in production.')).toBeInTheDocument();
+  expect(screen.getByText('Admin is read-only in the graded profile.')).toBeInTheDocument();
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  expect(calls.some(({ path }) => path === featuresPath)).toBe(false);
+});
+
+it('REQ-443: Features reports an error when the API omits the registry', async () => {
+  renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: { [`GET ${featuresPath}`]: () => json(200, { profile: 'production', flags: [] }) },
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not verify the deployment flags.',
+  );
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+});
+
+it('REQ-443: a demo-token tab cannot open Features or fetch settings', async () => {
+  const { calls } = renderConsole({ hash: '#/settings/admin/features' });
+  expect(await screen.findByText('Settings need a signed-in session.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Features' })).not.toBeInTheDocument();
   expect(calls).toHaveLength(0);
 });
 

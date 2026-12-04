@@ -8,6 +8,7 @@ import { Loading } from '../components/loading.js';
 import { useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
+import { FeaturesPage } from './features-page.js';
 import { InboundWebhooksPage } from './inbound-webhooks-page.js';
 import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
@@ -23,7 +24,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
-  { label: 'System', pages: ['system'] },
+  { label: 'System', pages: ['system', 'features'] },
 ];
 
 const MANAGEMENT_PAGES = {
@@ -109,7 +110,7 @@ function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
 }
 
 export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
-  const settings = useAdminSettings();
+  const settings = useAdminSettings(page === 'features');
   const verified = settings.isSuccess && settings.isFetchedAfterMount ? settings.data : undefined;
   const writable = verified?.writable === true;
   const heading = useRef<HTMLHeadingElement>(null);
@@ -137,6 +138,7 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
     if (
       page === 'admin' ||
       page === 'system' ||
+      page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
       isManagementPage(page)
@@ -201,6 +203,11 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
         return <RuntimeSettingsPage />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
+      case 'features':
+        if (graded) return <p>Features are available in production.</p>;
+        return verified?.registry === undefined ? null : (
+          <FeaturesPage boot={verified.boot} registry={verified.registry} />
+        );
     }
   }
 

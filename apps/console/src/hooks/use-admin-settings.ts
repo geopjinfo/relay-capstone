@@ -1,20 +1,40 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- This entry point uses Zod Mini under the console CSP.
+import { FeatureFlagsResponse, FlagsResponse } from '@relay/contract/feature-flags';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '../api/api-context.js';
 import { canReadWorkspaceAudit, getFlags } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 
-export function useAdminSettings() {
+export function useAdminSettings(features: boolean) {
   const { client } = useApi();
   return useQuery({
-    queryKey: queryKeys.adminSettings(),
+    queryKey: features ? queryKeys.adminFeatures() : queryKeys.adminSettings(),
     queryFn: async ({ signal }) => {
-      const { body: boot } = await getFlags(client, signal);
-      const profile: unknown = boot.profile;
-      if (profile !== 'graded' && profile !== 'production') {
-        throw new Error('Could not verify the deployment profile.');
+      const { body } = await getFlags(client, signal);
+      const flags = FlagsResponse.safeParse(body);
+      if (!flags.success) {
+        const invalidProfile = flags.error.issues.some(({ path }) => path[0] === 'profile');
+        throw new Error(
+          invalidProfile
+            ? 'Could not verify the deployment profile.'
+            : 'Could not verify the deployment flags.',
+        );
       }
-      const writable = profile === 'production' && (await canReadWorkspaceAudit(client, signal));
-      return { boot, writable };
+      let boot = flags.data;
+      let registry;
+      if (features && boot.profile === 'production') {
+        const response = await client.request<unknown>('/admin/features', {
+          signal,
+          cookieOnly: true,
+        });
+        const parsed = FeatureFlagsResponse.safeParse(response.body);
+        if (!parsed.success) throw new Error('Could not verify the deployment flags.');
+        boot = parsed.data;
+        registry = parsed.data.registry;
+      }
+      const writable =
+        boot.profile === 'production' && (await canReadWorkspaceAudit(client, signal));
+      return { boot, writable, registry };
     },
     refetchOnMount: 'always',
     // A background check could unmount a form while it is issuing a one-time credential.

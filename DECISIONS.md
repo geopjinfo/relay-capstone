@@ -2193,6 +2193,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
 - **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
 
+## D-684 Show the feature flag registry in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-443 adds Features under System. The production-only `GET /admin/features` endpoint serves metadata from the typed registry alongside the API's resolved flags to signed-in users with any workspace role. Graded sessions see an availability message. The page shows each boot environment variable, profile availability and the current profile's default. The REQ-430 runtime settings registry currently contains quotas only.
+- **Why:** Operators can see which settings the deployment is using and which environment variables to change. The view serves the registry at request time and keeps server configuration names out of the static console bundle.
+- **Trade-off:** The endpoint reports the API process's settings. Worker-only flags are listed with their registry metadata and display unavailable for their current value and source.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
