@@ -1,5 +1,4 @@
 import { sql, type Kysely } from 'kysely';
-import { sqlState } from '../errors.js';
 import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
 import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
@@ -91,8 +90,6 @@ export interface UserRepository {
    */
   storeTotp(userId: string, expected: StoredTotp, next: StoredTotp): Promise<boolean>;
 }
-
-const UNIQUE_VIOLATION = '23505';
 
 /**
  * Users are organization-level identities (D1), so this repository has no workspace scope.
@@ -214,16 +211,13 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
   ): Promise<CreateUserOutcome> {
     const create = async (executor: Kysely<Database>): Promise<CreateUserOutcome> => {
       if (user.workspaceRole !== null) await lockWorkspaceMembers(executor, user.workspaceId);
-      try {
-        await executor
-          .insertInto('users')
-          .values({ id: user.id, email: user.email, display_name: user.displayName })
-          .execute();
-      } catch (err) {
-        // The transaction is aborted after this, so the caller must roll back.
-        if (sqlState(err) === UNIQUE_VIOLATION) return 'email_taken';
-        throw err;
-      }
+      const inserted = await executor
+        .insertInto('users')
+        .values({ id: user.id, email: user.email, display_name: user.displayName })
+        .onConflict((oc) => oc.expression(sql`lower(email)`).doNothing())
+        .returning('id')
+        .executeTakeFirst();
+      if (inserted === undefined) return 'email_taken';
       if (credentials !== undefined) {
         await executor
           .insertInto('user_credentials')
