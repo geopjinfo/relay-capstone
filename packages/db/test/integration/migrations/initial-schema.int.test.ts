@@ -38,7 +38,7 @@ async function insertStep(
 }
 
 describe('initial migration', () => {
-  it('D-060, REQ-446: running migrate again applies nothing', async () => {
+  it('D-060: running migrate again applies nothing', async () => {
     expect(await migrate({ databaseUrl: db.url })).toEqual([]);
     const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations ORDER BY id');
     expect(res.rows.map((r) => r.name)).toEqual([
