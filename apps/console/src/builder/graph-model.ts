@@ -216,7 +216,9 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
 
   const out = new Map<string, string[]>();
   const links = new Map<string, Link[]>();
-  out.set(TRIGGER_ID, [definition.entry]);
+  // A workflow whose steps were all deleted has no entry (REQ-316): the trigger leads to End.
+  const hasEntry = definition.entry !== '';
+  out.set(TRIGGER_ID, hasEntry ? [definition.entry] : []);
   for (const { node, cardId } of cards) {
     const l = linksOf(node);
     links.set(cardId, l);
@@ -244,7 +246,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         kind: 'trigger',
         label: triggerName,
         type: null,
-        goesTo: definition.entry,
+        goesTo: hasEntry ? definition.entry : 'end',
         current: false,
       },
     },
@@ -323,7 +325,33 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
       },
     });
   };
-  addEdge(TRIGGER_ID, { target: definition.entry });
+  if (hasEntry) addEdge(TRIGGER_ID, { target: definition.entry });
+  else {
+    const id = `\u0000end:${TRIGGER_ID}:next`;
+    nodes.push({
+      id,
+      type: 'step',
+      position: { x: 0, y: 0 },
+      data: {
+        kind: 'end',
+        label: 'End',
+        type: null,
+        goesTo: 'end',
+        current: false,
+        after: triggerName,
+      },
+    });
+    edges.push({
+      id: edgeId(TRIGGER_ID, undefined),
+      source: TRIGGER_ID,
+      target: id,
+      type: 'smoothstep',
+      markerEnd: { type: MarkerType.ArrowClosed },
+      ariaLabel: `${triggerName} to the end`,
+      className: 'graph-edge graph-edge-end',
+      data: { back: false, taken: false },
+    });
+  }
   for (const { cardId } of cards) for (const l of links.get(cardId) ?? []) addEdge(cardId, l);
   for (const { node, cardId } of cards) {
     for (const slot of endSlots(node)) {
