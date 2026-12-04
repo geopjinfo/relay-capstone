@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-04 -->
 # Relay threat model (STRIDE)
 
 This is REQ-208, extended for v2 by REQ-492. It covers what Relay protects, where trust changes hands, what an attacker can try at each boundary, and which control stops it. Every control named here is built and cited, unless the row says **planned**, in which case it points at the v2 REQ that builds it. The OWASP API and LLM Top 10 mappings stay in [SAD 13.1.7](SAD.md#1317-security-practices), and the controls themselves stay in [SAD 11](SAD.md#11-security). This page is the attacker's view across both.
