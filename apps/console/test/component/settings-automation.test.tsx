@@ -642,3 +642,434 @@ it('REQ-233: the selected schedule refreshes its next and last fire while open',
     vi.useRealTimers();
   }
 });
+
+function pendingResponse(): { promise: Promise<Response>; resolve: (response: Response) => void } {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((respond) => {
+    resolve = respond;
+  });
+  return { promise, resolve };
+}
+
+async function confirmAction(
+  user: ReturnType<typeof userEvent.setup>,
+  trigger: HTMLElement,
+  action: string,
+): Promise<void> {
+  await user.click(trigger);
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: action }),
+  );
+}
+
+it.each([
+  ['secrets', '/secrets', 'Secrets'],
+  ['outbound-webhooks', '/webhooks', 'Outbound webhooks'],
+  ['inbound-webhooks', '/catalog/workflows?limit=50', 'Inbound webhook settings'],
+  ['schedules', '/catalog/workflows?limit=50', 'Schedules'],
+])('REQ-252: %s explains an unavailable settings API', async (page, path, label) => {
+  renderSignedIn({
+    hash: `#/settings/${page}`,
+    routes: { [`GET ${path}`]: () => apiError(404, 'not_found', 'Route disabled') },
+  });
+  expect(
+    await screen.findByText(`${label} are unavailable in this environment.`),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
+it('REQ-252: inbound webhooks retries a failed catalog read and shows an empty list', async () => {
+  const user = userEvent.setup();
+  let reads = 0;
+  renderSignedIn({
+    hash: '#/settings/inbound-webhooks',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        ++reads === 1
+          ? apiError(500, 'internal_error', 'Catalog unavailable')
+          : json(200, { workflows: [PUBLISHED], next_cursor: 'page+/=' }),
+      'GET /catalog/workflows?limit=50&cursor=page%2B%2F%3D': () =>
+        json(200, {
+          workflows: [{ ...PUBLISHED, trigger: { type: 'webhook', path: null } }],
+          next_cursor: null,
+        }),
+    },
+  });
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Catalog unavailable');
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No published inbound webhooks yet.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /copy webhook URL/i })).not.toBeInTheDocument();
+});
+
+it('REQ-252: a catalog of webhook workflows shows no published schedules', async () => {
+  renderSignedIn({
+    hash: '#/settings/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, {
+          workflows: [{ ...PUBLISHED, trigger: { type: 'webhook', path: '/hooks/nightly' } }],
+          next_cursor: null,
+        }),
+    },
+  });
+  expect(await screen.findByText('No published schedules yet.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Scheduled workflow')).not.toBeInTheDocument();
+});
+
+it('REQ-252: switching schedules shows missing details and preserves a schedule after a pause conflict', async () => {
+  const user = userEvent.setup();
+  const pauseResponse = pendingResponse();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, {
+          workflows: [PUBLISHED, { ...PUBLISHED, id: 'weekly', name: 'Weekly deploy' }],
+          next_cursor: null,
+        }),
+      'GET /workflows/weekly/schedule': () => apiError(404, 'not_found', 'Schedule removed'),
+      'GET /workflows/nightly/schedule': () =>
+        json(200, { ...SCHEDULE, overlap: 'allow', catch_up: 'none' }),
+      'POST /workflows/nightly/schedule/pause': () => pauseResponse.promise,
+    },
+  });
+  const selector = await screen.findByLabelText('Scheduled workflow');
+  await user.selectOptions(selector, 'weekly');
+  expect(await screen.findByText(/^This schedule is unavailable/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Pause schedule' })).not.toBeInTheDocument();
+  await user.selectOptions(selector, 'nightly');
+  const pause = await screen.findByRole('button', { name: 'Pause schedule' });
+  expect(screen.getByText('Allow overlapping runs')).toBeInTheDocument();
+  expect(screen.getByText('Skip missed runs')).toBeInTheDocument();
+
+  await confirmAction(user, pause, 'Pause');
+  expect(pause).toHaveAttribute('aria-disabled', 'true');
+  await user.click(pause);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+  pauseResponse.resolve(apiError(409, 'conflict', 'Schedule changed on the server'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Schedule changed on the server');
+  expect(pause).toHaveAttribute('aria-disabled', 'false');
+  expect(screen.getByText('Active', { exact: true })).toBeInTheDocument();
+});
+
+it('REQ-252: a rejected secret write clears its input and hides the echoed value', async () => {
+  const user = userEvent.setup();
+  const write = pendingResponse();
+  const secret = 'rejected-fixture';
+  const { calls } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () => json(200, { secrets: [] }),
+      'PUT /secrets/DEPLOY': () => write.promise,
+    },
+  });
+  const save = await screen.findByRole('button', { name: 'Save secret version' });
+  const form = save.closest('form');
+  if (form === null) throw new Error('Expected a secret form');
+  fireEvent.submit(form);
+  expect(await screen.findByText(/^Enter a secret value/)).toBeInTheDocument();
+  expect(calls.some(({ method }) => method === 'PUT')).toBe(false);
+
+  await user.type(screen.getByLabelText('Secret name'), 'DEPLOY');
+  const value = screen.getByLabelText('Secret value');
+  await user.click(value);
+  await user.paste(secret);
+  expect(value).toHaveValue(secret);
+  await user.click(save);
+  expect(save).toBeDisabled();
+  expect(value).toHaveValue('');
+  fireEvent.submit(form);
+  expect(calls.filter(({ method }) => method === 'PUT')).toHaveLength(1);
+
+  write.resolve(apiError(409, 'conflict', `Rejected ${secret}`));
+  expect(await screen.findByText(/^Could not save the secret version/)).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(secret);
+  expect(save).toBeEnabled();
+});
+
+it('REQ-252: a failed revoke keeps the version active and prevents duplicate submissions', async () => {
+  const user = userEvent.setup();
+  const response = pendingResponse();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () =>
+        json(200, {
+          secrets: [{ name: 'DEPLOY', current_version: 1, versions: 1, updated_at: DATE }],
+        }),
+      'GET /secrets/DEPLOY': () =>
+        json(200, { name: 'DEPLOY', current_version: 1, versions: [SECRET_VERSION] }),
+      'POST /secrets/DEPLOY/versions/1/revoke': () => response.promise,
+    },
+  });
+  const versions = await screen.findByRole('button', { name: 'Versions for DEPLOY' });
+  await user.click(versions);
+  const revoke = await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' });
+  await confirmAction(user, revoke, 'Revoke');
+  expect(revoke).toHaveAttribute('aria-disabled', 'true');
+  await user.click(revoke);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+  response.resolve(apiError(500, 'internal_error', 'Could not revoke this version'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not revoke this version');
+  expect(revoke).toHaveAttribute('aria-disabled', 'false');
+  expect(screen.getByText('Active', { exact: true })).toBeInTheDocument();
+  await user.click(versions);
+  expect(screen.queryByRole('heading', { name: 'Version history' })).not.toBeInTheDocument();
+});
+
+it('REQ-252: outbound webhooks cancels edits, validates endpoint URLs and keeps failed edits open', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () =>
+        json(200, {
+          webhooks: [
+            { ...WEBHOOK, workflow_id: 'nightly', enabled: false, disabled_reason: 'failing' },
+          ],
+        }),
+      'PATCH /webhooks/whk_1': () => apiError(409, 'conflict', 'Webhook changed during editing'),
+    },
+  });
+  const edit = await screen.findByRole('button', { name: 'Edit webhook' });
+  expect(screen.getByText('Workflow nightly')).toBeInTheDocument();
+  expect(screen.getByText(/Disabled after repeated failures/)).toBeInTheDocument();
+  await user.click(edit);
+  let form = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  expect(form.getByLabelText('Workflow ID (optional)')).toHaveValue('nightly');
+  fireEvent.change(form.getByLabelText('Endpoint URL'), {
+    target: { value: 'ftp://example.test' },
+  });
+  await user.click(form.getByRole('button', { name: 'Save webhook' }));
+  expect(form.getByRole('alert')).toHaveTextContent('Enter an HTTP or HTTPS URL');
+  await user.click(form.getByRole('button', { name: 'Cancel edit' }));
+  expect(edit).toHaveFocus();
+  expect(screen.queryByRole('form', { name: 'Edit webhook' })).not.toBeInTheDocument();
+  expect(calls.some(({ method }) => method === 'PATCH')).toBe(false);
+  await user.click(edit);
+  form = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  expect(form.getByLabelText('Endpoint URL')).toHaveValue(WEBHOOK.url);
+  await user.click(form.getByRole('button', { name: 'Save webhook' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Webhook changed during editing');
+  expect(form.getByLabelText('Endpoint URL')).toHaveValue(WEBHOOK.url);
+});
+
+it('REQ-252: deliveries filter pending rows, show empty results and explain forbidden reads', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }),
+      'GET /webhooks/whk_1/deliveries?limit=100': () => json(200, { deliveries: [DELIVERY] }),
+      'GET /webhooks/whk_1/deliveries?limit=100&state=pending': () =>
+        json(200, {
+          deliveries: [{ ...DELIVERY, state: 'pending', attempts: 0, last_status: null }],
+        }),
+      'GET /webhooks/whk_1/deliveries?limit=100&state=succeeded': () =>
+        json(200, { deliveries: [] }),
+      'GET /webhooks/whk_1/deliveries?limit=100&state=dead': () =>
+        apiError(403, 'forbidden', 'Access revoked'),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'View deliveries' }));
+  expect(await screen.findByText('Attempts 10 · HTTP 500')).toBeInTheDocument();
+  const filter = screen.getByLabelText('Delivery state');
+  await user.selectOptions(filter, 'pending');
+  expect(await screen.findByText('Attempts 0', { exact: true })).toBeInTheDocument();
+  await user.selectOptions(filter, 'succeeded');
+  expect(await screen.findByText('No matching deliveries.')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Redeliver msg_1' })).not.toBeInTheDocument();
+  await user.selectOptions(filter, '');
+  expect(await screen.findByText('Attempts 10 · HTTP 500')).toBeInTheDocument();
+  await user.selectOptions(filter, 'dead');
+  expect(
+    await screen.findByText('Only admins and owners can read webhook deliveries.'),
+  ).toBeInTheDocument();
+  expect(filter).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Hide deliveries' }));
+  expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+it('REQ-252: pending signing-secret issuance blocks navigation and sign-out until confirmed', async () => {
+  const user = userEvent.setup();
+  const issuance = pendingResponse();
+  const { calls, queryClient } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }),
+      'POST /webhooks/whk_1/rotate-secret': () => issuance.promise,
+      'GET /webhooks/whk_1/deliveries?limit=100': () => json(200, { deliveries: [DELIVERY] }),
+    },
+  });
+  const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const rotate = await screen.findByRole('button', { name: 'Rotate signing secret' });
+  expect(reload()).toBe(true);
+  await confirmAction(user, rotate, 'Rotate');
+  expect(reload()).toBe(false);
+  await user.click(screen.getByRole('button', { name: 'View deliveries' }));
+  for (const name of [
+    'Redeliver msg_1',
+    'Disable webhook',
+    'Delete webhook',
+    'Rotate signing secret',
+  ]) {
+    const button = await screen.findByRole('button', { name });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await user.click(button);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  }
+  const create = screen.getByRole('form', { name: 'Create webhook' });
+  expect(within(create).getByRole('button', { name: 'Create webhook' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  fireEvent.submit(create);
+  expect(calls.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([
+    '/webhooks/whk_1/rotate-secret',
+  ]);
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    const workflows = screen.getByRole('link', { name: 'Workflows' });
+    workflows.setAttribute('target', '_blank');
+    // Inspect the click after the guard and suppress jsdom's default navigation.
+    window.addEventListener(
+      'click',
+      (event) => {
+        expect(event.defaultPrevented).toBe(false);
+        event.preventDefault();
+      },
+      { once: true },
+    );
+    fireEvent.click(workflows);
+    expect(confirm).not.toHaveBeenCalled();
+
+    workflows.setAttribute('target', '_self');
+    await user.click(workflows);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/settings/outbound-webhooks');
+
+    screen.getByRole('button', { name: 'Ops' }).focus();
+    await user.keyboard('{ArrowDown}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(calls.some(({ path }) => path === '/auth/logout')).toBe(false);
+
+    confirm.mockReturnValue(true);
+    await user.click(workflows);
+    expect(await screen.findByRole('heading', { name: 'Workflows' })).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledTimes(3);
+    expect(reload()).toBe(true);
+
+    issuance.resolve(json(200, { ...WEBHOOK, secret: 'whsec_late_rotation_fixture' }));
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    screen.getByRole('button', { name: 'Ops' }).focus();
+    await user.keyboard('{ArrowDown}');
+    await user.click(await screen.findByRole('menuitem', { name: 'Outbound webhooks' }));
+    expect(
+      await screen.findByRole('button', { name: 'Rotate signing secret' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy signing secret' })).not.toBeInTheDocument();
+  } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('REQ-252: a network failure during rotation clears the pending guard and allows retry', async () => {
+  const user = userEvent.setup();
+  let attempts = 0;
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [WEBHOOK] }),
+      'POST /webhooks/whk_1/rotate-secret': () => {
+        if (++attempts === 1) throw new TypeError('Connection lost');
+        return json(200, { ...WEBHOOK, secret: 'whsec_retried_rotation_fixture' });
+      },
+    },
+  });
+  const rotate = await screen.findByRole('button', { name: 'Rotate signing secret' });
+  await confirmAction(user, rotate, 'Rotate');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not issue a signing secret');
+  expect(screen.queryByRole('button', { name: 'Copy signing secret' })).not.toBeInTheDocument();
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  await confirmAction(user, rotate, 'Rotate');
+  expect(await screen.findByRole('heading', { name: 'Signing secret rotated' })).toHaveFocus();
+});
+
+it.each([
+  ['inbound-webhooks', 'No published inbound webhooks yet.'],
+  ['schedules', 'No published schedules yet.'],
+])(
+  'REQ-252: %s reports a failed catalog refresh alongside its cached result',
+  async (page, empty) => {
+    let fail = false;
+    const { queryClient } = renderSignedIn({
+      hash: `#/settings/${page}`,
+      routes: {
+        'GET /catalog/workflows?limit=50': () =>
+          fail
+            ? apiError(403, 'forbidden', 'Catalog access changed')
+            : json(200, { workflows: [], next_cursor: null }),
+      },
+    });
+    expect(await screen.findByText(empty)).toBeInTheDocument();
+    fail = true;
+    await queryClient.invalidateQueries({ queryKey: queryKeys.publishedTriggers() });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Catalog access changed');
+    expect(screen.getByText(empty)).toBeInTheDocument();
+  },
+);
+
+it('REQ-252: secrets keeps cached metadata visible after transient list and version read failures', async () => {
+  const user = userEvent.setup();
+  let fail = false;
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: {
+      'GET /secrets': () =>
+        fail
+          ? apiError(500, 'internal_error', 'Secret names could not refresh')
+          : json(200, {
+              secrets: [{ name: 'DEPLOY', current_version: null, versions: 1, updated_at: DATE }],
+            }),
+      'GET /secrets/DEPLOY': () =>
+        fail
+          ? apiError(404, 'not_found', 'The version history was removed')
+          : json(200, {
+              name: 'DEPLOY',
+              current_version: null,
+              versions: [{ ...SECRET_VERSION, status: 'revoked', revoked_at: DATE }],
+            }),
+    },
+  });
+  expect(await screen.findByText(/^No active version/)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Versions for DEPLOY' }));
+  expect(await screen.findByText('Revoked', { exact: true })).toBeInTheDocument();
+  fail = true;
+  await queryClient.invalidateQueries({ queryKey: queryKeys.secrets() });
+  expect(await screen.findByText('Secret names could not refresh')).toBeInTheDocument();
+  expect(screen.getByText('The version history was removed')).toBeInTheDocument();
+  expect(screen.getByText('Revoked', { exact: true })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Revoke DEPLOY/ })).not.toBeInTheDocument();
+});
+
+it('REQ-252: secrets rejects an oversized uploaded file without sending a write', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/secrets',
+    routes: { 'GET /secrets': () => json(200, { secrets: [] }) },
+  });
+  await user.type(await screen.findByLabelText('Secret name'), 'DEPLOY');
+  const file = screen.getByLabelText('Secret file');
+  await user.upload(file, new File([new Uint8Array(65_537)], 'oversized.txt'));
+  await user.click(screen.getByRole('button', { name: 'Save secret version' }));
+  expect(await screen.findByText(/^Enter a secret value/)).toBeInTheDocument();
+  expect(file).toHaveValue('');
+  expect(calls.some(({ method }) => method === 'PUT')).toBe(false);
+});
