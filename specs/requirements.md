@@ -1758,7 +1758,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A pin replaces a step's run and is marked `pinned`; pins on `condition`, `delay` and `approval` are ignored, so branches still decide.
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
-- It writes no row and makes no network call: `apps/api/src/sandbox/` may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+- It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
 
 ## v2 G9 administration
 

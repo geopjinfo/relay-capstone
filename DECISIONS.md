@@ -2251,6 +2251,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
 - **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.
 
+## D-743 The simulator is its own package (amends D-536)
+- **Date:** 2026-12-04
+- **Decision:** `apps/api/src/sandbox` moves to `packages/sandbox` (`@relay/sandbox`) with no change in behaviour. It adds `simulateRequest`, which runs publish's checks, the `stop_after` check and the simulation, the steps the api's worker thread entry did inline. The REQ-333 no-I/O lint ban that D-536 put on `apps/api/src/sandbox/` moves with it, as a row for the package.
+- **Why:** `relay test` (REQ-502) runs the simulator with no server, and apps can't import apps. One function for checks and run keeps the CLI's answer the same as `POST /sandbox/simulate`.
+- **Trade-off:** one more workspace package to build and reference. The api still owns the worker thread, budgets and the concurrency cap; the CLI runs in its own process and trusts its own input.
+
 ## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
 - **Date:** 2026-12-04
 - **Decision:** `relay login` (REQ-502) reads the token from standard input, checks it with `GET /workflows?limit=1`, and saves `{url, token}` to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), mode 0600 in a 0700 directory. `RELAY_URL` and `RELAY_TOKEN` win over the file, and the saved token is used only when the effective url is the saved one.

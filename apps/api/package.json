@@ -30,6 +30,7 @@
     "@relay/engine": "workspace:*",
     "@relay/platform": "workspace:*",
     "@relay/nl-compiler": "workspace:*",
+    "@relay/sandbox": "workspace:*",
     "fastify": "5.12.8",
     "fastify-type-provider-zod": "7.0.0",
     "kysely": "0.29.9",

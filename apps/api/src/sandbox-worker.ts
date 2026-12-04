@@ -14,7 +14,7 @@ import {
   type SimulationBudget,
   type SimulationEnd,
   type SimulationEvent,
-} from './sandbox/simulator.js';
+} from '@relay/sandbox';
 import { fail, ok, type Result, type ServiceFailure } from './services/result.js';
 
 interface SimulationJob {
