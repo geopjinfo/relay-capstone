@@ -1,4 +1,8 @@
 import type {
+  ApiKey,
+  ApiKeyList,
+  CreateApiKeyRequest,
+  CreatedApiKey,
   Approval,
   ApprovalList,
   ApprovalPage,
@@ -372,4 +376,19 @@ export function auditExportHref(query: AuditQuery, format: 'csv' | 'jsonl'): str
   const params = auditParams(query);
   params.set('format', format);
   return `/audit-events/export?${params.toString()}`;
+}
+
+export async function listApiKeys(client: ApiClient, signal: AbortSignal): Promise<ApiKey[]> {
+  return (await client.request<ApiKeyList>('/api-keys', { signal })).body.api_keys;
+}
+
+export async function createApiKey(
+  client: ApiClient,
+  body: CreateApiKeyRequest,
+): Promise<CreatedApiKey> {
+  return (await client.request<CreatedApiKey>('/api-keys', { method: 'POST', body })).body;
+}
+
+export async function revokeApiKey(client: ApiClient, id: string): Promise<ApiKey> {
+  return (await client.request<ApiKey>(`/api-keys/${seg(id)}/revoke`, { method: 'POST' })).body;
 }

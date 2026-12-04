@@ -9,7 +9,9 @@ import { buildGraph } from './graph-model.js';
 
 function BuilderCanvas(props: { definition: WorkflowDefinition }): JSX.Element {
   const graph = useMemo(() => buildGraph(props.definition), [props.definition]);
-  return <Canvas graph={graph} label="Builder canvas" mode="edit" heightClass="h-[70vh]" />;
+  return (
+    <Canvas graph={graph} label="Builder canvas" mode="edit" developer heightClass="h-[70vh]" />
+  );
 }
 
 /**

@@ -2,11 +2,13 @@ import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   createDb,
+  createPostgresEventBus,
   createPool,
   createRepositories,
   createRunEventRepository,
   createUnitOfWork,
   FEED_START,
+  DEFAULT_WORKSPACE_ID,
   type Repositories,
   type RunEvent,
   type RunEventPosition,
@@ -14,6 +16,7 @@ import {
   type UnitOfWork,
 } from '@relay/db';
 import { insertQueuedRun, insertWorkflow } from '../../../../../test/harness/builders.js';
+import { eventBusContract } from '../../../../../test/harness/platform-contract.js';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
 
 // REQ-235, D-335: every run status change writes its event in the same transaction, and a
@@ -421,5 +424,28 @@ describe('run events outbox', () => {
       await api.query('ROLLBACK');
       api.release();
     }
+  });
+});
+
+describe('REQ-586: Postgres event bus contract', () => {
+  eventBusContract(() => {
+    const kysely = createDb(pool);
+    const scoped = createUnitOfWork(kysely, createRepositories, {
+      workspaceId: DEFAULT_WORKSPACE_ID,
+    });
+    return {
+      bus: createPostgresEventBus(kysely, scoped),
+      async publish() {
+        const runIds = [
+          await insertQueuedRun(db.pool, { workflowId: wf, input: { private: 'example' } }),
+          await insertQueuedRun(db.pool, { workflowId: wf }),
+        ];
+        const foreignRunId = await insertQueuedRun(db.pool, { workflowId: wf });
+        await db.pool.query(`UPDATE run_events SET workspace_id = 'ws_other' WHERE run_id = $1`, [
+          foreignRunId,
+        ]);
+        return { runIds, foreignRunId };
+      },
+    };
   });
 });

@@ -11,6 +11,8 @@ export const CONTRACT_ROUTES = [
   '/hooks',
   '/auth',
   '/events',
+  '/api-keys',
+  '/audit-events',
 ] as const;
 const API_ORIGIN = 'http://localhost:8080';
 const BASE = '/console/';

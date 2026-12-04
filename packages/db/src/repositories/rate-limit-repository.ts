@@ -1,27 +1,12 @@
 import { createHash } from 'node:crypto';
+import type { RateLimitBuckets, RateScope } from '@relay/platform';
 import { sql, type Kysely } from 'kysely';
 import type { Database } from '../schema/tables.js';
 
 /** What a bucket counts (REQ-260). */
 export const RATE_SCOPES = ['hook_ip', 'hook_workflow', 'api_key'] as const;
-export type RateScope = (typeof RATE_SCOPES)[number];
-
-export interface RateHit {
-  /** Hits in the current window, this one included. */
-  readonly hits: number;
-  /** Whole seconds until the window ends, at least 1. */
-  readonly windowLeftSeconds: number;
-}
-
-export interface RateLimitRepository {
-  /**
-   * Counts one hit on the bucket and returns the window's count. The count and the window reset
-   * are one statement, so concurrent hits on one bucket can't both start a new window.
-   */
-  hit(scope: RateScope, id: string, windowSeconds: number): Promise<RateHit>;
-  /** Deletes up to `limit` buckets not hit for over `olderThanSeconds`. */
-  sweep(olderThanSeconds: number, limit: number): Promise<number>;
-}
+export type { RateHit, RateScope } from '@relay/platform';
+export type RateLimitRepository = RateLimitBuckets;
 
 const secs = (n: number) => sql`make_interval(secs => ${n})`;
 

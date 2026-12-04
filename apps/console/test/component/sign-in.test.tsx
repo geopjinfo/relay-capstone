@@ -56,7 +56,7 @@ describe('console sign-in', () => {
     expect(calls.some((c) => c.path.startsWith('/auth/'))).toBe(false);
   });
 
-  it('REQ-211, REQ-084: signed out, the page offers SSO and the email form, with no axe violations', async () => {
+  it('REQ-252, REQ-211, REQ-084: signed out, the page offers SSO and the email form, with no axe violations', async () => {
     renderSignIn(SIGNED_OUT);
     expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in with SSO' })).toHaveAttribute(
@@ -112,7 +112,7 @@ describe('console sign-in', () => {
     await user.type(screen.getByLabelText('Authenticator code'), '654321');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ops' })).toBeInTheDocument();
     // Nothing about the session is kept in the page's storage: it lives in the HttpOnly cookie.
     expect(window.sessionStorage.length).toBe(0);
     expect(window.localStorage.length).toBe(0);
@@ -147,7 +147,8 @@ describe('console sign-in', () => {
       'GET /auth/session': () => json(200, SESSION),
       'POST /auth/logout': () => new Response(null, { status: 204 }),
     });
-    await user.click(await screen.findByRole('button', { name: 'Sign out Ops' }));
+    await user.click(await screen.findByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
     const out = calls.find((c) => c.method === 'POST' && c.path === '/auth/logout');
     expect(out?.headers.get('x-relay-csrf')).toBe('1');
@@ -163,7 +164,7 @@ describe('console sign-in', () => {
       },
       '#/workflows',
     );
-    expect(await screen.findByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     queryClient.setQueryData(['secret'], 1);
     await expect(client.request('/runs')).rejects.toThrow();
     expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -226,9 +227,9 @@ describe('console sign-in', () => {
       'GET /auth/session': () => json(200, SESSION),
       'POST /auth/login': () => apiError(401, 'unauthorized', 'Email, password or code is wrong'),
     });
-    expect(await screen.findByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     await expect(client.request('/auth/login', { method: 'POST', body: {} })).rejects.toThrow();
-    expect(screen.getByRole('button', { name: 'Sign out Ops' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ops' })).toBeInTheDocument();
   });
 
   it('REQ-211: a failed logout stays signed in and says so; a good one empties the cache', async () => {
@@ -245,12 +246,14 @@ describe('console sign-in', () => {
       },
       '#/workflows',
     );
-    await user.click(await screen.findByRole('button', { name: 'Sign out Ops' }));
+    await user.click(await screen.findByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't sign out. Try again.");
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
     fail = false;
     queryClient.setQueryData(['secret'], 1);
-    await user.click(screen.getByRole('button', { name: 'Sign out Ops' }));
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
     expect(queryClient.getQueryCache().getAll()).toEqual([]);
   });

@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { sql } from 'kysely';
 import { base32Decode } from '../../support/base32.js';
 import { pino } from 'pino';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ErrorBody } from '@relay/contract';
 import {
+  bucketKey,
   createApiKeyRepository,
+  createRateLimitRepository,
   createUnitOfWork,
   createAuditRepository,
   createUserRepository,
@@ -11,6 +15,8 @@ import {
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { rateLimiterContract } from '../../../../../test/harness/platform-contract.js';
+import { createRateLimiter } from '../../../src/lib/rate-limiter.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
@@ -277,6 +283,29 @@ describe('rate limits (production)', () => {
     const parsed: unknown = JSON.parse(doc.body);
     expect(parsed).toMatchObject({
       paths: { '/hooks/{workflowId}': { post: { responses: { '429': {} } } } },
+    });
+  });
+
+  describe('REQ-586: Postgres rate limiter contract', () => {
+    rateLimiterContract(() => {
+      const id = randomUUID();
+      const makeLimiter = (db = h.db) =>
+        createRateLimiter({
+          repo: createRateLimitRepository(db),
+          policy: { windowSeconds: 60, limits: { hook_ip: 2, hook_workflow: 2, api_key: 2 } },
+        });
+      return {
+        id,
+        limiter: makeLimiter(),
+        replica: makeLimiter(),
+        checkAtAge: (seconds) =>
+          h.db.transaction().execute(async (trx) => {
+            // Postgres keeps now() fixed in the transaction, including during the check.
+            await sql`UPDATE rate_limit_buckets SET window_started_at = now() - make_interval(secs => ${seconds})
+            WHERE bucket_sha256 = ${bucketKey('api_key', id)}`.execute(trx);
+            return makeLimiter(trx).check('api_key', id);
+          }),
+      };
     });
   });
 });
