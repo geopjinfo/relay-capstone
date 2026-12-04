@@ -64,10 +64,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_AI_GATEWAY',
     description:
-      'ai steps go through the AI gateway: needs AI_PROVIDER=prism, and under production AI_PROVIDER=prism needs this on (REQ-410, ADR-0006)',
+      'ai steps go through the AI gateway: needs AI_PROVIDER=prism, and under production AI_PROVIDER=prism needs this on (REQ-410, ADR-0006); the api serves the gateway request log (REQ-419)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['worker'],
+    readBy: ['api', 'worker'],
   },
   {
     name: 'RELAY_API_KEYS',

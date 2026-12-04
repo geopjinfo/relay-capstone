@@ -18,6 +18,9 @@ const FULL_PRODUCTION = {
   RELAY_WEBHOOKS: 'true',
   RELAY_FAILURE_ROUTING: 'true',
   RELAY_RECOVERY: 'true',
+  RELAY_AI_GATEWAY: 'true',
+  AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+  AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
 
 let h: ApiHarness;

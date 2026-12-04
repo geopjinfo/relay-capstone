@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { buildApp } from './app.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
+import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
+import { createCaptureRepository } from './repositories/capture-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
+import { createRequestLogService } from './services/request-log-service.js';
 import { startSweeper } from './services/sweep-service.js';
 
 // Expired holds released per sweep statement; a full batch sweeps again at once.
@@ -33,18 +36,27 @@ pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });
 const meter = createMeterRepository(pool);
+const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
+const capture = createCaptureRepository(pool);
 const gateway = createGatewayService(config.gateway, {
   keys: createKeyRepository(pool),
   meter,
   upstream: createUpstreamClient(config.upstream),
-  requests: createRequestRepository(pool),
+  requests,
   cache,
+  capture,
   log: logger,
   newId: randomUUID,
   now: () => performance.now(),
 });
-const app = buildApp({ logger, chat: createChatController(gateway) });
+const app = buildApp({
+  logger,
+  chat: createChatController(gateway),
+  ...(config.adminToken === undefined
+    ? {}
+    : { admin: createAdminController(config.adminToken, createRequestLogService(requests)) }),
+});
 const sweeper = startSweeper({
   sweep: (limit) => meter.sweep(limit),
   everyMs: config.sweepMs,
@@ -58,6 +70,15 @@ const cachePurge = startSweeper({
   everyMs: config.sweepMs,
   batch: SWEEP_BATCH,
   label: { done: 'purged expired cache entries', failed: 'cache purge failed' },
+  log: logger,
+});
+
+// Captured prompts past their own retention (REQ-419); with capture never on there are none.
+const capturePurge = startSweeper({
+  sweep: (limit) => capture.purge(limit),
+  everyMs: config.sweepMs,
+  batch: SWEEP_BATCH,
+  label: { done: 'purged captured prompts', failed: 'capture purge failed' },
   log: logger,
 });
 
@@ -79,6 +100,7 @@ async function shutdown(signal: string): Promise<void> {
     await app.close();
     await sweeper.stop();
     await cachePurge.stop();
+    await capturePurge.stop();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');

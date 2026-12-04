@@ -21,6 +21,13 @@ export {
   type SignInError,
 } from './auth.js';
 export {
+  AI_REQUEST_PAGE_DEFAULT,
+  AI_REQUEST_PAGE_MAX,
+  AiRequestEntry,
+  AiRequestList,
+  AiRequestListQuery,
+} from './ai-requests.js';
+export {
   AUDIT_ACTOR_TYPES,
   AUDIT_AREAS,
   AUDIT_BREAKS,

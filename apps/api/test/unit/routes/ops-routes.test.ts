@@ -82,6 +82,7 @@ describe('ops routes', () => {
       'NL_COMPILER_ENABLED',
       'OTEL_ENABLED',
       'RELAY_EXT_CATALOG',
+      'RELAY_AI_GATEWAY',
       'RELAY_API_KEYS',
       'RELAY_DEMO_TOKEN_DISABLED',
       'RELAY_LOCAL_LOGIN',

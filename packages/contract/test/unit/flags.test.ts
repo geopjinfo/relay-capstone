@@ -124,6 +124,7 @@ describe('profile and flag registry', () => {
       ['NL_COMPILER_ENABLED', false, 'default'],
       ['OTEL_ENABLED', false, 'default'],
       ['RELAY_EXT_CATALOG', false, 'default'],
+      ['RELAY_AI_GATEWAY', false, 'default'],
       ['RELAY_API_KEYS', false, 'default'],
       ['RELAY_DEMO_TOKEN_DISABLED', false, 'default'],
       ['RELAY_LOCAL_LOGIN', false, 'default'],

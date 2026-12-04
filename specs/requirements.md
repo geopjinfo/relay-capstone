@@ -1962,4 +1962,27 @@ Part one, the step link:
 - The gateway's log row for the call carries both, so a step's calls can be found from the step and a run's log lines from the call.
 - With the flag off, which graded forces, the request's headers and body are v1's: neither header is sent (D-811).
 
-Part two, search; part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.
+Part two, search on the gateway (D-812):
+
+- The gateway serves `GET /admin/requests` only when `PRISM_ADMIN_TOKEN` (at least 32 characters) is set; unset or empty, the route is 404. The token comes as `Authorization: Bearer <token>`, compared in constant time over SHA-256 digests; a missing or wrong one is 401 `unauthorized` and reads nothing. The Relay api is its one caller (ADR-0006).
+- Filters combine with AND: `from` (inclusive) and `to` (exclusive) as ISO times, `route`, `connection`, `model`, `status`, `fallback`, `trace_id`, `run_id`, and `step_seq`, which needs `run_id`. An unknown or repeated parameter or a malformed value is 400 `invalid_request`.
+- Rows come newest first by time, then id. `limit` is 1 to 200 (default 50); `next_cursor` is opaque, keeps microsecond order, and is null on the last page; a cursor the gateway didn't issue is 400.
+- Each row has its id, time, key id, route (the alias asked for), connection (the upstream that answered or failed last), model, status, error code, tokens, `cost_micros` as a string, fallback, cache hit, latency, `trace_id`, `otel_trace_id`, and the `run_id` and `step_seq` parsed from its step key (null when the key isn't one). No row carries prompt or response text.
+- Migration `prism/0008_request_search.sql` indexes the step key (`text_pattern_ops`, for a run's prefix) and the trace id, and verifies prebuilt indexes like 0007.
+
+Part three, prompt capture on the gateway (D-813):
+
+- `prism.capture_settings` holds one row for the gateway's workspace: capture off and a 7-day retention by default; retention is 1 to 90 days. Migration `prism/0009_prompt_capture.sql`.
+- With capture off, the gateway stores no prompt or answer text. With it on, each call from an authenticated key stores its messages and, for a 200, the answer text in `prism.request_bodies`, against its log row and after it. A call with no valid key stores nothing, nor does one that ends in an internal error (500). A lost write is logged by its error code only, never with the text, and doesn't change the reply. NUL and unpaired surrogates, which jsonb can't hold, are stored as U+FFFD.
+- Every `{"$secret": "<name>"}` reference in the stored text is masked to `{"$secret":"[Redacted]"}`, also when it sits JSON-escaped inside a string (`{\"$secret\":...}`). An `ai` node's params never resolve a reference (only `http_request` headers and body do, REQ-223), so a reference reaches a prompt only as data a template copied.
+- The toggle is read at most once every 5 seconds; a failed read counts as off.
+- The gateway's sweeper deletes bodies older than the retention read at purge time, oldest first in batches, and any body whose log row request retention (REQ-596) already deleted; the orphan pass looks only at bodies no newer than the oldest live log row plus an hour.
+
+Part four, the api route (D-814):
+
+- With `RELAY_AI_GATEWAY` on, which needs `AI_GATEWAY_ADMIN_URL` and `AI_GATEWAY_ADMIN_TOKEN` (32+ characters, or `_FILE`), the api serves `GET /ai/requests`. With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+- It needs `ai:read`: every workspace role and the demo token; never an API key (403); no credential is 401.
+- It takes part two's filters with the same rules or stricter ones (`from` and `to` in UTC only, `step_seq` up to 999,999,999), so a query it accepts the gateway accepts too; a bad query is 400 `invalid_request` and never reaches the gateway. It forwards the query with the admin token as a bearer, and the default limit, 50, explicitly.
+- A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
+
+Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.

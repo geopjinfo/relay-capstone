@@ -22,6 +22,8 @@ const MIGRATIONS = [
   '0005_retention_owner',
   '0006_rate_retention',
   '0007_validate_retention',
+  '0008_request_search',
+  '0009_prompt_capture',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -45,9 +47,11 @@ describe('prism migrate', () => {
     );
     expect(tables.rows.map((r) => r.t)).toEqual([
       'cache',
+      'capture_settings',
       'keys',
       'pgmigrations',
       'rate',
+      'request_bodies',
       'requests',
       'reservations',
       'usage',
@@ -62,12 +66,41 @@ describe('prism migrate', () => {
     expect(indexes.rows).toEqual([{ indexname: 'rate_pkey' }, { indexname: 'rate_retention' }]);
   });
 
+  it('REQ-419: indexes the request log by step key and trace id for search', async () => {
+    const indexes = await db.pool.query<{ indexdef: string }>(`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'prism' AND indexname IN ('requests_step_key', 'requests_trace')
+      ORDER BY indexname
+    `);
+    expect(indexes.rows.map((r) => r.indexdef)).toEqual([
+      'CREATE INDEX requests_step_key ON prism.requests USING btree (idempotency_key text_pattern_ops)',
+      'CREATE INDEX requests_trace ON prism.requests USING btree (trace_id)',
+    ]);
+  });
+
+  it('REQ-419: 0008 refuses a prebuilt search index with another definition', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP INDEX prism.requests_step_key;
+        CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/requests_step_key/);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
   it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
     const upgrade = await createTestDatabase();
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
@@ -92,6 +125,7 @@ describe('prism migrate', () => {
       await upgrade.pool.query(
         'CREATE INDEX CONCURRENTLY requests_retention ON prism.requests (created_at, id)',
       );
+      // 0008's search indexes survive from the first run, so they count as prebuilt too.
       // Hold the locks used by live writes while validation accepts the prebuilds.
       const writer = await upgrade.pool.connect();
       try {
@@ -99,6 +133,8 @@ describe('prism migrate', () => {
         await writer.query('LOCK prism.reservations, prism.requests IN ROW EXCLUSIVE MODE');
         expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
           '0007_validate_retention',
+          '0008_request_search',
+          '0009_prompt_capture',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -151,6 +187,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -183,6 +220,7 @@ describe('prism migrate', () => {
         await migratePrism({ databaseUrl: upgrade.url });
         await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);
