@@ -1,16 +1,12 @@
-import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { SimulateRequest } from '@relay/contract';
 import { loadCatalog, type Catalog, type ValidateOptions } from '@relay/engine';
 import { DEFAULT_STEP_CEILING, simulateRequest, type SimulationEvent } from '@relay/sandbox';
+import { packCatalogJson } from './embedded.js';
 import { EXIT, isDefinition, jsonObject, printShapeIssues, type ExitCode } from './common.js';
 
-/** The pack catalog the api loads at start-up; the CLI sits three levels below the repo root. */
-const PACK_CATALOG = new URL('../../../pack/data/node_catalog.json', import.meta.url);
-
 export function packCatalog(): Catalog {
-  const raw: unknown = JSON.parse(readFileSync(PACK_CATALOG, 'utf8'));
-  return loadCatalog(raw);
+  return loadCatalog(packCatalogJson());
 }
 
 /**

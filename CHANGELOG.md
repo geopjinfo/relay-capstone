@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `pnpm cli:bundle` (REQ-502 part three, D-745) builds the `relay` CLI as one file with esbuild 0.28.2: workspace packages, dependencies, the CLI's package.json and the pack catalog inlined, beside a manifest with no dependencies and the licence files, so `pnpm dlx` runs it from a tarball with no workspace.
 - `relay test <file>` (REQ-502 part two, D-744) simulates a definition in the CLI's own process with no server: `--fixtures` takes the `POST /sandbox/simulate` fixtures, `--stop-after` ends early, and the exit code is 0 only when the simulation succeeds or stops where asked.
 - Builder editing commands, part one (REQ-316, D-720): insert a step on any edge, delete with a branch choice for conditions, Connect to…, set entry, multi-select delete, copy and paste as plain-text JSON with fresh ids and redacted credential headers, and a 100-step undo and redo history. The canvas controls follow in part two.
 - Builder edit controls, part two (REQ-316, D-721): "+" on each forward edge opens a palette of the catalog's steps, a step actions panel offers Connect to…, Add a step, Set as entry and Delete with a branch choice, Shift+click multi-selects, and Ctrl/Cmd+C, V, Z, Shift+Z and Y copy, paste, undo and redo on the canvas. The dev server now proxies `/catalog`. An edit forgets a collapsed branch it emptied or removed.

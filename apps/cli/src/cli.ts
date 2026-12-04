@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { createRelayClient, type RelayClient } from '@relay/sdk';
@@ -15,6 +14,7 @@ import {
   type ExitCode,
 } from './common.js';
 import type { CliConfig } from './config.js';
+import { cliPackageJson } from './embedded.js';
 import { testCommand } from './test-command.js';
 import { deploy, diff, login, logout, pull } from './workflow-commands.js';
 
@@ -39,9 +39,7 @@ export interface CliIo {
  * above both src/ and dist/, so the dev and built CLIs read the same file.
  */
 export function versionLine(): string {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  );
+  const raw = cliPackageJson();
   const field = (key: string): string => {
     const value: unknown = typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : null;
     return typeof value === 'string' ? value : 'unknown';
