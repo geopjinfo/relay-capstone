@@ -76,7 +76,7 @@ describe('import boundaries', () => {
 
   it('REQ-333: each sandbox import probe has a requirement title', ({ task }) => {
     const probes = task.suite?.tasks.filter((probe) =>
-      probe.name.includes('apps/api/src/sandbox/x.ts'),
+      probe.name.includes('packages/sandbox/src/x.ts'),
     );
     expect(probes).toHaveLength(5);
     expect(probes?.every((probe) => probe.name.startsWith('REQ-333: '))).toBe(true);
@@ -140,11 +140,11 @@ describe('import boundaries', () => {
   });
 
   it.each([
-    ['apps/api/src/sandbox/x.ts', "import { createRepositories } from '@relay/db';"],
-    ['apps/api/src/sandbox/x.ts', "import { fetchJson } from '@relay/clients';"],
-    ['apps/api/src/sandbox/x.ts', "import { request } from 'undici';"],
-    ['apps/api/src/sandbox/x.ts', "import { connect } from 'node:net';"],
-    ['apps/api/src/sandbox/x.ts', "import { readFileSync } from 'node:fs';"],
+    ['packages/sandbox/src/x.ts', "import { createRepositories } from '@relay/db';"],
+    ['packages/sandbox/src/x.ts', "import { fetchJson } from '@relay/clients';"],
+    ['packages/sandbox/src/x.ts', "import { request } from 'undici';"],
+    ['packages/sandbox/src/x.ts', "import { connect } from 'node:net';"],
+    ['packages/sandbox/src/x.ts', "import { readFileSync } from 'node:fs';"],
   ])('REQ-333: %s rejects %s', async (file, code) => {
     expect(await ruleIds(file, code)).toContain(IMPORT_RULE);
   });

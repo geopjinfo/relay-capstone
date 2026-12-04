@@ -709,6 +709,15 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - It has abuse cases with the test or drill that proves each outcome, and states plainly the ones that succeed today (SSRF, webhook floods).
 - SAD section 11 and CODING_STANDARDS link to it, and a PR that adds a boundary, credential or outbound call updates it.
 
+### REQ-492 Threat model v2 (v2 Must, G12)
+- `docs/architecture/threat-model.md` extends the REQ-208 model to the AI gateway and bring-your-own-key provider keys, connections and integrations (including chat approvals and vendor callbacks), the code step, OpenAPI imports, the chaos demo and the Git flow, as boundaries B8 to B15 in the boundary table, each with its own STRIDE section.
+- Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
+- It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
+- A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+
+Depends on REQ-208. Decision D-730.
+
 ### REQ-206 Doc debt (v2 Must, G0)
 - SAD section 17 rows say what the code does now: decided rows name their D-entry, rows a v2 REQ builds say `planned (v2)` with the REQ, and no row still reads "proposal" for something decided.
 - SAD section 18 rows that are mitigated in code say `closed`, and each deferred design whose trigger fired names the v2 REQ that builds it.
@@ -1710,6 +1719,17 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - In edit mode, a card's screen-reader help says how to select and move it.
 - In edit mode a condition card offers "Collapse Yes" and "Collapse No" for each branch that holds at least one step. A collapsed branch folds into one chip naming how many steps it hides ("3 steps"), with an Expand button. The branch hides only the cards every path to them runs through it: a card the other branch also reaches, or a loop's target above the condition, stays drawn and is linked from the chip (a loop still dashed). A branch folded inside another counts toward the outer chip. Collapse is page state until the sidecar (REQ-313) keeps it, and the canvas lays itself out again on each collapse. The read-only graph view never collapses.
 
+### REQ-316 Editing commands (v2 Must, G7b)
+- The builder changes the definition through commands that each return a new definition and never edit the one they were given. The edited definition is page state until the builder saves drafts (REQ-314); each edit lays the canvas out again.
+- Insert: a new step of a catalog type goes on any edge, including the trigger's and an End pill's. The edge's source then points at it and it points where the edge went: through `next`, or through `on_true` for a condition, whose No branch starts at End. Its id is the type, or the type plus the first free number when that's taken (`delay`, then `delay_2`).
+- Delete: the edges into a step move to where it went. A condition needs a branch choice: keep Yes, keep No, or end there. The steps that only the dropped branch reached go with it, and a step nothing reached before stays. Deleting a multi-selection works the same way, a chain of deleted steps passing straight through. Deleting the entry moves the trigger on, and a workflow with no step left has no entry, drawn as the trigger's End pill.
+- Connect to…: any way out of a step (`next`, or a condition's Yes or No) can point at any step, the step itself included (a loop), or at End. A way out the step's type doesn't have is refused. Set entry points the trigger at a step. A command naming an id two steps share (a draft can hold one) is refused, since it can't tell them apart.
+- Copy writes `text/plain` only: JSON `{"kind":"relay.steps","version":1,"nodes":[...]}` holding the selected steps in run order, links that leave the selection set to End, and credential headers as `[Redacted]`. A step whose id another repeats isn't copied.
+- Paste parses strictly: the envelope and each node are strict, at most 200 nodes, 1 MiB of text and params 64 levels deep, ids unique, and every link stays inside the clip. Anything else pastes nothing and says why. Pasted steps get fresh ids (`classify_copy`), with links between them renamed. The first goes on the chosen edge, and every open `next` and every condition's open Yes in the clip continue where the edge went. Credential headers paste empty, so no stored or drafted token can come back behind them.
+- Undo and redo step through edits one at a time, 100 deep. A new edit after an undo drops the redo stack.
+- The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard. Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
+- An edit that empties or removes a collapsed branch forgets that it was collapsed, so a branch filled again later comes back open.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
@@ -1738,7 +1758,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A pin replaces a step's run and is marked `pinned`; pins on `condition`, `delay` and `approval` are ignored, so branches still decide.
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
-- It writes no row and makes no network call: `apps/api/src/sandbox/` may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+- It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
 
 ## v2 G9 administration
 
@@ -1810,3 +1830,28 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - The screen uses Admin's access check on entry and before each write. Other production roles get an access message. Graded shows read-only guidance because its retention routes are disabled. Demo-token navigation and requests are unchanged.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
+
+## v2 G12 developer experience
+
+### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
+
+Extends REQ-228. Decisions D-740 to D-745.
+
+- `relay login --url <url>` reads a token from standard input (never from an argument, so it stays out of shell history), checks it with `GET /workflows?limit=1`, and saves the url and token to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), the file mode 0600 in a 0700 directory. A refused token is exit 1 and saves nothing. `relay logout` deletes the file. `RELAY_URL` and `RELAY_TOKEN` override the file, and the saved token is only ever sent to the saved url, so a `RELAY_URL` pointing elsewhere goes without it. A saved file that isn't a login (or can't be read) is ignored with a warning that names it, so `logout`, `login` and env credentials still work.
+- `relay pull <workflowId>` writes the serving version's definition as stable JSON (object keys sorted at every depth, node order kept, two-space indent, final newline) to `--out <file>`, or to `relay/workflows/<id>.json`. A workflow with no serving version needs `--draft`, which pulls the stored draft. Secrets stay `[Redacted]`, which a later deploy reads as "keep the stored value" (D-132). An id that isn't a plain name (letters, digits, `_`, `-`) needs `--out`.
+- `relay diff <file>` compares the file with the serving version (or with the draft when nothing serves, saying so) and prints one line per change: `+ path: value`, `- path: value`, `~ path: before -> after`, nodes matched by id, as REQ-221's diff does. The file's own secrets are redacted before the comparison and the print, so no secret value is ever shown and a change to a secret alone is not seen. It prints `no changes` when there are none. Exit 0 after a comparison; with `--exit-code`, 4 when there are changes. A workflow the server doesn't have is reported as new.
+- `relay deploy <file>` checks the file's shape, then `POST /workflows/validate` where the profile has it, and stops with exit 1 before writing anything when the definition is invalid. It creates the workflow when the server doesn't have it, otherwise updates it, then publishes, printing publish's warnings and `deployed <id>` with the serving version when the api reports one. If publish fails after the update took a serving workflow out of service, it puts back the version that served (rollback where the profile has versions, else update and publish with the served definition) and says so, or says the workflow no longer serves when that fails too. When the file matches the serving version and the draft hasn't changed, it prints `unchanged <id>` and writes nothing; `--force` deploys anyway (the way to ship a secret-only change).
+- `relay run <workflowId>` is `trigger --tail`, with the same options.
+- `relay test <file>` runs the simulator (REQ-333) in the CLI's own process with no server and no network call, and prints one line per step, approval and the end. `--fixtures <file>` takes the rest of a `POST /sandbox/simulate` body (`trigger.body`, `ai`, `http`, `approvals`, `pins`, `stop_after`), checked by the same schema (a `definition` key, or a `stop_after` that differs from `--stop-after`, is refused rather than silently replaced); `--stop-after <nodeId>` ends after that node. The definition gets publish's checks with every optional v2 feature on (D-744). A definition or fixtures publish or the schema would refuse (including a fixtures file that isn't a JSON object) print each error and `invalid` and exit 1 before any step runs. Exit 0 when the simulation ends `succeeded`, or `stopped` at the node asked for; 1 when it ends `failed`, `cancelled` or `budget_exceeded`.
+- The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
+- Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
+
+### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
+
+Depends on REQ-212 and REQ-430. Decision D-685.
+
+- In production with API keys enabled, a workspace bearer key with `settings:manage` can list settings at `GET /settings/runtime`, read one at `GET /settings/runtime/{key}`, and update one at `PUT /settings/runtime/{key}` with the expected version. A valid key without the scope and the demo token receive 403. Graded exposes none of these routes in HTTP or OpenAPI.
+- Owner and admin cookie sessions retain access and must send `x-relay-csrf: 1` on writes. Bearer writes require no CSRF header, even if the request also carries a session cookie.
+- A successful key write records the key ID as the editor and audit actor, with actor type `api_key` and channel `api`. The existing version check, value validation and atomic audit write apply.
+- Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
+- Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.

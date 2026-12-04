@@ -1919,8 +1919,8 @@
     "/settings/runtime": {
       "get": {
         "tags": ["settings"],
-        "description": "List effective settings and their sources.",
-        "security": [{ "session": [] }],
+        "description": "List effective settings and their sources. Requires an admin session or an API key with settings:manage.",
+        "security": [{ "session": [] }, { "bearer": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -2482,7 +2482,7 @@
     "/settings/runtime/{key}": {
       "get": {
         "tags": ["settings"],
-        "description": "Get one effective setting and its source.",
+        "description": "Get one effective setting and its source. Requires an admin session or an API key with settings:manage.",
         "parameters": [
           {
             "schema": {
@@ -2494,7 +2494,7 @@
             "required": true
           }
         ],
-        "security": [{ "session": [] }],
+        "security": [{ "session": [] }, { "bearer": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -3047,7 +3047,7 @@
       },
       "put": {
         "tags": ["settings"],
-        "description": "Set a runtime setting at the supplied version. Requires x-relay-csrf: 1.",
+        "description": "Set a runtime setting at the supplied version. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3079,13 +3079,14 @@
             "required": true
           },
           {
-            "schema": { "type": "string", "enum": ["1"] },
+            "schema": { "type": "string" },
             "in": "header",
             "name": "x-relay-csrf",
-            "required": true
+            "required": false,
+            "description": "Send 1 for cookie-authenticated writes."
           }
         ],
-        "security": [{ "session": [] }],
+        "security": [{ "session": [] }, { "bearer": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -50516,7 +50517,7 @@
                   "name": { "type": "string", "minLength": 1, "maxLength": 100 },
                   "scopes": {
                     "minItems": 1,
-                    "maxItems": 12,
+                    "maxItems": 14,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -50526,7 +50527,8 @@
                         "runs:read",
                         "runs:write",
                         "approvals:read",
-                        "approvals:decide"
+                        "approvals:decide",
+                        "settings:manage"
                       ]
                     }
                   },
@@ -50569,7 +50571,8 @@
                           "runs:read",
                           "runs:write",
                           "approvals:read",
-                          "approvals:decide"
+                          "approvals:decide",
+                          "settings:manage"
                         ]
                       }
                     },
@@ -51417,7 +51420,8 @@
                                 "runs:read",
                                 "runs:write",
                                 "approvals:read",
-                                "approvals:decide"
+                                "approvals:decide",
+                                "settings:manage"
                               ]
                             }
                           },
@@ -51893,7 +51897,8 @@
                           "runs:read",
                           "runs:write",
                           "approvals:read",
-                          "approvals:decide"
+                          "approvals:decide",
+                          "settings:manage"
                         ]
                       }
                     },
@@ -52567,7 +52572,8 @@
                           "runs:read",
                           "runs:write",
                           "approvals:read",
-                          "approvals:decide"
+                          "approvals:decide",
+                          "settings:manage"
                         ]
                       }
                     },

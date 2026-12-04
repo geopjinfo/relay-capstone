@@ -1,13 +1,24 @@
-import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
-import { WorkflowDefinition } from '@relay/contract';
-import { createRelayClient, type RelayClient, type RequestBody } from '@relay/sdk';
+import { createRelayClient, type RelayClient } from '@relay/sdk';
+import {
+  describeError,
+  EXIT,
+  ApiFailure,
+  apiFailure,
+  isDefinition,
+  jsonObject,
+  printShapeIssues,
+  printValidation,
+  UsageError,
+  type ExitCode,
+} from './common.js';
 import type { CliConfig } from './config.js';
+import { cliPackageJson } from './embedded.js';
+import { testCommand } from './test-command.js';
+import { deploy, diff, login, logout, pull } from './workflow-commands.js';
 
-/** Exit codes, stable for scripts and CI (REQ-228). */
-export const EXIT = { ok: 0, failed: 1, usage: 2, timeout: 3 } as const;
-export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
+export { EXIT, type ExitCode } from './common.js';
 
 export interface CliIo {
   readonly out: (line: string) => void;
@@ -17,6 +28,10 @@ export interface CliIo {
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly sleep?: (ms: number) => Promise<void>;
   readonly now?: () => number;
+  /** All of standard input, where `relay login` reads its token. */
+  readonly readStdin?: () => Promise<string>;
+  /** Where `relay pull` resolves relative paths; the process's own by default. */
+  readonly cwd?: string;
 }
 
 /**
@@ -24,9 +39,7 @@ export interface CliIo {
  * above both src/ and dist/, so the dev and built CLIs read the same file.
  */
 export function versionLine(): string {
-  const raw: unknown = JSON.parse(
-    readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
-  );
+  const raw = cliPackageJson();
   const field = (key: string): string => {
     const value: unknown = typeof raw === 'object' && raw !== null ? Reflect.get(raw, key) : null;
     return typeof value === 'string' ? value : 'unknown';
@@ -50,37 +63,27 @@ Commands:
   tail <runId>                    Follow a run until it ends
       --interval <ms>             Poll interval (default 1000)
       --timeout <s>               Give up after this long (default 600)
+  run <workflowId>                trigger --tail, with trigger's options
+  login [--url <url>]             Check the token piped on stdin and save it with the url
+  logout                          Delete the saved login
+  pull <workflowId>               Write the serving version as stable JSON
+      --out <file>                Where (default relay/workflows/<id>.json)
+      --draft                     The stored draft instead
+  diff <file.json>                Compare a file with the serving version
+      --exit-code                 Exit 4 when there are changes
+  test <file.json>                Simulate the definition here, with no server (exit 0 on success)
+      --fixtures <file.json>      trigger, ai, http, approvals, pins and stop_after, as /sandbox/simulate
+      --stop-after <nodeId>       End after this node succeeds
+  deploy <file.json>              Validate, create or update, then publish
+      --force                     Even when nothing changed (a secret-only change)
 
-Environment: RELAY_URL (default http://localhost:8080), RELAY_TOKEN (demo token or API key).
-Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out.
+Environment: RELAY_URL (default the saved login's, else http://localhost:8080), RELAY_TOKEN
+(demo token or API key; default the saved login's when the url matches).
+Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out,
+4 diff --exit-code found changes.
 relay --version prints the version and licence.`;
 
-class UsageError extends Error {}
-
 const TERMINAL: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled']);
-
-/** `404 not_found: Workflow wf_x not found`, from the api's error body or the bare status. */
-function describeError(status: number, error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'error' in error) {
-    const inner: unknown = error.error;
-    if (typeof inner === 'object' && inner !== null && 'code' in inner && 'message' in inner) {
-      return `${String(status)} ${String(inner.code)}: ${String(inner.message)}`;
-    }
-  }
-  return `HTTP ${String(status)}`;
-}
-function jsonObject(text: string, what: string): Record<string, unknown> {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    throw new UsageError(`${what} is not valid JSON`);
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new UsageError(`${what} must be a JSON object`);
-  }
-  return Object.fromEntries(Object.entries(value));
-}
 
 function positiveInt(raw: string | undefined, fallback: number, name: string): number {
   if (raw === undefined) return fallback;
@@ -96,20 +99,10 @@ function one(positionals: readonly string[], what: string): string {
   return value;
 }
 
-type DefinitionBody = RequestBody<'/workflows/validate', 'post'>;
-
-/** The file as read is the body: the contract's schema only checks its shape first. */
-const isDefinition = (value: unknown): value is DefinitionBody =>
-  WorkflowDefinition.safeParse(value).success;
-
 async function validate(client: RelayClient, io: CliIo, file: string): Promise<ExitCode> {
   const definition = jsonObject(await readFile(file, 'utf8'), file);
-  const parsed = WorkflowDefinition.safeParse(definition);
-  if (!parsed.success || !isDefinition(definition)) {
-    for (const issue of parsed.error?.issues ?? []) {
-      io.out(`error invalid_request: ${issue.path.join('.') || '(root)'}: ${issue.message}`);
-    }
-    io.out('invalid');
+  if (!isDefinition(definition)) {
+    printShapeIssues(definition, io.out);
     return EXIT.failed;
   }
   const res = await client.POST('/workflows/validate', { body: definition });
@@ -117,11 +110,7 @@ async function validate(client: RelayClient, io: CliIo, file: string): Promise<E
     io.err(describeError(res.response.status, res.error));
     return EXIT.failed;
   }
-  for (const e of res.data.errors) io.out(`error ${e.code}: ${e.message}`);
-  for (const w of res.data.warnings) io.out(`warning ${w.code}: ${w.message}`);
-  // Advice only (REQ-573): it never changes the verdict or the exit code.
-  for (const l of res.data.lint) io.out(`lint ${l.code} ${l.path}: ${l.message}`);
-  io.out(res.data.valid ? 'valid' : 'invalid');
+  printValidation(res.data, io.out);
   return res.data.valid ? EXIT.ok : EXIT.failed;
 }
 
@@ -130,13 +119,7 @@ async function publish(client: RelayClient, io: CliIo, workflowId: string): Prom
     params: { path: { workflowId } },
     body: null,
   });
-  if (res.data === undefined) {
-    io.err(describeError(res.response.status, res.error));
-    if (typeof res.error === 'object' && 'error' in res.error) {
-      for (const d of res.error.error.details ?? []) io.err(`  ${d.code}: ${d.message}`);
-    }
-    return EXIT.failed;
-  }
+  if (res.data === undefined) throw apiFailure(res.response.status, res.error);
   for (const w of res.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);
   io.out(`published ${res.data.id}`);
   return EXIT.ok;
@@ -233,6 +216,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
     io.out(LICENCE_URL);
     return EXIT.ok;
   }
+  if (io.config.loginProblem !== undefined && command !== 'logout') {
+    io.err(`relay: ${io.config.loginProblem}`);
+  }
   const client = createRelayClient({
     baseUrl: io.config.url,
     ...(io.config.token === undefined ? {} : { token: io.config.token }),
@@ -248,6 +234,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         'input-file': { type: 'string' },
         'idempotency-key': { type: 'string' },
         tail: { type: 'boolean' },
+        url: { type: 'string' },
+        out: { type: 'string' },
+        draft: { type: 'boolean' },
+        'exit-code': { type: 'boolean' },
+        force: { type: 'boolean' },
+        fixtures: { type: 'string' },
+        'stop-after': { type: 'string' },
         interval: { type: 'string' },
         timeout: { type: 'string' },
       },
@@ -261,17 +254,47 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         return await validate(client, io, one(positionals, 'definition file'));
       case 'publish':
         return await publish(client, io, one(positionals, 'workflow id'));
-      case 'trigger': {
+      case 'trigger':
+      case 'run': {
         const started = await trigger(client, io, one(positionals, 'workflow id'), values);
         if (typeof started !== 'string') return started;
-        return values.tail === true ? await tail(client, io, started, tailOpts) : EXIT.ok;
+        const follow = command === 'run' || values.tail === true;
+        return follow ? await tail(client, io, started, tailOpts) : EXIT.ok;
       }
+      case 'login':
+        if (positionals.length > 0) throw new UsageError('login takes --url, not a positional');
+        return await login(io, values.url ?? io.config.url);
+      case 'logout':
+        return logout(io);
+      case 'pull':
+        return await pull(client, io, one(positionals, 'workflow id'), {
+          out: values.out,
+          draft: values.draft === true,
+        });
+      case 'diff':
+        return await diff(
+          client,
+          io,
+          one(positionals, 'definition file'),
+          values['exit-code'] === true,
+        );
+      case 'test':
+        return await testCommand(io, one(positionals, 'definition file'), {
+          fixtures: values.fixtures,
+          stopAfter: values['stop-after'],
+        });
+      case 'deploy':
+        return await deploy(client, io, one(positionals, 'definition file'), values.force === true);
       case 'tail':
         return await tail(client, io, one(positionals, 'run id'), tailOpts);
       default:
         throw new UsageError(`unknown command ${command}`);
     }
   } catch (err) {
+    if (err instanceof ApiFailure) {
+      for (const line of err.lines) io.err(line);
+      return EXIT.failed;
+    }
     if (err instanceof UsageError || (err instanceof TypeError && 'code' in err)) {
       io.err(`relay: ${err.message}`);
       io.err('Run relay help for usage.');

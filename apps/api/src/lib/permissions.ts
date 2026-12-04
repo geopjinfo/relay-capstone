@@ -77,7 +77,7 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
-  'settings:manage': NO_KEY,
+  'settings:manage': 'settings:manage',
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.

@@ -140,17 +140,30 @@ Paths, parameters, bodies and responses are all typed, and an error status comes
 
 In production, a workspace owner or admin session can view quota values and their sources at `GET /settings/runtime` or `GET /settings/runtime/{key}`. Use `PUT /settings/runtime/{key}` with the observed version to update a quota. The API applies database changes without a restart and gives explicit env overrides precedence. The profile and rate limit window are read-only. See [Runtime quotas in the runbook](docs/RUNBOOK.md#rate-limits).
 
-The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`:
+The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`, or the login `relay login` saved:
 
 ```bash
-export RELAY_TOKEN=<demo token or API key>
+echo "$RELAY_TOKEN" | pnpm relay login --url http://localhost:8080   # saved 0600, for that url only
 pnpm relay validate my-workflow.json        # publish's checks, nothing stored
 pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
+pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
+pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
+pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
+pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 ```
 
-Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+
+To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
+
+```bash
+pnpm cli:bundle                              # apps/cli/dist/bundle: relay.mjs, package.json, licences
+(cd apps/cli/dist/bundle && pnpm pack)       # relay-cli-<version>.tgz
+pnpm dlx "file:$PWD/apps/cli/dist/bundle/relay-cli-0.0.0.tgz" test my-workflow.json   # dlx needs an absolute path
+```
 
 | Route | Does |
 |---|---|

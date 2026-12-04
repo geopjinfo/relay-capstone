@@ -47,6 +47,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 5.1.2
         version: 5.1.2(vitest@5.1.2)
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       eslint:
         specifier: 10.15.0
         version: 10.15.0(jiti@2.7.0)
@@ -128,6 +131,9 @@ importers:
       '@relay/platform':
         specifier: workspace:*
         version: link:../../packages/platform
+      '@relay/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       fastify:
         specifier: 5.12.8
         version: 5.12.8
@@ -162,6 +168,12 @@ importers:
       '@relay/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@relay/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@relay/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -422,6 +434,15 @@ importers:
         version: link:../engine
 
   packages/platform: {}
+
+  packages/sandbox:
+    dependencies:
+      '@relay/contract':
+        specifier: workspace:*
+        version: link:../contract
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../engine
 
   packages/sdk:
     dependencies:

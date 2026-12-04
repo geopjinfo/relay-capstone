@@ -469,7 +469,7 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.
 
 - **Set it from the console.** As a production owner or admin, open **Settings → Admin → Data and retention**. Save 1–3650 retention days or select **Keep finished runs indefinitely**. To erase by run ID or subject, enter the target and type `ERASE`. Confirm each subject batch separately. When runs are held or live, wait until they can be erased before trying again.
-- **Set it through the API.** As an owner or admin: `curl -X PUT .../settings/retention -H 'content-type: application/json' -d '{"run_retention_days": 90}'` with the session cookie, or the demo token. `null` turns it off. API keys can't. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
+- **Set it through the API.** Use the owner or admin session example in [Admin API](#admin-api). Set `run_retention_days` to `null` to turn retention off. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
 - **It can't be undone.** A purged run, its steps (prompts and model replies included) and its approvals are gone; only a backup brings them back (Backup and restore). Shorten a retention in steps, and take a backup first.
 - **The purge login.** The job deletes as `relay_purge`. Create a login for it as for the api (Database roles), `CREATE ROLE relay_purge_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_purge;`, and set `DATABASE_PURGE_URL` on the api. Never make the api's own login a member of `relay_purge`: every api session could then delete runs. On the compose stack, where everything connects as the owner, `postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_purge` works. Without it the api logs `run retention is on but DATABASE_PURGE_URL is not set` at start, runs no purge, and answers `PUT` with a number 409 `retention_unavailable`.
 - **Watch it.** `relay_runs_purged_total` counts deleted runs. Each batch that deletes runs writes a `purge_batch` audit row with the counts deleted and held. The API has no timestamp or total for the latest complete pass, so the Data page omits that summary. To inspect individual batches: `SELECT occurred_at, summary FROM audit_events WHERE area = 'data' AND action = 'purge_batch' ORDER BY occurred_at DESC LIMIT 20;`
@@ -488,6 +488,84 @@ Open **Settings → Admin** in a signed-in console. Production owners and admins
 For an environment override, change the variable shown in **Runtime limits** and restart the API. The rate limit window and profile are read-only boot settings. Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes.
 
 In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
+
+## Admin API
+
+In production, runtime settings accept an owner or admin session or a bearer key with `settings:manage` (REQ-446). Apply migration 0039 before issuing a key with that scope. Key management, secrets, outbound webhooks, audit, retention and erasure remain session-only in the default production configuration. Routes controlled by feature flags require their flags to be enabled.
+
+Set `API_URL` to the API's HTTPS base URL, `SETTINGS_API_KEY` to the issued key and `COOKIE_JAR` to a curl cookie jar containing an active owner or admin session. Set the resource IDs used below from the corresponding list responses. Cookie-authenticated writes require `x-relay-csrf: 1`.
+
+### Runtime settings
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime/hook_ip"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" -X PUT \
+  --json '{"version":0,"value":700}' "$API_URL/settings/runtime/hook_ip"
+```
+
+Use the current version from the read response. Version 0 creates the first stored value.
+
+### API keys
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"name":"quota automation","scopes":["settings:manage"]}' "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys/$KEY_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/api-keys/$KEY_ID/revoke"
+```
+
+### Secrets
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json @secret.json "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/secrets/$SECRET_NAME/versions/$SECRET_VERSION/revoke"
+```
+
+Provide the new secret in `secret.json` as a JSON object with a `value` string.
+
+### Outbound webhooks
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"url":"https://receiver.example.com/relay","event_types":["run.succeeded"]}' "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
+  --json '{"description":"Run notifications"}' "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/rotate-secret"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID/deliveries"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/deliveries/$DELIVERY_ID/redeliver"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/webhooks/$WEBHOOK_ID"
+```
+
+### Audit
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/verify"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=jsonl"
+```
+
+### Retention and erasure
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"run_retention_days":90}' "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"confirm":true}' "$API_URL/runs/$RUN_ID/erase"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"subject":"person@example.com","confirm":true}' "$API_URL/data/erasure"
+```
 
 ## Schedules
 
@@ -610,7 +688,7 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
   node dist/key-create.js --name deploy --scope workflows:read,workflows:write,runs:read,runs:write --expires-in-days 90
 ```
 
-Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
+Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read`, `approvals:decide` and `settings:manage`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
 
 ## Limits
 
@@ -632,7 +710,7 @@ docker compose exec -T postgres psql -U relay -c \
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
-For a running production API, use an owner or admin session to read `/settings/runtime`. The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. Send `PUT /settings/runtime/{key}` with `x-relay-csrf: 1` and a JSON body such as `{"version":0,"value":700}`. Use version 0 for a new row. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
+For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
 
 Check `source` in the response. An explicit quota env variable wins even after a database write. To use the stored value, remove the env override and restart the API. The rate window and profile may only be set at startup.
 

@@ -86,11 +86,11 @@ export function createSettingsService(deps: {
     };
   }
 
-  function allows(actor: Actor | undefined): actor is Extract<Actor, { kind: 'session' }> {
+  function allows(actor: Actor | undefined): actor is Exclude<Actor, { kind: 'demo_token' }> {
     return (
       actor !== undefined &&
-      can(actor, 'settings:manage', { workspaceId }) &&
-      actor.kind === 'session'
+      actor.kind !== 'demo_token' &&
+      can(actor, 'settings:manage', { workspaceId })
     );
   }
 
@@ -144,8 +144,9 @@ export function createSettingsService(deps: {
       const value = def.schema.safeParse(parsed.data.value);
       if (!value.success) return fail('invalid_request', 'Value is outside the allowed range');
       const source = auditSourceOf(actor, trail.requestId, trail.traceId);
+      const changedBy = actor.kind === 'session' ? actor.userId : actor.keyId;
       const result = await uow.transaction(async ({ settings, audit }) => {
-        const changed = await settings.put(key, version, value.data, actor.userId);
+        const changed = await settings.put(key, version, value.data, changedBy);
         if (changed === undefined)
           return fail('revision_conflict', 'Setting changed. Read its latest version and retry.');
         const before = def.schema.safeParse(changed.before?.value);

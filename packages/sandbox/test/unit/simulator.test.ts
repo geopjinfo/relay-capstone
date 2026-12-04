@@ -2,19 +2,19 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDefinition as DefinitionSchema } from '@relay/contract';
 import { loadCatalog, type WorkflowDefinition } from '@relay/engine';
-import { compileOutputSchema } from '../../../../../packages/engine/src/schema/json-schema.js';
+import { compileOutputSchema } from '../../../../packages/engine/src/schema/json-schema.js';
 import {
   DEFAULT_BUDGET,
   SIMULATED_WORLD_URL,
   simulate,
   type SimulationEvent,
   type SimulationInput,
-} from '../../../src/sandbox/simulator.js';
+} from '../../src/simulator.js';
 
-vi.mock('../../../../../packages/engine/src/schema/json-schema.js', { spy: true });
+vi.mock('../../../../packages/engine/src/schema/json-schema.js', { spy: true });
 
 const readPack = (name: string): unknown =>
-  JSON.parse(readFileSync(new URL(`../../../../../pack/data/${name}`, import.meta.url), 'utf8'));
+  JSON.parse(readFileSync(new URL(`../../../../pack/data/${name}`, import.meta.url), 'utf8'));
 
 const catalog = loadCatalog(readPack('node_catalog.json'));
 

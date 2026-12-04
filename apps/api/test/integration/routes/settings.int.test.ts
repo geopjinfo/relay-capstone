@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { Setting, SettingsList } from '@relay/contract';
+import { CreatedApiKey, ErrorBody, Setting, SettingsList, type ApiKeyScope } from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -120,4 +120,64 @@ it('REQ-430: viewer sessions and the demo token cannot access the admin settings
     expect((await h.app.inject({ method: 'GET', url: base, headers })).statusCode).toBe(403);
     expect((await put('api_key', 0, 100, headers)).statusCode).toBe(403);
   }
+});
+
+it('REQ-446: only keys with settings:manage can read and write runtime settings', async () => {
+  const owner = await signIn('owner');
+  async function issue(scope: ApiKeyScope) {
+    const response = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: owner.headers,
+      payload: { name: scope, scopes: [scope] },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    const created = CreatedApiKey.parse(response.json());
+    return { id: created.id, headers: { authorization: `Bearer ${created.key}` } };
+  }
+
+  const scoped = await issue('settings:manage');
+  const unscoped = await issue('runs:read');
+  const key = 'hook_workflow';
+  const read = (url: string, headers: Record<string, string>) =>
+    h.app.inject({ method: 'GET', url, headers });
+  const url = `${base}/${key}`;
+  const listed = await read(base, scoped.headers);
+  expect(listed.statusCode).toBe(200);
+  expect(SettingsList.parse(listed.json())).toContainEqual(expect.objectContaining({ key }));
+  const initial = await read(url, scoped.headers);
+  expect(initial.statusCode).toBe(200);
+  expect(Setting.parse(initial.json())).toMatchObject({ key, version: 0 });
+
+  for (const denied of [
+    await read(base, unscoped.headers),
+    await read(url, unscoped.headers),
+    await put(key, 0, 700, unscoped.headers),
+  ]) {
+    expect(denied.statusCode).toBe(403);
+    expect(ErrorBody.parse(denied.json()).error.message).toContain(
+      'lacks the settings:manage scope',
+    );
+  }
+  expect((await read('/api-keys', scoped.headers)).statusCode).toBe(403);
+
+  const written = await put(key, 0, 700, scoped.headers);
+  expect(written.statusCode).toBe(200);
+  const current = await read(url, scoped.headers);
+  expect(current.statusCode).toBe(200);
+  expect(Setting.parse(current.json())).toMatchObject({
+    key,
+    value: 700,
+    source: 'database',
+    version: 1,
+    changed_by: scoped.id,
+  });
+  expect(Setting.parse(written.json())).toEqual(Setting.parse(current.json()));
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'actor_type', 'channel'])
+    .where('action', '=', 'setting_changed')
+    .where('target_id', '=', key)
+    .execute();
+  expect(audit).toEqual([{ actor_id: scoped.id, actor_type: 'api_key', channel: 'api' }]);
 });
