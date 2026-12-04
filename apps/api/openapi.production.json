@@ -1502,7 +1502,14 @@
                         "properties": {
                           "key": {
                             "type": "string",
-                            "enum": ["hook_ip", "hook_workflow", "api_key"]
+                            "enum": [
+                              "hook_ip",
+                              "hook_workflow",
+                              "api_key",
+                              "session_idle_minutes",
+                              "session_absolute_hours",
+                              "require_totp_for_admins"
+                            ]
                           },
                           "scope": { "type": "string", "enum": ["workspace"] },
                           "value": {
@@ -2054,7 +2061,16 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["hook_ip", "hook_workflow", "api_key", "profile", "rate_window_seconds"]
+              "enum": [
+                "hook_ip",
+                "hook_workflow",
+                "api_key",
+                "session_idle_minutes",
+                "session_absolute_hours",
+                "require_totp_for_admins",
+                "profile",
+                "rate_window_seconds"
+              ]
             },
             "in": "path",
             "name": "key",
@@ -2074,7 +2090,14 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "enum": ["hook_ip", "hook_workflow", "api_key"]
+                          "enum": [
+                            "hook_ip",
+                            "hook_workflow",
+                            "api_key",
+                            "session_idle_minutes",
+                            "session_absolute_hours",
+                            "require_totp_for_admins"
+                          ]
                         },
                         "scope": { "type": "string", "enum": ["workspace"] },
                         "value": {
@@ -2639,7 +2662,16 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["hook_ip", "hook_workflow", "api_key", "profile", "rate_window_seconds"]
+              "enum": [
+                "hook_ip",
+                "hook_workflow",
+                "api_key",
+                "session_idle_minutes",
+                "session_absolute_hours",
+                "require_totp_for_admins",
+                "profile",
+                "rate_window_seconds"
+              ]
             },
             "in": "path",
             "name": "key",
@@ -2665,7 +2697,14 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "enum": ["hook_ip", "hook_workflow", "api_key"]
+                          "enum": [
+                            "hook_ip",
+                            "hook_workflow",
+                            "api_key",
+                            "session_idle_minutes",
+                            "session_absolute_hours",
+                            "require_totp_for_admins"
+                          ]
                         },
                         "scope": { "type": "string", "enum": ["workspace"] },
                         "value": {

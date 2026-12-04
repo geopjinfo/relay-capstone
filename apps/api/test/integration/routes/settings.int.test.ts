@@ -155,3 +155,28 @@ it('REQ-436: changing the session limits expires existing idle and old sessions'
     -3,
   );
 });
+
+it('REQ-436: startup validates the idle override against the stored absolute limit', async () => {
+  const owner = await signIn('owner', '-restart');
+  const current = Setting.parse(
+    (await h.app.inject({ url: `${base}/session_absolute_hours`, headers: owner.headers })).json(),
+  );
+  if (current.scope !== 'workspace') throw new Error('Expected a workspace setting');
+  expect((await put(current.key, current.version, 24, owner.headers)).statusCode).toBe(200);
+
+  const restarted = await startApi({
+    database: h.tdb,
+    env: {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_SESSION_IDLE_MINUTES: '1080',
+    },
+  });
+  try {
+    const response = await restarted.app.inject({ url: '/auth/session', headers: owner.headers });
+    expect(response.statusCode).toBe(200);
+    expect(SessionView.parse(response.json()).idle_timeout_seconds).toBe(18 * 3_600);
+  } finally {
+    await restarted.close();
+  }
+});

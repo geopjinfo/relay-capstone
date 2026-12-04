@@ -101,6 +101,7 @@ export function createOidcLoginService(deps: {
   readonly requireMfa?: boolean;
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
+  const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
   const write = createRefusalWriter({
     uow: deps.uow,
     sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
@@ -120,7 +121,8 @@ export function createOidcLoginService(deps: {
   return {
     async start() {
       try {
-        const { url, flow } = await deps.provider.begin();
+        const { absoluteSeconds } = await lifetimesFor();
+        const { url, flow } = await deps.provider.begin(absoluteSeconds);
         return { ok: true, url, flow };
       } catch (err) {
         if (err instanceof OidcUnavailableError) {
@@ -138,9 +140,14 @@ export function createOidcLoginService(deps: {
   // The sign-in itself; finish() above adds the refusal's audit row.
   async function finish(attempt: Parameters<OidcLoginService['finish']>[0]): Promise<OidcOutcome> {
     if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
+    const lifetimes = await lifetimesFor();
     let account: OidcAccount;
     try {
-      account = await deps.provider.finish(attempt.callbackQuery, attempt.flow);
+      account = await deps.provider.finish(
+        attempt.callbackQuery,
+        attempt.flow,
+        lifetimes.absoluteSeconds,
+      );
     } catch (err) {
       if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
@@ -151,10 +158,7 @@ export function createOidcLoginService(deps: {
     if (deps.requireMfa !== false && !account.mfa) {
       return refuse('mfa_required', 'the ID token shows no second factor (amr)');
     }
-    const [lifetimes, requireTotp] = await Promise.all([
-      deps.lifetimesFor?.() ?? deps.lifetimes,
-      deps.requireTotpForAdmins?.() ?? false,
-    ]);
+    const requireTotp = (await deps.requireTotpForAdmins?.()) ?? false;
     return deps.uow.transaction(async ({ users, sessions, audit, access }) => {
       const linkedUser = await users.findByIdentity(account.issuer, account.subject);
       let user = linkedUser;

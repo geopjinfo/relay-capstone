@@ -139,6 +139,17 @@ describe('console sign-in', () => {
     );
   });
 
+  it('REQ-436: an OIDC enrolment refusal stays visible with an old session cookie', async () => {
+    renderSignIn(
+      { ...BOTH, 'GET /auth/session': () => json(200, SESSION) },
+      '#/sign-in?error=totp_enrolment_required',
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.',
+    );
+    expect(window.location.hash).toBe('#/sign-in?error=totp_enrolment_required');
+  });
+
   it('REQ-211: an unknown error code shows a generic line, never the code itself', async () => {
     renderSignIn(SIGNED_OUT, '#/sign-in?error=%3Cscript%3E');
     expect(await screen.findByRole('alert')).toHaveTextContent(

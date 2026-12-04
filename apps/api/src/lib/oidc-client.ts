@@ -17,8 +17,8 @@ export interface OidcSettings {
   readonly timeoutMs: number;
   /** `amr`: the ID token must show MFA; `idp`: the operator says the provider enforces it. */
   readonly mfa: 'amr' | 'idp';
-  /** Sent as max_age; openid-client then requires `auth_time` no older than this (REQ-276). */
-  readonly maxAgeSeconds: number;
+  /** Operator override for max_age. Otherwise, use the effective absolute session lifetime. */
+  readonly maxAgeSeconds?: number;
 }
 
 /** The provider account a callback proved, from the verified ID token. */
@@ -53,9 +53,13 @@ export function amrProvesMfa(amr: unknown): boolean {
 
 export interface OidcProvider {
   /** A fresh flow and the provider's authorization URL for it. */
-  begin(): Promise<{ readonly url: URL; readonly flow: OidcFlow }>;
+  begin(absoluteSessionSeconds: number): Promise<{ readonly url: URL; readonly flow: OidcFlow }>;
   /** Exchanges the callback's code and returns the account; throws OidcRejectedError. */
-  finish(callbackQuery: string, flow: OidcFlow): Promise<OidcAccount>;
+  finish(
+    callbackQuery: string,
+    flow: OidcFlow,
+    absoluteSessionSeconds: number,
+  ): Promise<OidcAccount>;
 }
 
 /** The provider's metadata or keys couldn't be fetched; a retry later may work. */
@@ -111,7 +115,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
   };
 
   return {
-    async begin() {
+    async begin(absoluteSessionSeconds) {
       const cfg = await config();
       const flow: OidcFlow = {
         state: oidc.randomState(),
@@ -127,12 +131,12 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         state: flow.state,
         nonce: flow.nonce,
         // The provider must have seen the person within this long, or ask again (ASVS 7.6.1).
-        max_age: String(s.maxAgeSeconds),
+        max_age: String(s.maxAgeSeconds ?? absoluteSessionSeconds),
       });
       return { url, flow };
     },
 
-    async finish(callbackQuery, flow) {
+    async finish(callbackQuery, flow, absoluteSessionSeconds) {
       const cfg = await config();
       // The configured callback plus the query the provider sent; the Host header is never
       // trusted to say where the api lives.
@@ -146,7 +150,7 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
           expectedNonce: flow.nonce,
           idTokenExpected: true,
           // Requires auth_time in the ID token, no older than max_age.
-          maxAge: s.maxAgeSeconds,
+          maxAge: s.maxAgeSeconds ?? absoluteSessionSeconds,
         });
         claims = tokens.claims();
       } catch (err) {

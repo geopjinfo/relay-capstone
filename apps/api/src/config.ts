@@ -8,6 +8,7 @@ import {
   type ResolvedFlag,
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
+import type { OidcSettings } from './lib/oidc-client.js';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -190,13 +191,6 @@ export const API_ENV_SCHEMA = z
         }
       }
     }
-    if (env.RELAY_SESSION_IDLE_MINUTES > env.RELAY_SESSION_ABSOLUTE_HOURS * 60) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['RELAY_SESSION_IDLE_MINUTES'],
-        message: 'must not be longer than RELAY_SESSION_ABSOLUTE_HOURS',
-      });
-    }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
         code: 'custom',
@@ -251,16 +245,7 @@ export interface ApiConfig {
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
-  readonly oidc: {
-    readonly issuer: URL;
-    readonly clientId: string;
-    readonly clientSecret: string;
-    readonly redirectUrl: URL;
-    readonly allowInsecure: boolean;
-    readonly timeoutMs: number;
-    readonly mfa: 'amr' | 'idp';
-    readonly maxAgeSeconds: number;
-  } | null;
+  readonly oidc: OidcSettings | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -315,6 +300,17 @@ export class ConfigError extends Error {
   }
 }
 
+const SESSION_LIMIT_ISSUE = {
+  path: 'RELAY_SESSION_IDLE_MINUTES',
+  message: 'effective idle timeout must not be longer than the effective absolute session lifetime',
+};
+
+export function validateSessionLimits(idleSeconds: number, absoluteSeconds: number): void {
+  if (idleSeconds > absoluteSeconds) {
+    throw new ConfigError([SESSION_LIMIT_ISSUE.path], SESSION_LIMIT_ISSUE.message);
+  }
+}
+
 /** The api's secrets that may come from a file as `<NAME>_FILE` (REQ-276, D-409). */
 export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
@@ -352,6 +348,15 @@ export function loadApiConfig(
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
     ...files.issues,
+    // A missing production override is resolved from workspace settings before sign-in starts.
+    ...(parsed.success &&
+    profile.ok &&
+    (profile.profile === 'graded' ||
+      (env.RELAY_SESSION_IDLE_MINUTES !== undefined &&
+        env.RELAY_SESSION_ABSOLUTE_HOURS !== undefined)) &&
+    parsed.data.RELAY_SESSION_IDLE_MINUTES > parsed.data.RELAY_SESSION_ABSOLUTE_HOURS * 60
+      ? [SESSION_LIMIT_ISSUE]
+      : []),
     // With the demo token off and neither keys nor a sign-in on, no credential could reach a
     // platform route (REQ-212, REQ-276).
     ...(profile.ok &&
@@ -592,7 +597,9 @@ function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
     allowInsecure: issuer.protocol === 'http:',
     timeoutMs: e.RELAY_OIDC_TIMEOUT_MS,
     mfa: e.RELAY_OIDC_MFA,
-    maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS ?? e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
+    ...(e.RELAY_OIDC_MAX_AGE_SECONDS === undefined
+      ? {}
+      : { maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS }),
   };
 }
 

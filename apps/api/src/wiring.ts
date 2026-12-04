@@ -44,6 +44,7 @@ import {
 } from '@relay/contract';
 import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
 import type { ApiDeps, RouteRegistrar } from './app.js';
+import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -688,6 +689,10 @@ export function wireApi(w: Wiring): WiredApi {
             createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
+              async validateSessionPolicy() {
+                const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                validateSessionLimits(idleSeconds, absoluteSeconds);
+              },
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:

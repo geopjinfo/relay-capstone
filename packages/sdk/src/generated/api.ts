@@ -21555,7 +21555,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';
@@ -21976,7 +21982,15 @@ export interface paths {
         query?: never;
         header?: never;
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -21993,7 +22007,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';
@@ -22400,7 +22420,15 @@ export interface paths {
           'x-relay-csrf': '1';
         };
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -22424,7 +22452,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';

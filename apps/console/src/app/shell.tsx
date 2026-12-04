@@ -80,13 +80,15 @@ export function Shell(): JSX.Element {
     };
   }, [client, sessions, token, session.status]);
 
-  // Signed in already, so a #/sign-in address (an OIDC callback's) moves on to the default page.
-  const inConsole = token !== null || session.status === 'signed_in';
+  // An OIDC enrolment refusal must stay visible even when the browser still has an old cookie.
+  const enrolmentRefused = route.name === 'sign_in' && route.error === 'totp_enrolment_required';
+  const inConsole = token !== null || (signedIn && !enrolmentRefused);
 
   useEffect(() => {
-    const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
+    const outside =
+      session.status === 'signed_out' || enrolmentRefused ? 'Sign in · Relay' : 'API token · Relay';
     document.title = inConsole ? titleFor(route) : outside;
-  }, [inConsole, route, session.status]);
+  }, [enrolmentRefused, inConsole, route, session.status]);
   // The clicked run link carries the run's id into the run page's heading (REQ-351).
   useEffect(() => {
     document.addEventListener('click', nameRunLink, true);
@@ -118,11 +120,11 @@ export function Shell(): JSX.Element {
   if (token === null) {
     // Until the api answers, and on an api without sign-in, the v1 token prompt.
     if (session.status === 'checking' || session.status === 'token_only') return tokenPage;
-    if (session.status === 'signed_out') {
+    if (!inConsole) {
       return (
         <SignInPage
           methods={session.methods}
-          ended={session.ended}
+          ended={!enrolmentRefused && session.status === 'signed_out' && session.ended}
           error={route.name === 'sign_in' ? route.error : null}
           onSignedIn={(view, runEventSession) => {
             sessions.set({
