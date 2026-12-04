@@ -2306,6 +2306,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-800 Keep the step picker's recent steps in this browser
+- **Date:** 2026-12-04
+- **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
+- **Why:** recent steps are a convenience for one person at one browser and hold only catalog type names, so there is nothing to protect or share. A server-side list would need a migration and an endpoint for a hint.
+- **Trade-off:** the list doesn't follow a person to another browser or device, and it is shared by every workspace opened in the same browser. Moving it to a per-user preference is cheap later if anyone asks.
+
 ## D-770 Empty states teach from the glossary and link the README
 - **Date:** 2026-12-04
 - **Decision:** the signed-in workflows, runs and approvals lists (REQ-366) share one `TeachingEmptyState` fed from `EMPTY_STATES` in `copy/copy.ts`. The concept sentence is read from the glossary entry, not written again. The action is the next step from that screen (workflows → the API reference at `/docs`, since workflows are created through the api today; runs → Workflows; pending approvals → Runs; decided → the pending tab). The one link opens the README section on the public repo in a new tab. The filtered "No matching runs" state and the v1 token pages keep their copy, since the graded tests read it.
