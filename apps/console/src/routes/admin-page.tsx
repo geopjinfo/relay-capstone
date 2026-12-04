@@ -15,7 +15,8 @@ import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
 import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
-import { Members } from './settings-page.js';
+import { MembersPage } from './members-page.js';
+import { MemberRoleGuidance } from './settings-page.js';
 
 type AdminPageId = 'admin' | AdminSectionId;
 
@@ -151,6 +152,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
+      page === 'members' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -182,7 +184,8 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
           </>
         );
       case 'members':
-        return <Members audit={writable} />;
+        if (graded) return <MemberRoleGuidance />;
+        return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
       case 'api-keys':
         return <ApiKeysPage />;
       case 'secrets':

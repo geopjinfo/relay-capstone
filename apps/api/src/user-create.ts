@@ -19,13 +19,15 @@ import { createUserAdminService } from './services/user-admin-service.js';
 //   printf '%s\n' "$PASSWORD" | node dist/user-create.js --email ops@example.com [--name Ops] [--org-role owner] [--role owner]
 // or, for a user who signs in only through the OIDC provider (no password, no TOTP):
 //   node dist/user-create.js --sso-only --email ops@example.com
+// Add --no-workspace to provision an SSO invitee without granting workspace access.
 // The password comes on stdin, so it is never in argv or shell history. Run it with the
 // owner's DATABASE_URL: the api's own role can't create users. The TOTP enrolment link is
 // printed once, to stdout; nothing else prints a secret. `--role` is the user's role in the
 // workspace (REQ-213), viewer unless given; `user-access` changes it later.
 
 const USAGE =
-  'usage: user-create [--sso-only] --email <address> [--name <display name>] [--org-role owner|admin|member] [--role owner|admin|editor|approver|viewer] [< password]';
+  'usage: user-create --email <address> [--name <display name>] [--org-role owner|admin|member] [--role owner|admin|editor|approver|viewer] [< password]\n' +
+  '       user-create --sso-only --email <address> [--name <display name>] [--org-role owner|admin|member] [--role owner|admin|editor|approver|viewer | --no-workspace]';
 const ORG_ROLES = ['owner', 'admin', 'member'] as const;
 const isOrgRole = (v: string): v is (typeof ORG_ROLES)[number] => ORG_ROLES.some((r) => r === v);
 const isWorkspaceRole = (v: string): v is WorkspaceRole => WORKSPACE_ROLES.some((r) => r === v);
@@ -45,14 +47,22 @@ async function run(): Promise<number> {
       email: { type: 'string' },
       name: { type: 'string' },
       'org-role': { type: 'string', default: 'member' },
-      role: { type: 'string', default: 'viewer' },
+      role: { type: 'string' },
       'sso-only': { type: 'boolean', default: false },
+      'no-workspace': { type: 'boolean', default: false },
     },
     strict: true,
   });
   const role = values['org-role'];
-  const workspaceRole = values.role;
-  if (values.email === undefined || !isOrgRole(role) || !isWorkspaceRole(workspaceRole)) {
+  const workspaceRole = values.role ?? 'viewer';
+  const ssoOnly = values['sso-only'];
+  const noWorkspace = values['no-workspace'];
+  if (
+    values.email === undefined ||
+    !isOrgRole(role) ||
+    !isWorkspaceRole(workspaceRole) ||
+    (noWorkspace && (!ssoOnly || values.role !== undefined))
+  ) {
     process.stderr.write(`${USAGE}\n`);
     return 2;
   }
@@ -62,7 +72,6 @@ async function run(): Promise<number> {
     for (const i of keks.issues) process.stderr.write(`user-create: ${i.path}: ${i.message}\n`);
     return 2;
   }
-  const ssoOnly = values['sso-only'];
   const password = ssoOnly ? '' : await readStdinLine();
   const pool = createPool(
     {
@@ -77,7 +86,7 @@ async function run(): Promise<number> {
   const db = createDb(pool);
   try {
     const service = createUserAdminService({
-      // The user joins the default workspace, so that is where their creation is recorded.
+      // Record operator provisioning in the default workspace.
       uow: createUnitOfWork(db, (ex) => ({
         users: createUserRepository(ex),
         audit: createAuditRepository(ex, { workspaceId: DEFAULT_WORKSPACE_ID }),
@@ -96,7 +105,10 @@ async function run(): Promise<number> {
       workspaceRole,
     };
     if (ssoOnly) {
-      const made = await service.createSsoOnly(user);
+      const made = await service.createSsoOnly({
+        ...user,
+        workspaceRole: noWorkspace ? null : workspaceRole,
+      });
       if (!made.ok) {
         process.stderr.write(`user-create: ${made.error.message}\n`);
         return 1;

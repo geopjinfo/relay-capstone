@@ -129,6 +129,7 @@ describe('console build', () => {
       '/settings/runtime',
       '/webhooks',
       '/workflows',
+      '/workspace',
     ]);
     for (const route of CONTRACT_ROUTES) {
       const entry = proxy[route];

@@ -1,0 +1,239 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { InviteCreated, WorkspaceMembers } from '@relay/contract';
+import {
+  createAccessRepository,
+  createSessionRepository,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+  type WorkspaceRole,
+} from '@relay/db';
+import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+let h: ApiHarness;
+beforeAll(async () => {
+  h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+});
+afterAll(async () => h.close());
+
+const members = '/workspace/members';
+const invites = '/workspace/invites';
+const accept = `${invites}/accept`;
+
+async function account(name: string, role: WorkspaceRole | null, verified = false) {
+  const id = `usr_${randomUUID()}`;
+  const email = `${name}@example.com`;
+  await h.db.insertInto('users').values({ id, email }).execute();
+  if (role !== null) {
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: DEFAULT_WORKSPACE_ID, user_id: id, role })
+      .execute();
+  }
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: minted.tokenSha256,
+    userId: id,
+    method: verified ? 'oidc' : 'local',
+    expiresAt: new Date(Date.now() + 60_000),
+    userAgent: null,
+    ...(verified ? { verifiedEmail: email } : {}),
+  });
+  const [cookie] = sessionCookie(minted.token, 60).split(';');
+  if (cookie === undefined) throw new Error('missing session cookie');
+  return { id, email, headers: { cookie, 'x-relay-csrf': '1' } };
+}
+
+it('REQ-435: owner and admin sessions manage members with transactional audit diffs', async () => {
+  const owner = await account('own', 'owner');
+  const admin = await account('adm', 'admin');
+  const viewer = await account('view', 'viewer');
+  const list = await h.app.inject({ url: members, headers: admin.headers });
+  expect(list.statusCode).toBe(200);
+  const roster = WorkspaceMembers.parse(list.json());
+  expect(roster.current_user_id).toBe(admin.id);
+  expect(roster.members).toContainEqual({ user_id: owner.id, email: owner.email, role: 'owner' });
+  expect(roster.members).toContainEqual({
+    user_id: viewer.id,
+    email: viewer.email,
+    role: 'viewer',
+  });
+  for (const headers of [viewer.headers, AUTH]) {
+    expect((await h.app.inject({ url: members, headers })).statusCode).toBe(403);
+  }
+  const change = (id: string, role: WorkspaceRole, headers = admin.headers) =>
+    h.app.inject({ method: 'PATCH', url: `${members}/${id}`, headers, payload: { role } });
+  expect((await change(owner.id, 'viewer')).statusCode).toBe(403);
+  expect((await change(viewer.id, 'owner')).statusCode).toBe(403);
+  expect((await change(viewer.id, 'editor')).statusCode).toBe(200);
+  expect(
+    (
+      await h.app.inject({
+        method: 'DELETE',
+        url: `${members}/${viewer.id}`,
+        headers: admin.headers,
+      })
+    ).statusCode,
+  ).toBe(204);
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'summary'])
+    .where('area', '=', 'members')
+    .where('target_id', '=', viewer.id)
+    .orderBy('id')
+    .execute();
+  expect(audit).toEqual([
+    { actor_id: admin.id, summary: { before: { role: 'viewer' }, after: { role: 'editor' } } },
+    { actor_id: admin.id, summary: { before: { role: 'editor' }, after: null } },
+  ]);
+});
+
+it('REQ-435: concurrent owner changes leave an owner and a last-owner conflict', async () => {
+  const first = await account('first', 'owner');
+  const second = await account('second', 'owner');
+  // This test uses its own pair even when run after the roster test.
+  await h.db
+    .updateTable('workspace_memberships')
+    .set({ role: 'admin' })
+    .where('role', '=', 'owner')
+    .where('user_id', 'not in', [first.id, second.id])
+    .execute();
+  const results = await Promise.all(
+    [first, second].map(({ id, headers }) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `${members}/${id}`,
+        headers,
+        payload: { role: 'admin' },
+      }),
+    ),
+  );
+  expect(results.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+  const owner = await h.db
+    .selectFrom('workspace_memberships')
+    .select('user_id')
+    .where('role', '=', 'owner')
+    .executeTakeFirstOrThrow();
+  const remaining = owner.user_id === first.id ? first : second;
+  expect(
+    (
+      await h.app.inject({
+        method: 'DELETE',
+        url: `${members}/${remaining.id}`,
+        headers: remaining.headers,
+      })
+    ).statusCode,
+  ).toBe(409);
+  await expect(
+    h.db.deleteFrom('workspace_memberships').where('user_id', '=', remaining.id).execute(),
+  ).rejects.toMatchObject({ code: '23514' });
+});
+
+it('REQ-435: a verified nonmember redeems only the current token once and expired tokens fail', async () => {
+  const admin = await account('inviter', 'admin');
+  const recipient = await account('recipient', null, true);
+  const mismatch = await account('mismatch', null, true);
+  const unverified = await account('unverified', null);
+  const issue = (email: string, role: WorkspaceRole = 'editor') =>
+    h.app.inject({
+      method: 'POST',
+      url: invites,
+      headers: admin.headers,
+      payload: { email, role },
+    });
+  const redeem = (token: string, headers: Record<string, string> = recipient.headers) =>
+    h.app.inject({ method: 'POST', url: accept, headers, payload: { token } });
+  expect((await issue(recipient.email, 'owner')).statusCode).toBe(403);
+  const old = InviteCreated.parse((await issue(recipient.email)).json());
+  const issued = await issue(recipient.email.toUpperCase());
+  expect(issued.statusCode).toBe(201);
+  expect(issued.headers['cache-control']).toContain('no-store');
+  const invite = InviteCreated.parse(issued.json());
+  const stored = await h.db
+    .selectFrom('workspace_invites')
+    .select('token_sha256')
+    .where('id', '=', invite.id)
+    .executeTakeFirstOrThrow();
+  expect(stored.token_sha256).toEqual(createHash('sha256').update(invite.token).digest());
+  expect((await redeem(old.token)).statusCode).toBe(404);
+  expect((await redeem(invite.token, mismatch.headers)).statusCode).toBe(403);
+  expect((await redeem(invite.token, AUTH)).statusCode).toBe(403);
+  expect(
+    (await redeem(invite.token, { cookie: recipient.headers.cookie, 'x-relay-csrf': '0' }))
+      .statusCode,
+  ).toBe(403);
+  const local = InviteCreated.parse((await issue(unverified.email)).json());
+  expect((await redeem(local.token, unverified.headers)).statusCode).toBe(403);
+  const results = await Promise.all([redeem(invite.token), redeem(invite.token)]);
+  expect(results.map((res) => res.statusCode).sort()).toEqual([201, 404]);
+  expect(results.find((res) => res.statusCode === 201)?.json()).toMatchObject({
+    user_id: recipient.id,
+    role: 'editor',
+  });
+  await h.db
+    .updateTable('workspace_invites')
+    .set({ expires_at: new Date(0) })
+    .where('id', '=', local.id)
+    .execute();
+  expect((await redeem(local.token)).statusCode).toBe(404);
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .selectAll()
+    .where('area', '=', 'members')
+    .execute();
+  expect(JSON.stringify(audit)).not.toContain(invite.token);
+  expect(JSON.stringify(audit)).not.toContain(recipient.email);
+  expect(audit).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        actor_id: recipient.id,
+        action: 'invite_accepted',
+        summary: { before: null, after: { role: 'editor' }, invite_id: invite.id },
+      }),
+    ]),
+  );
+});
+
+it('REQ-435: removing a directly provisioned member revokes the earlier invitation', async () => {
+  const admin = await account('removal-admin', 'admin');
+  const recipient = await account('removal-recipient', null, true);
+  const issued = await h.app.inject({
+    method: 'POST',
+    url: invites,
+    headers: admin.headers,
+    payload: { email: recipient.email, role: 'editor' },
+  });
+  expect(issued.statusCode).toBe(201);
+  const { token } = InviteCreated.parse(issued.json());
+  const operator = createAccessRepository(h.db, DEFAULT_SCOPE);
+  await operator.setRole(recipient.id, 'viewer');
+  const removed = await h.app.inject({
+    method: 'DELETE',
+    url: `${members}/${recipient.id}`,
+    headers: admin.headers,
+  });
+  expect(removed.statusCode).toBe(204);
+  const redeemed = await h.app.inject({
+    method: 'POST',
+    url: accept,
+    headers: recipient.headers,
+    payload: { token },
+  });
+  expect(redeemed.statusCode).toBe(404);
+  expect(await operator.accessOf(recipient.id)).toBeNull();
+});
+
+it('REQ-435: graded does not register management or acceptance routes', async () => {
+  const graded = await startApi();
+  try {
+    expect((await graded.app.inject({ url: members, headers: AUTH })).statusCode).toBe(404);
+    expect(
+      (await graded.app.inject({ method: 'POST', url: accept, headers: AUTH, payload: {} }))
+        .statusCode,
+    ).toBe(404);
+  } finally {
+    await graded.close();
+  }
+});

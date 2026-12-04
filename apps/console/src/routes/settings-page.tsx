@@ -10,7 +10,7 @@ const ROLES: Record<WorkspaceRole, string> = {
   viewer: 'Reads workflows, runs and approvals.',
 };
 
-export function Members({ audit }: { audit: boolean }): JSX.Element {
+export function MemberRoleGuidance(): JSX.Element {
   return (
     <>
       <p>
@@ -24,7 +24,6 @@ export function Members({ audit }: { audit: boolean }): JSX.Element {
           </div>
         ))}
       </dl>
-      {audit && <a href="#/settings/audit?area=members">Member audit log</a>}
     </>
   );
 }

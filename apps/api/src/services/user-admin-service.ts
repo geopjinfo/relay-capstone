@@ -24,7 +24,9 @@ export interface NewUserRequest {
   readonly workspaceRole: WorkspaceRole;
 }
 
-export type NewSsoUserRequest = Omit<NewUserRequest, 'password'>;
+export type NewSsoUserRequest = Omit<NewUserRequest, 'password' | 'workspaceRole'> & {
+  readonly workspaceRole: WorkspaceRole | null;
+};
 
 export interface UserAdminService {
   create(req: NewUserRequest): Promise<Result<CreatedUser>>;
@@ -46,7 +48,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+$/;
  * wizard (REQ-431) exist. TOTP is enrolled at creation, since local login requires it.
  */
 export function createUserAdminService(deps: {
-  /** `audit` writes to the workspace the user joins (REQ-215). */
+  /** `audit` writes to the workspace where the operator provisions the user (REQ-215). */
   readonly uow: UnitOfWork<{
     readonly users: UserRepository;
     readonly audit: Pick<AuditRepository, 'append'>;
