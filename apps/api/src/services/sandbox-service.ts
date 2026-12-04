@@ -6,11 +6,11 @@ import {
   DEFAULT_STEP_CEILING,
   type SimulationBudget,
   type SimulationEvent,
-} from '../sandbox/simulator.js';
+} from '@relay/sandbox';
 import { runSimulationWorker } from '../sandbox-worker.js';
 import type { Result } from './result.js';
 
-export type { SimulationEvent } from '../sandbox/simulator.js';
+export type { SimulationEvent } from '@relay/sandbox';
 
 /** Simulations one api process runs at once; the rest get 429 rather than queue (REQ-333). */
 export const SIMULATION_CONCURRENCY = 4;

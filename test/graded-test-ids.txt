@@ -148,35 +148,35 @@ apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-069: /ready is 5
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-073: while draining /ready is 503 draining and /health stays 200
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /health and /ready never carry the profile or a flag
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /ops/flags needs the Bearer token and lists the profile and every flag with its source
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: %s returns the mock world status %s
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a %i is transient, so it retries
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a 404 is permanent, so it fails on the first attempt
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a 503 retries on the virtual clock with the worker policy, then fails
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a first answer that is not JSON drives the repair retry, as a real run would
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a node id like toString never reads a fixture map prototype
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a pin replaces a step, but a pin on a condition is ignored
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a scripted reject ends cancelled before the side effect
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: a secret reference is shown as the reference, never resolved
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: an http fixture only answers an http_request step
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: an unexpected error is reported to the caller and still ends with a failed line
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: escaped node ids and error messages fit the terminal event byte reserve
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: explicit null is used for both AI answers and HTTP bodies
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: pins on delay and approval are ignored, so the wait and the gate still happen
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: runs the triage seed on fakes, through the gate to the refund, and records each send
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: stop_after ends right after that node
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the budget stops a long simulation and still ends with an end event
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the byte budget counts UTF-8 bytes, so wide characters stop it sooner
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the runaway seed polls the mock-world order and hits its step cap without a fixture
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: the time budget stops a simulation on the wall clock
-apps/api/test/unit/sandbox/simulator.test.ts > simulate (REQ-333) > REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: a schema it cannot meet still gets an answer, and the AI step fails it
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: each %s occurrence charges its nested values and text
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: many long strings share one character budget
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: nested minItems and a huge minLength stay small instead of stalling the api
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: picks the first enum value, so a branch takes its first declared path
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: stops at a deep or self-referencing schema instead of recursing forever
-apps/api/test/unit/sandbox/synthesize.test.ts > synthesize (REQ-333) > REQ-333: the synthesized value for %s passes the schema
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: %s returns the mock world status %s
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a %i is transient, so it retries
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a 404 is permanent, so it fails on the first attempt
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a 503 retries on the virtual clock with the worker policy, then fails
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a first answer that is not JSON drives the repair retry, as a real run would
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a node id like toString never reads a fixture map prototype
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a pin replaces a step, but a pin on a condition is ignored
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a scripted reject ends cancelled before the side effect
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a secret reference is shown as the reference, never resolved
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: an http fixture only answers an http_request step
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: an unexpected error is reported to the caller and still ends with a failed line
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: escaped node ids and error messages fit the terminal event byte reserve
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: explicit null is used for both AI answers and HTTP bodies
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: pins on delay and approval are ignored, so the wait and the gate still happen
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: runs the triage seed on fakes, through the gate to the refund, and records each send
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: stop_after ends right after that node
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: the budget stops a long simulation and still ends with an end event
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: the byte budget counts UTF-8 bytes, so wide characters stop it sooner
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: the runaway seed polls the mock-world order and hits its step cap without a fixture
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: the time budget stops a simulation on the wall clock
+packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: without a fixture the model answers from output_schema, so the AI step passes Ajv
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: a schema it cannot meet still gets an answer, and the AI step fails it
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: each %s occurrence charges its nested values and text
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: many long strings share one character budget
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: nested minItems and a huge minLength stay small instead of stalling the api
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: picks the first enum value, so a branch takes its first declared path
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: stops at a deep or self-referencing schema instead of recursing forever
+packages/sandbox/test/unit/synthesize.test.ts > synthesize (REQ-333) > REQ-333: the synthesized value for %s passes the schema
 apps/api/test/unit/services/approval-service.test.ts > approval service > REQ-056: %s on a pending approval whose job is not parked throws, so the decision rolls back
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: an answer slower than the deadline is database_unavailable
 apps/api/test/unit/services/readiness-service.test.ts > readiness service > REQ-069: ready when the database answers, database_unavailable when it does not
