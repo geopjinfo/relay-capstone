@@ -2162,3 +2162,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-252 part one. The signed-in account menu opens three lazy settings pages. API keys use the existing Zod-validated management routes and audit filters. Members and roles explains the permission model and links to member audit events until REQ-435 provides member routes. Theme, motion and view are local browser preferences applied on the root element.
 - **Why:** The session API returns identity but exposes no roster or role mutations. Appearance applies before sign-in on a return visit without requiring an account settings API.
 - **Trade-off:** Preferences are shared by accounts in the same browser profile. The one-time API key stays in the create screen's component state. Secrets, inbound workflow hooks, outbound webhooks and per-workflow schedules come in part two.
+
+## D-642 Put runtime infrastructure behind typed ports
+- **Date:** 2026-12-04
+- **Decision:** REQ-586. Define the event feed, job wake and fixed-window rate limiter ports in `packages/platform`. Bind the existing Postgres implementations in api wiring and worker composition and use the same adapters in graded.
+- **Why:** Stable ids from the committed run feed support ordered replay. Payload-free job wakes keep the existing poll fallback, and rate limits keep the database clock and atomic bucket updates.
+- **Trade-off:** The first change covers the existing feed, listener and bucket store. Cache and optional ObjectStore follow in part two.

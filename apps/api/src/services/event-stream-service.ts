@@ -1,8 +1,10 @@
 import type { RunEventMessage } from '@relay/contract';
-import type { RunEvent, RunEventPosition } from '@relay/db';
+import type { RunStatus } from '@relay/engine';
+import type { EventBus, RunEvent as PlatformRunEvent, RunEventPosition } from '@relay/platform';
 import { detached } from '../observability/tracing.js';
 
-export type { RunEventPosition } from '@relay/db';
+export type { RunEventPosition } from '@relay/platform';
+type RunEvent = PlatformRunEvent<RunStatus>;
 
 /**
  * Live run events for SSE (REQ-235 part two, D-337). One tail per api process reads the change
@@ -88,13 +90,7 @@ export type StartResult =
   | { readonly ok: true; readonly stream: PendingStream }
   | { readonly ok: false; readonly reason: 'full' | 'caller_full' };
 
-export interface EventStreamOptions {
-  /** Every workspace: the tail. */
-  readonly after: (position: RunEventPosition, limit: number) => Promise<RunEvent[]>;
-  readonly head: () => Promise<RunEventPosition>;
-  /** The request's workspace only: replay, and whether a resume point still exists. */
-  readonly replay: (position: RunEventPosition, limit: number) => Promise<RunEvent[]>;
-  readonly exists: (position: RunEventPosition) => Promise<boolean>;
+export interface EventStreamOptions extends EventBus<RunEvent> {
   readonly pollMs: number;
   readonly maxStreams: number;
   /** Streams one caller may hold, so one key can't take every slot. */

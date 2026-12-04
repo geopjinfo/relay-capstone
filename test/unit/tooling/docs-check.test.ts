@@ -62,6 +62,12 @@ describe('docs:check on this repo', () => {
 describe('traceability', () => {
   const spec = '### REQ-300 A (v2 Must, G0)\n- x\n\n### REQ-301 B (v2 Must, G0)\n- y\n';
 
+  it('REQ-586: the infrastructure rows use supported statuses and their evidence files name the requirement', () => {
+    expect(checkTraceability(repo).filter((problem) => /^REQ-586[a-z]?:/.test(problem))).toEqual(
+      [],
+    );
+  });
+
   it('REQ-577: every spec id has one row, and a done row lists a test that exists and names the id', () => {
     const root = tree({
       'specs/requirements.md': spec,

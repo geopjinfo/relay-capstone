@@ -1,3 +1,4 @@
+export { createPostgresEventBus } from './adapters/event-bus.js';
 export {
   createDb,
   describeQuery,
@@ -8,6 +9,7 @@ export {
 export {
   JOB_READY_CHANNEL,
   startListener,
+  createPostgresJobWake,
   type Listener,
   type ListenerConfig,
   type ListenerHooks,

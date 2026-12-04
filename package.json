@@ -57,6 +57,7 @@
     "@relay/contract": "workspace:*",
     "@relay/db": "workspace:*",
     "@relay/engine": "workspace:*",
+    "@relay/platform": "workspace:*",
     "@relay/nl-compiler": "workspace:*",
     "@testcontainers/postgresql": "12.2.2",
     "@types/node": "22.20.7",
