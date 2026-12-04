@@ -68,6 +68,7 @@ export function renderSignedIn(
     'GET /auth/session': () =>
       json(200, TEST_SESSION, { 'x-relay-event-session': TEST_RUN_EVENT_SESSION }),
     'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+    'GET /audit-events?limit=1': () => json(200, { events: [], next_cursor: null }),
     ...LANDING_ROUTES,
     ...options.routes,
   });

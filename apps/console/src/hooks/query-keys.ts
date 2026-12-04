@@ -45,6 +45,7 @@ export const queryKeys = {
   runSummary: (runId: string) => ['runs', 'summary', runId] as const,
   runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,
+  adminSettings: () => ['admin', 'settings'] as const,
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,
