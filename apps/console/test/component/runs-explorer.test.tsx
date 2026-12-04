@@ -225,6 +225,45 @@ describe('runs list v2', () => {
     expect(window.location.hash).toBe('#/runs?sort=longest');
   });
 
+  it('REQ-366: no runs at all teaches what a run is and points to the workflows to start one', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs',
+      routes: {
+        'GET /runs': () => json(200, page([])),
+        'GET /workflows?limit=50': () => json(200, { workflows: [], next_cursor: null }),
+        'GET /stats/workflows': () =>
+          json(200, { from: DAY_AGO, to: NOW.toISOString(), workflows: [] }),
+      },
+    });
+    const empty = await screen.findByRole('region', { name: 'No runs yet' });
+    expect(empty).toHaveTextContent(
+      'One go through a workflow, from the trigger to the last step.',
+    );
+    expect(within(empty).getAllByRole('link')).toHaveLength(2);
+    expect(
+      within(empty)
+        .getByRole('link', { name: /How a run moves/ })
+        .getAttribute('href'),
+    ).toMatch(/README\.md#how-a-run-moves$/);
+    expect(await axeViolations(empty)).toEqual([]);
+    await user.click(within(empty).getByRole('link', { name: 'Go to workflows' }));
+    expect(window.location.hash).toBe('#/workflows');
+  });
+
+  it('REQ-366: one workflow with no runs says so and links that workflow, not the workspace lesson', async () => {
+    renderSignedIn({
+      hash: '#/runs?workflowId=wf_runaway',
+      routes: { 'GET /runs?workflowId=wf_runaway': () => json(200, page([])) },
+    });
+    const empty = await screen.findByRole('region', { name: 'No runs of this workflow yet' });
+    expect(within(empty).getByRole('link', { name: 'Open the workflow' })).toHaveAttribute(
+      'href',
+      '#/workflows/wf_runaway',
+    );
+    expect(screen.queryByRole('region', { name: 'No runs yet' })).toBeNull();
+  });
+
   it('REQ-246: no match shows a named empty state whose action clears the filters', async () => {
     const user = userEvent.setup();
     renderSignedIn({

@@ -184,6 +184,31 @@ describe('v2 workflows list (signed in)', () => {
     expect(await screen.findByRole('region', { name: 'No workflows yet' })).toBeVisible();
   });
 
+  it('REQ-366: no workflows teaches what one is, links the API reference to create one and the demo docs', async () => {
+    renderSignedIn({
+      hash: '#/workflows',
+      routes: {
+        [`GET ${LIST}`]: () => json(200, page([])),
+        [`GET ${ALL_STATS}`]: () => json(200, stats([])),
+      },
+    });
+    const empty = await screen.findByRole('region', { name: 'No workflows yet' });
+    expect(empty).toHaveTextContent(
+      'A set of steps that run in order each time something starts it.',
+    );
+    expect(within(empty).getAllByRole('link')).toHaveLength(2);
+    expect(within(empty).getByRole('link', { name: 'Open the API reference' })).toHaveAttribute(
+      'href',
+      '/docs',
+    );
+    const learn = within(empty).getByRole('link', { name: /See the demo workflows/ });
+    expect(learn).toHaveAccessibleName(/opens in a new tab/);
+    expect(learn).toHaveAttribute('target', '_blank');
+    expect(learn).toHaveAttribute('rel', 'noreferrer');
+    expect(learn.getAttribute('href')).toMatch(/README\.md#demo-workflows$/);
+    expect(await axeViolations(empty)).toEqual([]);
+  });
+
   it('REQ-250: the v2 list has no axe violations', async () => {
     renderSignedIn({
       hash: '#/workflows',

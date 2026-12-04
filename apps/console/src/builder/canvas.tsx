@@ -68,7 +68,9 @@ function ariaLabelOf(node: StepNode): string {
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
-  const name = `${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
+  // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
+  const named = data.name === undefined ? '' : `${data.name}, `;
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
   return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
 }
 

@@ -23,6 +23,23 @@ describe('prism-lite config', () => {
     expect(c.demoKey).toBeUndefined();
   });
 
+  it('REQ-410: the gateway refuses to start under RELAY_PROFILE=graded', () => {
+    try {
+      loadPrismConfig({ ...BASE, RELAY_PROFILE: 'graded' });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ConfigError);
+      if (!(err instanceof ConfigError)) return;
+      expect(err.variables).toEqual(['RELAY_PROFILE']);
+      expect(err.message).toContain('graded');
+    }
+    expect(() => loadPrismConfig({ ...BASE, RELAY_PROFILE: 'staging' })).toThrow(ConfigError);
+    expect(loadPrismConfig({ ...BASE, RELAY_PROFILE: 'production' }).profile).toBe('production');
+    // Unset (or compose's empty string) is the add-on run beside a local stack (D-235).
+    expect(loadPrismConfig(BASE).profile).toBeUndefined();
+    expect(loadPrismConfig({ ...BASE, RELAY_PROFILE: '' }).profile).toBeUndefined();
+  });
+
   it('REQ-122: a demo key shorter than 32 characters is refused', () => {
     expect(() => loadPrismConfig({ ...BASE, PRISM_DEMO_KEY: 'short' })).toThrow(ConfigError);
     // Compose's ${'$'}{PRISM_DEMO_KEY:-} arrives as an empty string: no key, not an error.

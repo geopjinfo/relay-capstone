@@ -582,6 +582,8 @@ export interface ApprovalRepository {
 
 **Structured output (v2, REQ-428, [D-591](../../DECISIONS.md)).** The `ai` node passes its `output_schema` on every call. Under `production` with the worker's `RELAY_AI_STRUCTURED_OUTPUT` on (off by default, refused under `graded`, and only with `AI_PROVIDER=direct`), the provider sends it as `response_format` `json_schema`, named `relay_output`, with `strict` decided fail-closed: true only for an object root using the keywords strict mode documents, with every object closed and fully required (the triage seed's `maxLength` keeps it non-strict). Otherwise the request body is v1's, byte for byte, and a test pins its hash. Ajv still checks every reply and the one-repair rule is unchanged, so structured output lowers the repair rate without becoming the control.
 
+**The AI gateway (v2, REQ-410, [ADR-0006](../adr/0006-ai-gateway.md)).** Under `production`, the worker's `RELAY_AI_GATEWAY` (off by default, refused under `graded`) marks the worker as routing `ai` steps through Prism-lite, called the AI gateway in every product surface. With the flag on the worker needs `AI_PROVIDER=prism` (so it can't be combined with `RELAY_AI_STRUCTURED_OUTPUT`), and under `production` `AI_PROVIDER=prism` needs the flag. The check compares labels, not `AI_BASE_URL`. The gateway itself refuses to start with `RELAY_PROFILE=graded`. Under `graded`, `AI_PROVIDER=prism` stays the v1 add-on path, unchanged. Only the gateway holds provider keys, the definition shape doesn't change, and Relay keeps owning retries (ADR-0006).
+
 **Consumption bounds on outbound calls (REQ-075, REQ-076, REQ-078).** Beyond the timeout:
 
 - **`max_tokens` on every model call**, from `AI_MAX_TOKENS` in config. Sized from the largest `output_schema` in the seeds with a wide margin: 1024, about eight times the triage answer (D-085). Too low turns a good answer into a `finish_reason: length` reply that fails validation, gets one repair and then fails the step (D-007), so the trace's `finish_reason` is the first thing to read when that happens (REQ-064). The run-level token cap stays REQ-103 (Good To Have).
@@ -1593,7 +1595,7 @@ Not in the schema:
 - `query_timeout` (6 s) and `connectionTimeoutMillis` (2 s) are constants in `datasource/pool.ts` (13.1.2).
 - Shell variables in the docs (`TRIAGE_SECRET` in DEMO.md) aren't config. `pnpm verify:smoke` reads `RELAY_DEMO_TOKEN` from the shell, so export `.env` first.
 
-**Prism-lite env (add-on, `apps/prism-lite/src/config.ts`).** It reads these plus `NODE_ENV` and `LOG_LEVEL`, and no Relay variable. Compose values apply under `--profile addons`.
+**Prism-lite env (add-on, `apps/prism-lite/src/config.ts`).** It reads these plus `NODE_ENV` and `LOG_LEVEL`, and of Relay's variables only `RELAY_PROFILE`, to refuse `graded` (ADR-0006). Compose values apply under `--profile addons`.
 
 | Variable | Zod type and constraint | Default | Required | Compose value |
 |---|---|---|---|---|

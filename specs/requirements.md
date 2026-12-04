@@ -1516,6 +1516,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
+## v2 G7f help and onboarding
+
+### REQ-366 Teaching empty states (v2 Must, G7f, size S)
+- The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
+- The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
+- The action is the next step from that screen: workflows opens the API reference at `/docs`, where they are created today, runs goes to the workflows list, pending approvals goes to the runs list, decided approvals goes back to the pending tab.
+- The link opens the matching README section in a new tab and says so to assistive tech.
+- The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
+
 ## v2 G7g operator safety
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
@@ -1737,6 +1746,20 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard. Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
 - An edit that empties or removes a collapsed branch forgets that it was collapsed, so a branch filled again later comes back open.
 
+### REQ-513 Step picker (v2 Must, G7b)
+- Every way to add a step opens the same picker: the "+" on each forward edge, including the trigger's and each End pill's (after the last step), and "Add a first step" and "Add a step on …" in the step actions panel. The Steps list (REQ-317) opens it from each of its rows when it lands.
+- Search matches a step's plain name, type and description. A category filter lists only the categories the catalog's steps have, in the contract's order, plus Other for a type with no overlay; search and category combine.
+- Recent steps: the last five types picked in this browser, newest first, listed above the rest and never twice. They live in localStorage under `relay.builder.recent-steps`, hold only type names, and a type the catalog no longer has is left out. Malformed or blocked storage reads as none and never stops a pick.
+- Keyboard: the search box has focus on open; Down moves into the list, the arrow keys move between steps, Enter on a step adds it, and Enter in the search box adds the only match (and does nothing while several match). Cancel and Escape return focus to what opened the picker; after a pick, focus goes to the step actions heading (REQ-316).
+
+### REQ-318 Generated form panel (v2 Must, G7b)
+- Selecting one step in the builder shows its settings, generated in the console from the step type's `params_schema` and `ui` overlay on `GET /catalog` (REQ-311): one field per schema property in schema order, labelled by the overlay (else the param name), with the overlay's help (else the schema's `description`) and placeholder, and required fields marked.
+- The renderer reads only `type`, `enum`, `required`, `minimum`, `maximum` and `description`. It compiles no schema: the console has no Ajv and no `eval`, and the server stays the validator (ADR-0004).
+- Widgets follow the overlay when it fits the schema type, else the type: a select for an enum, with the overlay's option labels and the stored value underneath; text and textarea for strings; a number; a duration (amount and unit, stored as seconds, shown in the largest whole unit); currency (dollars and cents, stored as a number); and JSON for objects (the AI answers editor is REQ-321, so `schema` shows as JSON until then).
+- A value that can't be set (a required field left empty, a number outside the schema's bounds, currency finer than cents, JSON that isn't an object) shows an inline error tied to the field, and the definition keeps the last good value. A valid value goes straight into the definition, and the typing in one field is one undo step.
+- A plain step name, at most 120 characters, is kept apart from the node id templates use: the form shows the id beside the name, and the card shows the name above the id. Names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
+- A step whose type the catalog lacks gets a notice instead of a form, and params the catalog doesn't list for a type are named as ones publish refuses.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.
@@ -1766,6 +1789,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
 - It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+
+### REQ-339 Simulator parity and isolation suite (v2 Must, G7)
+- A parity matrix in `test/e2e/simulator-parity.e2e.test.ts` names one cell per seed path: triage with the schema-synthesised answer, a complaint, a refund approved and a refund rejected; expense large approved, large rejected and small; slow fulfillment; and the runaway loop. Seeds hold only pack nodes, so each cell compares against a real graded-profile run. Templates with extension nodes join the matrix, against a production-profile run, when they exist (REQ-340).
+- For each cell, `POST /sandbox/simulate` and a real run (product api and worker in process, Postgres, the pack's mock world, scripted approval decisions) agree on node path, terminal status and `steps_executed`. A rejected gate counts as visited on both sides (D-780).
+- AI answers come from one fake: the cell's scripted answer, else `synthesize(output_schema)` from `packages/sandbox`, the function the simulator falls back on. The worker's model server answers from the same function, so the two can't drift.
+- Each simulation adds no row to `runs`, `jobs`, `steps`, `approvals`, `run_events` or `audit_events`, leaves the mock-world ledger unchanged and makes no model call. Simulating every cell in the test's own process opens no socket.
+- The suite runs in `pnpm test:graded`, so `gate:graded` runs it.
 
 ## v2 G9 administration
 
@@ -1873,3 +1903,16 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - A successful key write records the key ID as the editor and audit actor, with actor type `api_key` and channel `api`. The existing version check, value validation and atomic audit write apply.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
+
+## v2 G8 AI gateway
+
+### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
+
+Decisions D-760 to D-762.
+
+- [ADR-0006](../docs/adr/0006-ai-gateway.md) records the G8 design rules: only the gateway holds provider keys (envelope-encrypted in the `prism` schema, write-only, shown as the last 4 characters and a fingerprint), and the worker holds one gateway virtual key per workspace in Relay's secrets store; the console talks only to the Relay api, which proxies gateway admin calls behind `can()` and audits them; the workflow definition doesn't change and the run snapshot pins the route version; the gateway makes one pass per call and Relay owns retries.
+- Every product surface calls Prism-lite the "AI gateway". The internal name stays in the package, schema, login, `PRISM_*` env, `x-prism-*` headers and `prism_` key prefix (ADR-0006, Naming).
+- The gateway runs as its own service with its own image, schema, migrations and database login under `RELAY_PROFILE=production`; the RUNBOOK's "AI gateway (production)" section lists the deployment steps.
+- `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
+- The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
+- Core `docker compose up` never starts a gateway service or makes a core service depend on one.

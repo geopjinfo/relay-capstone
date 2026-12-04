@@ -136,6 +136,57 @@ export const GLOSSARY: readonly GlossaryEntry[] = [
   },
 ];
 
+/** Where the empty states' "learn more" links point: the README sections on the repo. */
+const README = 'https://github.com/geopjinfo/relay-capstone/blob/main/README.md';
+
+function plainFor(term: string): string {
+  const entry = GLOSSARY.find((g) => g.term === term);
+  if (entry === undefined) throw new Error(`No glossary entry for ${term}`);
+  return entry.plain;
+}
+
+export interface EmptyStateCopy {
+  readonly title: string;
+  /** One sentence, taken from the glossary so the two never disagree. */
+  readonly concept: string;
+  /** The next step from this screen: an in-console route or the API reference. */
+  readonly action: { readonly label: string; readonly href: string };
+  /** The README section that explains the concept, opened in a new tab. */
+  readonly link: { readonly label: string; readonly href: string };
+}
+
+/**
+ * Teaching empty states (REQ-366): a list with nothing in it yet names the concept, gives the
+ * one next step and one place to read more. Workflows are created through the api for now, so
+ * that action is the API reference.
+ */
+export const EMPTY_STATES = {
+  workflows: {
+    title: 'No workflows yet',
+    concept: plainFor('Workflow'),
+    action: { label: 'Open the API reference', href: '/docs' },
+    link: { label: 'See the demo workflows', href: `${README}#demo-workflows` },
+  },
+  runs: {
+    title: 'No runs yet',
+    concept: plainFor('Run'),
+    action: { label: 'Go to workflows', href: '#/workflows' },
+    link: { label: 'How a run moves', href: `${README}#how-a-run-moves` },
+  },
+  pendingApprovals: {
+    title: 'No pending approvals',
+    concept: plainFor('Approval'),
+    action: { label: 'Go to runs', href: '#/runs' },
+    link: { label: 'How approvals work', href: `${README}#run-state-machine` },
+  },
+  decidedApprovals: {
+    title: 'No decided approvals',
+    concept: plainFor('Approval'),
+    action: { label: 'See pending approvals', href: '#/approvals' },
+    link: { label: 'How approvals work', href: `${README}#run-state-machine` },
+  },
+} as const satisfies Readonly<Record<string, EmptyStateCopy>>;
+
 /*
  * Words the product never shows (ADR-0003): overclaims, alarm words and the product speaking
  * as "we". Each pattern is matched against every user-facing string, case-insensitively.
