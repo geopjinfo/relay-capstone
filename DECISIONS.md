@@ -2228,6 +2228,13 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
 - **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
 
+## D-686 Enable failed-run recovery under ADR-0009
+
+- **Date:** 2026-12-04
+- **Decision:** Accept [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. In production, `RELAY_RECOVERY` enables a read-only plan and an explicitly confirmed recovery. The creation transaction holds the failed source and the published workflow, reserves the source once, materializes the successful prefix through a workspace-checked function, and enqueues and audits the child. The worker resumes from the stored cursor and uses the saved literal message and continuation for a re-asked gate.
+- **Why:** The failed run stays terminal and its completed effects stay accounted for. An unknown dispatch outcome blocks recovery. The database invalidates earlier no-effect evidence at a fresh dispatch checkpoint, including checkpoints written by workers deployed before recovery.
+- **Trade-off:** The child retains the original version and secret pins. It spends the remaining step and token budget and can require fresh approval. Keep workers that declare `failed_run_recovery` available until admitted children finish.
+
 ## D-644 Apply the default workspace retention to Prism-lite
 
 - **Date:** 2026-12-04
@@ -2376,3 +2383,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0043_workspace_members.sql` (REQ-435, D-688) is made on his behalf, not by him. A separate reviewer who didn't build the change read it with the membership lock and repositories. Three findings were taken before sign-off: invite emails must be lower case, invite token hashes must be 32 bytes, and the `sessions` column is added last so the exclusive lock on that live table is held only briefly. Findings not taken: `SECURITY DEFINER` on the owner trigger (its query only runs for the workspace already in scope, and referential cascades run as the table owner), dropping `FOR SHARE` (the trigger uses a try-lock and never waits while holding row locks), and a down migration (no migration here has one).
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. A writer that skips the workspace lock gets a retryable 40001 on contention instead of waiting.
+
+## D-692 SQL sign-off for 0044 and 0045, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0044_failed_run_recovery.sql` and `0045_validate_recovery_steps.sql` (REQ-581, D-686, ADR-0009) is made on his behalf, not by him. A separate reviewer who didn't build the change read both with the recovery repository. No finding was taken. The purge cascade onto `run_recoveries` needs no grant or policy for `relay_purge`, because referential actions run as the referencing table's owner and bypass row security. The `FOR SHARE` on the workflow row after the job and run locks can't cycle, because a workflow edit locks only the workflow row. A `succeeded` step may still prove `no_effect`, which ADR-0009 allows for a keyed step that sent nothing. `lock_timeout` bounds the wait for the lock, not the VALIDATE scan, so the three validations stay in one statement.
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. The dispatch-evidence trigger rejects an explicit `dispatch_state = 'unknown'` on a terminal transition; callers leave it unset and the trigger assigns it.

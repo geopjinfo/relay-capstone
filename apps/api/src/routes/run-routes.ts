@@ -1,5 +1,7 @@
 import {
   ErrorBody,
+  ProductionRunResponse,
+  ProductionStep,
   RunList,
   RunListQuery,
   RunParams,
@@ -15,7 +17,7 @@ import { sendResult } from './send-result.js';
 const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 
 /** Run reads (AC §3, REQ-022). Platform routes: behind the Bearer check. */
-export function runRoutes(controller: RunController): RouteRegistrar {
+export function runRoutes(controller: RunController, production = false): RouteRegistrar {
   return (app) => {
     // Newest first, keyset paged (REQ-030, REQ-077, SAD 13.1.8).
     app.get(
@@ -60,7 +62,12 @@ export function runRoutes(controller: RunController): RouteRegistrar {
             'attempts; read one step in full from /runs/{runId}/steps/{stepSeq}.',
           params: RunParams,
           querystring: RunQuery,
-          response: { 200: RunResponse, 400: ErrorBody, 404: ErrorBody, ...always },
+          response: {
+            200: production ? ProductionRunResponse : RunResponse,
+            400: ErrorBody,
+            404: ErrorBody,
+            ...always,
+          },
         },
       },
       async (req, reply) =>
@@ -73,7 +80,12 @@ export function runRoutes(controller: RunController): RouteRegistrar {
         schema: {
           tags: ['runs'],
           params: StepParams,
-          response: { 200: Step, 400: ErrorBody, 404: ErrorBody, ...always },
+          response: {
+            200: production ? ProductionStep : Step,
+            400: ErrorBody,
+            404: ErrorBody,
+            ...always,
+          },
         },
       },
       async (req, reply) =>

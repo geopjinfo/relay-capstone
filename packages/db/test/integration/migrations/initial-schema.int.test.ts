@@ -82,6 +82,8 @@ describe('initial migration', () => {
       '0039_api_key_settings_scope',
       '0040_validate_api_key_scopes',
       '0043_workspace_members',
+      '0044_failed_run_recovery',
+      '0045_validate_recovery_steps',
     ]);
   });
 

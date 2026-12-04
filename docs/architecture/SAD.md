@@ -899,6 +899,13 @@ stateDiagram-v2
 
 During a `delay` or a retry wait the run stays `running`; the job is `ready` with a future `run_at` and no lease. There's no extra status, because the set is fixed (D-009).
 
+**Failed-run recovery (REQ-581, D-686).** Recovery uses the existing initial `queued`
+state for a new child and keeps the source in `failed`. The state set and transitions stay
+frozen. The child loads its materialized successful prefix and execution cursor on claim.
+Carried rows use their source sequence and output and have no live attempt or dispatch key.
+A re-asked approval parks and resumes through the existing approval transitions, then
+continues at the saved node. [ADR-0009](../adr/0009-failed-run-recovery.md)
+
 **Step statuses.** `dispatching` (key persisted, call may be in flight), `retry_wait` (an attempt failed with a transient error and `next_attempt_at` is set), `waiting` (delay or approval), `succeeded`, `failed`, `cancelled` (a waiting step on a run that got cancelled). `dispatching`, `retry_wait` and `waiting` are the open statuses: a run has at most one open row, and resume reuses it. `condition` is written once, in its checkpoint. An `ai` step is written once too, unless a transport error puts it in `retry_wait`.
 
 | Step status from | To | Written by |
@@ -1554,7 +1561,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
 | `AUDIT_SEAL_MS` | int, 1000 to 3600000 | 10000 | no | worker | default; how often a worker tries to seal finished audit rows (REQ-215) |
 | `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |
-| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
+| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker, API recovery and sandbox | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |

@@ -461,6 +461,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     attempt: number,
     /** Null when no executor ran: a resumed wait, or a result the planner decided. */
     elapsedMs: number | null,
+    dispatchProvedNoEffect = false,
   ): Promise<Checkpointed> {
     // Only the open row of this step_seq carries earlier attempts; a fresh step starts empty.
     const prior = p.openPrior.stepSeq === planned.stepSeq ? p.openPrior : NO_PRIOR;
@@ -475,6 +476,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       resolvedInput: redactInput(planned.input),
       elapsedMs: elapsedMs ?? 0,
       ...usageOf(prior, result),
+      ...(dispatchProvedNoEffect ? { dispatchProvedNoEffect } : {}),
     };
     // Jitter is drawn outside the transaction, so a 40P01 retry of the callback reuses it.
     const decision = result.kind === 'failed' ? decideRetry(result, attempt, deps.retry) : null;
@@ -553,7 +555,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     planned: PlannedStep,
     attempt: number,
     ctx: RunHandlerContext,
-  ): Promise<{ result: StepResult; elapsedMs: number | null }> {
+  ): Promise<{ result: StepResult; elapsedMs: number | null; blockedBeforeExecutor?: true }> {
     if (planned.result !== undefined) return { result: planned.result, elapsedMs: null };
     const executor = executors[planned.nodeType];
     if (executor === undefined) {
@@ -566,7 +568,11 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (deps.secrets !== undefined) {
       const materialized = await deps.secrets.materialize(p.run, planned);
       if (!materialized.ok)
-        return { result: materialized.result, elapsedMs: Math.max(0, now() - started) };
+        return {
+          result: materialized.result,
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
       toRun = { ...planned, input: materialized.input };
     } else if (
       Object.keys(p.run.secretPins).length > 0 &&
@@ -584,6 +590,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           },
         },
         elapsedMs: Math.max(0, now() - started),
+        blockedBeforeExecutor: true,
       };
     }
     // Anything other than a StepResult (a thrown non-upstream error) is a runner bug (D-059).
@@ -635,6 +642,9 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       scope: scopeOf(p),
       stepCeiling,
       ...(await gateReads(p)),
+      ...(p.run.recoveryContinuation == null
+        ? {}
+        : { recoveryContinuation: p.run.recoveryContinuation }),
     });
     switch (outcome.kind) {
       case 'finished':
@@ -688,21 +698,47 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     if (open?.status === 'waiting') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
-      return commitResult(lease, ctx, p, planned, result, attempt, null);
+      const continuation = p.run.recoveryContinuation;
+      const resumed =
+        result.kind === 'succeeded' &&
+        planned.nodeType === 'approval' &&
+        continuation?.gateStepSeq === planned.stepSeq &&
+        continuation.gateNodeId === planned.node.id
+          ? { ...result, next: continuation.targetNodeId }
+          : result;
+      return commitResult(lease, ctx, p, planned, resumed, attempt, null);
     }
-    // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
-    if (planned.isSideEffect && open?.status !== 'dispatching') {
+    if (open?.status === 'dispatching') {
+      // The previous lease may have sent. Invalidate its evidence before reusing its key.
+      await ctx.exclusive(() =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          await repos.steps.markDispatchReclaimed(lease, open.stepSeq);
+          return { ok: true };
+        }),
+      );
+    } else if (planned.isSideEffect) {
       const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
       if (dispatched.done) return dispatched;
-    } else if (!planned.isSideEffect && planned.result === undefined) {
+    } else if (planned.result === undefined) {
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
-    const { result, elapsedMs } = await execute(p, planned, attempt, ctx);
+    const { result, elapsedMs, blockedBeforeExecutor } = await execute(p, planned, attempt, ctx);
     // An aborted attempt commits nothing: its dispatching row stays open for a re-send.
     if (isAborted(ctx)) return { done: true, aborted: true };
-    return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs);
+    // A reclaimed dispatching row can already have been sent by its previous lease holder.
+    // The HTTP adapters positively identify these two local refusals without a send record.
+    const refusedBeforeSend =
+      result.kind === 'failed' &&
+      result.attempts === undefined &&
+      (result.error.code === 'destination_blocked' || result.error.code === 'invalid_request');
+    const proved =
+      planned.isSideEffect &&
+      open?.status !== 'dispatching' &&
+      (blockedBeforeExecutor === true || refusedBeforeSend);
+    return commitResult(lease, ctx, p, planned, result, attempt, elapsedMs, proved);
   }
 
   const runHandler: RunHandler = async (lease, claimCtx) => {

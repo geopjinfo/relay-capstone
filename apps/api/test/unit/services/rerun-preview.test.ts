@@ -26,6 +26,15 @@ function preview(steps: Parameters<typeof deriveRerunPreview>[1] = []) {
 }
 
 describe('deriveRerunPreview', () => {
+  it('REQ-581: includes carried sends in the impact count without a live key', () => {
+    const result = preview([
+      { nodeId: 'send', stepSeq: 1, status: 'succeeded', idempotencyKey: null, carriedSend: true },
+      { nodeId: 'read', stepSeq: 2, status: 'succeeded', idempotencyKey: null },
+    ]);
+    expect(result.already_happened).toEqual([{ node_id: 'send', step_seq: 1 }]);
+    expect(result.may_repeat_up_to).toBe(1);
+  });
+
   it('REQ-368: lists each succeeded send and excludes succeeded reads and gates', () => {
     const result = preview([
       { nodeId: 'send', stepSeq: 1, status: 'succeeded', idempotencyKey: 'run_x:1' },
