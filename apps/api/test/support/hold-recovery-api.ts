@@ -43,6 +43,7 @@ const app = buildApi(
   wireApi({
     db,
     catalog,
+    stepCeiling: config.stepCeiling,
     logger,
     state: { draining: false },
     flags: { profile: config.profile, flags: [...config.flags] },

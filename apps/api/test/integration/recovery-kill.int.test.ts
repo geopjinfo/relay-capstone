@@ -1,7 +1,7 @@
 import { RecoveryChild } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AUTH, TOKEN, startApi, type ApiHarness } from '../support/api-harness.js';
-import { failedRecoverySource } from '../support/recovery-fixture.js';
+import { AUTH, TOKEN, type ApiHarness } from '../support/api-harness.js';
+import { failedRecoverySource, startRecoveryApi } from '../support/recovery-fixture.js';
 import { isMsg, spawnWorker } from '../../../../test/harness/worker-process.js';
 
 const environment = {
@@ -13,7 +13,7 @@ const environment = {
 let api: ApiHarness;
 
 beforeAll(async () => {
-  api = await startApi({ env: environment });
+  api = await startRecoveryApi({ env: environment });
 });
 afterAll(async () => {
   await api.close();

@@ -1,5 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { RecoveryChild, RecoveryPreview } from '@relay/contract';
+import {
+  ProductionRunResponse,
+  ProductionStep,
+  RecoveryChild,
+  RecoveryPreview,
+  RunResponse,
+  Step,
+} from '@relay/contract';
 import {
   createApiKeyRepository,
   createJobRepository,
@@ -10,9 +17,10 @@ import {
   DEFAULT_ORG_ID,
   DEFAULT_SCOPE,
 } from '@relay/db';
+import { recoveryCeilingFeature } from '@relay/engine';
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { failedRecoverySource } from '../../support/recovery-fixture.js';
+import { failedRecoverySource, startRecoveryApi } from '../../support/recovery-fixture.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
@@ -21,9 +29,10 @@ import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 let api: ApiHarness;
 const environment = { RELAY_PROFILE: 'production', RELAY_RECOVERY: 'true' };
+const recoveryFeatures = ['failed_run_recovery', recoveryCeilingFeature(1000)];
 
 beforeAll(async () => {
-  api = await startApi({ env: environment });
+  api = await startRecoveryApi({ env: environment });
 });
 afterAll(async () => {
   await api.close();
@@ -70,7 +79,7 @@ describe('failed-run recovery', () => {
         ai_tokens_used: 57,
         workflow_version: 1,
         steps_executed: 1,
-        attempt: 0,
+        attempt: 1,
         idempotency_key: null,
         carried_from_run_id: source,
         output: { notification_id: 'from-first' },
@@ -87,8 +96,123 @@ describe('failed-run recovery', () => {
     });
     expect(childDetail.json()).toMatchObject({
       recovery_of: source,
-      steps: [{ carried_from: { run_id: source, step_seq: 1 }, attempt: 0 }],
+      steps: [{ carried_from: { run_id: source, step_seq: 1 }, attempt: 1 }],
     });
+  });
+
+  it('REQ-581: carried steps remain readable by the positive-attempt API schemas', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    await api.tdb.pool.query('UPDATE steps SET attempt = 2 WHERE run_id = $1 AND step_seq = 1', [
+      source,
+    ]);
+    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
+    const reader = await startApi({
+      database: api.tdb,
+      env: { ...environment, RELAY_RECOVERY: 'false' },
+    });
+    try {
+      const read = (path: string) =>
+        reader.app.inject({
+          method: 'GET',
+          url: `/runs/${child}${path}`,
+          headers: AUTH,
+        });
+      const stepResponse = await read('/steps/1');
+      expect(stepResponse.statusCode, stepResponse.body).toBe(200);
+      const { carried_from, ...step } = ProductionStep.parse(stepResponse.json());
+      expect(carried_from).toEqual({ run_id: source, step_seq: 1 });
+      expect(Step.parse(step).attempt).toBe(2);
+      for (const path of ['', '?steps=summary']) {
+        const response = await read(path);
+        expect(response.statusCode, response.body).toBe(200);
+        const { recovery_of, recovery_child_id, steps, ...header } = ProductionRunResponse.parse(
+          response.json(),
+        );
+        expect(recovery_of).toBe(source);
+        expect(recovery_child_id).toBeUndefined();
+        // Project the fields emitted by the API before recovery.
+        const previousSteps = steps.map(({ carried_from: origin, ...row }) => {
+          expect(origin).toEqual({ run_id: source, step_seq: 1 });
+          return row;
+        });
+        expect(RunResponse.parse({ ...header, steps: previousSteps }).steps[0]?.attempt).toBe(2);
+      }
+    } finally {
+      await reader.close();
+    }
+  });
+
+  it('REQ-581: recovery requires a fresh worker announcement at the API ceiling', async () => {
+    const h = await startApi({ env: environment });
+    try {
+      const { source } = await failedRecoverySource(h.tdb.pool, { gate: true, maxSteps: 60 });
+      await h.tdb.pool.query(`UPDATE steps SET step_seq = 51 WHERE run_id = $1 AND step_seq = 4`, [
+        source,
+      ]);
+      await h.tdb.pool.query(
+        `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, finished_at)
+         SELECT $1, seq, 'ordinary', 'condition', 'succeeded', now()
+           FROM generate_series(4, 50) AS seq`,
+        [source],
+      );
+      await h.tdb.pool.query('UPDATE runs SET steps_executed = 51 WHERE id = $1', [source]);
+      const preview = () =>
+        h.app.inject({
+          method: 'GET',
+          url: `/runs/${source}/recover`,
+          headers: AUTH,
+        });
+      expect(RecoveryPreview.parse((await preview()).json())).toEqual({
+        outcome: 'ineligible',
+        reason: 'worker_step_ceiling_unverified',
+      });
+      await h.tdb.pool.query(
+        `INSERT INTO worker_presence (owner, worker_version, features)
+          VALUES ('low-worker', 'test', '{failed_run_recovery,failed_run_recovery_ceiling:51}')`,
+      );
+      const refused = await recover(source, h);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect(refused.json()).toMatchObject({ error: { code: 'worker_step_ceiling_unverified' } });
+      const reservations = await h.tdb.pool.query('SELECT 1 FROM run_recoveries');
+      expect(reservations.rowCount).toBe(0);
+      await h.tdb.pool.query(
+        `UPDATE worker_presence SET features = '{failed_run_recovery,failed_run_recovery_ceiling:1000}'`,
+      );
+      expect((await recover(source, h)).statusCode).toBe(202);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-581: erases finished children and counts live children when only copied prompts match', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool, { gate: true });
+    const subject = 'private-recovery@example.com';
+    await api.tdb.pool.query('UPDATE approvals SET message = $2 WHERE run_id = $1', [
+      source,
+      subject,
+    ]);
+    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
+    const erase = () =>
+      api.app.inject({
+        method: 'POST',
+        url: '/data/erasure',
+        headers: AUTH,
+        payload: { subject, confirm: true },
+      });
+    await api.tdb.pool.query('UPDATE steps SET approval_message = NULL WHERE run_id = $1', [child]);
+    const live = await erase();
+    expect(live.statusCode, live.body).toBe(200);
+    expect(live.json()).toEqual({ erased: 1, held: 0, live: 1, more: false });
+    await api.tdb.pool.query(
+      `UPDATE runs SET status = 'failed', finished_at = now(), recovery_continuation = NULL WHERE id = $1`,
+      [child],
+    );
+    await api.tdb.pool.query("UPDATE jobs SET state = 'done' WHERE run_id = $1", [child]);
+    await api.tdb.pool.query(
+      'UPDATE steps SET approval_message = $2 WHERE run_id = $1 AND step_seq = 2',
+      [child, subject],
+    );
+    expect((await erase()).json()).toEqual({ erased: 1, held: 0, live: 0, more: false });
   });
 
   it('REQ-581: previews recovery from committed evidence without creating a child', async () => {
@@ -96,7 +220,7 @@ describe('failed-run recovery', () => {
     const preview = () =>
       api.app.inject({ method: 'GET', url: `/runs/${source}/recover`, headers: AUTH });
     await api.tdb.pool.query(
-      `UPDATE steps SET idempotency_key = run_id || ':' || step_seq, dispatch_state = 'unknown'
+      `UPDATE steps SET idempotency_key = run_id || ':' || step_seq
        WHERE run_id = $1 AND status = 'failed'`,
       [source],
     );
@@ -104,8 +228,15 @@ describe('failed-run recovery', () => {
       outcome: 'ineligible',
       reason: 'unknown_dispatch_outcome',
     });
+    await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 4', [source]);
     await api.tdb.pool.query(
-      `UPDATE steps SET dispatch_state = 'no_effect' WHERE run_id = $1 AND status = 'failed'`,
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+       VALUES ($1, 4, 'retry', 'notify', 'dispatching', $1 || ':4')`,
+      [source],
+    );
+    await api.tdb.pool.query(
+      `UPDATE steps SET status = 'failed', dispatch_state = 'no_effect', finished_at = now()
+       WHERE run_id = $1 AND step_seq = 4`,
       [source],
     );
     const eligible = await preview();
@@ -142,7 +273,13 @@ describe('failed-run recovery', () => {
     );
     const jobs = createJobRepository(api.db);
     expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
-    expect(await jobs.claimNext('capable', 5_000, ['failed_run_recovery'])).toMatchObject({
+    expect(
+      await jobs.claimNext('wrong-ceiling', 5_000, [
+        'failed_run_recovery',
+        recoveryCeilingFeature(51),
+      ]),
+    ).toBeNull();
+    expect(await jobs.claimNext('capable', 5_000, recoveryFeatures)).toMatchObject({
       lease: { runId: child },
     });
     await api.tdb.pool.query(
@@ -150,13 +287,13 @@ describe('failed-run recovery', () => {
       [child],
     );
     expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
-    expect(await jobs.claimNext('capable-again', 5_000, ['failed_run_recovery'])).toMatchObject({
+    expect(await jobs.claimNext('capable-again', 5_000, recoveryFeatures)).toMatchObject({
       lease: { runId: child, reclaimed: true },
     });
   });
 
   it('REQ-581: queue admission refuses a new child and returns an existing child at capacity', async () => {
-    const h = await startApi({ env: { ...environment, RELAY_MAX_READY_JOBS: '1' } });
+    const h = await startRecoveryApi({ env: { ...environment, RELAY_MAX_READY_JOBS: '1' } });
     try {
       const first = await failedRecoverySource(h.tdb.pool);
       const second = await failedRecoverySource(h.tdb.pool);
@@ -288,13 +425,13 @@ describe('failed-run recovery', () => {
         workflow_version: 1,
         secret_pins: { TOKEN: 7 },
         same_snapshot: true,
-        required_features: ['failed_run_recovery', 'secret_refs'],
+        required_features: [...recoveryFeatures, 'secret_refs'],
       },
     ]);
   });
 
   it('REQ-581: the recovering operator cannot approve the child fresh gate', async () => {
-    const h = await startApi({
+    const h = await startRecoveryApi({
       env: { ...environment, RELAY_NO_SELF_APPROVAL: 'true', RELAY_LOCAL_LOGIN: 'true' },
     });
     try {
@@ -347,9 +484,7 @@ describe('failed-run recovery', () => {
       });
       expect(result.statusCode, result.body).toBe(202);
       const child = RecoveryChild.parse(result.json()).run_id;
-      const claim = await createJobRepository(h.db).claimNext('test', 60_000, [
-        'failed_run_recovery',
-      ]);
+      const claim = await createJobRepository(h.db).claimNext('test', 60_000, recoveryFeatures);
       if (claim === null) throw new Error('child could not be claimed');
       await worker(h.db).pause(claim.lease, 'apr_recovery_no_self', 'gate', 4);
       const decide = (headers: Record<string, string>) =>
@@ -471,11 +606,21 @@ describe('failed-run recovery', () => {
 
   it('REQ-581: dispatch by an older worker invalidates prior no-effect evidence', async () => {
     const { source } = await failedRecoverySource(api.tdb.pool);
-    // A worker from before recovery still uses the exact same dispatch and result checkpoints.
-    // It does not clear the earlier no-effect field explicitly when it starts a new attempt.
+    // A worker from before recovery still uses the same dispatch and result checkpoints.
+    // It leaves the evidence untouched when dispatching a retry and checkpointing its result.
+    await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 2', [source]);
     await api.tdb.pool.query(
-      `UPDATE steps SET idempotency_key = run_id || ':' || step_seq, status = 'retry_wait',
-         next_attempt_at = now(), dispatch_state = 'no_effect' WHERE run_id = $1 AND step_seq = 2`,
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+       VALUES ($1, 2, 'retry', 'notify', 'dispatching', $1 || ':2')`,
+      [source],
+    );
+    await api.tdb.pool.query(
+      `UPDATE steps SET status = 'failed', dispatch_state = 'no_effect', finished_at = now()
+       WHERE run_id = $1 AND step_seq = 2`,
+      [source],
+    );
+    await api.tdb.pool.query(
+      `UPDATE steps SET status = 'retry_wait', next_attempt_at = now() WHERE run_id = $1 AND step_seq = 2`,
       [source],
     );
     await api.tdb.pool.query(
@@ -495,6 +640,46 @@ describe('failed-run recovery', () => {
       (await api.tdb.pool.query('SELECT 1 FROM run_recoveries WHERE source_run_id = $1', [source]))
         .rowCount,
     ).toBe(0);
+  });
+
+  it('REQ-581: dispatch evidence cannot be written onto an already failed step', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    await expect(
+      api.db.transaction().execute(async (tx) => {
+        await sql`SET LOCAL ROLE relay_api`.execute(tx);
+        await sql`SELECT set_config('relay.workspace_id', 'ws_default', true)`.execute(tx);
+        return sql`UPDATE steps SET dispatch_state = 'no_effect'
+        WHERE run_id = ${source} AND status = 'failed'`.execute(tx);
+      }),
+    ).rejects.toThrow('invalid dispatch evidence transition');
+  });
+
+  it('REQ-581: prefix copy independently rejects a keyed boundary lacking no-effect proof', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
+    await api.tdb.pool.query('DELETE FROM jobs WHERE run_id = $1', [child]);
+    await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1', [child]);
+    await api.tdb.pool.query(
+      `UPDATE steps SET idempotency_key = run_id || ':2' WHERE run_id = $1 AND step_seq = 2`,
+      [source],
+    );
+    await expect(
+      api.db.transaction().execute(async (tx) => {
+        await sql`SELECT set_config('relay.workspace_id', 'ws_default', true)`.execute(tx);
+        return sql`SELECT relay_copy_recovery_prefix(${source}, ${child})`.execute(tx);
+      }),
+    ).rejects.toThrow('invalid recovery prefix or destination');
+  });
+
+  it('REQ-581: dispatch and carried-step constraints are validated after migration', async () => {
+    const { rows } = await api.tdb.pool.query(
+      `SELECT conname, convalidated FROM pg_constraint WHERE conrelid = 'steps'::regclass
+        AND conname IN ('steps_carried_check', 'steps_dispatch_state_check') ORDER BY conname`,
+    );
+    expect(rows).toEqual([
+      { conname: 'steps_carried_check', convalidated: true },
+      { conname: 'steps_dispatch_state_check', convalidated: true },
+    ]);
   });
 
   it('REQ-581: retains origin across recovery chains and reserves a source after its child is purged', async () => {

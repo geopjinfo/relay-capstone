@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely';
-import { requiredFeatures } from '@relay/engine';
+import { PRESENCE_FRESH_SECONDS, recoveryCeilingFeature, requiredFeatures } from '@relay/engine';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 import type { RecoveryContinuation, RunState, RunStatus } from './run-repository.js';
@@ -11,6 +11,7 @@ interface RecoveryChildInsert {
   currentNode: string;
   carried: number;
   priorityCredit: boolean;
+  stepCeiling: number;
   continuation: RecoveryContinuation | null;
   traceId: string;
   traceParent: string | null;
@@ -19,6 +20,7 @@ interface RecoveryChildInsert {
 export interface RecoveryRepository {
   existing(sourceRunId: string): Promise<{ id: string; status: RunStatus | null } | null>;
   sourceJobState(sourceRunId: string): Promise<JobStateColumn | undefined>;
+  workersMatchCeiling(ceiling: number): Promise<boolean>;
   isPublished(workflowId: string): Promise<boolean>;
   insertChild(opts: RecoveryChildInsert): Promise<boolean>;
   link(sourceRunId: string, childRunId: string, boundary: number): Promise<void>;
@@ -50,6 +52,15 @@ export function createRecoveryRepository(
       return row?.state;
     },
 
+    async workersMatchCeiling(ceiling) {
+      const result = await sql<{ matches: boolean }>`
+        SELECT relay_recovery_workers_match(
+          ${recoveryCeilingFeature(ceiling)}, ${PRESENCE_FRESH_SECONDS}
+        ) AS matches
+      `.execute(db);
+      return result.rows[0]?.matches === true;
+    },
+
     async isPublished(workflowId: string): Promise<boolean> {
       const row = await db
         .selectFrom('workflows')
@@ -63,11 +74,10 @@ export function createRecoveryRepository(
 
     async insertChild(opts) {
       const { source } = opts;
-      const features = requiredFeatures({
-        ...source,
-        recovery: true,
-        priorityCredit: opts.priorityCredit,
-      });
+      const features = [
+        ...requiredFeatures({ ...source, recovery: true, priorityCredit: opts.priorityCredit }),
+        recoveryCeilingFeature(opts.stepCeiling),
+      ].sort();
       const result = await sql<{ id: string }>`
         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
           current_node_id, steps_executed, ai_tokens_used, trace_id, trace_parent, workspace_id,

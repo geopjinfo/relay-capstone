@@ -1,18 +1,18 @@
 import { RecoveryChild } from '@relay/contract';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AUTH, startApi, type ApiHarness } from '../support/api-harness.js';
+import { AUTH, type ApiHarness } from '../support/api-harness.js';
 import {
   LOCK_WAIT_MS,
   startMockWorld,
   type MockWorld,
 } from '../../../../test/harness/mock-world.js';
-import { failedRecoverySource } from '../support/recovery-fixture.js';
+import { failedRecoverySource, startRecoveryApi } from '../support/recovery-fixture.js';
 import { isMsg, spawnWorker } from '../../../../test/harness/worker-process.js';
 
 let api: ApiHarness;
 let world: MockWorld;
 beforeAll(async () => {
-  api = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_RECOVERY: 'true' } });
+  api = await startRecoveryApi({ env: { RELAY_PROFILE: 'production', RELAY_RECOVERY: 'true' } });
   world = await startMockWorld();
 }, LOCK_WAIT_MS + 60_000);
 afterAll(async () => {
@@ -145,10 +145,10 @@ describe('worker recovery from committed prefix', { timeout: 40_000 }, () => {
         [source, reclaimed ? 2 : 1, node],
       );
       if (reclaimed) {
+        await api.tdb.pool.query('DELETE FROM steps WHERE run_id = $1 AND step_seq = 2', [source]);
         await api.tdb.pool.query(
-          `UPDATE steps SET status = 'dispatching', node_type = 'http_request',
-             idempotency_key = run_id || ':2', finished_at = NULL
-           WHERE run_id = $1 AND step_seq = 2`,
+          `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+           VALUES ($1, 2, 'retry', 'http_request', 'dispatching', $1 || ':2')`,
           [source],
         );
         await api.tdb.pool.query(

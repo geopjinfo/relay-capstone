@@ -95,6 +95,8 @@ export interface StepRepository {
    * rewritten. `inserted` tells the caller to count the step once (D-023).
    */
   write(lease: Lease, step: StepWrite): Promise<StepWriteOutcome>;
+  /** Clears proof eligibility before a reclaimed dispatch is executed again. Call after fencing. */
+  markDispatchReclaimed(lease: Lease, stepSeq: number): Promise<void>;
   /**
    * The api's reject and cancel of a run no worker holds: `waiting` and `retry_wait` rows go
    * `cancelled`. A `dispatching` row is never touched, since its call may have landed and only a
@@ -232,6 +234,16 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
       return rows.map(toStep);
     },
 
+    async markDispatchReclaimed(lease, stepSeq) {
+      await db
+        .updateTable('steps')
+        .set({ dispatch_state: 'unknown' })
+        .where('run_id', '=', lease.runId)
+        .where('step_seq', '=', stepSeq)
+        .where('status', '=', 'dispatching')
+        .execute();
+    },
+
     async write(lease, step) {
       const final = FINAL.includes(step.status);
       const nextAttemptAt =
@@ -304,9 +316,13 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
               idempotency_key: sql<
                 string | null
               >`coalesce(steps.idempotency_key, excluded.idempotency_key)`,
-              // The DB also invalidates evidence on dispatch by workers from before recovery.
-              ...(step.dispatchProvedNoEffect === true
-                ? { dispatch_state: 'no_effect' as const }
+              // A local refusal can prove the outcome only when a fresh dispatch closes.
+              ...(step.dispatchProvedNoEffect === true && final
+                ? {
+                    dispatch_state: sql<Selectable<StepsTable>['dispatch_state']>`
+                      CASE WHEN steps.dispatch_state = 'pending' THEN 'no_effect'
+                        ELSE steps.dispatch_state END`,
+                  }
                 : {}),
               resolved_input: sql<
                 string | null

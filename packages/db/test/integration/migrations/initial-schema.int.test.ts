@@ -74,6 +74,7 @@ describe('initial migration', () => {
       '0037_jobs_hygiene',
       '0038_workspace_settings',
       '0041_failed_run_recovery',
+      '0042_validate_recovery_steps',
     ]);
   });
 

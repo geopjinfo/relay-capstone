@@ -3,11 +3,24 @@ import { declaredFeatures } from '../../src/compose.js';
 
 describe('declared engine features', () => {
   it('REQ-581: production workers declare recovery independently of API admission', () => {
-    expect(declaredFeatures({ secrets: false, enforceLimits: false, recovery: true })).toContain(
-      'failed_run_recovery',
-    );
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, recoveryStepCeiling: 1_000 }),
+    ).toContain('failed_run_recovery');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
       'failed_run_recovery',
+    );
+  });
+
+  it('REQ-581: a production worker advertises only its configured recovery ceiling', () => {
+    const features = declaredFeatures({
+      secrets: false,
+      enforceLimits: false,
+      recoveryStepCeiling: 51,
+    });
+    expect(features).toContain('failed_run_recovery_ceiling:51');
+    expect(features).not.toContain('failed_run_recovery_ceiling:1000');
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain(
+      'failed_run_recovery_ceiling:51',
     );
   });
 

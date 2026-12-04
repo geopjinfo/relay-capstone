@@ -82,6 +82,9 @@ export function createRecoveryService(deps: RecoveryDeps) {
       if (!(await repos.recovery.isPublished(run.workflowId))) {
         return ok({ plan: recoveryRefusal('workflow_not_published') });
       }
+      if (!(await repos.recovery.workersMatchCeiling(deps.stepCeiling))) {
+        return ok({ plan: recoveryRefusal('worker_step_ceiling_unverified') });
+      }
       if (
         deps.admission !== undefined &&
         (await repos.jobs.dueReadyUpTo(deps.admission.maxReadyJobs)) >= deps.admission.maxReadyJobs
@@ -103,6 +106,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
           currentNode: continuation?.gateNodeId ?? plan.restart.node_id,
           carried: plan.carried_step_count,
           priorityCredit: priorityMs > 0,
+          stepCeiling: deps.stepCeiling,
           continuation,
           traceId: trace.traceId,
           traceParent: trace.traceParent,

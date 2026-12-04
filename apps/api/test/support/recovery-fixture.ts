@@ -1,6 +1,19 @@
 import type pg from 'pg';
-import type { WorkflowDefinition } from '@relay/engine';
+import { recoveryCeilingFeature, type WorkflowDefinition } from '@relay/engine';
+import { startApi } from './api-harness.js';
 import { insertWorkflow, newRunId } from '../../../../test/harness/builders.js';
+
+/** Recovery tests that don't start a worker until after admission announce its ceiling up front. */
+export async function startRecoveryApi(opts: NonNullable<Parameters<typeof startApi>[0]>) {
+  const api = await startApi(opts);
+  const ceiling = Number(opts.env?.['ENGINE_MAX_STEPS_CEILING'] ?? '1000');
+  await api.tdb.pool.query(
+    `INSERT INTO worker_presence (owner, worker_version, features, seen_at)
+     VALUES ('recovery-test-worker', 'test', $1, 'infinity') ON CONFLICT (owner) DO NOTHING`,
+    [['failed_run_recovery', recoveryCeilingFeature(ceiling)]],
+  );
+  return api;
+}
 
 /** A closed failure immediately after a committed notification, ready for API recovery. */
 export async function failedRecoverySource(

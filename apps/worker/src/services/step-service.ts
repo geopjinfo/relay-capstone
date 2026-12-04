@@ -708,11 +708,19 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           : result;
       return commitResult(lease, ctx, p, planned, resumed, attempt, null);
     }
-    // A reclaimed dispatching row is re-sent with its stored key; no second dispatching write.
-    if (planned.isSideEffect && open?.status !== 'dispatching') {
+    if (open?.status === 'dispatching') {
+      // The previous lease may have sent. Invalidate its evidence before reusing its key.
+      await ctx.exclusive(() =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          await repos.steps.markDispatchReclaimed(lease, open.stepSeq);
+          return { ok: true };
+        }),
+      );
+    } else if (planned.isSideEffect) {
       const dispatched = await persistDispatch(lease, ctx, p, planned, attempt);
       if (dispatched.done) return dispatched;
-    } else if (!planned.isSideEffect && planned.result === undefined) {
+    } else if (planned.result === undefined) {
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
     }

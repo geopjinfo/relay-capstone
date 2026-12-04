@@ -1556,7 +1556,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `WORKER_DRAIN_MS` | int, positive, below the compose `stop_grace_period` | 30000, so an `ai` attempt with its repair can finish | no | worker | default, with a `stop_grace_period` above it |
 | `AUDIT_SEAL_MS` | int, 1000 to 3600000 | 10000 | no | worker | default; how often a worker tries to seal finished audit rows (REQ-215) |
 | `MAX_RECLAIMS` | int, at least 1 | 10 (D-082) | no | worker | default |
-| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker | default |
+| `ENGINE_MAX_STEPS_CEILING` | int, above 50 (the largest seed cap) | 1000 (D-082) | no | worker, API recovery and sandbox | default |
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |

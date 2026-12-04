@@ -37,6 +37,10 @@ export const PRESENCE_FRESH_SECONDS = 60;
  */
 export const CLAIM_PROTOCOL = 'claim-features/2';
 
+/** Recovery is planned and executed at the same configured step ceiling. */
+export const recoveryCeilingFeature = (ceiling: number): string =>
+  `failed_run_recovery_ceiling:${String(ceiling)}`;
+
 export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */

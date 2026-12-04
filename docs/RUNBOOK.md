@@ -466,11 +466,15 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 
 ## Recovering a failed run
 
-Recovery is available in production after migration 0041. Deploy the feature-aware claim
-protocol, drain any workers that predate it, and deploy production workers that announce
-`failed_run_recovery`. Then set `RELAY_RECOVERY=true` on the API. The API startup presence
-check refuses admission if a live worker lacks the feature. To roll back admission, turn the
-flag off and keep compatible workers running until their recovery jobs finish.
+Recovery is available in production after migrations 0041 and 0042. Deploy the feature-aware
+claim protocol, drain workers that predate it, and deploy production workers that announce
+`failed_run_recovery`. Set the same `ENGINE_MAX_STEPS_CEILING` on every API and worker
+(default 1000), then set `RELAY_RECOVERY=true` on the API. The startup presence check requires
+the recovery feature on every live worker. Preview and confirmation reject new recovery with
+`worker_step_ceiling_unverified` when there is no fresh matching worker announcement or a
+live worker has a different or unknown ceiling. Each child records the admitted ceiling in
+its claim requirements. Before changing the ceiling or rolling back admission, turn off
+`RELAY_RECOVERY` and keep workers with the original ceiling until their recovery jobs finish.
 
 1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`. Review the
    failed occurrence, carried steps, skipped sensitive effects, any gate to ask again and the
