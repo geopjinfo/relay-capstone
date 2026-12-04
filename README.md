@@ -157,6 +157,14 @@ pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 
 Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
 
+To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
+
+```bash
+pnpm cli:bundle                              # apps/cli/dist/bundle: relay.mjs, package.json, licences
+(cd apps/cli/dist/bundle && pnpm pack)       # relay-cli-<version>.tgz
+pnpm dlx file:apps/cli/dist/bundle/relay-cli-0.0.0.tgz test my-workflow.json
+```
+
 | Route | Does |
 |---|---|
 | `GET /workflows`, `POST /workflows` | List workflows; create a draft in the seed shape |

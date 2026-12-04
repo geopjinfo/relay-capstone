@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `pnpm cli:bundle` (REQ-502 part three, D-745) builds the `relay` CLI as one file with esbuild 0.28.2: workspace packages, dependencies, the CLI's package.json and the pack catalog inlined, beside a manifest with no dependencies and the licence files, so `pnpm dlx` runs it from a tarball with no workspace.
 - `relay test <file>` (REQ-502 part two, D-744) simulates a definition in the CLI's own process with no server: `--fixtures` takes the `POST /sandbox/simulate` fixtures, `--stop-after` ends early, and the exit code is 0 only when the simulation succeeds or stops where asked.
 - `relay` CLI for workflows kept in files, part one (REQ-502, D-740–D-742): `login` saves a piped token for its url (mode 0600) and `logout` deletes it; `pull` writes the serving version as stable sorted JSON; `diff` compares a file with the serving version with secrets redacted (`--exit-code` gives 4 on changes); `deploy` validates, creates or updates, then publishes, skips an unchanged workflow unless `--force`, and puts back the serving version when publish fails after the update; `run` is `trigger --tail`.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.

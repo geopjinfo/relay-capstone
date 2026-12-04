@@ -3,7 +3,6 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { bundleCli } from '../../../scripts/cli-bundle.mjs';
 
 const repo = new URL('../../../', import.meta.url);
 const seeds: unknown = JSON.parse(
@@ -16,9 +15,12 @@ const runaway: unknown = (Array.isArray(field) ? field : []).find(
 );
 
 let out = '';
-beforeAll(async () => {
+beforeAll(() => {
   out = mkdtempSync(join(tmpdir(), 'relay-bundle-'));
-  await bundleCli(out);
+  execFileSync(process.execPath, ['scripts/cli-bundle.mjs', out], {
+    cwd: new URL('.', repo),
+    stdio: 'ignore',
+  });
 }, 60_000);
 
 /** Runs the bundle from a folder outside the repo, as `pnpm dlx` would, with no workspace. */
