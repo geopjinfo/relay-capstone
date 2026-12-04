@@ -30,6 +30,7 @@ const TENANT_TABLES = [
   'projects',
   'api_keys',
   'workspace_memberships',
+  'workspace_invites',
   'workflow_grants',
   'workspace_keys',
   'secrets',
@@ -241,6 +242,11 @@ beforeAll(async () => {
     );
   }
   // A member of each workspace, each raised on a workflow of their own workspace (REQ-213).
+  await db.pool.query(
+    `INSERT INTO workspace_invites (workspace_id, id, email, role, token_sha256, expires_at)
+     VALUES ('ws_other', 'inv_other', 'other@example.com', 'viewer', $1, now() + interval '1 day')`,
+    [Buffer.alloc(32, 1)],
+  );
   await db.pool.query(
     `INSERT INTO users (id, email) VALUES ('usr_rls_home', 'home@example.com'),
        ('usr_rls_other', 'other@example.com')`,
@@ -519,5 +525,24 @@ describe('workspace row-level security', () => {
         client.release();
       }
     }
+  });
+});
+
+it('REQ-435: the API database role cannot mutate members or read invites in another workspace', async () => {
+  await asApi('ws_default', async (c) => {
+    expect((await c.query('SELECT id FROM workspace_invites')).rows).toEqual([]);
+    expect(
+      (
+        await c.query(
+          `UPDATE workspace_memberships SET role = 'admin' WHERE workspace_id = 'ws_other'`,
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (await c.query(`DELETE FROM workspace_memberships WHERE workspace_id = 'ws_other'`)).rowCount,
+    ).toBe(0);
+    expect(
+      (await c.query(`DELETE FROM workspace_invites WHERE workspace_id = 'ws_other'`)).rowCount,
+    ).toBe(0);
   });
 });

@@ -49,7 +49,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
-  /** Sends no bearer token, so the call is the cookie's alone and its 401 can't clear one. */
+  /** Sends no bearer token. A 401 on a data call still ends the cookie session. */
   cookieOnly?: boolean;
   /** Sent as `Idempotency-Key`, so a retried trigger starts one run (REQ-251, D-317). */
   idempotencyKey?: string;
@@ -185,12 +185,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         deps.tokens.clear();
       }
       // With no token, a 401 on a data call means the session cookie stopped working.
-      if (
-        response.status === 401 &&
-        token === null &&
-        options.cookieOnly !== true &&
-        !path.startsWith('/auth/')
-      ) {
+      if (response.status === 401 && token === null && !path.startsWith('/auth/')) {
         deps.onSessionEnded?.();
       }
       const parsed = body.kind === 'json' ? contractError(body.value) : null;

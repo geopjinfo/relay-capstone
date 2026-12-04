@@ -3,6 +3,7 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
@@ -129,6 +130,9 @@ import { rerunRoutes } from './routes/rerun-routes.js';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
+import { createMembersController } from './controllers/members-controller.js';
+import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
+import { createMembersService } from './services/members-service.js';
 import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
@@ -684,6 +688,24 @@ export function wireApi(w: Wiring): WiredApi {
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const production = flags.profile === 'production';
+  const members = production
+    ? createMembersService({
+        workspaceId: DEFAULT_SCOPE.workspaceId,
+        idleSeconds: lifetimes.idleSeconds,
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({
+            access: createAccessRepository(ex, DEFAULT_SCOPE),
+            members: createMembersRepository(ex, DEFAULT_SCOPE),
+            sessions: createSessionRepository(ex),
+            audit: createAuditRepository(ex),
+          }),
+          hooks,
+        ),
+      })
+    : undefined;
+  const membersController =
+    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -802,9 +824,11 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
       ...(production
         ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
         : []),

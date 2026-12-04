@@ -112,7 +112,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workflow_samples: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     workflows: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_keys: ['INSERT', 'SELECT', 'UPDATE'],
-    workspace_memberships: ['SELECT'],
+    workspace_invites: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    workspace_memberships: ['DELETE', 'INSERT', 'SELECT'],
     // Run retention per workspace (REQ-267): set by admins, never deleted.
     workspace_retention: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_settings: ['INSERT', 'SELECT', 'UPDATE'],
@@ -178,7 +179,7 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('secrets', 'sessions', 'user_credentials') ORDER BY 1, 2`,
+         AND table_name IN ('secrets', 'sessions', 'user_credentials', 'workspace_memberships') ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
@@ -186,6 +187,8 @@ describe('database roles', () => {
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'totp_last_step', privilege_type: 'UPDATE' },
       { table_name: 'user_credentials', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
+      { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(

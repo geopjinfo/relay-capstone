@@ -333,3 +333,7 @@ export {
   type SettingsRepository,
   type StoredSetting,
 } from './repositories/settings-repository.js';
+export {
+  createMembersRepository,
+  type MembersRepository,
+} from './repositories/members-repository.js';

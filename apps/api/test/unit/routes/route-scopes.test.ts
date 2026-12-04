@@ -233,6 +233,57 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-435: the graded API omits members and production accepts only session credentials', async () => {
+    const graded = await platformRoutesFor({});
+    const production = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    const authorization = `Bearer ${ENV.RELAY_DEMO_TOKEN}`;
+    const token = `rly_inv_${'A'.repeat(43)}`;
+    try {
+      for (const [api, expected] of [
+        [graded, 404],
+        [production, 403],
+      ] as const) {
+        expect(
+          (await api.inject({ url: '/workspace/members', headers: { authorization } })).statusCode,
+        ).toBe(expected);
+        expect(
+          (
+            await api.inject({
+              method: 'POST',
+              url: '/workspace/invites/accept',
+              headers: { authorization, 'x-relay-csrf': '1' },
+              payload: { token },
+            })
+          ).statusCode,
+        ).toBe(expected);
+      }
+      const unsigned = await production.inject({
+        method: 'POST',
+        url: '/workspace/invites/accept',
+        headers: { 'x-relay-csrf': '1' },
+        payload: { token },
+      });
+      expect(unsigned.statusCode).toBe(401);
+      expect(unsigned.headers['cache-control']).toContain('no-store');
+      expect(
+        (
+          await production.inject({
+            method: 'POST',
+            url: '/workspace/invites/accept',
+            headers: { 'x-relay-csrf': '1' },
+            payload: { token, role: 'owner' },
+          })
+        ).statusCode,
+      ).toBe(400);
+    } finally {
+      await Promise.all([graded.close(), production.close()]);
+    }
+  });
+
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     // Every v2 flag that adds routes is on, so the table must cover them all.
     const api = await platformRoutesFor({
@@ -318,6 +369,10 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /workspace/members': 'no_key',
+      'PATCH /workspace/members/:userId': 'no_key',
+      'DELETE /workspace/members/:userId': 'no_key',
+      'POST /workspace/invites': 'no_key',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
@@ -416,6 +471,10 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
+        'GET /workspace/members',
+        'PATCH /workspace/members/:userId',
+        'DELETE /workspace/members/:userId',
+        'POST /workspace/invites',
         'GET /settings/retention',
         'PUT /settings/retention',
         'POST /runs/:runId/erase',

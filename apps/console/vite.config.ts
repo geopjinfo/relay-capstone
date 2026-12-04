@@ -6,6 +6,7 @@ import { LAZY_GROUPS, lazyGroupOf } from './bundle-budget.js';
 // The contract has no /api prefix, so dev proxies these paths as they are (REQ-042).
 export const CONTRACT_ROUTES = [
   '/workflows',
+  '/workspace',
   '/runs',
   '/approvals',
   '/hooks',
