@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder form panel (REQ-318, D-750): a selected step's settings are generated from the catalog's params schema and plain-language overlay, with selects that show option labels, text, number, duration (stored as seconds) and currency (stored as a number) widgets, JSON for objects, help text and inline errors. Valid values land in the definition as they're typed, and each field's typing is one undo step. A plain step name, shown above the id on the card, is kept apart from the id templates use.
 - Teaching empty states (REQ-366, D-770) on the signed-in workflows, runs and approvals lists: each names the concept in one glossary sentence, offers the next step and links the README section that explains it.
 - Outbound run-event webhooks (REQ-467, D-690) use the same lifecycle event choices in the console and API, with stable delivery IDs and a feed cursor initialized before the API accepts work.
 - `pnpm cli:bundle` (REQ-502 part three, D-745) builds the `relay` CLI as one file with esbuild 0.28.2: workspace packages, dependencies, the CLI's package.json and the pack catalog inlined, beside a manifest with no dependencies and the licence files, so `pnpm dlx` runs it from a tarball with no workspace.

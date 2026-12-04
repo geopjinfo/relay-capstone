@@ -47,4 +47,21 @@ describe('builder undo and redo', () => {
     const h = startHistory(value);
     expect(record(h, value)).toBe(h);
   });
+
+  it('REQ-318: edits to one field coalesce into one undo step until another edit comes between', () => {
+    let h = record(startHistory('a'), 'b');
+    h = record(h, 'b1', 'classify\u0000prompt');
+    h = record(h, 'b12', 'classify\u0000prompt');
+    expect(h.past).toEqual(['a', 'b']);
+    h = record(h, 'c', 'classify\u0000other');
+    expect(h.past).toEqual(['a', 'b', 'b12']);
+    h = record(h, 'd');
+    h = record(h, 'd1', 'classify\u0000other');
+    expect(h.past).toEqual(['a', 'b', 'b12', 'c', 'd']);
+    h = undo(h);
+    expect(h.present).toBe('d');
+    h = record(h, 'd2', 'classify\u0000other');
+    expect(h.past).toEqual(['a', 'b', 'b12', 'c', 'd']);
+    expect(h.present).toBe('d2');
+  });
 });

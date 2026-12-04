@@ -6,17 +6,31 @@ export interface History<T> {
   readonly past: readonly T[];
   readonly present: T;
   readonly future: readonly T[];
+  /** The field the last edit typed into; the next edit to it amends that edit (REQ-318). */
+  readonly typing?: string;
 }
 
 export function startHistory<T>(present: T): History<T> {
   return { past: [], present, future: [] };
 }
 
-/** A new edit: the old present joins the past, the oldest falling off, and redo is gone. */
-export function record<T>(history: History<T>, next: T): History<T> {
+/**
+ * A new edit: the old present joins the past, the oldest falling off, and redo is gone. An edit
+ * typed into the same field as the one before replaces it, so undo takes back a whole value and
+ * not one keystroke.
+ */
+export function record<T>(history: History<T>, next: T, typing?: string): History<T> {
   if (Object.is(next, history.present)) return history;
+  if (typing !== undefined && history.typing === typing) {
+    return { past: history.past, present: next, future: [], typing };
+  }
   const past = [...history.past, history.present];
-  return { past: past.slice(Math.max(0, past.length - HISTORY_DEPTH)), present: next, future: [] };
+  return {
+    past: past.slice(Math.max(0, past.length - HISTORY_DEPTH)),
+    present: next,
+    future: [],
+    ...(typing === undefined ? {} : { typing }),
+  };
 }
 
 export function undo<T>(history: History<T>): History<T> {
