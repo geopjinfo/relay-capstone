@@ -8,5 +8,10 @@
     "tsBuildInfoFile": "dist/tsconfig.tsbuildinfo"
   },
   "include": ["src"],
-  "references": [{ "path": "../../packages/contract" }, { "path": "../../packages/sdk" }]
+  "references": [
+    { "path": "../../packages/contract" },
+    { "path": "../../packages/engine" },
+    { "path": "../../packages/sandbox" },
+    { "path": "../../packages/sdk" }
+  ]
 }

@@ -117,7 +117,7 @@ describe('console build', () => {
       '/approvals',
       '/audit-events',
       '/auth',
-      '/catalog/workflows',
+      '/catalog',
       '/data/erasure',
       '/events',
       '/hooks',
