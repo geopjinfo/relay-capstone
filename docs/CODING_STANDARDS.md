@@ -240,7 +240,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
 | `apps/worker` (any layer) | as the rows above | `packages/nl-compiler` (the compiler is an api route only) |
 | `packages/sandbox` (REQ-333, D-743) | `packages/engine` through its `index.ts`, `packages/contract` types | `packages/db`, `packages/clients`, undici, pg, any network, file or process module, any `apps/*` |
-| Who imports `packages/sandbox` | `apps/api` (config, the simulation worker thread and the sandbox service) and `apps/cli` (`relay test`, REQ-502) | other apps |
+| Who imports `packages/sandbox` | `apps/api` (config, the simulation worker thread and the sandbox service), and `apps/cli` once `relay test` (REQ-502) lands | other apps, by convention (no lint row yet) |
 | `packages/nl-compiler` (add-on, D-232) | `packages/engine` through its `index.ts` (validator, catalog, `AiProvider` port), zod | `packages/db`, `packages/clients`, fastify, any `apps/*` |
 | Who imports `packages/nl-compiler` | only `apps/api` `compile-*` files and `main.ts`, plus the eval runner in `examples/nl-eval/` | every other file |
 | `apps/prism-lite` (add-on, location open) | its own layers, as above | `packages/engine`, `packages/db`, `packages/clients` (addons.md section 3) |
