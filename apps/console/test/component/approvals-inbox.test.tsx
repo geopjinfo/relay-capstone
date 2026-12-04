@@ -416,6 +416,38 @@ describe('approvals inbox', () => {
     expect(window.location.hash).toBe('#/approvals?tab=decided');
   });
 
+  it('REQ-366: an empty inbox teaches what an approval is, on both tabs, with one action each', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/approvals',
+      routes: {
+        [`GET ${PENDING}`]: () => json(200, page([])),
+        'GET /approvals?limit=50': () => json(200, page([])),
+      },
+    });
+    const concept = 'A step that waits for a person to approve or reject before the run goes on.';
+    const pending = await screen.findByRole('region', { name: 'No pending approvals' });
+    expect(pending).toHaveTextContent(concept);
+    expect(within(pending).getAllByRole('link')).toHaveLength(2);
+    expect(within(pending).getByRole('link', { name: 'Go to runs' })).toHaveAttribute(
+      'href',
+      '#/runs',
+    );
+    expect(
+      within(pending)
+        .getByRole('link', { name: /How approvals work/ })
+        .getAttribute('href'),
+    ).toMatch(/README\.md#run-state-machine$/);
+    expect(await axeViolations(pending)).toEqual([]);
+
+    await user.click(screen.getByRole('link', { name: 'Decided' }));
+    const decided = await screen.findByRole('region', { name: 'No decided approvals' });
+    expect(decided).toHaveTextContent(concept);
+    await user.click(within(decided).getByRole('link', { name: 'See pending approvals' }));
+    expect(await screen.findByRole('region', { name: 'No pending approvals' })).toBeInTheDocument();
+    expect(window.location.hash).toBe('#/approvals');
+  });
+
   it('REQ-247: a decided page made only of pending rows says to load more', async () => {
     renderSignedIn({
       hash: '#/approvals?tab=decided',
