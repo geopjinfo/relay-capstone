@@ -18,10 +18,20 @@
       "types": "./dist/event-stream.d.ts",
       "default": "./dist/event-stream.js"
     },
+    "./relay-profiles": {
+      "@relay/source": "./src/relay-profiles.ts",
+      "types": "./dist/relay-profiles.d.ts",
+      "default": "./dist/relay-profiles.js"
+    },
     "./retention": {
       "@relay/source": "./src/retention.ts",
       "types": "./dist/retention.d.ts",
       "default": "./dist/retention.js"
+    },
+    "./settings": {
+      "@relay/source": "./src/settings.ts",
+      "types": "./dist/settings.d.ts",
+      "default": "./dist/settings.js"
     }
   },
   "dependencies": {

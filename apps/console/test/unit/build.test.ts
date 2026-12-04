@@ -125,6 +125,7 @@ describe('console build', () => {
       '/runs',
       '/secrets',
       '/settings/retention',
+      '/settings/runtime',
       '/webhooks',
       '/workflows',
     ]);
@@ -141,6 +142,13 @@ describe('console build', () => {
     expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
     expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
   });
+
+  it('REQ-434: dev server proxies runtime settings reads and writes to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/settings/runtime'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
   it('REQ-441: dev server proxies retention and subject erasure unchanged', () => {
     const proxy = consoleConfig.server?.proxy ?? {};
     expect(proxy['/settings/retention']).toBe('http://localhost:8080');

@@ -17,6 +17,7 @@ export const CONTRACT_ROUTES = [
   '/catalog',
   '/secrets',
   '/settings/retention',
+  '/settings/runtime',
   '/data/erasure',
   '/webhooks',
 ] as const;

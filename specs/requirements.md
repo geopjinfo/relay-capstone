@@ -709,6 +709,15 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - It has abuse cases with the test or drill that proves each outcome, and states plainly the ones that succeed today (SSRF, webhook floods).
 - SAD section 11 and CODING_STANDARDS link to it, and a PR that adds a boundary, credential or outbound call updates it.
 
+### REQ-492 Threat model v2 (v2 Must, G12)
+- `docs/architecture/threat-model.md` extends the REQ-208 model to the AI gateway and bring-your-own-key provider keys, connections and integrations (including chat approvals and vendor callbacks), the code step, OpenAPI imports, the chaos demo and the Git flow, as boundaries B8 to B15 in the boundary table, each with its own STRIDE section.
+- Each of those boundaries covers all six STRIDE letters, and every threat row is marked Built, Planned or Partial with the REQ that holds its control, or Accepted with the reason it stays.
+- It adds one abuse case per v2 boundary, each naming the REQ whose test proves the outcome, and residual-risk rows for what the v2 areas leave open.
+- A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
+- SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
+
+Depends on REQ-208. Decision D-730.
+
 ### REQ-206 Doc debt (v2 Must, G0)
 - SAD section 17 rows say what the code does now: decided rows name their D-entry, rows a v2 REQ builds say `planned (v2)` with the REQ, and no row still reads "proposal" for something decided.
 - SAD section 18 rows that are mitigated in code say `closed`, and each deferred design whose trigger fired names the v2 REQ that builds it.
@@ -1762,6 +1771,15 @@ Depends on REQ-243 and REQ-252. Decision D-681.
 - Production owners and admins manage workspace settings using the existing APIs. Editors, approvers and viewers can read the workspace guidance and permitted workflow and system information. Management-only pages show an access message on direct links. Schedule controls in Admin are reserved for owners and admins. The API remains the authority for every operation.
 - Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
 - Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.
+
+### REQ-434 Workspace settings (v2 Must, G9, size S)
+
+Depends on REQ-430 and REQ-432. Decision D-683.
+
+- Workspace overview shows the served workspace name and ID read-only using the provisioned default workspace identity.
+- In production, an owner or admin can open Runtime limits to see every registered quota's effective value, source, last database editor and timestamp. Env overrides name the variable to change and are read-only. The profile and rate limit window are read-only, and System continues to show boot flags.
+- Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
+- Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
 
 ## v2 G14 failed-run recovery
 
