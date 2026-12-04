@@ -1516,6 +1516,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
+### REQ-348 Motion preference (v2 Must, G7e)
+- Appearance offers Motion: System, Reduced and Full, with a one-line description of each. The choice is kept in this browser (`relay.appearance.motion`); a missing or unknown value means System.
+- The entry module puts the saved choice on `<html data-motion>` before React renders, so it is in place by `DOMContentLoaded`; no inline script is added (CSP).
+- One rule for CSS and script: the `motion-cut` variant and `prefersReducedMotion()` cut motion under "reduced", keep it under "full" whatever the system says, and follow `prefers-reduced-motion` under System.
+- A choice made in another tab of the console applies at once, and the open Appearance select follows it.
+- In Chromium, with a run's turning icon on screen, no animation is running under a saved "Reduced", nor under System with the system set to reduce; "Full" keeps it turning under the system reduce.
+
 ## v2 G7f help and onboarding
 
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)

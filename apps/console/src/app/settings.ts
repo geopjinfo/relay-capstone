@@ -68,16 +68,48 @@ export const APPEARANCE = {
 } as const;
 
 export type Preference = keyof typeof APPEARANCE;
+const PREFERENCES: readonly Preference[] = ['theme', 'motion', 'view'];
 const DEFAULTS = { theme: 'system', motion: 'system', view: 'developer' } as const;
+
+const storageKey = (name: Preference): string => `relay.appearance.${name}`;
+
+const valid = (name: Preference, value: string | null): value is string =>
+  value !== null && Object.hasOwn(APPEARANCE[name], value);
 
 export function readPreference(name: Preference): string {
   try {
-    const value = window.localStorage.getItem(`relay.appearance.${name}`);
-    if (value !== null && Object.hasOwn(APPEARANCE[name], value)) return value;
+    const value = window.localStorage.getItem(storageKey(name));
+    if (valid(name, value)) return value;
   } catch {
     // Storage may be unavailable in a restricted browser.
   }
   return DEFAULTS[name];
+}
+
+/**
+ * Puts the saved choices on `<html>`. main.tsx calls it before React renders anything, so a
+ * "Reduced" motion choice is in place before the first spinner or transition can start.
+ */
+export function applyStoredPreferences(): void {
+  for (const name of PREFERENCES) applyPreference(name, readPreference(name));
+}
+
+/**
+ * Follows a choice made in another tab of this console. The `storage` event only fires in the
+ * other tabs, so the tab that saved it has already applied it. Returns the unsubscribe.
+ */
+export function followPreferencesFromOtherTabs(target: Window): () => void {
+  const onStorage = (event: StorageEvent): void => {
+    // A null key means the other tab cleared all storage, so every choice goes back to default.
+    for (const name of PREFERENCES) {
+      if (event.key !== null && event.key !== storageKey(name)) continue;
+      applyPreference(name, valid(name, event.newValue) ? event.newValue : DEFAULTS[name]);
+    }
+  };
+  target.addEventListener('storage', onStorage);
+  return () => {
+    target.removeEventListener('storage', onStorage);
+  };
 }
 
 export function applyPreference(name: Preference, value: string): void {
@@ -85,10 +117,10 @@ export function applyPreference(name: Preference, value: string): void {
 }
 
 export function savePreference(name: Preference, value: string): void {
-  if (!Object.hasOwn(APPEARANCE[name], value)) return;
+  if (!valid(name, value)) return;
   applyPreference(name, value);
   try {
-    window.localStorage.setItem(`relay.appearance.${name}`, value);
+    window.localStorage.setItem(storageKey(name), value);
   } catch {
     // Apply the choice for this visit even when the browser blocks storage.
   }

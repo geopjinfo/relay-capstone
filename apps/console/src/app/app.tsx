@@ -6,7 +6,7 @@ import { ApiProvider, type ApiServices } from '../api/api-context.js';
 import { ToastProvider } from '../components/toaster.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
-import { applyPreference, readPreference, type Preference } from './settings.js';
+import { applyStoredPreferences } from './settings.js';
 import { SessionsContext } from './shell.js';
 
 export function App(props: { services: ApiServices; queryClient: QueryClient }): JSX.Element {
@@ -15,9 +15,9 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
   const sessions = services.sessions ?? fallback;
   // One router, and so one hash history, per mount: it starts from the address bar as it is.
   const [router] = useState(() => createConsoleRouter());
+  // main.tsx already applied them before the first render; this covers other mounts (tests).
   useEffect(() => {
-    const preferences: Preference[] = ['theme', 'motion', 'view'];
-    for (const name of preferences) applyPreference(name, readPreference(name));
+    applyStoredPreferences();
   }, []);
   // Cached answers and in-flight calls belong to the old token; drop them when it goes.
   useEffect(
