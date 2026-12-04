@@ -128,7 +128,8 @@ export const API_ENV_SCHEMA = z
       .url({ protocol: /^https?$/ })
       // The token goes in a header; credentials in the URL would be a second, logged secret.
       .refine(
-        (v) => new URL(v).username === '' && new URL(v).password === '',
+        // Refinements run even after z.url() fails, and new URL() throws on a non-URL.
+        (v) => !URL.canParse(v) || (new URL(v).username === '' && new URL(v).password === ''),
         'must not carry a user or password',
       )
       .optional(),
