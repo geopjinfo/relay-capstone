@@ -1760,6 +1760,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A plain step name, at most 120 characters, is kept apart from the node id templates use: the form shows the id beside the name, and the card shows the name above the id. Names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
 - A step whose type the catalog lacks gets a notice instead of a form, and params the catalog doesn't list for a type are named as ones publish refuses.
 
+### REQ-327 Narrator (v2 Must, G7b)
+- `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
+- It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
+- Templates read as words (`{{trigger.body.order_id}}` is "the input's order_id", `{{nodes.classify.output.category}}` is "classify's category"). A type with no sentence of its own uses its catalog name when given, else its type.
+- Notes close it: the step cap, and the steps that never run.
+- Definition text is untrusted: control and bidi characters become spaces, each value is capped at 80 characters, and the console renders it as text only.
+- Each seed has a test with its exact narration. The builder shows the narration of the definition being edited and updates it on every edit; the gallery (REQ-342) and the publish dialog (REQ-323) reuse the same component when they land.
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.

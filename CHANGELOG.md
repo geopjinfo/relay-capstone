@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder narrator (REQ-327, D-820): the builder shows "What this workflow does", a plain-English reading of the definition being edited that updates on every edit: the trigger, each step in run order, condition branches nested, loops and joins named, the step cap and any step that never runs. Definition text is shown as plain capped text.
 - AI gateway calls are linked to their run step (REQ-419 part one, D-810, D-811): with `RELAY_AI_GATEWAY` on, each model call sends the step's `{run_id}:{step_seq}` as `Idempotency-Key` and the run's `trace_id` as `X-Relay-Trace-Id`, and the gateway's request log stores both. With the flag off, which graded forces, the request is unchanged.
 - Simulator parity and isolation suite (REQ-339, D-780): every seed path runs through `POST /sandbox/simulate` and as a real graded run on the same AI answers, and must match on node path, terminal status and `steps_executed`, with no new row, mock-world ledger entry, model call or socket from the simulation.
 - Builder step picker (REQ-513, D-800): the "Add a step" dialog gains a category filter, a Recent group of the last five types picked in this browser, Down from search into the list, Enter on a step to add it, and Enter in search to add the only match. Cancel and Escape return focus to the "+" or button that opened it.

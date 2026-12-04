@@ -2323,6 +2323,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-820 The narrator is a pure console module with fixed sentences per node type
+- **Date:** 2026-12-04
+- **Decision:** REQ-327's narrator lives in `apps/console/src/narrator/` as a pure function of the definition, with no React, no fetch and no catalog lookup apart from optional plain names for types it has no sentence for. Each pack node type has one sentence built from its params, written in the catalog overlay's words (the comparison labels match `op`'s option labels). A step is told once: a second way into it reads "Goes back to" when it's on the current path and "Continues at … described above" otherwise, so loops and joins never repeat or recurse forever.
+- **Why:** the builder, the gallery, the publish dialog and later the PR preview (REQ-505) need the same words for the same definition, and fixed sentences can be tested exactly per seed. Tying the text to the live catalog would make it change with the overlay and need a fetch before anything shows.
+- **Trade-off:** a new pack or extension node type reads as "Runs the <name> step" until it gets a sentence here. The CLI can't import console source, so REQ-505 will move the module to a shared package when it needs it.
+
 ## D-800 Keep the step picker's recent steps in this browser
 - **Date:** 2026-12-04
 - **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
