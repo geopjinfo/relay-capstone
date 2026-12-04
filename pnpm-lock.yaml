@@ -165,6 +165,12 @@ importers:
       '@relay/contract':
         specifier: workspace:*
         version: link:../../packages/contract
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@relay/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
       '@relay/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
