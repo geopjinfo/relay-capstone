@@ -375,9 +375,16 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
   it('REQ-419: with step headers off, which graded forces, neither header is sent', async () => {
     for (const flag of [undefined, false]) {
       const off = provider(undefined, undefined, flag);
-      const { headers } = await headersOf(off.ai, off.pool);
+      const { headers, raw } = await headersOf(off.ai, off.pool);
       expect(headers['idempotency-key']).toBeUndefined();
       expect(headers['x-relay-trace-id']).toBeUndefined();
+      // The whole request is v1's, not just these two headers.
+      expect(
+        Object.keys(headers)
+          .filter((k) => !['host', 'content-length'].includes(k))
+          .sort(),
+      ).toEqual(['accept', 'authorization', 'content-type', DEADLINE_HEADER].sort());
+      expect(Object.keys(bodyOf(raw))).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
       await agent?.close();
       agent = undefined;
     }
