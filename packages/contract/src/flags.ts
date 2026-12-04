@@ -62,6 +62,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['worker'],
   },
   {
+    name: 'RELAY_AI_GATEWAY',
+    description:
+      'ai steps go through the AI gateway: needs AI_PROVIDER=prism, and under production AI_PROVIDER=prism needs this on (REQ-410, ADR-0006)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+  },
+  {
     name: 'RELAY_API_KEYS',
     description:
       'Platform routes also accept workspace API keys (rly_live_… / rly_test_…) with scopes (REQ-212)',
@@ -254,6 +262,7 @@ export const FLAG_NAMES = [
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
+  'RELAY_AI_GATEWAY',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',

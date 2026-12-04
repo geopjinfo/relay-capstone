@@ -409,6 +409,21 @@ Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `n
 - If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
 - `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
 
+## AI gateway (production)
+
+The AI gateway is Prism-lite run as a product service under `RELAY_PROFILE=production` ([ADR-0006](adr/0006-ai-gateway.md), REQ-410). It is off by default. Graded can't turn it on as a product feature: the worker refuses `RELAY_AI_GATEWAY` under graded, the gateway refuses to start when given `RELAY_PROFILE=graded`, and core compose never starts it. The v1 add-on run (`--profile addons` plus a worker override with `AI_PROVIDER=prism`) still works under graded.
+
+1. **Provision the database login.** Run `prism-migrate` (the gateway image, `node dist/migrate-main.js`) after Relay's migrations, as the Prism migration owner, then enable the `prism_gateway` login as in [Prism-lite database login](#prism-lite-database-login).
+2. **Start the gateway** from the `relay-prism-lite` image with `RELAY_PROFILE=production`, `PRISM_DATABASE_URL` as `prism_gateway`, `PRISM_HOST=0.0.0.0` and its upstream settings (SAD section 13, Prism-lite env). Keep port 8090 on the private network; only the workers call it.
+3. **Point the workers at it.** Set `RELAY_AI_GATEWAY=true`, `AI_PROVIDER=prism`, `AI_BASE_URL=http://<gateway>:8090/v1`, `AI_MODEL` to an alias (`fast` or `smart`) and `AI_API_KEY` to a virtual key, then restart them.
+
+- **The worker exits with `AI_PROVIDER: prism needs RELAY_AI_GATEWAY=true under production`.** Production uses the gateway only as a deliberate switch. Set the flag, or move the worker to `direct` or `mock`.
+- **The worker exits with `RELAY_AI_GATEWAY: needs AI_PROVIDER=prism`.** With the flag on, every `ai` step must go through the gateway. Set `AI_PROVIDER=prism` and the gateway's URL.
+- **The gateway exits with `invalid prism-lite config: RELAY_PROFILE (the AI gateway never runs under graded)`.** It was given the graded profile. Set `RELAY_PROFILE=production`, or leave it unset for the local add-on run (`--profile addons`).
+- **The worker exits naming both `RELAY_AI_STRUCTURED_OUTPUT` and `RELAY_AI_GATEWAY`.** Structured output needs `AI_PROVIDER=direct` and the gateway needs `prism`, so the two can't be on together. Turn structured output off on a gateway worker.
+- **A host run of the gateway exits naming `RELAY_PROFILE`.** `.env.example` sets `RELAY_PROFILE=graded`. Start the local add-on with `RELAY_PROFILE= node --env-file=.env dist/main.js` (the same for `migrate-main.js`); an empty value counts as unset.
+- **Turning it off.** On every worker set `RELAY_AI_GATEWAY=false`, `AI_PROVIDER=direct` (or `mock`), and move `AI_BASE_URL`, `AI_MODEL` (a dated model id under `direct`) and `AI_API_KEY` off the gateway, then restart them and stop the gateway. `AI_PROVIDER` alone changes no URL. Steps waiting in `retry_wait` retry with the new settings and the same step key.
+
 ## Secrets store
 
 With `RELAY_SECRETS=true` (production profile only, on the api and the worker) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.
