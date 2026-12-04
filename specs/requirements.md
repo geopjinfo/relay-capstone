@@ -1489,6 +1489,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
+## v2 G7g operator safety
+
+### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
+- Production exposes `GET /runs/{runId}/rerun/preview` with the re-run route's run scope and `runs:trigger` permission. The preview reads a finished source run and creates no run, job or approval. Missing or inaccessible runs follow re-run's scope checks, and an unfinished run returns `run_not_finished`. Graded and the demo-token console keep v1 behavior.
+- From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.
+- Show “May repeat up to N” for the total recorded sends in the first two lists and explain that keys are scoped to a run (`{run_id}:{step_seq}`), so the new run's sends are not deduplicated against the source. The preview describes the source snapshot and trace. Edited inputs or a different version can change the path and number of sends.
+- The signed-in console loads and displays the preview before enabling confirmation. A failed preview shows its error and leaves confirmation unavailable. Preview and dismissal send no re-run request.
+
 ## v2 G7h landing page
 
 ### REQ-390 Site app and hosting (v2 Must, G7h)

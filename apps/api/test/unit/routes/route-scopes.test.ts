@@ -158,7 +158,7 @@ describe('route scopes', () => {
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212: reading key scopes off the actions keeps every route at its REQ-212 scope', () => {
+  it('REQ-212, REQ-368: reading key scopes off the actions keeps every route at its REQ-212 scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
@@ -200,6 +200,7 @@ describe('route scopes', () => {
       'GET /runs/:runId': 'runs:read',
       'GET /runs/:runId/steps/:stepSeq': 'runs:read',
       'POST /runs/:runId/cancel': 'runs:write',
+      'GET /runs/:runId/rerun/preview': 'runs:write',
       'POST /runs/:runId/rerun': 'runs:write',
       'POST /bulk-actions/cancel': 'runs:write',
       'POST /bulk-actions/rerun': 'runs:write',
@@ -260,6 +261,30 @@ describe('route scopes', () => {
     await api.close();
     expect(api.routes.filter((r) => r.includes('/api-keys'))).toEqual([]);
     expect(res.statusCode).toBe(404);
+  });
+
+  it('REQ-368: preview is registered only in production and is hidden from the demo token', async () => {
+    const graded = await platformRoutesFor({});
+    const production = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    try {
+      const route = 'GET /runs/:runId/rerun/preview';
+      expect(graded.routes).not.toContain(route);
+      expect(production.routes).toContain(route);
+      for (const api of [graded, production]) {
+        const res = await api.inject({
+          method: 'GET',
+          url: '/runs/run_source/rerun/preview',
+          headers: { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` },
+        });
+        expect(res.statusCode).toBe(404);
+        expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('not_found');
+      }
+    } finally {
+      await Promise.all([graded.close(), production.close()]);
+    }
   });
 
   it('REQ-212: a key lookup that loses the database answers 503 database_unavailable', async () => {

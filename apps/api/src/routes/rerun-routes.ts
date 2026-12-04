@@ -1,6 +1,7 @@
-import { ErrorBody, RerunRequest, RerunResponse, RunParams } from '@relay/contract';
+import { ErrorBody, RerunPreview, RerunRequest, RerunResponse, RunParams } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { RerunController } from '../controllers/rerun-controller.js';
+import { actorOf } from './auth-prehandler.js';
 import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
 
@@ -10,6 +11,35 @@ import { sendResult } from './send-result.js';
  */
 export function rerunRoutes(controller: RerunController): RouteRegistrar {
   return (app) => {
+    app.get(
+      '/runs/:runId/rerun/preview',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'Previews side effects and approval gates from a finished source run without starting a re-run.',
+          params: RunParams,
+          response: {
+            200: RerunPreview,
+            400: ErrorBody,
+            401: ErrorBody,
+            403: ErrorBody,
+            404: ErrorBody,
+            409: ErrorBody,
+            429: ErrorBody,
+            500: ErrorBody,
+            503: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) => {
+        if (actorOf(req)?.kind === 'demo_token') {
+          reply.callNotFound();
+          return reply;
+        }
+        return sendResult(reply, await controller.preview(req.params.runId));
+      },
+    );
     app.post(
       '/runs/:runId/rerun',
       {

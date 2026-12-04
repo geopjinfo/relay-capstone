@@ -32,6 +32,7 @@ export const queryKeys = {
     ['runs', 'older', workflowId, from, filters] as const,
   runCounts: (from: string) => ['runs', 'counts', from] as const,
   run: (runId: string) => ['runs', 'detail', runId] as const,
+  rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,

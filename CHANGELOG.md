@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Read-only re-run preview (REQ-368, D-648) shows possible repeat sends and fresh approval gates before the signed-in console confirms a re-run.
 - Workspace admins can view and update versioned rate limit quotas without an API restart, with env precedence and audited changes (REQ-430, D-649).
 - Signed-in console settings, part two (REQ-252) adds write-only secret version management, inbound webhook URLs and header guidance, outbound endpoint and delivery management with one-time signing secret copy, and schedule pause and resume.
 - Infrastructure ports, part two (REQ-586a, D-647) wraps the API's startup catalog, session activity debounce and route permission metadata in a process-local Cache port. It adds an optional in-memory ObjectStore adapter for binary exports and payloads. Contracts cover expiry, invalidation and object storage operations. Import lint closes engine, nested domain and datasource barrel gaps, and the Postgres wake test checks the raw notification payload.

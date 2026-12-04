@@ -248,6 +248,21 @@ describe('roles on platform routes (REQ-213)', () => {
     expect((await call(m, 'POST', `/runs/run_${randomUUID()}/cancel`)).statusCode).toBe(403);
   });
 
+  it('REQ-368: a workflow editor grant permits preview only on runs of that workflow', async () => {
+    const viewer = await member('viewer');
+    expect((await access().grant(viewer.email, SLOW, 'editor')).ok).toBe(true);
+    const allowed = await runOf(SLOW);
+    const denied = await runOf(RUNAWAY);
+    for (const id of [allowed, denied]) {
+      expect((await call(null, 'POST', `/runs/${id}/cancel`)).statusCode).toBe(200);
+    }
+    expect((await call(viewer, 'GET', `/runs/${allowed}/rerun/preview`)).statusCode).toBe(200);
+    expect((await call(viewer, 'GET', `/runs/${denied}/rerun/preview`)).statusCode).toBe(403);
+    expect(
+      (await call(viewer, 'POST', `/runs/${denied}/rerun`, { confirm: true })).statusCode,
+    ).toBe(403);
+  });
+
   it("REQ-213: an approver grant decides that workflow's approvals only", async () => {
     const m = await member('viewer');
     expect((await access().grant(m.email, SLOW, 'approver')).ok).toBe(true);

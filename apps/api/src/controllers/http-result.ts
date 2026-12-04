@@ -43,6 +43,7 @@ export const SUCCESS_STATUS = {
   resumeSchedule: 200,
   trigger: 202,
   rerun: 202,
+  rerunPreview: 200,
   bulkCreate: 202,
   bulkGet: 200,
   bulkStop: 200,

@@ -419,7 +419,7 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
 - **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
 - **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
-- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Preview side effects before confirming.** In the signed-in console, open Re-run or call `GET /runs/{id}/rerun/preview` with an API key that can trigger the run’s workflow. The read-only preview shows which sends already happened, may have happened, or could happen if reached. Gates ask again if reached. The possible repeat count covers recorded sends from the source run. Edited input and a different workflow version can change the execution path. Idempotency keys use `{run_id}:{step_seq}`, so re-run sends are not deduplicated against the original. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger sequence from before the re-run.
 - **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
 
 ## Bulk cancel and re-run

@@ -1,4 +1,9 @@
-import { onlineManager, useQueryClient, type QueryCache } from '@tanstack/react-query';
+import {
+  notifyManager,
+  onlineManager,
+  useQueryClient,
+  type QueryCache,
+} from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { useAnnounce } from '../app/announcer.js';
@@ -74,8 +79,11 @@ function currentSecond(): number {
 export function LiveIndicator(): JSX.Element | null {
   const live = useLive();
   const cache = useQueryClient().getQueryCache();
-  // Stable callbacks, or every render (one a second) would unsubscribe and subscribe again.
-  const subscribeCache = useCallback((onChange: () => void) => cache.subscribe(onChange), [cache]);
+  // A query can add a cache entry during render. Defer the indicator update until after that render.
+  const subscribeCache = useCallback(
+    (onChange: () => void) => cache.subscribe(notifyManager.batchCalls(onChange)),
+    [cache],
+  );
   const readCache = useCallback(() => cacheSnapshot(cache), [cache]);
   const snapshot = useSyncExternalStore(subscribeCache, readCache);
   const online = useSyncExternalStore(subscribeOnline, isOnline);
