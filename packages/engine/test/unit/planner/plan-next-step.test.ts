@@ -38,6 +38,42 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
 }
 
 describe('planNextStep', () => {
+  it('REQ-581: a saved re-ask plans and resumes at the same sequence with literal input', () => {
+    const definition = seed('wf_expense_approval');
+    const reask = {
+      definition,
+      currentNodeId: 'finance_gate',
+      stepsExecuted: 4,
+      recoveryContinuation: {
+        gateNodeId: 'finance_gate',
+        gateStepSeq: 5,
+        message: 'Approve {{literal}}',
+      },
+    };
+    const result = plan(reask);
+    expect(result).toMatchObject({
+      kind: 'step',
+      planned: { stepSeq: 5, input: { message: 'Approve {{literal}}' }, idempotencyKey: null },
+    });
+    expect(
+      plan({
+        ...reask,
+        stepsExecuted: 5,
+        openStep: {
+          stepSeq: 5,
+          nodeId: 'finance_gate',
+          nodeType: 'approval',
+          status: 'waiting',
+          idempotencyKey: null,
+          attempt: 1,
+        },
+      }),
+    ).toMatchObject({
+      kind: 'resume',
+      planned: { stepSeq: 5, input: { message: 'Approve {{literal}}' } },
+    });
+  });
+
   it('REQ-057: allocates step_seq = steps_executed + 1 for a new step; a GET gets no key', () => {
     const outcome = plan({
       definition: seed('wf_runaway'),
