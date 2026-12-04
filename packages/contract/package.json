@@ -37,6 +37,11 @@
       "@relay/source": "./src/settings.ts",
       "types": "./dist/settings.d.ts",
       "default": "./dist/settings.js"
+    },
+    "./webhook-events": {
+      "@relay/source": "./src/webhook-events.ts",
+      "types": "./dist/webhook-events.d.ts",
+      "default": "./dist/webhook-events.js"
     }
   },
   "dependencies": {

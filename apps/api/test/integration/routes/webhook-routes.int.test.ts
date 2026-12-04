@@ -553,6 +553,71 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
     await h.app.inject({ method: 'DELETE', url: `/webhooks/${hook.id}`, headers: AUTH });
   });
 
+  it('REQ-467: derives approval and terminal transitions only after commit', async () => {
+    const r = relay();
+    await r.initializeCursor(WEBHOOK_CONSUMER);
+    const hook = await created({
+      url: 'https://example.com/lifecycle',
+      event_types: ['run.waiting_approval', 'run.succeeded', 'run.failed', 'run.cancelled'],
+      workflow_id: 'wf_slow_fulfillment',
+    });
+    const succeeded = await trigger('wf_slow_fulfillment', { order_id: 'ord_success' });
+    const failed = await trigger('wf_slow_fulfillment', { order_id: 'ord_failed' });
+    const cancelled = await trigger('wf_slow_fulfillment', { order_id: 'ord_cancelled' });
+
+    const writer = await h.tdb.pool.connect();
+    try {
+      await writer.query('BEGIN');
+      await writer.query("UPDATE runs SET status = 'failed', finished_at = now() WHERE id = $1", [
+        succeeded,
+      ]);
+      await r.tick();
+      expect(await deliveriesOf(hook.id)).toEqual([]);
+    } finally {
+      await writer.query('ROLLBACK');
+      writer.release();
+    }
+
+    await h.tdb.pool.query("UPDATE runs SET status = 'waiting_approval' WHERE id = $1", [
+      succeeded,
+    ]);
+    await h.tdb.pool.query(
+      `UPDATE runs SET finished_at = now(), status = CASE id
+         WHEN $1 THEN 'succeeded' WHEN $2 THEN 'failed' ELSE 'cancelled' END
+       WHERE id IN ($1, $2, $3)`,
+      [succeeded, failed, cancelled],
+    );
+    await untilDerived(r, hook.id, 4);
+    const deliveries = await deliveriesOf(hook.id);
+    expect(deliveries).toHaveLength(4);
+    expect(new Set(deliveries.map((d) => d.id)).size).toBe(4);
+    const bodies = await h.tdb.pool.query<{ payload: unknown }>(
+      'SELECT payload FROM webhook_deliveries WHERE endpoint_id = $1',
+      [hook.id],
+    );
+    expect(
+      bodies.rows.map(({ payload }) => {
+        const { type, data } = WebhookPayload.parse(payload);
+        return [type, data.run_id];
+      }),
+    ).toEqual(
+      expect.arrayContaining([
+        ['run.waiting_approval', succeeded],
+        ['run.succeeded', succeeded],
+        ['run.failed', failed],
+        ['run.cancelled', cancelled],
+      ]),
+    );
+    await relay().tick();
+    expect(await deliveriesOf(hook.id)).toEqual(deliveries);
+    const removed = await h.app.inject({
+      method: 'DELETE',
+      url: `/webhooks/${hook.id}`,
+      headers: AUTH,
+    });
+    expect(removed.statusCode).toBe(204);
+  });
+
   it('REQ-237: a workspace has at most 20 endpoints; the 21st is refused with 409', async () => {
     const have = WebhookList.parse(
       JSON.parse((await h.app.inject({ method: 'GET', url: '/webhooks', headers: AUTH })).body),

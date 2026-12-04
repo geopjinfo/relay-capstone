@@ -208,6 +208,7 @@ const app = buildApi(config, {
 const feedRepositories = changeFeedRepositories({
   secrets: flagOn(config.flags, 'RELAY_SECRETS'),
 });
+const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
   uow: createUnitOfWork(db, feedRepositories, {
     onRollbackError: (err) => {
@@ -216,7 +217,7 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
   }),
   events: createRunEventRepository(db),
   consumers: [
-    ...(flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : []),
+    ...(webhookDeriver === undefined ? [] : [webhookDeriver]),
     ...(wired.failureRouter === undefined ? [] : [wired.failureRouter]),
   ],
   pollMs: config.changeFeed.pollMs,
@@ -232,6 +233,9 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
   },
 });
 // Seed a missing cursor before accepting work. The relay validates stored cursors when it polls.
+if (webhookDeriver !== undefined) {
+  await changeFeed.initializeCursor(webhookDeriver.name);
+}
 if (wired.failureRouter !== undefined) {
   await changeFeed.initializeCursor(wired.failureRouter.name);
 }

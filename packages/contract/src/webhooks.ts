@@ -1,14 +1,12 @@
 import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
-import { RUN_STATUSES, type RunStatus } from './runs.js';
+import type { RunStatus } from './runs.js';
+import { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
-// Outbound webhooks (REQ-237): production profile routes, so the graded OpenAPI keeps v1.
+// Outbound webhooks (REQ-237, REQ-467): production profile routes.
 
-/** One event type per run status a run can move to: `run.<status>`. */
-export const WEBHOOK_EVENT_TYPES = RUN_STATUSES.map((s) => `run.${s}` as const);
-export type WebhookEventType = `run.${RunStatus}`;
-export const WebhookEventType = z.enum(WEBHOOK_EVENT_TYPES);
+export { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
 /** The event type a run status change is delivered as. */
 export const eventTypeOf = (status: RunStatus): WebhookEventType => `run.${status}`;
