@@ -34,7 +34,9 @@ function prepareOutDir(outDir) {
     return;
   }
   if (!stat.isDirectory()) throw new Error(`${outDir} exists and is not a folder`);
-  const foreign = readdirSync(outDir).filter((n) => !BUNDLE_FILES.has(n) && !n.endsWith('.tgz'));
+  const foreign = readdirSync(outDir).filter(
+    (n) => !BUNDLE_FILES.has(n) && !/^relay-cli-.*\.tgz$/.test(n),
+  );
   if (foreign.length > 0) {
     throw new Error(
       `${outDir} holds files that aren't a relay bundle (${foreign.slice(0, 3).join(', ')}); pick an empty folder`,
@@ -92,8 +94,7 @@ export async function bundleCli(outDir = join(cliDir, 'dist', 'bundle')) {
     banner: {
       js: "import { createRequire as relayRequire } from 'node:module';\nconst require = relayRequire(import.meta.url);",
     },
-    // Keep bundled packages' licence comments inside the one file too.
-    legalComments: 'eof',
+    legalComments: 'none',
     logLevel: 'warning',
     plugins: [embedFiles(manifest)],
   });
