@@ -63,6 +63,22 @@ async function openApiText(): Promise<string> {
 }
 
 describe('contract', () => {
+  it('REQ-446: graded exposes no settings routes in HTTP or OpenAPI', async () => {
+    expect(
+      Object.keys(h.app.swagger().paths ?? {}).filter((path) => path.startsWith('/settings/')),
+    ).toEqual([]);
+    const url = '/settings/runtime/api_key';
+    for (const response of [
+      await call('GET', '/settings/runtime'),
+      await call('GET', url),
+      await call('PUT', url, JSON.stringify({ version: 0, value: 100 })),
+      await call('GET', '/settings/retention'),
+      await call('PUT', '/settings/retention', JSON.stringify({ run_retention_days: 90 })),
+    ]) {
+      expect(response.statusCode).toBe(404);
+    }
+  });
+
   it('REQ-085: the committed openapi.json matches the generated document', async () => {
     const generated = await openApiText();
     if (process.env['UPDATE_OPENAPI'] === '1') {

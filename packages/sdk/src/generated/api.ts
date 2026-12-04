@@ -41,6 +41,7 @@ export interface paths {
                   | 'runs:write'
                   | 'approvals:read'
                   | 'approvals:decide'
+                  | 'settings:manage'
                 )[];
               }[];
             };
@@ -368,6 +369,7 @@ export interface paths {
               | 'runs:write'
               | 'approvals:read'
               | 'approvals:decide'
+              | 'settings:manage'
             )[];
           };
         };
@@ -396,6 +398,7 @@ export interface paths {
                 | 'runs:write'
                 | 'approvals:read'
                 | 'approvals:decide'
+                | 'settings:manage'
               )[];
             };
           };
@@ -1048,6 +1051,7 @@ export interface paths {
                 | 'runs:write'
                 | 'approvals:read'
                 | 'approvals:decide'
+                | 'settings:manage'
               )[];
             };
           };
@@ -1558,6 +1562,7 @@ export interface paths {
                 | 'runs:write'
                 | 'approvals:read'
                 | 'approvals:decide'
+                | 'settings:manage'
               )[];
             };
           };
@@ -21534,7 +21539,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description List effective settings and their sources. */
+    /** @description List effective settings and their sources. Requires an admin session or an API key with settings:manage. */
     get: {
       parameters: {
         query?: never;
@@ -21970,7 +21975,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Get one effective setting and its source. */
+    /** @description Get one effective setting and its source. Requires an admin session or an API key with settings:manage. */
     get: {
       parameters: {
         query?: never;
@@ -22392,12 +22397,13 @@ export interface paths {
         };
       };
     };
-    /** @description Set a runtime setting at the supplied version. Requires x-relay-csrf: 1. */
+    /** @description Set a runtime setting at the supplied version. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
     put: {
       parameters: {
         query?: never;
-        header: {
-          'x-relay-csrf': '1';
+        header?: {
+          /** @description Send 1 for cookie-authenticated writes. */
+          'x-relay-csrf'?: string;
         };
         path: {
           key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
