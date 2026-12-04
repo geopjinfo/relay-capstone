@@ -3,6 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { followPreferencesFromOtherTabs } from '../../src/app/settings.js';
 import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
@@ -274,6 +275,23 @@ it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view wit
   await user.selectOptions(screen.getByLabelText('Motion'), 'full');
   expect(document.documentElement).toHaveAttribute('data-theme', 'system');
   expect(document.documentElement).toHaveAttribute('data-motion', 'full');
+});
+
+it('REQ-348: Motion explains its choices and follows a choice made in another tab', async () => {
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const motion = await screen.findByLabelText('Motion');
+  expect(motion).toHaveValue('system');
+  expect(motion).toHaveAccessibleDescription(/System follows your device's reduce motion setting/);
+  window.localStorage.setItem('relay.appearance.motion', 'reduced');
+  const stop = followPreferencesFromOtherTabs(window);
+  window.dispatchEvent(
+    new StorageEvent('storage', { key: 'relay.appearance.motion', newValue: 'reduced' }),
+  );
+  await waitFor(() => {
+    expect(motion).toHaveValue('reduced');
+  });
+  expect(document.documentElement).toHaveAttribute('data-motion', 'reduced');
+  stop();
 });
 
 it('REQ-252: API keys explains a disabled endpoint and hides the create form', async () => {

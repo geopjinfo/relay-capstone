@@ -175,6 +175,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       apiKey: config.ai.apiKey,
       maxResponseBytes: config.ai.maxResponseBytes,
       structuredOutput: config.ai.structuredOutput,
+      stepHeaders: config.ai.stepHeaders,
     }),
   );
   const executors = {

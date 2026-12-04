@@ -2323,6 +2323,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-820 The narrator is a pure console module with fixed sentences per node type
+- **Date:** 2026-12-04
+- **Decision:** REQ-327's narrator lives in `apps/console/src/narrator/` as a pure function of the definition, with no React, no fetch and no catalog lookup apart from optional plain names for types it has no sentence for. Each pack node type has one sentence built from its params, written in the catalog overlay's words (the comparison labels match `op`'s option labels). A step is told once: a second way into it reads "Goes back to" when it's on the current path and "Continues at … described above" otherwise, so loops and joins never repeat or recurse forever.
+- **Why:** the builder, the gallery, the publish dialog and later the PR preview (REQ-505) need the same words for the same definition, and fixed sentences can be tested exactly per seed. Tying the text to the live catalog would make it change with the overlay and need a fetch before anything shows.
+- **Trade-off:** a new pack or extension node type reads as "Runs the <name> step" until it gets a sentence here. The CLI can't import console source, so REQ-505 will move the module to a shared package when it needs it.
+
 ## D-800 Keep the step picker's recent steps in this browser
 - **Date:** 2026-12-04
 - **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
@@ -2377,12 +2383,36 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** ADR-0005 rule 4 says polled data never moves rows, and "Longest first" reshuffled as running runs finished. Holding ids on the client needs no api change. Web Animations can't interpolate `var()` in keyframes, so the tint is resolved first. WCAG 2.2.2 wants the one indefinite motion to stop with the Live control.
 - **Trade-off:** a run that enters the first page because its status now matches the filter also counts as new, which is honest but can surprise. The reduced-motion "updated" mark stays until the row unmounts.
 
+## D-810 The request log lands in four parts, starting with the step link
+- **Date:** 2026-12-04
+- **Decision:** REQ-419 is built as four PRs in order: the worker sends the step key and trace id to the gateway, the gateway serves a searchable log behind an admin token, prompt capture with its own retention and secret redaction, then the api's `GET /ai/requests` and the console page. The REQ stays `not built` in the traceability table until the last part lands.
+- **Why:** the gateway's log had no way to find a call's step, because the worker never sent the key or trace the log columns were made for (REQ-126). Each later part reads that link, and the whole REQ is well over one reviewable PR.
+- **Trade-off:** until part four, nobody can search the log from the console; the rows are written from part one on, so the history is there when the page arrives.
+
+## D-811 Step headers go out only with the AI gateway flag on
+- **Date:** 2026-12-04
+- **Decision:** the engine always puts the step key and trace id on its `AiRequest`, and `OpenAiCompatibleProvider` sends them as `Idempotency-Key` and `X-Relay-Trace-Id` only with `stepHeaders`, which the worker sets from `RELAY_AI_GATEWAY`. The repair call sends the same key as the first call.
+- **Why:** graded forces the flag off, so the graded request stays byte for byte v1's, including the v1 add-on path with `AI_PROVIDER=prism`. A direct provider configured as one never sees Relay's run ids; the gateway check compares config labels only, so a `prism` worker pointed at a provider would send them (ADR-0006 accepts that). This sends the `X-Relay-Trace-Id` header PLAN-v2 listed under REQ-425, which keeps the gateway spans. The key without the call number is D-004's key; the gateway keeps it for the log and never dedupes on it (ADR-0006), so the repair still reaches the model.
+- **Trade-off:** a v1 add-on stack under graded keeps writing log rows with no step link. That path is frozen at the tag, and production is where the request log is used.
+
 
 ## D-691 SQL sign-off for 0043, made on George's behalf
 - **Date:** 2026-12-04
 - **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0043_workspace_members.sql` (REQ-435, D-688) is made on his behalf, not by him. A separate reviewer who didn't build the change read it with the membership lock and repositories. Three findings were taken before sign-off: invite emails must be lower case, invite token hashes must be 32 bytes, and the `sessions` column is added last so the exclusive lock on that live table is held only briefly. Findings not taken: `SECURITY DEFINER` on the owner trigger (its query only runs for the workspace already in scope, and referential cascades run as the table owner), dropping `FOR SHARE` (the trigger uses a try-lock and never waits while holding row locks), and a down migration (no migration here has one).
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. A writer that skips the workspace lock gets a retryable 40001 on contention instead of waiting.
+
+## D-840 The motion preference is applied by the entry module and follows other tabs
+- **Date:** 2026-12-04
+- **Decision:** REQ-348 puts the saved Theme, Motion and View choices on `<html>` from `main.tsx` before `createRoot`, instead of in an `App` effect, and listens for the `storage` event so a choice made in another tab applies at once (an unknown value or cleared storage falls back to System). Appearance's Motion select carries a one-line description of System, Reduced and Full. The Playwright check reads `data-motion` at `DOMContentLoaded` and counts running animations with `document.getAnimations()`.
+- **Why:** the CSP forbids an inline script in `index.html`, so the entry module is the earliest place script can set it, and it runs before React's scheduled first render. An effect runs after the first commit, so a spinner could start under a saved "Reduced". The `storage` event only reaches other tabs, which is exactly the tabs that haven't applied it.
+- **Trade-off:** `index.html` itself paints once before the entry module runs, but `#root` is empty then, so nothing can animate. Appearance still needs a signed-in session (REQ-252), so a token tab keeps whatever was saved in this browser; the browser test saves through storage the way the page does.
+
+## D-830 Step category hues are muted pairs held by a contrast test
+- **Date:** 2026-12-04
+- **Decision:** REQ-510 gives each of the eight step categories a hue pair, `--cat-<category>-fg` and `--cat-<category>-bg`, and a mark that always pairs the hue with the category's Lucide icon and label. Light pairs are HSL 45% saturation at 28% and 94% lightness; dark pairs 50% at 80% and 35% at 13%. Hues sit about 40 degrees apart (trigger 168, ai 305, condition 45, approval 340, app 206, code 130, wait 88, end 15), none within 30 degrees of ultraviolet. "Tile at least 3:1" is read as the icon against the card surface and the trigger card's subtle fill, and the label must reach 4.5:1 on its tile; `styles.test.ts` checks both in each theme. The card gets each type's category through a context that `builder-page.tsx` fills from the catalog, so the editor isn't touched, and the read-only graph view, which loads no catalog, shows none.
+- **Why:** ADR-0003 keeps ultraviolet for selection and the run trace and says status colour means status only, so categories need their own quiet hues. Equal saturation and lightness keeps any one category from shouting. A context keeps the graph view free of a catalog request.
+- **Trade-off:** the hues aren't on brand C's ramps, so the ramp test skips `--cat-*` the way it skips the chart series. A type with no overlay shows no category on its card and Other in the picker. The legend sits on the builder page until the Steps pane (REQ-317) exists.
 
 ## D-692 SQL sign-off for 0044 and 0045, made on George's behalf
 - **Date:** 2026-12-04

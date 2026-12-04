@@ -535,7 +535,8 @@ export interface NodeExecutor<P = unknown> {
 export interface AiProvider {
   complete(req: AiRequest, signal: AbortSignal): Promise<AiResponse>;
 }
-export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number; outputSchema?: Record<string, unknown> }
+export interface AiRequest { model: string; messages: ChatMessage[]; temperature: number; maxTokens: number; deadlineMs: number; outputSchema?: Record<string, unknown>; stepKey?: string; traceId?: string }
+// stepKey ({run_id}:{step_seq}) and traceId go out as Idempotency-Key and X-Relay-Trace-Id only with RELAY_AI_GATEWAY on (REQ-419, D-811).
 // outputSchema: the ai node's output_schema (REQ-428); sent as response_format only when the provider's config allows.
 // maxTokens comes from AI_MAX_TOKENS. PROMPT_VERSION is recorded by engine/ai in each attempt, not sent.
 export interface AiResponse {
@@ -1826,7 +1827,7 @@ The idempotency key is built by `keyFor` and passed as `ctx.idempotencyKey`. It'
 2. Each claim starts a new trace in the worker. Its `worker.claim` span is a root span with a span **link** to the context parsed from `trace_parent`. The `step.attempt` spans of that claim are its children.
 3. Why a link and not a parent: a run can wait hours for an approval or a delay and be claimed many times. Parenting every later claim on a request span that ended hours ago makes one trace that stays open and keeps growing, and trace backends group, sample and time out by trace. A link keeps each claim a short trace that still points back at the trigger.
 4. Every worker log line carries the run's `trace_id`, the one set at trigger time, whichever trace the current span is in. That keeps `trace_id` the single id that finds every log line of a run, tracing on or off (REQ-027). With tracing on, the OTel pino instrumentation also injects the active span's ids. Its output keys are configurable; set them to names other than `trace_id` (`otel_trace_id`, `span_id`) so it doesn't overwrite the run's id.
-5. Outbound calls carry the `traceparent` of the current `step.attempt` span (undici instrumentation does this), so a Prism-lite call joins the step's trace (REQ-126). That trace is the claim's, not the run's. So model calls also send the run's `trace_id` in an `X-Relay-Trace-Id` header (not sent yet: `AiRequest` has no trace id; REQ-425), set by `packages/clients` from the run context. Prism-lite's request log stores that value as `trace_id`, the same id every Relay log line of the run carries, and the `traceparent`'s trace id as `otel_trace_id` when tracing is on. One `trace_id` then finds the run's logs and its gateway rows, tracing on or off.
+5. Outbound calls carry the `traceparent` of the current `step.attempt` span (undici instrumentation does this), so a Prism-lite call joins the step's trace (REQ-126). That trace is the claim's, not the run's. So with `RELAY_AI_GATEWAY` on, model calls also send the run's `trace_id` in an `X-Relay-Trace-Id` header and the step key as `Idempotency-Key`, set by `packages/clients` from the `AiRequest` (REQ-419, D-811); with it off, which graded forces, neither is sent. Prism-lite's request log stores that value as `trace_id`, the same id every Relay log line of the run carries, and the `traceparent`'s trace id as `otel_trace_id` when tracing is on. One `trace_id` then finds the run's logs and its gateway rows, tracing on or off.
 
 #### 13.1.2 Transactions, ACID and isolation
 

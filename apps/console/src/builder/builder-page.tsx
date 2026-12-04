@@ -1,17 +1,28 @@
-import type { JSX } from 'react';
+import { useMemo, type JSX } from 'react';
+import type { StepCategory } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
+import { useCatalog } from '../hooks/use-catalog.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { BuilderEditor } from './builder-editor.js';
+import { CategoryContext, CategoryLegend } from './categories.js';
 
 /**
  * The builder (REQ-315, REQ-316): the workflow's current definition on the canvas, cards movable
  * and tidied, and the definition edited in place. Keeping positions and drafts is REQ-313/314.
+ * Cards show their step's category from the catalog (REQ-510).
  */
 export function BuilderPage(props: { workflowId: string }): JSX.Element {
   const { workflowId } = props;
   const workflow = useWorkflow(workflowId);
+  // Same query the editor's picker reads, so this adds no request.
+  const catalog = useCatalog();
+  const categoryOf = useMemo(() => {
+    const byType = new Map<string, StepCategory>();
+    for (const n of catalog.data?.nodes ?? []) if (n.ui !== null) byType.set(n.type, n.ui.category);
+    return (type: string): StepCategory | null => byType.get(type) ?? null;
+  }, [catalog.data]);
   return (
     <section aria-labelledby="builder-title" className="grid gap-3">
       <h1 id="builder-title" className="m-0">
@@ -24,7 +35,12 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && (
         // The first read seeds the edits; a background refetch must not throw them away.
-        <BuilderEditor key={workflowId} definition={workflow.data.definition} />
+        <>
+          <CategoryContext value={categoryOf}>
+            <BuilderEditor key={workflowId} definition={workflow.data.definition} />
+          </CategoryContext>
+          <CategoryLegend />
+        </>
       )}
     </section>
   );
