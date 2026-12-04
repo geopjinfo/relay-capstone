@@ -2,9 +2,9 @@
 import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
-import { json } from '../support/fake-api.js';
+import { apiError, json } from '../support/fake-api.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
 
 it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async () => {
@@ -42,6 +42,74 @@ it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async
   expect(await axeViolations(document.body)).toEqual([]);
 });
 
+it('REQ-432: keyboard navigation lets the Admin heading scroll into view after restoration', async () => {
+  const user = userEvent.setup();
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+  const scroll = vi.spyOn(window, 'scrollTo');
+  try {
+    renderSignedIn({ hash: '#/settings/admin' });
+    await screen.findByText('You can manage this workspace.');
+    screen.getByRole('link', { name: 'Runtime limits' }).focus();
+    focus.mockClear();
+    scroll.mockClear();
+    await user.keyboard('{Enter}');
+    const heading = await screen.findByRole('heading', { name: 'Runtime limits' });
+    await waitFor(() => {
+      expect(heading).toHaveFocus();
+      expect(focus).toHaveBeenLastCalledWith();
+      expect(scroll).toHaveBeenCalledBefore(focus);
+    });
+  } finally {
+    focus.mockRestore();
+    scroll.mockRestore();
+  }
+});
+
+it('REQ-432: reopening Admin in the same session verifies a promoted role', async () => {
+  const user = userEvent.setup();
+  let admin = false;
+  renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      'GET /audit-events?limit=1': () =>
+        admin
+          ? json(200, { events: [], next_cursor: null })
+          : apiError(403, 'forbidden', 'Editor role'),
+    },
+  });
+  await screen.findByText('Your workspace access is read-only here.');
+  expect(screen.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('link', { name: 'Workflows' }));
+  await screen.findByRole('heading', { name: 'Workflows' });
+  admin = true;
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  expect(await screen.findByText('You can manage this workspace.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument();
+});
+
+it('REQ-432: a failed Admin settings check retries 503s and can recover in place', async () => {
+  const user = userEvent.setup();
+  let recovered = false;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      'GET /ops/flags': () =>
+        recovered
+          ? json(200, { profile: 'production', flags: [] })
+          : apiError(503, 'database_unavailable', 'Unavailable', { 'retry-after': '0' }),
+      'GET /audit-events?limit=1': () => json(200, { events: [], next_cursor: null }),
+    },
+  });
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not verify Admin settings');
+  expect(calls.filter(({ path }) => path === '/ops/flags')).toHaveLength(4);
+  expect(screen.queryByText('Your workspace access is read-only here.')).not.toBeInTheDocument();
+  recovered = true;
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('You can manage this workspace.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument();
+});
+
 it.each(['members', 'api-keys', 'secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'])(
   'REQ-432: the legacy %s URL redirects under Admin without adding a history entry',
   async (page) => {
@@ -68,8 +136,11 @@ it.each([
     const { calls } = renderSignedIn({
       hash: '#/settings/admin/api-keys',
       routes: {
-        'GET /ops/flags': () =>
-          json(200, { profile, flags: [] }, { 'x-relay-workspace-admin': capability }),
+        'GET /ops/flags': () => json(200, { profile, flags: [] }),
+        'GET /audit-events?limit=1': () =>
+          capability === 'true'
+            ? json(200, { events: [], next_cursor: null })
+            : apiError(403, 'forbidden', 'Viewer role'),
       },
     });
     expect(await screen.findByText(message)).toBeInTheDocument();
@@ -78,6 +149,9 @@ it.each([
       expect(nav.queryByRole('link', { name })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create API key' })).not.toBeInTheDocument();
     expect(calls.some(({ path }) => path === '/api-keys')).toBe(false);
+    expect(calls.some(({ path }) => path === '/audit-events?limit=1')).toBe(
+      profile === 'production',
+    );
   },
 );
 
@@ -85,7 +159,7 @@ it('REQ-432: a read-only session can inspect a schedule without pause or resume 
   const { calls } = renderSignedIn({
     hash: '#/settings/admin/schedules',
     routes: {
-      'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
       'GET /catalog/workflows?limit=50': () =>
         json(200, {
           workflows: [
@@ -129,29 +203,25 @@ it('REQ-432: System shows the boot profile and flag sources, and Limits needs no
     hash: '#/settings/admin/system',
     routes: {
       'GET /ops/flags': () =>
-        json(
-          200,
-          {
-            profile: 'graded',
-            flags: [
-              {
-                name: 'OTEL_ENABLED',
-                value: true,
-                source: 'env',
-                graded: 'settable',
-                description: 'Tracing',
-              },
-              {
-                name: 'RELAY_API_KEYS',
-                value: false,
-                source: 'default',
-                graded: 'forced_off',
-                description: 'API keys',
-              },
-            ],
-          },
-          { 'x-relay-workspace-admin': 'true' },
-        ),
+        json(200, {
+          profile: 'graded',
+          flags: [
+            {
+              name: 'OTEL_ENABLED',
+              value: true,
+              source: 'env',
+              graded: 'settable',
+              description: 'Tracing',
+            },
+            {
+              name: 'RELAY_API_KEYS',
+              value: false,
+              source: 'default',
+              graded: 'forced_off',
+              description: 'API keys',
+            },
+          ],
+        }),
     },
   });
   const system = within(await screen.findByRole('region', { name: 'System' }));

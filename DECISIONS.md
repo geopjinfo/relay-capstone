@@ -2183,6 +2183,6 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 
 ## D-681 Put workspace administration under Settings → Admin
 - **Date:** 2026-12-04
-- **Decision:** REQ-432 groups Workspace, Access, Automation, Limits and System under `#/settings/admin`. The existing management URLs redirect with history replacement. Appearance stays in the account menu and the audit log keeps its address. The authenticated `/ops/flags` response supplies the boot values and a session-only Admin permission hint derived from `can(data:manage)`. Management requires both the hint and the production profile. Schedule controls in Admin require workspace admin rights.
+- **Decision:** REQ-432 groups Workspace, Access, Automation, Limits and System under `#/settings/admin`. The existing management URLs redirect with history replacement. Appearance stays in the account menu and the audit log keeps its address. Management requires a production profile from `/ops/flags` and owner or admin access verified through the existing production audit list endpoint. Admin checks access on entry and again before pause or resume.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.

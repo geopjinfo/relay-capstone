@@ -1,9 +1,11 @@
 import { Link } from '@tanstack/react-router';
 import { useEffect, useRef, type JSX } from 'react';
 import type { FlagsResponse } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
+import { Button } from '../components/button.js';
 import { Loading } from '../components/loading.js';
-import { useBootSettings } from '../hooks/use-profile.js';
+import { useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { InboundWebhooksPage } from './inbound-webhooks-page.js';
 import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
@@ -100,36 +102,39 @@ function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
 }
 
 export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
-  const settings = useBootSettings();
-  const boot = settings.data?.body;
-  const profile = boot?.profile;
-  const admin = settings.data?.workspaceAdmin === true && !settings.isError;
-  const writable = profile === 'production' && admin;
+  const settings = useAdminSettings();
+  const verified = settings.isSuccess && settings.isFetchedAfterMount ? settings.data : undefined;
+  const writable = verified?.writable === true;
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
+    // Let the router restore the scroll position before focus can scroll a stacked page.
+    const previousFocus = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === previousFocus) heading.current?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
   }, [page]);
 
-  const readOnly = profile === 'graded' ? 'Admin is read-only in the graded profile.' : null;
-  const profileUnavailable = 'Could not verify the deployment profile.';
+  const graded = verified?.boot.profile === 'graded';
 
-  function content(): JSX.Element {
-    if (isManagementPage(page) && !writable) {
-      if (settings.isPending) return <Loading />;
-      return (
-        <p>
-          {readOnly ??
-            (profile === 'production' && !settings.isError
-              ? `Only admins and owners can manage ${MANAGEMENT_PAGES[page]}.`
-              : profileUnavailable)}
-        </p>
-      );
+  async function verifyWriteAccess(): Promise<boolean> {
+    const result = await settings.refetch({ throwOnError: true });
+    return result.data?.writable === true;
+  }
+
+  function content(): JSX.Element | null {
+    if (page === 'admin' || page === 'system' || isManagementPage(page)) {
+      if (settings.isError) return null;
+      if (verified === undefined) return <Loading />;
     }
-
+    if (isManagementPage(page) && !writable) {
+      return graded ? null : <p>Only admins and owners can manage {MANAGEMENT_PAGES[page]}.</p>;
+    }
     switch (page) {
       case 'admin':
-        if (settings.isPending) return <Loading />;
         return (
           <p>
             {writable
@@ -138,7 +143,7 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
           </p>
         );
       case 'members':
-        return <Members audit={admin} />;
+        return <Members audit={writable} />;
       case 'api-keys':
         return <ApiKeysPage />;
       case 'secrets':
@@ -148,16 +153,18 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'outbound-webhooks':
         return <OutboundWebhooksPage />;
       case 'schedules':
-        return <SchedulesPage writable={writable} />;
+        return (
+          <>
+            {verified?.boot.profile === 'production' && !writable && (
+              <p role="status">Only admins and owners can change schedules.</p>
+            )}
+            <SchedulesPage writable={writable} verifyWriteAccess={verifyWriteAccess} />
+          </>
+        );
       case 'limits':
         return <p>Runtime settings are unavailable in this version.</p>;
       case 'system':
-        if (settings.isPending) return <Loading />;
-        return boot && (profile === 'graded' || profile === 'production') ? (
-          <SystemSettings boot={boot} />
-        ) : (
-          <p>{profileUnavailable}</p>
-        );
+        return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
     }
   }
 
@@ -168,7 +175,23 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
           {SETTINGS_PAGES[page]}
         </h1>
-        {readOnly !== null && !isManagementPage(page) && <p>{readOnly}</p>}
+        {graded && <p>Admin is read-only in the graded profile.</p>}
+        {settings.isError && (
+          <div role="alert">
+            <p>
+              {settings.error instanceof ApiError
+                ? 'Could not verify Admin settings.'
+                : settings.error.message}
+            </p>
+            <Button
+              variant="secondary"
+              disabled={settings.isFetching}
+              onClick={() => void settings.refetch()}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
         {content()}
       </section>
     </div>

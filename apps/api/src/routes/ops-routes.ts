@@ -2,8 +2,6 @@ import { z } from 'zod';
 import { ErrorBody, FlagsResponse } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { OpsController } from '../controllers/ops-controller.js';
-import { can } from '../lib/permissions.js';
-import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 export const HealthResponse = z.strictObject({ status: z.literal('ok') });
@@ -42,15 +40,7 @@ export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
           response: { 200: FlagsResponse, 401: ErrorBody, 500: ErrorBody, 503: ErrorBody },
         },
       },
-      async (req, reply) => {
-        const actor = actorOf(req);
-        if (
-          actor?.kind === 'session' &&
-          can(actor, 'data:manage', { workspaceId: actor.workspaceId })
-        )
-          void reply.header('x-relay-workspace-admin', 'true');
-        return sendResult(reply, controller.flags());
-      },
+      async (_req, reply) => sendResult(reply, controller.flags()),
     );
   };
 }

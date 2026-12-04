@@ -44,6 +44,7 @@ import type {
   WorkflowStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
+import { ApiError } from './api-fetch.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
 const seg = encodeURIComponent;
@@ -386,6 +387,22 @@ export async function listAuditEvents(
   const qs = params.toString();
   const path = qs === '' ? '/audit-events' : `/audit-events?${qs}`;
   return (await client.request<AuditEventList>(path, signal ? { signal } : {})).body;
+}
+
+/** In production, audit:read is workspace-wide and requires an owner or admin session. */
+export async function canReadWorkspaceAudit(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    // Only the authorization result matters. Request the smallest page and discard its body.
+    await client.request<unknown>('/audit-events?limit=1', { signal });
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403 && error.code === 'forbidden')
+      return false;
+    throw error;
+  }
 }
 
 /** The hash chain's check over events since `from`, or the whole chain (REQ-215b, REQ-257). */

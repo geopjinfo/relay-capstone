@@ -204,6 +204,39 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
   }
 });
 
+it('REQ-432: an Admin anchor preserves the page title and protects pending API key creation on sign-out', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    release = () => {
+      resolve(json(201, { ...KEY, key: 'rly_test_anchored_value' }));
+    };
+  });
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/api-keys#admin-title',
+    routes: {
+      'GET /api-keys': () => json(200, { api_keys: [] }),
+      'POST /api-keys': () => response,
+    },
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    await user.type(await screen.findByLabelText('Key name'), 'Anchored key');
+    await user.click(screen.getByLabelText('runs:read'));
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(document.title).toBe('API keys · Relay');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('still being created'));
+    expect(calls.some(({ path }) => path === '/auth/logout')).toBe(false);
+    release();
+    expect(await screen.findByText('rly_test_anchored_value')).toBeInTheDocument();
+  } finally {
+    release();
+    confirm.mockRestore();
+  }
+});
+
 it('REQ-252: a viewer sees why API keys are unavailable', async () => {
   renderSignedIn({
     hash: '#/settings/api-keys',

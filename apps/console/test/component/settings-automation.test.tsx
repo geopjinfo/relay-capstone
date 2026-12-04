@@ -301,6 +301,75 @@ it.each(['light', 'dark'])(
   },
 );
 
+it.each(['pause', 'resume'] as const)(
+  'REQ-432: Admin checks the current role before sending a schedule %s',
+  async (action) => {
+    const user = userEvent.setup();
+    let admin = true;
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/schedules',
+      routes: {
+        'GET /catalog/workflows?limit=50': () =>
+          json(200, { workflows: [PUBLISHED], next_cursor: null }),
+        'GET /workflows/nightly/schedule': () =>
+          json(200, { ...SCHEDULE, paused: action === 'resume' }),
+        'GET /audit-events?limit=1': () =>
+          admin
+            ? json(200, { events: [], next_cursor: null })
+            : apiError(403, 'forbidden', 'Editor role'),
+        [`POST /workflows/nightly/schedule/${action}`]: () => json(200, SCHEDULE),
+      },
+    });
+    const button = await screen.findByRole('button', {
+      name: new RegExp(`${action} schedule`, 'i'),
+    });
+    if (action === 'pause') {
+      await user.click(button);
+      const dialog = await screen.findByRole('alertdialog');
+      admin = false;
+      await user.click(within(dialog).getByRole('button', { name: 'Pause' }));
+    } else {
+      admin = false;
+      await user.click(button);
+    }
+    expect(
+      await screen.findByText('Only admins and owners can change schedules.'),
+    ).toBeInTheDocument();
+    expect(button).not.toBeInTheDocument();
+    expect(screen.getByText(SCHEDULE.cron)).toBeInTheDocument();
+    expect(calls.filter(({ path }) => path === '/audit-events?limit=1')).toHaveLength(2);
+    expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  },
+);
+
+it('REQ-432: a schedule change waits for Admin verification to recover', async () => {
+  const user = userEvent.setup();
+  let available = true;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, { workflows: [PUBLISHED], next_cursor: null }),
+      'GET /workflows/nightly/schedule': () => json(200, { ...SCHEDULE, paused: true }),
+      'GET /audit-events?limit=1': () =>
+        available
+          ? json(200, { events: [], next_cursor: null })
+          : apiError(503, 'database_unavailable', 'Unavailable', { 'retry-after': '0' }),
+    },
+  });
+  const resume = await screen.findByRole('button', { name: 'Resume schedule' });
+  available = false;
+  await user.click(resume);
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not verify Admin settings.');
+  expect(resume).not.toBeInTheDocument();
+  expect(screen.getByText(SCHEDULE.cron)).toBeInTheDocument();
+  available = true;
+  await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: 'Resume schedule' })).toBeInTheDocument();
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+});
+
 it('REQ-252: a forbidden secrets API explains access and hides the form', async () => {
   renderSignedIn({
     hash: '#/settings/secrets',

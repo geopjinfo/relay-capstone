@@ -17,7 +17,13 @@ import {
   usePublishedTriggers,
 } from './settings-controls.js';
 
-export function SchedulesPage({ writable }: { writable: boolean }): JSX.Element {
+export function SchedulesPage({
+  writable,
+  verifyWriteAccess,
+}: {
+  writable: boolean;
+  verifyWriteAccess: () => Promise<boolean>;
+}): JSX.Element {
   const workflows = usePublishedTriggers();
   const [selected, setSelected] = useState('');
   if (workflows.data === undefined)
@@ -58,6 +64,7 @@ export function SchedulesPage({ writable }: { writable: boolean }): JSX.Element 
             id={workflow.id}
             name={workflow.name}
             writable={writable}
+            verifyWriteAccess={verifyWriteAccess}
           />
         </>
       )}
@@ -69,10 +76,12 @@ function ScheduleDetails({
   id,
   name,
   writable,
+  verifyWriteAccess,
 }: {
   id: string;
   name: string;
   writable: boolean;
+  verifyWriteAccess: () => Promise<boolean>;
 }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
@@ -90,8 +99,13 @@ function ScheduleDetails({
   const [confirm, setConfirm] = useState(false);
   const actionButton = useRef<HTMLButtonElement>(null);
   const change = useMutation({
-    mutationFn: (action: 'pause' | 'resume') => changeSchedule(client, id, action),
-    onSuccess: async () => {
+    mutationFn: async (action: 'pause' | 'resume') => {
+      if (!(await verifyWriteAccess())) return false;
+      await changeSchedule(client, id, action);
+      return true;
+    },
+    onSuccess: async (changed) => {
+      if (!changed) return;
       // A late response must not recreate the schedule entry after sign-out clears the cache.
       await Promise.all([
         cache.invalidateQueries({ queryKey }),

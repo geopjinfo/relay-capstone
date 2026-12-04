@@ -105,15 +105,9 @@ describe('ops routes', () => {
     ]);
   });
 
-  it.each([
-    ['owner', 'true'],
-    ['admin', 'true'],
-    ['editor', undefined],
-    ['approver', undefined],
-    ['viewer', undefined],
-  ] as const)(
-    'REQ-432: /ops/flags supplies the Admin permission hint for %s',
-    async (role, hint) => {
+  it.each(['owner', 'admin', 'editor', 'approver', 'viewer'] as const)(
+    'REQ-432: /ops/flags serves boot settings without a permission header for %s',
+    async (role) => {
       const readiness = createReadinessService({
         state: { draining: false },
         ping: () => Promise.resolve({ ok: true }),
@@ -150,7 +144,7 @@ describe('ops routes', () => {
         headers: { cookie: `__Host-relay_session=${'s'.repeat(43)}` },
       });
       expect(res.statusCode).toBe(200);
-      expect(res.headers['x-relay-workspace-admin']).toBe(hint);
+      expect(res.headers['x-relay-workspace-admin']).toBeUndefined();
       expect(res.headers['cache-control']).toBe('private, no-store');
       expect(FlagsResponse.parse(res.json())).toEqual({ profile: 'production', flags: [] });
     },

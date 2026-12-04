@@ -2,8 +2,9 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// jsdom has no scrolling; the router scrolls a new page to the top (REQ-243).
+// jsdom has no scrolling; the router scrolls a new page to the top or its anchor (REQ-243).
 window.scrollTo = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 
 // jsdom has neither; React Flow (the graph view, REQ-249) needs both to mount.
 class ResizeObserverStub implements ResizeObserver {

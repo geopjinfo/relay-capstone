@@ -1,5 +1,6 @@
 import { useRouterState, type RouterState } from '@tanstack/react-router';
-import { parseHash, type Route } from './router.js';
+import type { Route } from './router.js';
+import { isAdminSection, isLegacySettingsPage } from './settings.js';
 
 function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
@@ -17,6 +18,7 @@ export function routeOf(
   href: string,
   signedIn = false,
 ): Route {
+  const page = params['page'];
   switch (leafId) {
     case '/':
       // A signed-in session's home is the overview (REQ-248); a token tab's is v1's list.
@@ -34,17 +36,22 @@ export function routeOf(
     case '/approvals':
       return { name: 'approvals' };
     case '/settings/admin':
+      return { name: 'settings', page: 'admin' };
     case '/settings/admin/$page':
+      if (isAdminSection(page)) return { name: 'settings', page };
+      break;
     case '/settings/$page':
-      return parseHash(`#${href}`);
+      if (isLegacySettingsPage(page)) return { name: 'settings', page };
+      break;
     case '/settings/audit':
       return { name: 'audit' };
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:
     default:
-      return { name: 'not_found', hash: `#${href}` };
+      break;
   }
+  return { name: 'not_found', hash: `#${href}` };
 }
 
 /** The router state's leaf match as a `Route`. */
