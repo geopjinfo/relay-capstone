@@ -124,14 +124,14 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-430: graded keeps the v1 route surface and the demo token cannot manage production settings', async () => {
+  it('REQ-430, REQ-446: graded keeps the v1 route surface and the demo token cannot manage production settings', async () => {
     const graded = await platformRoutesFor({});
     const prod = await platformRoutesFor({
       RELAY_PROFILE: 'production',
       RELAY_DEMO_TOKEN_DISABLED: 'false',
     });
     try {
-      expect(graded.routes.filter((route) => route.includes('/settings/runtime'))).toEqual([]);
+      expect(graded.routes.filter((route) => route.includes('/settings/'))).toEqual([]);
       const res = await prod.inject({
         method: 'PUT',
         url: '/settings/runtime/api_key',
@@ -158,7 +158,7 @@ describe('route scopes', () => {
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-368: reading key scopes off the actions keeps every route at its REQ-212 scope', () => {
+  it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
@@ -229,9 +229,9 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
-      'GET /settings/runtime': 'no_key',
-      'GET /settings/runtime/:key': 'no_key',
-      'PUT /settings/runtime/:key': 'no_key',
+      'GET /settings/runtime': 'settings:manage',
+      'GET /settings/runtime/:key': 'settings:manage',
+      'PUT /settings/runtime/:key': 'settings:manage',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
@@ -299,7 +299,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267: no key can call a key management, secrets, audit, webhook or retention route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446: no key can call a key management, secrets, audit, webhook or retention route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -326,9 +326,6 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
-        'GET /settings/runtime',
-        'GET /settings/runtime/:key',
-        'PUT /settings/runtime/:key',
         'GET /settings/retention',
         'PUT /settings/retention',
         'POST /runs/:runId/erase',
@@ -343,9 +340,12 @@ describe('route scopes', () => {
     expect(scopeFor('GET', undefined)).toBeNull();
   });
 
-  it("REQ-212: the table's CHECK lists the contract scopes, in order", () => {
+  it("REQ-212, REQ-446: the table's CHECK lists the contract scopes, in order", () => {
     const sql = readFileSync(
-      new URL('../../../../../packages/db/migrations/0004_api_keys.sql', import.meta.url),
+      new URL(
+        '../../../../../packages/db/migrations/0039_api_key_settings_scope.sql',
+        import.meta.url,
+      ),
       'utf8',
     );
     const list = /scopes <@ ARRAY\[([^\]]+)\]/.exec(sql)?.[1];

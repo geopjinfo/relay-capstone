@@ -21,6 +21,7 @@ const SCOPES = {
   'runs:write': true,
   'approvals:read': true,
   'approvals:decide': true,
+  'settings:manage': true,
 } satisfies Record<ApiKeyScope, true>;
 
 function isScope(value: string): value is ApiKeyScope {
