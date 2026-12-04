@@ -1,0 +1,220 @@
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { createRelayClient, type RelayClient } from '@relay/sdk';
+import {
+  apiFailure,
+  EXIT,
+  isDefinition,
+  jsonObject,
+  printShapeIssues,
+  printValidation,
+  UsageError,
+  type ExitCode,
+} from './common.js';
+import type { CliConfig, SavedLogin } from './config.js';
+import { diffLines, redactLocal, stableJson } from './definition-json.js';
+
+/** What the server runs for a workflow, as `pull`, `diff` and `deploy` read it (REQ-502). */
+type Remote =
+  | { readonly kind: 'missing'; readonly failure: Error }
+  | { readonly kind: 'draft'; readonly definition: unknown; readonly stored: unknown }
+  | {
+      readonly kind: 'serving';
+      /** The stored draft, which `pull --draft` takes. */
+      readonly stored: unknown;
+      /** Null where the profile has no version routes (graded). */
+      readonly version: number | null;
+      readonly definition: unknown;
+      readonly draftChanged: boolean;
+    };
+
+async function remoteOf(client: RelayClient, workflowId: string): Promise<Remote> {
+  const path = { workflowId };
+  const wf = await client.GET('/workflows/{workflowId}', { params: { path } });
+  if (wf.data === undefined) {
+    const failure = apiFailure(wf.response.status, wf.error);
+    if (wf.response.status === 404) return { kind: 'missing', failure };
+    throw failure;
+  }
+  const stored = wf.data.definition;
+  const list = await client.GET('/workflows/{workflowId}/versions', {
+    params: { path, query: { limit: '1' } },
+  });
+  // The workflow exists, so a 404 here is the route itself missing: graded has no versions.
+  if (list.response.status === 404) {
+    return wf.data.status === 'published'
+      ? { kind: 'serving', version: null, definition: stored, stored, draftChanged: false }
+      : { kind: 'draft', definition: stored, stored };
+  }
+  if (list.data === undefined) throw apiFailure(list.response.status, list.error);
+  const version = list.data.published_version;
+  if (version === null) return { kind: 'draft', definition: stored, stored };
+  const one = await client.GET('/workflows/{workflowId}/versions/{version}', {
+    params: { path: { workflowId, version: String(version) } },
+  });
+  if (one.data === undefined) throw apiFailure(one.response.status, one.error);
+  return {
+    kind: 'serving',
+    version,
+    definition: one.data.definition,
+    stored,
+    draftChanged: list.data.draft_changed,
+  };
+}
+
+const versionText = (version: number | null): string =>
+  version === null ? '' : ` version ${String(version)}`;
+
+async function definitionFile(file: string): Promise<Record<string, unknown>> {
+  return jsonObject(await readFile(file, 'utf8'), file);
+}
+
+const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+export interface FileIo {
+  readonly out: (line: string) => void;
+  readonly err: (line: string) => void;
+  readonly config: CliConfig;
+  readonly fetch?: (request: Request) => Promise<Response>;
+  readonly readStdin?: () => Promise<string>;
+  readonly cwd?: string;
+}
+
+export async function login(io: FileIo, url: string): Promise<ExitCode> {
+  if (!/^https?:\/\//.test(url) || !URL.canParse(url)) {
+    throw new UsageError('--url must be an http or https url');
+  }
+  if (io.readStdin === undefined) throw new UsageError('pipe the token in on standard input');
+  const token = (await io.readStdin()).trim();
+  if (token === '') throw new UsageError('pipe the token in on standard input');
+  const client = createRelayClient({
+    baseUrl: url,
+    token,
+    ...(io.fetch === undefined ? {} : { fetch: io.fetch }),
+  });
+  const res = await client.GET('/workflows', { params: { query: { limit: '1' } } });
+  if (res.data === undefined) throw apiFailure(res.response.status, res.error);
+  const saved: SavedLogin = { url, token };
+  const dir = dirname(io.config.loginFile);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  writeFileSync(io.config.loginFile, `${JSON.stringify(saved)}\n`, { mode: 0o600 });
+  // writeFileSync's mode only applies to a new file; an old login file keeps its own otherwise.
+  chmodSync(io.config.loginFile, 0o600);
+  io.out(`logged in to ${url}`);
+  return EXIT.ok;
+}
+
+export function logout(io: FileIo): ExitCode {
+  try {
+    rmSync(io.config.loginFile);
+    io.out(`logged out; removed ${io.config.loginFile}`);
+  } catch (err) {
+    if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT')) throw err;
+    io.out('not logged in');
+  }
+  return EXIT.ok;
+}
+
+export async function pull(
+  client: RelayClient,
+  io: FileIo,
+  workflowId: string,
+  opts: { readonly out: string | undefined; readonly draft: boolean },
+): Promise<ExitCode> {
+  if (opts.out === undefined && !PLAIN_ID.test(workflowId)) {
+    throw new UsageError(`${workflowId} needs --out <file>`);
+  }
+  const remote = await remoteOf(client, workflowId);
+  if (remote.kind === 'missing') throw remote.failure;
+  if (!opts.draft && remote.kind === 'draft') {
+    io.err(`${workflowId} has never been published; pull --draft takes the stored draft`);
+    return EXIT.failed;
+  }
+  const definition = opts.draft ? remote.stored : remote.definition;
+  const version = !opts.draft && remote.kind === 'serving' ? remote.version : null;
+  const target = resolve(
+    io.cwd ?? process.cwd(),
+    opts.out ?? join('relay', 'workflows', `${workflowId}.json`),
+  );
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, stableJson(definition));
+  io.out(`pulled ${workflowId}${versionText(version)} to ${target}`);
+  return EXIT.ok;
+}
+
+export async function diff(
+  client: RelayClient,
+  io: FileIo,
+  file: string,
+  exitCode: boolean,
+): Promise<ExitCode> {
+  const local = await definitionFile(file);
+  if (!isDefinition(local)) {
+    printShapeIssues(local, io.out);
+    return EXIT.failed;
+  }
+  const remote = await remoteOf(client, local.id);
+  if (remote.kind === 'missing') {
+    io.out(`${local.id} is not on the server; deploy creates it`);
+    return exitCode ? EXIT.changed : EXIT.ok;
+  }
+  io.out(
+    remote.kind === 'draft'
+      ? `comparing with the draft of ${local.id} (never published)`
+      : `comparing with ${local.id}${versionText(remote.version) || ' as published'}`,
+  );
+  const lines = diffLines(remote.definition, redactLocal(local));
+  for (const line of lines) io.out(line);
+  if (lines.length === 0) io.out('no changes');
+  return exitCode && lines.length > 0 ? EXIT.changed : EXIT.ok;
+}
+
+export async function deploy(
+  client: RelayClient,
+  io: FileIo,
+  file: string,
+  force: boolean,
+): Promise<ExitCode> {
+  const local = await definitionFile(file);
+  if (!isDefinition(local)) {
+    printShapeIssues(local, io.out);
+    return EXIT.failed;
+  }
+  const checked = await client.POST('/workflows/validate', { body: local });
+  if (checked.data !== undefined && !checked.data.valid) {
+    printValidation(checked.data, io.out);
+    return EXIT.failed;
+  }
+  // Graded has no validate route; publish still checks before anything serves.
+  if (checked.data === undefined && checked.response.status !== 404) {
+    throw apiFailure(checked.response.status, checked.error);
+  }
+  const workflowId = local.id;
+  const path = { workflowId };
+  const remote = await remoteOf(client, workflowId);
+  if (
+    !force &&
+    remote.kind === 'serving' &&
+    !remote.draftChanged &&
+    diffLines(remote.definition, redactLocal(local)).length === 0
+  ) {
+    io.out(`unchanged ${workflowId}${versionText(remote.version)}`);
+    return EXIT.ok;
+  }
+  const saved =
+    remote.kind === 'missing'
+      ? await client.POST('/workflows', { body: local })
+      : await client.PUT('/workflows/{workflowId}', { params: { path }, body: local });
+  if (saved.data === undefined) throw apiFailure(saved.response.status, saved.error);
+  const published = await client.POST('/workflows/{workflowId}/publish', {
+    params: { path },
+    body: null,
+  });
+  if (published.data === undefined) throw apiFailure(published.response.status, published.error);
+  for (const w of published.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);
+  const after = await remoteOf(client, workflowId);
+  io.out(`deployed ${workflowId}${after.kind === 'serving' ? versionText(after.version) : ''}`);
+  return EXIT.ok;
+}

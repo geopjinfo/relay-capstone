@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- `relay` CLI for workflows kept in files, part one (REQ-502, D-740–D-742): `login` saves a piped token for its url (mode 0600) and `logout` deletes it; `pull` writes the serving version as stable sorted JSON; `diff` compares a file with the serving version with secrets redacted (`--exit-code` gives 4 on changes); `deploy` validates, creates or updates, then publishes, and skips an unchanged workflow unless `--force`; `run` is `trigger --tail`.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.
 - Settings → Admin (REQ-432, D-681) groups workspace access and automation, read-only boot settings, and a placeholder for runtime limits. Existing management links redirect to Admin.
 - Read-only re-run preview (REQ-368, D-648) shows possible repeat sends and fresh approval gates before the signed-in console confirms a re-run.

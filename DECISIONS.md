@@ -2225,3 +2225,21 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
+
+## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
+- **Date:** 2026-12-04
+- **Decision:** `relay login` (REQ-502) reads the token from standard input, checks it with `GET /workflows?limit=1`, and saves `{url, token}` to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), mode 0600 in a 0700 directory. `RELAY_URL` and `RELAY_TOKEN` win over the file, and the saved token is used only when the effective url is the saved one.
+- **Why:** a token on the command line lands in shell history and the process list. Tying the token to its url means `RELAY_URL=https://other relay pull ...` can't hand the saved token to another server.
+- **Trade-off:** the token sits in a plain file, as with `gh` and `docker`; there is no OS keychain support. A terminal can't hide typed input without a dependency, so login takes only a piped token.
+
+## D-741 Diff and deploy compare a redacted file with the serving version on the client
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` and `relay deploy` (REQ-502) read the serving version (`GET /workflows/{id}/versions`, falling back to the published definition where the profile has no version routes), redact the local file's `trigger.secret` and credential headers as reads do (REQ-045), and diff them in the CLI with nodes matched by id. `deploy` skips the write when there's no change and the draft hasn't moved; `--force` writes anyway. `deploy` runs `POST /workflows/validate` first, so an invalid file never replaces a draft.
+- **Why:** the server's diff (REQ-221) only compares stored versions, and a file isn't stored. Redacting the file is the only fair comparison against a read that never returns secrets, and it keeps local secrets out of CI logs.
+- **Trade-off:** a change to a secret alone is invisible to `diff` and to the skip check, so it needs `deploy --force`.
+
+## D-742 Exit code 4 for `diff --exit-code`
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` exits 0 after any successful comparison, as `git diff` does; `--exit-code` makes it exit 4 when there are changes. 1, 2 and 3 keep their REQ-228 meanings.
+- **Why:** a CI job has to tell "the workflow drifted" from "the api refused or was unreachable". Reusing 1 would make those the same.
+- **Trade-off:** one more code for scripts to know; the usage text and README list it.
