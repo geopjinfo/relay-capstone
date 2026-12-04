@@ -2187,6 +2187,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
 
+## D-683 Use the versioned runtime settings API in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-434 uses the production settings routes at `/settings/runtime` after Admin verifies owner or admin access. Each editor uses the registry's integer bounds and the version returned by the API. The console reloads on a conflict and asks the user to review the resulting value before saving again. Env overrides and boot values are read-only.
+- **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
+- **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
@@ -2225,6 +2231,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
+
+## D-730 Threat-model v2 areas before they are built
+- **Date:** 2026-12-04
+- **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
+- **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
+- **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.
 
 ## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
 - **Date:** 2026-12-04
