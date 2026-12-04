@@ -2288,3 +2288,8 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+## D-800 Keep the step picker's recent steps in this browser
+- **Date:** 2026-12-04
+- **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
+- **Why:** recent steps are a convenience for one person at one browser and hold only catalog type names, so there is nothing to protect or share. A server-side list would need a migration and an endpoint for a hint.
+- **Trade-off:** the list doesn't follow a person to another browser or device, and it is shared by every workspace opened in the same browser. Moving it to a per-user preference is cheap later if anyone asks.
