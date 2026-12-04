@@ -119,6 +119,10 @@ describe('builder editing', () => {
     );
     await user.click(screen.getByRole('button', { name: 'Connect' }));
     expect(status()).toHaveTextContent('notify_support Then now goes to notify_customer.');
+    expect(screen.getByRole('button', { name: 'Connect' })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: 'Then: connect to' })).toHaveValue(
+      'notify_customer',
+    );
     await user.click(screen.getByRole('button', { name: 'Set as entry' }));
     expect(status()).toHaveTextContent('The trigger now starts at notify_support.');
     expect(screen.getByRole('button', { name: 'Set as entry' })).toHaveAttribute(

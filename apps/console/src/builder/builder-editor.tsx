@@ -311,7 +311,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           <>
             {portsOf(only).map((port) => (
               <WayOut
-                key={`${only.id}:${port}:${only[port] ?? ''}`}
+                key={`${only.id}:${port}`}
                 node={only}
                 port={port}
                 ids={ids}
