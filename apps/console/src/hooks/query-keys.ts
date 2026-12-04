@@ -8,6 +8,7 @@ export const ATTENTION_RUN_STATUSES = [
 
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
+  catalog: () => ['catalog'] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,

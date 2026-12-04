@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -13,8 +13,9 @@ import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
-import { collapse } from './collapse.js';
-import { TRIGGER_ID, type Graph, type StepNode } from './graph-model.js';
+import { collapse, pruneCollapsed } from './collapse.js';
+import { edgeRefOf, InsertEdge } from './insert-edge.js';
+import { TRIGGER_ID, type Graph, type GraphEdge, type StepNode } from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
@@ -27,16 +28,38 @@ const READ_ONLY_HELP = {
   'edge.a11yDescription.default': '',
 };
 
-// In the builder a card can be selected and moved with the arrow keys; nothing is deleted
-// until REQ-316's commands.
+// In the builder a card can be selected and moved with the arrow keys; the step actions beside
+// the canvas change what's selected (REQ-316).
+const EDIT_HELP_TEXT =
+  'Press Enter or Space to select the card, with Shift to add it to the selection, then the arrow keys to move it. Press Tab to move to the next card.';
 const EDIT_HELP = {
-  'node.a11yDescription.default':
-    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
-  'node.a11yDescription.keyboardDisabled':
-    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
+  'node.a11yDescription.default': EDIT_HELP_TEXT,
+  'node.a11yDescription.keyboardDisabled': EDIT_HELP_TEXT,
   'edge.a11yDescription.default': '',
 };
-const EDGE_TYPES: EdgeTypes = { back: BackEdge };
+const EDGE_TYPES: EdgeTypes = { back: BackEdge, insert: InsertEdge };
+const MULTI_SELECT = ['Shift', 'Meta', 'Control'];
+
+/** Forward edges out of a node or the trigger get the "+" that inserts a step (REQ-316). */
+function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[] {
+  const steps = new Set(
+    nodes.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
+  );
+  // A step added into a collapsed branch would land out of sight, inside the chip.
+  const chips = new Set(nodes.filter((n) => n.data.kind === 'collapsed').map((n) => n.id));
+  return edges.map((e) =>
+    e.type === 'smoothstep' && !chips.has(e.target) && edgeRefOf(e, (id) => steps.has(id)) !== null
+      ? {
+          ...e,
+          type: 'insert',
+          ariaRole: 'group' as const,
+          // Selecting the edge would clear the step selection the "+" is meant to act beside.
+          selectable: false,
+          data: { back: false, taken: false, ...e.data, name: e.ariaLabel ?? e.id },
+        }
+      : e,
+  );
+}
 
 function ariaLabelOf(node: StepNode): string {
   const { data } = node;
@@ -64,6 +87,10 @@ export interface CanvasProps {
   readonly developer?: boolean;
   /** A height utility for the canvas box. */
   readonly heightClass?: string;
+  /** In edit mode: the selected step ids whenever they change (REQ-316). */
+  readonly onSelectionChange?: (ids: readonly string[]) => void;
+  /** In edit mode: the steps to show selected when the graph changes after an edit. */
+  readonly selected?: ReadonlySet<string>;
 }
 
 function placed(
@@ -94,13 +121,18 @@ function placed(
   });
 }
 
+function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
+  if (selected === undefined || selected.size === 0) return nodes;
+  return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
+}
+
 /**
  * The builder's canvas: the graph view on workflow and run pages (REQ-249) and, in edit mode,
  * the builder (REQ-315). Positions live here until the `workflow_ui` sidecar (REQ-313) keeps
  * them; Tidy puts every card back where the layout wants it.
  */
 export function Canvas(props: CanvasProps): JSX.Element {
-  const { graph, label, stepHref, mode = 'view', developer = false } = props;
+  const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
   const pressedPointers = useRef(new Set<number>());
   useEffect(() => {
@@ -123,8 +155,14 @@ export function Canvas(props: CanvasProps): JSX.Element {
       clear();
     };
   }, [editing]);
-  // Collapsed branches are page state, like positions, until REQ-313's sidecar keeps them.
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  // Collapsed branches are page state, like positions, until REQ-313's sidecar keeps them. An
+  // edit drops the keys of branches it emptied or removed.
+  const [folds, setFolds] = useState<{ from: Graph; keys: ReadonlySet<string> }>({
+    from: graph,
+    keys: new Set(),
+  });
+  const collapsed = folds.from === graph ? folds.keys : pruneCollapsed(folds.keys, graph);
+  if (folds.from !== graph) setFolds({ from: graph, keys: collapsed });
   // React Flow renders the replacement card separately. Its button ref completes the handoff.
   const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
   const fold = useMemo<FoldControls>(
@@ -132,10 +170,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
       isPointerPressed: () => pressedPointers.current.size > 0,
       toggle(key, action, keyboard) {
         pendingFocus.current = keyboard ? { key, previousAction: action } : null;
-        setCollapsed((prev) => {
-          const next = new Set(prev);
+        setFolds((prev) => {
+          const next = new Set(prev.keys);
           if (!next.delete(key)) next.add(key);
-          return next;
+          return { from: prev.from, keys: next };
         });
       },
       restoreFocus(key, action, button) {
@@ -155,10 +193,27 @@ export function Canvas(props: CanvasProps): JSX.Element {
   const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial });
-  const nodes = state.from === initial ? state.nodes : initial;
-  if (state.from !== initial) setState({ from: initial, nodes: initial });
+  // After an edit the new graph keeps the editor's selection, so the step actions stay put.
+  const nodes =
+    state.from === initial
+      ? state.nodes
+      : withSelection(initial, editing ? props.selected : undefined);
+  if (state.from !== initial) setState({ from: initial, nodes });
 
-  const edges = useMemo(() => withLanes(nodes, laid.edges), [nodes, laid]);
+  const edges = useMemo(() => {
+    const laned = withLanes(nodes, laid.edges);
+    return editing ? insertable(nodes, laned) : laned;
+  }, [nodes, laid, editing]);
+
+  // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
+  const onSelect = useCallback(
+    ({ nodes: picked }: { nodes: StepNode[] }): void => {
+      onSelectionChange?.(
+        picked.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
+      );
+    },
+    [onSelectionChange],
+  );
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
     setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));
@@ -188,6 +243,10 @@ export function Canvas(props: CanvasProps): JSX.Element {
             nodesDraggable={editing}
             nodesConnectable={false}
             elementsSelectable={editing}
+            selectionKeyCode={null}
+            multiSelectionKeyCode={editing ? MULTI_SELECT : null}
+            deleteKeyCode={null}
+            {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
             edgesFocusable={false}
             zoomOnScroll={false}
             preventScrolling={false}

@@ -122,3 +122,27 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* The "+" on an edge (REQ-316): the edge layer ignores the pointer, the button must not. */
+.graph-insert {
+  overflow: visible;
+  pointer-events: all;
+}
+
+.graph-insert-button {
+  display: flex;
+  width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 9999px;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+  padding: 0;
+}
+
+.graph-insert-button:hover {
+  background: var(--hover);
+}

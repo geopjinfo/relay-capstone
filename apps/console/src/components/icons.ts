@@ -20,6 +20,7 @@ export {
   LoaderCircle,
   PackageCheck,
   Pencil,
+  Plus,
   RotateCw,
   Send,
   Timer,
