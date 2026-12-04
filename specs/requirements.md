@@ -1783,3 +1783,12 @@ Depends on REQ-243 and REQ-252. Decision D-681.
 - `REQ-581: re-asks an unconsumed gate before retrying an ordinary step`. An approved gate is followed by a successful ordinary step, then a failed ordinary step before a sensitive step. The child carries both successful rows, parks at a fresh gate at sequence 3, and after approval retries the failed node at sequence 4. The sensitive step can then use the fresh approval.
 - `REQ-581: copies a nonempty prefix under the production API role`. Run recovery through an API connection logged in as a member of `relay_api`. Verify the carried rows and ready job commit together. Verify the operation rejects a source or child outside the transaction workspace and an unrelated destination, and that direct `steps` inserts remain denied.
 - `REQ-581: queue admission refuses a new child and returns an existing child at capacity`. At the due-ready cap, an eligible source without a child returns 503 `queue_full` with `Retry-After: 30` and leaves all recovery records and the queue unchanged. A confirmed retry of a different source with an existing child returns 200 with that child without reading queue depth or adding a job or audit event.
+
+### REQ-441 Data and retention admin screen (v2 Must, G9, size S)
+
+Depends on REQ-267 and REQ-432. Decision D-682.
+
+- Settings → Admin → Data and retention shows the workspace's current run retention when the production API enables it. Owners and admins can save 1 to 3650 days or keep finished runs indefinitely. The screen explains that the purge permanently deletes finished runs and their associated data.
+- The screen uses Admin's access check on entry and before each write. Other production roles get an access message. Graded shows read-only guidance because its retention routes are disabled. Demo-token navigation and requests are unchanged.
+- Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
+- Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
