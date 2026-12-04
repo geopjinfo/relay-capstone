@@ -2,6 +2,7 @@ import { createContext, useContext, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
+import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, type StepNode } from './graph-model.js';
 import { CARD } from './layout.js';
@@ -36,6 +37,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);
   const fold = useContext(FoldContext);
+  const categoryOf = useContext(CategoryContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -115,6 +117,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  // Only steps carry a category on the card; the trigger shows its icon beside its word.
+  const category =
+    data.kind === 'step' && categoryOf !== null && data.type !== null
+      ? categoryOf(data.type)
+      : null;
   const foldable =
     fold === null
       ? []
@@ -134,10 +141,16 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       )}
       {data.name === undefined ? (
         <>
-          <span className="truncate font-mono text-xs" title={data.label}>
-            {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
+          <span className="flex min-w-0 items-center justify-between gap-2">
+            <span className="truncate font-mono text-xs" title={data.label}>
+              {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
+            </span>
+            {category !== null && <CategoryMark category={category} />}
           </span>
-          <span className="text-xs text-fg-muted">
+          <span className="flex items-center gap-1 text-xs text-fg-muted">
+            {data.kind === 'trigger' && categoryOf !== null && (
+              <CategoryMark category="trigger" iconOnly />
+            )}
             {data.kind === 'step'
               ? data.type
               : data.kind === 'trigger'
@@ -147,8 +160,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         </>
       ) : (
         <>
-          <span className="truncate font-medium" title={data.name}>
-            {data.name}
+          <span className="flex min-w-0 items-center justify-between gap-2">
+            <span className="truncate font-medium" title={data.name}>
+              {data.name}
+            </span>
+            {category !== null && <CategoryMark category={category} />}
           </span>
           <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
             {`${data.label} · ${data.type ?? ''}`}
