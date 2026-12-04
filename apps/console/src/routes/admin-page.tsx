@@ -7,6 +7,7 @@ import { Button } from '../components/button.js';
 import { Loading } from '../components/loading.js';
 import { useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
+import { DataRetentionPage } from './data-retention-page.js';
 import { InboundWebhooksPage } from './inbound-webhooks-page.js';
 import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
@@ -20,6 +21,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Workspace', pages: ['admin'] },
   { label: 'Access', pages: ['members', 'api-keys'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
+  { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
   { label: 'System', pages: ['system'] },
 ];
@@ -78,6 +80,10 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
   );
 }
 
+function retentionEnabled(boot: FlagsResponse): boolean {
+  return boot.flags.some(({ name, value }) => name === 'RELAY_RETENTION' && value);
+}
+
 function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
   return (
     <dl className="m-0 grid gap-2">
@@ -123,11 +129,18 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
 
   async function verifyWriteAccess(): Promise<boolean> {
     const result = await settings.refetch({ throwOnError: true });
-    return result.data?.writable === true;
+    const access = result.data;
+    return access?.writable === true && (page !== 'data' || retentionEnabled(access.boot));
   }
 
   function content(): JSX.Element | null {
-    if (page === 'admin' || page === 'system' || page === 'limits' || isManagementPage(page)) {
+    if (
+      page === 'admin' ||
+      page === 'system' ||
+      page === 'data' ||
+      page === 'limits' ||
+      isManagementPage(page)
+    ) {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
@@ -175,6 +188,13 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
             <SchedulesPage writable={writable} verifyWriteAccess={verifyWriteAccess} />
           </>
         );
+      case 'data':
+        if (graded) return <p>The graded profile keeps finished runs indefinitely.</p>;
+        if (verified?.writable !== true)
+          return <p>Only admins and owners can view or manage run retention and erasure.</p>;
+        if (!retentionEnabled(verified.boot))
+          return <p>Run retention and erasure are disabled for this deployment.</p>;
+        return <DataRetentionPage verifyWriteAccess={verifyWriteAccess} />;
       case 'limits':
         if (graded) return <p>Runtime settings are unavailable in this version.</p>;
         if (!writable) return <p>Only admins and owners can view runtime settings.</p>;

@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import * as z from 'zod/mini';
 
 /**
  * A workspace's run retention (REQ-267, production profile): days after a run finished that it
@@ -6,11 +6,8 @@ import { z } from 'zod';
  */
 export const RetentionSettings = z.strictObject({
   run_retention_days: z
-    .int()
-    .min(1)
-    .max(3650)
-    .nullable()
-    .describe('Days a finished run is kept, 1 to 3650; null keeps every run'),
+    .nullable(z.int().check(z.minimum(1), z.maximum(3650)))
+    .check(z.describe('Days a finished run is kept, 1 to 3650; null keeps every run')),
 });
 
 export type RetentionSettings = z.infer<typeof RetentionSettings>;
@@ -20,7 +17,9 @@ export type RetentionSettings = z.infer<typeof RetentionSettings>;
  * now, with its steps and approvals, whatever the retention. `confirm` must be true.
  */
 export const EraseRunRequest = z.strictObject({
-  confirm: z.literal(true).describe('Must be true: the run and its data are gone for good'),
+  confirm: z
+    .literal(true)
+    .check(z.describe('Must be true: the run and its data are gone for good')),
 });
 export type EraseRunRequest = z.infer<typeof EraseRunRequest>;
 
@@ -37,35 +36,39 @@ export type EraseRunResponse = z.infer<typeof EraseRunResponse>;
  * `live` is above zero. The subject itself is never stored or logged.
  */
 export const SubjectErasureRequest = z.strictObject({
-  subject: z
-    .string()
-    .trim()
-    .min(3)
-    .max(320)
+  subject: z.string().check(
+    z.trim(),
+    z.minLength(3),
+    z.maxLength(320),
     // Matched against stored JSON text, where a quote, a backslash or a control character
     // would be escaped and never match.
-    .refine((v) => {
+    z.refine((v) => {
       for (let i = 0; i < v.length; i += 1) {
         const c = v.charCodeAt(i);
         if (c < 0x20 || c === 0x22 || c === 0x5c) return false;
       }
       return true;
-    }, 'no quotes, backslashes or control characters')
-    .describe('Text that identifies the person, such as an email address; at least 3 characters'),
-  confirm: z.literal(true).describe('Must be true: the matching runs are gone for good'),
+    }, 'no quotes, backslashes or control characters'),
+    z.describe('Text that identifies the person, such as an email address; at least 3 characters'),
+  ),
+  confirm: z.literal(true).check(z.describe('Must be true: the matching runs are gone for good')),
 });
 export type SubjectErasureRequest = z.infer<typeof SubjectErasureRequest>;
 
 export const SubjectErasureResponse = z.strictObject({
-  erased: z.int().min(0).describe('Finished runs deleted by this call'),
+  erased: z.int().check(z.minimum(0), z.describe('Finished runs deleted by this call')),
   held: z
     .int()
-    .min(0)
-    .describe('Finished matching runs another transaction held; call again to erase them'),
+    .check(
+      z.minimum(0),
+      z.describe('Finished matching runs another transaction held; call again to erase them'),
+    ),
   live: z
     .int()
-    .min(0)
-    .describe('Matching runs not finished yet, so not erased; call again once they end'),
-  more: z.boolean().describe('The batch was full, so more matching runs may remain'),
+    .check(
+      z.minimum(0),
+      z.describe('Matching runs not finished yet, so not erased; call again once they end'),
+    ),
+  more: z.boolean().check(z.describe('The batch was full, so more matching runs may remain')),
 });
 export type SubjectErasureResponse = z.infer<typeof SubjectErasureResponse>;

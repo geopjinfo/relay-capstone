@@ -2225,3 +2225,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-597 provisions `prism_gateway` as a NOLOGIN role with Prism table grants, then the operator enables its login. The gateway verifies the database identity, role attributes and the 10-connection limit before serving. The migration owner controls the schema, the purge function and the tables it uses.
 - **Why:** PostgreSQL enforces the limit across pools and processes. Keeping DDL with the migration owner protects the Relay purge login from running gateway-controlled SQL.
 - **Trade-off:** The limit is shared across Prism instances. A separate migration credential keeps deployment passwords out of SQL. Managed environments can precreate the role or finish provisioning after a migration warning.
+
+## D-682 Manage run retention and erasure under Admin Data
+- **Date:** 2026-12-04
+- **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.
+- **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
+- **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.

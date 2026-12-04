@@ -322,6 +322,7 @@ D-011 and REQ-101's acceptance criteria are on `main`, and REQ-110 is named "Sup
 | REQ-434 | Workspace settings | v2 Must | Console | v2 G9, D-683 | README, SAD 5.2–5.3, RUNBOOK Console administration | apps/console routes/admin-page, routes/runtime-settings-page, api/runtime-settings, vite.config; packages/contract settings | component, unit | apps/console/test/component/admin.test.tsx, apps/console/test/unit/build.test.ts | Open Workspace overview and Runtime limits in Settings → Admin | done |
 | REQ-580 | Recovery ADR and invariants | v2 Must | Docs | v2 G14, D-643, ADR-0009 | ADR-0009, SAD 9b and 9d | docs/adr/0009-failed-run-recovery.md | review, int | packages/db/test/integration/repositories/claim-guard.int.test.ts | ADR-0009 cold review pending | manual |
 | REQ-581 | Recover a failed run | v2 Must | Runs | v2 G14, D-643, ADR-0009 | ADR-0009 | api, db, engine, worker (planned) | unit, int, drill | none | ADR-0009 failure modes | not built |
+| REQ-441 | Data and retention admin screen | v2 Must | Console | v2 G9, D-682 | SAD 5.2–5.3, RUNBOOK Run retention and Console administration | apps/console app/settings, routes/admin-page, routes/data-retention-page, hooks/query-keys, api/retention, vite.config; packages/contract retention | component, unit | apps/console/test/component/data-retention.test.tsx, apps/console/test/unit/build.test.ts | Open Admin → Data and retention as a production owner, save a setting and confirm an erasure | done |
 
 ## 4. Reverse map: what gets graded or checked, and which REQs it proves
 

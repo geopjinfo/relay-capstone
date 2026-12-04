@@ -20,6 +20,7 @@ it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async
     'Workspace',
     'Access',
     'Automation',
+    'Data',
     'Limits',
     'System',
   ]);
