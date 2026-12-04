@@ -828,7 +828,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - One function, `can(actor, action, resource)` (`apps/api/src/lib/permissions.ts`), decides every platform request, for sessions and for API keys alike. Each platform route names one action and what it acts on in `ROUTE_PERMISSIONS`; a route missing there is refused to every key and session, and a test keeps the table equal to the registered routes. A key's scopes are mapped from the action, unchanged from REQ-212. The demo token keeps its v1 reach.
 - A refusal is 403 `forbidden` naming the role and the action, such as "The viewer role does not allow runs:cancel". For a run or approval the workflow is looked up only when the role alone doesn't allow the action and a grant could; a run or approval that doesn't exist is then refused with 403, not passed on to a 404.
 - The membership and grants are read on every signed-in request, so a role change or a removal applies at the next request. A lost database while reading them answers 503 `database_unavailable`.
-- Both tables carry `workspace_id` with the same row-level security as the other tenant tables (REQ-219); the api may only read them. The operator sets roles and grants with `user-access`, and `user-create --role` sets the first role (viewer by default), until member management lands (REQ-435).
+- Both tables carry `workspace_id` with the same row-level security as the other tenant tables (REQ-219). Production membership changes follow REQ-435. The operator sets grants with `user-access`, and `user-create --role` sets the first role (viewer by default).
 - Under `graded` there are no sessions, so nothing changes.
 
 ### REQ-214 Approver identity (v2 Must, G1, GR)
@@ -1203,7 +1203,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-252 Login, user menu and settings (v2 Must, G4b)
 - The settings links are in the signed-in user's menu, alongside Sign out. The menu works with the keyboard and Escape returns focus to its trigger. The existing local and SSO sign-in, session cookie and token prompt follow REQ-211. A token tab makes no calls to settings APIs.
-- Members and roles describes the workspace roles and links to the member audit log. Operators manage the roster, roles and workflow grants with `user-access` until the REQ-435 member API exists.
+- Members and roles follows REQ-435 and links to the member audit log. Operators manage per-workflow grants with `user-access`.
 - API keys lists key prefixes, scopes, timestamps and revocation status. Admins and owners can create a key with named scopes and optional expiry, copy the full key from the create response once, and confirm revocation. The full key is discarded when the notice closes or the page is left. Each key links to its audit history. A forbidden or disabled API is explained on the page.
 - Appearance applies Theme (System, Light, Dark, REQ-309), Motion (System, Reduced, Full, REQ-348) and View (Simple, Developer, REQ-359) across the console and keeps the choices in this browser. The defaults are System theme, System motion and Developer view. Simple view uses plain labels and hides the dotted grids.
 - Secrets lists names, current versions and version history. Admins and owners can write a new version with a masked value and confirm revocation of an active version. The input clears on submission, and the value is kept out of displayed content, browser storage and query caches.
@@ -1780,6 +1780,15 @@ Depends on REQ-430 and REQ-432. Decision D-683.
 - In production, an owner or admin can open Runtime limits to see every registered quota's effective value, source, last database editor and timestamp. Env overrides name the variable to change and are read-only. The profile and rate limit window are read-only, and System continues to show boot flags.
 - Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
 - Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
+
+### REQ-435 Members, roles and invites (v2 Must, G9, size M)
+
+Depends on REQ-213 and REQ-432. Decision D-688.
+
+- Production owner and admin sessions can list workspace members with roles, change roles, remove members and issue email invitations. Only owners can grant ownership, change an owner's role, remove an owner or replace an active owner invitation. Concurrent changes cannot remove or demote the last owner. Removing a member also removes their workflow grants.
+- An invitation binds a role to a case-insensitive email for 24 hours. Reissuing replaces the previous token for that address. The API stores only a token hash and returns the plain token only on creation. Acceptance requires an active OIDC session with a verified email matching the invitation and the provisioned account, even when the user has no membership. Expired and consumed tokens fail. Acceptance creates membership and consumes the token atomically.
+- Each successful change records a before/after diff in member audit history in the same transaction. Audit history excludes tokens, hashes and email addresses.
+- Settings → Admin → Access → Members and roles lets authorized users manage the roster, create an invitation and copy its one-time token. Graded registers no member endpoints and the demo-token console keeps its existing behavior.
 
 ## v2 G14 failed-run recovery
 

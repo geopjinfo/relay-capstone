@@ -2199,6 +2199,16 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The API owns all three quotas and can read them from a shared workspace store without changing fixed-window bucket semantics. Explicit env values keep operator precedence. The production routes require an admin or owner session.
 - **Trade-off:** Each API process caches one workspace snapshot for five seconds. A committed write invalidates that process's cache immediately. Other replicas see the change after expiry. An env override can mask a stored value until an operator removes it and restarts the API.
 
+## D-688 Manage workspace access through members and invitations
+
+**Status** Accepted. **Requirement** REQ-435.
+
+Production admins and owners use the workspace-level `members:manage` permission. Ownership changes and owner invitations require an owner. A workspace transaction lock orders member writes and invitation redemption. The service checks the current actor role and protects the last owner after it takes the lock. A membership trigger takes the same lock and protects the last owner when the operator changes memberships outside the API.
+
+An invite lasts 24 hours, binds one role to one email address, and is replaced when reissued. Relay returns the token once, stores its SHA-256 hash, and consumes it in the same transaction that inserts membership and appends audit history. Acceptance uses the active session cookie and CSRF header before a membership exists. It requires a verified OIDC email from that sign-in which still matches the provisioned user. Local sign-in verifies credentials and does not establish email verification. Invitees use the acceptance endpoint after signing in. Account provisioning remains with the operator, and the inviting administrator shares the token privately.
+
+The Admin roster has controls for permitted actions and links to member audit history. Audit diffs name user or invite IDs and record the role changes without recording addresses or credentials. Production exposes these routes separately from the graded and demo-token flows.
+
 ## D-680 SQL sign-off for 0038
 - **Date:** 2026-12-04
 - **Decision:** George approved `0038_workspace_settings.sql` and the settings repository (REQ-430, D-649) after a separate cold read found no blocker. The only lock on an existing table is the brief FK lock on `workspaces` under a 5 s `lock_timeout`. The permissive and restrictive RLS policies hide every row when no workspace is set. `relay_api` gets no DELETE, and the worker, purge and migrator roles get no access. The FK with no ON DELETE matches 0016 and 0028, and no path deletes workspaces. The versioned UPDATE and the `ON CONFLICT DO NOTHING` insert let exactly one writer win under READ COMMITTED.

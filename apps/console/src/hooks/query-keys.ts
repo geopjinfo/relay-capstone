@@ -49,6 +49,7 @@ export const queryKeys = {
   adminSettings: () => ['admin', 'settings'] as const,
   retention: () => ['admin', 'retention'] as const,
   runtimeSettings: () => ['settings', 'runtime'] as const,
+  members: () => ['admin', 'members'] as const,
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,

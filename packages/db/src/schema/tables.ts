@@ -212,6 +212,7 @@ export interface SessionsTable {
   last_seen_at: Defaulted<Date>;
   expires_at: Timestamp;
   user_agent: string | null;
+  verified_email: Defaulted<string | null>;
 }
 
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
@@ -232,6 +233,15 @@ export interface WorkspaceMembershipsTable {
   role: WorkspaceRoleColumn;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+export interface WorkspaceInvitesTable {
+  workspace_id: string;
+  id: string;
+  email: string;
+  role: WorkspaceRoleColumn;
+  token_sha256: Buffer;
+  expires_at: Timestamp;
 }
 
 /** A member raised to editor or approver on one workflow (REQ-213). */
@@ -521,6 +531,7 @@ export interface Database {
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
+  workspace_invites: WorkspaceInvitesTable;
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;

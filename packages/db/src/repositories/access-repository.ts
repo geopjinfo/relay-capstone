@@ -32,9 +32,8 @@ export interface AccessRepository {
 }
 
 /**
- * Memberships and grants of one workspace. The api only reads (its role has SELECT, and RLS
- * holds it to the workspace its transaction set); the writes are the operator's, run as the
- * owner until member management lands (REQ-435).
+ * Memberships and grants of one workspace. RLS holds the API to its transaction workspace.
+ * The operator manages workflow grants and may also bootstrap workspace roles.
  */
 export function createAccessRepository(
   db: Kysely<Database>,

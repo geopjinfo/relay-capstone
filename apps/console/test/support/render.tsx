@@ -69,6 +69,14 @@ export function renderSignedIn(
       json(200, TEST_SESSION, { 'x-relay-event-session': TEST_RUN_EVENT_SESSION }),
     'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
     'GET /audit-events?limit=1': () => json(200, { events: [], next_cursor: null }),
+    'GET /workspace/members': () =>
+      json(200, {
+        current_user_id: TEST_SESSION.user.id,
+        members: [
+          { user_id: TEST_SESSION.user.id, email: TEST_SESSION.user.email, role: 'admin' },
+          { user_id: 'usr_viewer', email: 'viewer@example.com', role: 'viewer' },
+        ],
+      }),
     ...LANDING_ROUTES,
     ...options.routes,
   });
