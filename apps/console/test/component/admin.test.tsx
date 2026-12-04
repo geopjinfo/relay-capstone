@@ -579,3 +579,75 @@ it('REQ-434: a demo-token tab makes no calls when opened directly at Runtime lim
   expect(screen.queryByRole('navigation', { name: 'Admin' })).not.toBeInTheDocument();
   expect(calls).toHaveLength(0);
 });
+
+it('REQ-436: Security shows effective policy and reloads an edited setting on conflict', async () => {
+  const user = userEvent.setup();
+  let current = { ...storedLimit, key: 'session_idle_minutes', value: 30 };
+  let requirement = { ...storedLimit, key: 'require_totp_for_admins', value: 1 };
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      [`GET ${runtimePath}`]: () =>
+        json(200, [
+          ...limits,
+          current,
+          { ...storedLimit, key: 'session_absolute_hours', value: 12, source: 'env' },
+          requirement,
+        ]),
+      [`PUT ${runtimePath}/session_idle_minutes`]: () => {
+        current = { ...current, value: 15, version: 5 };
+        return apiError(409, 'revision_conflict', 'Setting changed');
+      },
+      [`PUT ${runtimePath}/require_totp_for_admins`]: () => {
+        requirement = { ...requirement, value: 0, version: 5 };
+        return json(200, requirement);
+      },
+    },
+  });
+  await user.click(await screen.findByRole('link', { name: 'Security' }));
+  const idle = within(
+    await screen.findByRole('article', { name: 'Session idle timeout (minutes)' }),
+  );
+  expect(screen.queryByText('Hooks per client address')).not.toBeInTheDocument();
+  const absolute = within(
+    screen.getByRole('article', { name: 'Maximum session lifetime (hours)' }),
+  );
+  expect(absolute.getByText('RELAY_SESSION_ABSOLUTE_HOURS')).toBeInTheDocument();
+  expect(absolute.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  const totp = within(screen.getByRole('article', { name: 'Require TOTP for admins and owners' }));
+  expect(totp.getByRole('combobox')).toHaveValue('1');
+  await user.clear(idle.getByRole('spinbutton'));
+  await user.type(idle.getByRole('spinbutton'), '20');
+  await user.click(idle.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText(/latest settings were loaded/i)).toBeInTheDocument();
+  expect(idle.getByRole('spinbutton')).toHaveValue(15);
+  await user.selectOptions(totp.getByRole('combobox'), '0');
+  await user.click(totp.getByRole('button', { name: 'Save' }));
+  expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
+  expect(totp.getByText('Off', { selector: 'dd' })).toBeInTheDocument();
+  expect(calls.filter(({ method }) => method === 'PUT').map(({ body }) => body)).toEqual([
+    JSON.stringify({ version: 4, value: 20 }),
+    JSON.stringify({ version: 4, value: 0 }),
+  ]);
+});
+
+it.each(['graded', 'production'])(
+  'REQ-436: Security refuses settings access without production workspace management ($profile)',
+  async (profile) => {
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin/security',
+      routes: {
+        'GET /ops/flags': () => json(200, { profile, flags: [] }),
+        'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+      },
+    });
+    expect(
+      await screen.findByText(
+        profile === 'graded'
+          ? 'Security settings are unavailable in this version.'
+          : 'Only admins and owners can view security settings.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some(({ path }) => path === runtimePath)).toBe(false);
+  },
+);

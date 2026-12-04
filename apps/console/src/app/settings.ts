@@ -37,6 +37,7 @@ export const SETTINGS_PAGES = {
   admin: 'Admin',
   data: 'Data and retention',
   limits: 'Runtime limits',
+  security: 'Security',
   system: 'System',
 } as const;
 
@@ -54,6 +55,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
   return (
     value === 'data' ||
     value === 'limits' ||
+    value === 'security' ||
     value === 'system' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );

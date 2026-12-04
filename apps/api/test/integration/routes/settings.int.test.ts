@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { Setting, SettingsList } from '@relay/contract';
+import { sql } from 'kysely';
+import { SessionView, Setting, SettingsList } from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -22,9 +23,9 @@ beforeAll(async () => {
 });
 afterAll(async () => h.close());
 
-async function signIn(role: WorkspaceRole) {
+async function signIn(role: WorkspaceRole, suffix = '') {
   const password = 'correct horse battery staple';
-  const email = `settings-${role}@example.com`;
+  const email = `settings-${role}${suffix}@example.com`;
   const users = createUserAdminService({
     uow: createUnitOfWork(h.db, (ex) => ({
       users: createUserRepository(ex),
@@ -120,4 +121,37 @@ it('REQ-430: viewer sessions and the demo token cannot access the admin settings
     expect((await h.app.inject({ method: 'GET', url: base, headers })).statusCode).toBe(403);
     expect((await put('api_key', 0, 100, headers)).statusCode).toBe(403);
   }
+});
+
+it('REQ-436: changing the session limits expires existing idle and old sessions', async () => {
+  const owner = await signIn('owner');
+  const editor = await signIn('editor');
+  const approver = await signIn('approver');
+  const get = (url: string, headers: Record<string, string>) =>
+    h.app.inject({ method: 'GET', url, headers });
+  expect((await put('session_idle_minutes', 0, 4, owner.headers)).statusCode).toBe(400);
+  expect((await put('session_absolute_hours', 0, 721, owner.headers)).statusCode).toBe(400);
+  expect((await put('require_totp_for_admins', 0, 2, owner.headers)).statusCode).toBe(400);
+  await h.db
+    .updateTable('sessions')
+    .set({ last_seen_at: new Date(Date.now() - 6 * 60_000) })
+    .where('user_id', '=', editor.id)
+    .execute();
+  await sql`UPDATE sessions SET created_at = now() - interval '2 hours'
+    WHERE user_id = ${approver.id}`.execute(h.db);
+  expect((await get('/auth/session', editor.headers)).statusCode).toBe(200);
+  expect((await get('/auth/session', approver.headers)).statusCode).toBe(200);
+  expect((await put('session_idle_minutes', 0, 5, owner.headers)).statusCode).toBe(200);
+  expect((await put('session_absolute_hours', 0, 1, owner.headers)).statusCode).toBe(200);
+  for (const { headers } of [editor, approver]) {
+    expect((await get('/runs', headers)).statusCode).toBe(401);
+    expect((await get('/auth/session', headers)).statusCode).toBe(401);
+  }
+  const next = await signIn('viewer', '-policy');
+  const session = SessionView.parse((await get('/auth/session', next.headers)).json());
+  expect(session.idle_timeout_seconds).toBe(300);
+  expect(Date.parse(session.expires_at) - Date.parse(session.created_at)).toBeCloseTo(
+    3_600_000,
+    -3,
+  );
 });

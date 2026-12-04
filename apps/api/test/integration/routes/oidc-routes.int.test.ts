@@ -7,6 +7,7 @@ import {
   createUserRepository,
   DEFAULT_ORG_ID,
   DEFAULT_WORKSPACE_ID,
+  type WorkspaceRole,
 } from '@relay/db';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
 import { flowCookie } from '../../../src/lib/oidc-flow.js';
@@ -54,7 +55,9 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     await idp.close();
   });
 
-  async function ssoUser(): Promise<{ id: string; email: string }> {
+  async function ssoUser(
+    workspaceRole: WorkspaceRole = 'owner',
+  ): Promise<{ id: string; email: string }> {
     seq += 1;
     const email = `sso${String(seq)}@example.com`;
     const admin = createUserAdminService({
@@ -70,7 +73,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
       workspaceId: DEFAULT_WORKSPACE_ID,
-      workspaceRole: 'owner',
+      workspaceRole,
     });
     if (!res.ok) throw new Error(res.error.message);
     return { id: res.value.userId, email };
@@ -408,6 +411,72 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     const before = idp.tokenCalls();
     expectRefused(await callback(`code=${'a'.repeat(5_000)}&state=x`, s.flow), 'sso_failed');
     expect(idp.tokenCalls()).toBe(before);
+  });
+
+  it('REQ-436: requires Relay TOTP enrolment for privileged OIDC users and their existing sessions', async () => {
+    const owner = await ssoUser();
+    const admin = await ssoUser('admin');
+    const viewer = await ssoUser('viewer');
+    const account = (user: { id: string; email: string }) => ({
+      sub: user.id,
+      email: user.email,
+      email_verified: true,
+    });
+    const cookieFor = async (user: { id: string; email: string }) => {
+      const response = await signIn(account(user));
+      expect(response.headers.location).toBe('/console/');
+      return pairOf(setCookies(response.headers['set-cookie'])[0]);
+    };
+    const ownerCookie = await cookieFor(owner);
+    const viewerCookie = await cookieFor(viewer);
+    const settingUrl = '/settings/runtime/require_totp_for_admins';
+    const read = (url: string, cookie: string) =>
+      h.app.inject({ method: 'GET', url, headers: { cookie } });
+    expect((await read(settingUrl, ownerCookie)).statusCode).toBe(200);
+    expect(
+      (
+        await h.app.inject({
+          method: 'PUT',
+          url: settingUrl,
+          headers: { cookie: ownerCookie, 'x-relay-csrf': '1' },
+          payload: { version: 0, value: 1 },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expectRefused(await signIn(account(owner)), 'totp_enrolment_required');
+    expectRefused(await signIn(account(admin)), 'totp_enrolment_required');
+    expect((await read(settingUrl, ownerCookie)).statusCode).toBe(403);
+    expect((await read('/runs', await cookieFor(viewer))).statusCode).toBe(200);
+    await h.db
+      .updateTable('workspace_memberships')
+      .set({ role: 'admin' })
+      .where('workspace_id', '=', DEFAULT_WORKSPACE_ID)
+      .where('user_id', '=', viewer.id)
+      .execute();
+    expect((await read(settingUrl, viewerCookie)).statusCode).toBe(403);
+    const enrolled = await createUserAdminService({
+      uow: createUnitOfWork(h.db, (ex) => ({
+        users: createUserRepository(ex),
+        audit: createAuditRepository(ex),
+      })),
+      hasher: createArgon2Hasher(),
+    }).create({
+      email: 'enrolled-admin@example.com',
+      displayName: null,
+      password: 'correct horse battery staple',
+      orgId: DEFAULT_ORG_ID,
+      orgRole: 'member',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: 'admin',
+    });
+    if (!enrolled.ok) throw new Error(enrolled.error.message);
+    const { userId } = enrolled.value;
+    await h.db
+      .insertInto('user_identities')
+      .values({ issuer: idp.issuer, subject: userId, user_id: userId })
+      .execute();
+    const enrolledCookie = await cookieFor({ id: userId, email: 'enrolled-admin@example.com' });
+    expect((await read(settingUrl, enrolledCookie)).statusCode).toBe(200);
   });
 });
 

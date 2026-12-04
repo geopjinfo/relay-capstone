@@ -1578,6 +1578,15 @@ Depends on REQ-201 and REQ-210. Decision D-649.
 - The API reports the effective value and its source in env, database, default order. The profile and rate limit window appear as read-only boot settings. The graded profile keeps its v1 routes and refuses settings writes.
 - The API rate limiter reads per-address, per-workflow and per-key quotas through the settings service. A committed write invalidates the local cache, and another replica refreshes within the five-second TTL. The console is covered by later requirements.
 
+### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
+
+Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
+
+- In production, owners and admins can read three workspace settings and update them using the observed version. Idle timeout accepts 5 to 1,440 minutes (default 30), absolute lifetime accepts 1 to 720 hours (default 12), and admin TOTP accepts 0 or 1 (default 0). Explicit environment overrides take precedence and report their source.
+- Session creation uses the effective lifetimes. Each authenticated request and current-session lookup checks the effective idle timeout and the earlier of the session's issued expiry and the current absolute limit measured from creation. Settings changes use the existing runtime cache and invalidation.
+- When admin TOTP is required, an owner or admin without a Relay TOTP credential receives an enrolment message at sign-in and no new session. Existing sessions without enrolment cannot act as an admin or owner, including after a role promotion. OIDC provider MFA and local TOTP verification retain their existing requirements.
+- Settings → Admin → Security shows effective values, sources and last edits, sends the observed version on save, and reloads on 409. Graded routes, OpenAPI and demo-token authentication retain their existing behaviour.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)

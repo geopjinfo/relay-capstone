@@ -76,8 +76,19 @@ export const API_ENV_SCHEMA = z
     // A whole workflow is longer than a step's answer.
     AI_MAX_TOKENS: int().default(4_096),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
-    RELAY_SESSION_IDLE_MINUTES: int(5, 1_440).default(30),
-    RELAY_SESSION_ABSOLUTE_HOURS: int(1, 720).default(12),
+    [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.session_idle_minutes.schema)
+      .default(RUNTIME_SETTINGS.session_idle_minutes.default),
+    [RUNTIME_SETTINGS.session_absolute_hours.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.session_absolute_hours.schema)
+      .default(RUNTIME_SETTINGS.session_absolute_hours.default),
+    [RUNTIME_SETTINGS.require_totp_for_admins.env]: z
+      .enum(['0', '1'])
+      .transform(Number)
+      .pipe(RUNTIME_SETTINGS.require_totp_for_admins.schema)
+      .default(RUNTIME_SETTINGS.require_totp_for_admins.default),
     // Local login lockout and rate limit, per account (REQ-216, D-300).
     RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
@@ -318,9 +329,13 @@ export function loadApiConfig(
 ): ApiConfig {
   const files = resolveSecretFiles(rawEnv, API_SECRET_FILES, readFile);
   const env = files.env;
-  const parsed = API_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'api');
+  const parsed = API_ENV_SCHEMA.safeParse(
+    profile.ok && profile.profile === 'production'
+      ? env
+      : { ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined },
+  );
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
       ? loadLocalKeks({
@@ -430,7 +445,11 @@ export function loadApiConfig(
         : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
       overrides: Object.fromEntries(
         Object.values(RUNTIME_SETTINGS)
-          .filter((setting) => env[setting.env] !== undefined)
+          .filter(
+            (setting) =>
+              env[setting.env] !== undefined &&
+              (profile.profile === 'production' || setting.section === 'limits'),
+          )
           .map((setting) => [setting.key, e[setting.env]]),
       ),
     },

@@ -1,29 +1,66 @@
 import * as z from 'zod/mini';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
-export const RuntimeSettingKey = z.enum(['hook_ip', 'hook_workflow', 'api_key']);
+export const RuntimeSettingKey = z.enum([
+  'hook_ip',
+  'hook_workflow',
+  'api_key',
+  'session_idle_minutes',
+  'session_absolute_hours',
+  'require_totp_for_admins',
+]);
 export type RuntimeSettingKey = z.infer<typeof RuntimeSettingKey>;
 
 const quotaBounds = { min: 1, max: 1_000_000 } as const;
 
-const quota = <Key extends RuntimeSettingKey, Env extends string>(
+const numericSetting = <Key extends RuntimeSettingKey, Env extends string>(
   key: Key,
   env: Env,
   defaultValue: number,
+  bounds: { readonly min: number; readonly max: number },
+  section: 'limits' | 'security',
 ) => ({
   key,
-  schema: z.int().check(z.minimum(quotaBounds.min), z.maximum(quotaBounds.max)),
-  bounds: quotaBounds,
+  schema: z.int().check(z.minimum(bounds.min), z.maximum(bounds.max)),
+  bounds,
   default: defaultValue,
   env,
   scope: 'workspace' as const,
+  section,
 });
 
-// Public request quotas only. Credentials belong in the secrets store.
+// Public policy values only. Credentials belong in the secrets store.
 export const RUNTIME_SETTINGS = {
-  hook_ip: quota('hook_ip', 'RELAY_RATE_HOOK_IP', 300),
-  hook_workflow: quota('hook_workflow', 'RELAY_RATE_HOOK_WORKFLOW', 600),
-  api_key: quota('api_key', 'RELAY_RATE_API_KEY', 600),
+  hook_ip: numericSetting('hook_ip', 'RELAY_RATE_HOOK_IP', 300, quotaBounds, 'limits'),
+  hook_workflow: numericSetting(
+    'hook_workflow',
+    'RELAY_RATE_HOOK_WORKFLOW',
+    600,
+    quotaBounds,
+    'limits',
+  ),
+  api_key: numericSetting('api_key', 'RELAY_RATE_API_KEY', 600, quotaBounds, 'limits'),
+  session_idle_minutes: numericSetting(
+    'session_idle_minutes',
+    'RELAY_SESSION_IDLE_MINUTES',
+    30,
+    { min: 5, max: 1_440 },
+    'security',
+  ),
+  session_absolute_hours: numericSetting(
+    'session_absolute_hours',
+    'RELAY_SESSION_ABSOLUTE_HOURS',
+    12,
+    { min: 1, max: 720 },
+    'security',
+  ),
+  require_totp_for_admins: numericSetting(
+    'require_totp_for_admins',
+    'RELAY_REQUIRE_TOTP_FOR_ADMINS',
+    0,
+    { min: 0, max: 1 },
+    'security',
+  ),
 } as const;
 
 export const SettingKey = z.enum([...RuntimeSettingKey.options, 'profile', 'rate_window_seconds']);

@@ -2288,3 +2288,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+
+## D-689 Enforce workspace sign-in policy at issuance and use
+- **Date:** 2026-12-04
+- **Decision:** REQ-436 stores the idle and absolute session limits and the admin TOTP policy in the REQ-430 registry. The existing duration environment variables and the new TOTP override win over the database. New local and OIDC sessions take the current limits. Each verification applies the current limits using the database clock and honours the issued expiry. Workspace owners and admins without a Relay TOTP credential are refused OIDC sign-in when the policy is enabled. The request hook also checks existing sessions against the member's current role.
+- **Why:** Operators can tighten policy without restarting the API, and an earlier session or a role change cannot bypass the active policy. The existing credential table identifies enrolled accounts without copying secret material or adding a migration.
+- **Trade-off:** Policy changes reach other replicas within the runtime cache TTL. An increased lifetime cannot extend the expiry issued at sign-in. Operators use the existing account provisioning flow for TOTP enrolment.

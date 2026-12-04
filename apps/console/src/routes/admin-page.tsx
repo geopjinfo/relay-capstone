@@ -19,7 +19,7 @@ type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
   { label: 'Workspace', pages: ['admin'] },
-  { label: 'Access', pages: ['members', 'api-keys'] },
+  { label: 'Access', pages: ['members', 'api-keys', 'security'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
@@ -39,7 +39,13 @@ function isManagementPage(page: AdminPageId): page is keyof typeof MANAGEMENT_PA
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
-function AdminNav({ writable }: { writable: boolean }): JSX.Element {
+function AdminNav({
+  writable,
+  production,
+}: {
+  writable: boolean;
+  production: boolean;
+}): JSX.Element {
   return (
     <nav
       aria-label="Admin"
@@ -50,7 +56,9 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
           <h2 className="m-0 px-2 label-caps">{label}</h2>
           <ul className="m-0 list-none p-0" role="list">
             {pages
-              .filter((page) => writable || !isManagementPage(page))
+              .filter((page) =>
+                page === 'security' ? production && writable : writable || !isManagementPage(page),
+              )
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -139,6 +147,7 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'system' ||
       page === 'data' ||
       page === 'limits' ||
+      page === 'security' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -198,7 +207,11 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'limits':
         if (graded) return <p>Runtime settings are unavailable in this version.</p>;
         if (!writable) return <p>Only admins and owners can view runtime settings.</p>;
-        return <RuntimeSettingsPage />;
+        return <RuntimeSettingsPage key="limits" section="limits" />;
+      case 'security':
+        if (graded) return <p>Security settings are unavailable in this version.</p>;
+        if (!writable) return <p>Only admins and owners can view security settings.</p>;
+        return <RuntimeSettingsPage key="security" section="security" />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
     }
@@ -206,7 +219,7 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
-      <AdminNav writable={writable} />
+      <AdminNav writable={writable} production={verified?.boot.profile === 'production'} />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
           {SETTINGS_PAGES[page]}

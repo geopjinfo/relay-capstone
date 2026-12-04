@@ -625,3 +625,27 @@ describe('api OTLP export config (REQ-274)', () => {
     ).toEqual(['OTEL_TRACES_SAMPLER_ARG']);
   });
 });
+
+it('REQ-436: explicit production security overrides use registry values', () => {
+  const env = { ...BASE, RELAY_PROFILE: 'production', RELAY_DEMO_TOKEN: STRONG };
+  expect(loadApiConfig(env).settingsEnv.overrides).toEqual({});
+  expect(
+    loadApiConfig({
+      ...env,
+      RELAY_SESSION_IDLE_MINUTES: '5',
+      RELAY_SESSION_ABSOLUTE_HOURS: '2',
+      RELAY_REQUIRE_TOTP_FOR_ADMINS: '1',
+    }).settingsEnv.overrides,
+  ).toEqual({
+    session_idle_minutes: 5,
+    session_absolute_hours: 2,
+    require_totp_for_admins: 1,
+  });
+  expect(errorFor({ ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: '2' }).variables).toEqual([
+    'RELAY_REQUIRE_TOTP_FOR_ADMINS',
+  ]);
+  expect(
+    loadApiConfig({ ...env, RELAY_PROFILE: 'graded', RELAY_REQUIRE_TOTP_FOR_ADMINS: '1' })
+      .settingsEnv.overrides,
+  ).toEqual({});
+});
