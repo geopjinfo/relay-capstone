@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database, GrantRoleColumn, WorkspaceRoleColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
+import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
 export type WorkspaceRole = WorkspaceRoleColumn;
 export type GrantRole = GrantRoleColumn;
@@ -40,6 +41,14 @@ export function createAccessRepository(
   scope: WorkspaceScope,
 ): AccessRepository {
   const { workspaceId } = scope;
+  async function writeMembership<T>(write: (executor: Kysely<Database>) => Promise<T>): Promise<T> {
+    const locked = async (executor: Kysely<Database>) => {
+      await lockWorkspaceMembers(executor, workspaceId);
+      return write(executor);
+    };
+    return db.isTransaction ? locked(db) : db.transaction().execute(locked);
+  }
+
   return {
     async accessOf(userId) {
       // One statement: the membership, with each of its grants as a row (none gives one row).
@@ -84,24 +93,26 @@ export function createAccessRepository(
       return row?.workflow_id ?? null;
     },
 
-    async setRole(userId, role) {
-      await db
-        .insertInto('workspace_memberships')
-        .values({ workspace_id: workspaceId, user_id: userId, role })
-        .onConflict((oc) =>
-          oc.columns(['workspace_id', 'user_id']).doUpdateSet({ role, updated_at: sql`now()` }),
-        )
-        .execute();
-    },
+    setRole: (userId, role) =>
+      writeMembership(async (executor) => {
+        await executor
+          .insertInto('workspace_memberships')
+          .values({ workspace_id: workspaceId, user_id: userId, role })
+          .onConflict((oc) =>
+            oc.columns(['workspace_id', 'user_id']).doUpdateSet({ role, updated_at: sql`now()` }),
+          )
+          .execute();
+      }),
 
-    async removeMember(userId) {
-      const res = await db
-        .deleteFrom('workspace_memberships')
-        .where('workspace_id', '=', workspaceId)
-        .where('user_id', '=', userId)
-        .executeTakeFirst();
-      return Number(res.numDeletedRows) === 1;
-    },
+    removeMember: (userId) =>
+      writeMembership(async (executor) => {
+        const res = await executor
+          .deleteFrom('workspace_memberships')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .executeTakeFirst();
+        return Number(res.numDeletedRows) === 1;
+      }),
 
     async grant(userId, workflowId, role) {
       // Checked in the insert itself, so a refused grant leaves the transaction usable.

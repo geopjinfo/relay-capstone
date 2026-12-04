@@ -114,8 +114,16 @@ export function createMembersService({
           if (denied === 'revision_conflict')
             return fail(denied, 'The last owner cannot be removed or demoted');
           if (before.role === role) return ok(before);
-          if (role === null) await access.removeMember(userId);
-          else await members.changeRole(userId, role);
+          if (role === null) {
+            const email = before.email.toLowerCase();
+            const invite = await members.inviteForEmail(email);
+            if (invite?.active === true && invite.role === 'owner' && current.role !== 'owner')
+              return fail('forbidden', 'Only owners can invalidate an active owner invitation');
+            await access.removeMember(userId);
+            await members.consume(email);
+          } else {
+            await members.changeRole(userId, role);
+          }
           await recordAudit(audit, source, {
             area: 'members',
             action: role === null ? 'member_removed' : 'role_set',

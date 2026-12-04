@@ -27,16 +27,25 @@ CREATE POLICY workspace_invites_api_workspace ON workspace_invites AS RESTRICTIV
   USING (workspace_id = current_setting('relay.workspace_id', true))
   WITH CHECK (workspace_id = current_setting('relay.workspace_id', true));
 
--- The API takes this same workspace lock before reading the roster for a write. The trigger
--- also protects the operator CLI and membership deletes cascading from users.
+-- The API and operator tools take this workspace lock before writing. Direct SQL and
+-- cascades also pass through this trigger, which must never wait for the advisory lock
+-- while holding a row lock. An unlocked writer can retry its transaction on contention.
 CREATE FUNCTION relay_keep_workspace_owner() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || NEW.workspace_id, 0));
-    RETURN NEW;
+  IF TG_OP <> 'INSERT' THEN
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('relay.members:' || OLD.workspace_id, 0)) THEN
+      RAISE EXCEPTION 'Concurrent workspace membership change; retry the transaction' USING ERRCODE = '40001';
+    END IF;
   END IF;
-  PERFORM pg_advisory_xact_lock(hashtextextended('relay.members:' || OLD.workspace_id, 0));
+  IF TG_OP <> 'DELETE' THEN
+    IF TG_OP = 'INSERT' OR NEW.workspace_id <> OLD.workspace_id THEN
+      IF NOT pg_try_advisory_xact_lock(hashtextextended('relay.members:' || NEW.workspace_id, 0)) THEN
+        RAISE EXCEPTION 'Concurrent workspace membership change; retry the transaction' USING ERRCODE = '40001';
+      END IF;
+    END IF;
+  END IF;
+  IF TG_OP = 'INSERT' THEN RETURN NEW; END IF;
   IF TG_OP = 'UPDATE' THEN
     IF NEW.role = 'owner' AND NEW.workspace_id = OLD.workspace_id THEN RETURN NEW; END IF;
   END IF;

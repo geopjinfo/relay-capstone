@@ -549,11 +549,18 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 
 In production, open **Settings → Admin → Access → Members and roles** as an owner or admin. Enter the invitee's email and role, then copy the one-time token from the result and send it privately. Relay does not send email. Reissuing an invitation invalidates the previous token for that address. The token expires 24 hours after issuance.
 
-The recipient needs a provisioned Relay account and an OIDC session whose provider asserted the matching verified email during sign-in. To provision a new SSO user for invitation-only workspace access, create the SSO account and remove its initial workspace membership with `user-access --remove` before issuing the invite. Local sessions and OIDC sessions without the matching verified claim cannot redeem invites.
+The recipient needs a provisioned Relay account and an OIDC session whose provider asserted the matching verified email during sign-in. For a new invitee, create an SSO account with no workspace membership:
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
+  node dist/user-create.js --sso-only --no-workspace --email dev@example.com
+```
+
+The invitee gains workspace access when they redeem the invitation. Local sessions and OIDC sessions without the matching verified claim cannot redeem invites.
 
 From a client using the invitee's session cookie, send `POST /workspace/invites/accept` with `Content-Type: application/json`, `x-relay-csrf: 1` and the body `{"token":"<invitation token>"}`. A successful response returns the new membership. An invalid, expired or already redeemed token returns 404. A session without the matching verified email returns 403. Reload the console after acceptance to use the new access.
 
-For automation using an authorized owner or admin session, use `GET /workspace/members`, `PATCH /workspace/members/{userId}` with `{"role":"editor"}`, `DELETE /workspace/members/{userId}`, or `POST /workspace/invites` with `{"email":"dev@example.com","role":"editor"}`. Include `x-relay-csrf: 1` for writes. Only an owner can grant ownership, change an owner's role, remove an owner or replace an active owner invitation. The last owner cannot be demoted or removed. **Member audit log** shows the changes.
+For automation using an authorized owner or admin session, use `GET /workspace/members`, `PATCH /workspace/members/{userId}` with `{"role":"editor"}`, `DELETE /workspace/members/{userId}`, or `POST /workspace/invites` with `{"email":"dev@example.com","role":"editor"}`. Include `x-relay-csrf: 1` for writes. Removing a member invalidates any invitation for their email. Only an owner can grant ownership, change an owner's role, remove an owner, or replace or invalidate an active owner invitation. The last owner cannot be demoted or removed. **Member audit log** shows the changes.
 
 ## Roles and grants
 

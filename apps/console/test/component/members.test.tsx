@@ -180,6 +180,26 @@ it('REQ-435: a late invitation response does not reveal its token after a page r
   fireEvent(window, new Event('pageshow'));
   fireEvent(window, new Event('pageshow'));
   finish(json(201, { token: 'late-token', expires_at: expiry }));
-  await waitFor(() => expect(issue).toBeEnabled());
+  await waitFor(() => {
+    expect(issue).toBeEnabled();
+  });
   expect(screen.queryByDisplayValue('late-token')).toBeNull();
+});
+
+it('REQ-435: a Members 401 ends the session and clears the roster cache', async () => {
+  const user = userEvent.setup();
+  const { calls, queryClient } = renderSignedIn({
+    hash: '#/settings/admin/members',
+    routes: {
+      [`GET ${path}`]: () =>
+        json(200, { current_user_id: owner.user_id, members: [owner, viewer] }),
+      [`PATCH ${path}/usr_viewer`]: () => apiError(401, 'unauthorized', 'Expired session'),
+    },
+  });
+  const row = within(await screen.findByRole('row', { name: /viewer@example/ }));
+  await user.selectOptions(row.getByRole('combobox'), 'editor');
+  await user.click(row.getByRole('button', { name: 'Save role' }));
+  expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
+  expect(queryClient.getQueryCache().getAll()).toEqual([]);
+  expect(calls.find((call) => call.method === 'PATCH')?.headers.get('authorization')).toBeNull();
 });

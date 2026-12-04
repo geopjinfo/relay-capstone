@@ -1,6 +1,7 @@
 import { sql, type Kysely } from 'kysely';
 import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
+import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
 type Role = WorkspaceRoleColumn;
 type Member = { user_id: string; email: string; role: Role };
@@ -35,12 +36,7 @@ export function createMembersRepository(
   const columns = ['id', 'email', 'role', 'expires_at'] as const;
 
   return {
-    async lock() {
-      // Also used by the last-owner trigger in 0043.
-      await sql`select pg_advisory_xact_lock(hashtextextended('relay.members:' || ${workspaceId}, 0))`.execute(
-        db,
-      );
-    },
+    lock: () => lockWorkspaceMembers(db, workspaceId),
     list: () => roster().orderBy('u.email').orderBy('m.user_id').execute(),
     member: (userId: string) => roster().where('m.user_id', '=', userId).executeTakeFirst(),
     memberByEmail: (email: string) =>

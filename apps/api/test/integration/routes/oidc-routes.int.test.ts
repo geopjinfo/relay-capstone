@@ -54,7 +54,9 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     await idp.close();
   });
 
-  async function ssoUser(): Promise<{ id: string; email: string }> {
+  async function ssoUser(
+    workspaceRole: 'owner' | null = 'owner',
+  ): Promise<{ id: string; email: string }> {
     seq += 1;
     const email = `sso${String(seq)}@example.com`;
     const admin = createUserAdminService({
@@ -70,7 +72,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
       workspaceId: DEFAULT_WORKSPACE_ID,
-      workspaceRole: 'owner',
+      workspaceRole,
     });
     if (!res.ok) throw new Error(res.error.message);
     return { id: res.value.userId, email };
@@ -106,10 +108,16 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
 
   it('REQ-435: a previously linked OIDC account needs a matching verified claim in this session to join', async () => {
     const inviter = await ssoUser();
-    const invited = await ssoUser();
+    const invited = await ssoUser(null);
     const account = { sub: 'req-435-recipient', email: invited.email, email_verified: true };
     await signIn(account);
-    await h.db.deleteFrom('workspace_memberships').where('user_id', '=', invited.id).execute();
+    expect(
+      await h.db
+        .selectFrom('workspace_memberships')
+        .select('user_id')
+        .where('user_id', '=', invited.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
     const [ownerSession] = setCookies(
       (
         await signIn({

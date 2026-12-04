@@ -1,7 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { InviteCreated, WorkspaceMembers } from '@relay/contract';
-import { createSessionRepository, DEFAULT_WORKSPACE_ID, type WorkspaceRole } from '@relay/db';
+import {
+  createAccessRepository,
+  createSessionRepository,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+  type WorkspaceRole,
+} from '@relay/db';
 import { mintSessionToken, sessionCookie } from '../../../src/lib/session-token.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -188,6 +194,35 @@ it('REQ-435: a verified nonmember redeems only the current token once and expire
       }),
     ]),
   );
+});
+
+it('REQ-435: removing a directly provisioned member revokes the earlier invitation', async () => {
+  const admin = await account('removal-admin', 'admin');
+  const recipient = await account('removal-recipient', null, true);
+  const issued = await h.app.inject({
+    method: 'POST',
+    url: invites,
+    headers: admin.headers,
+    payload: { email: recipient.email, role: 'editor' },
+  });
+  expect(issued.statusCode).toBe(201);
+  const { token } = InviteCreated.parse(issued.json());
+  const operator = createAccessRepository(h.db, DEFAULT_SCOPE);
+  await operator.setRole(recipient.id, 'viewer');
+  const removed = await h.app.inject({
+    method: 'DELETE',
+    url: `${members}/${recipient.id}`,
+    headers: admin.headers,
+  });
+  expect(removed.statusCode).toBe(204);
+  const redeemed = await h.app.inject({
+    method: 'POST',
+    url: accept,
+    headers: recipient.headers,
+    payload: { token },
+  });
+  expect(redeemed.statusCode).toBe(404);
+  expect(await operator.accessOf(recipient.id)).toBeNull();
 });
 
 it('REQ-435: graded does not register management or acceptance routes', async () => {

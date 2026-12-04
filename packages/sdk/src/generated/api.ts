@@ -46636,7 +46636,9 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
         path?: never;
         cookie?: never;
       };
@@ -47359,7 +47361,9 @@ export interface paths {
     post: {
       parameters: {
         query?: never;
-        header?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
         path?: never;
         cookie?: never;
       };
@@ -48652,7 +48656,9 @@ export interface paths {
     delete: {
       parameters: {
         query?: never;
-        header?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
         path: {
           userId: string;
         };
@@ -49201,7 +49207,9 @@ export interface paths {
     patch: {
       parameters: {
         query?: never;
-        header?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
         path: {
           userId: string;
         };

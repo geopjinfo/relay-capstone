@@ -29,19 +29,7 @@ export function createMembersController(service: MembersService, signInEnabled: 
     async issue(actor: Actor | undefined, source: AuditSource, body: InviteWrite) {
       return response(await service.issue(actor, source, body), 201);
     },
-    async accept(attempt: {
-      cookie: string | undefined;
-      token: string;
-      bearerSent: boolean;
-      csrfPassed: boolean;
-      trail: AuthTrail;
-    }) {
-      if (attempt.bearerSent || !attempt.csrfPassed) {
-        return toErrorResult({
-          code: 'forbidden',
-          message: 'Accepting an invitation requires a session cookie and x-relay-csrf: 1',
-        });
-      }
+    async accept(attempt: { cookie: string | undefined; token: string; trail: AuthTrail }) {
       const cookie = sessionTokenFrom(attempt.cookie);
       if (!signInEnabled || cookie === null) {
         return toErrorResult({ code: 'unauthorized', message: 'Missing or invalid session' });

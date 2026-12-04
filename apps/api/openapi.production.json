@@ -1177,6 +1177,14 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": { "type": "string", "enum": ["1"] },
+            "in": "header",
+            "name": "x-relay-csrf",
+            "required": true
+          }
+        ],
         "security": [{ "session": [] }],
         "responses": {
           "201": {
@@ -3136,6 +3144,12 @@
             "in": "path",
             "name": "userId",
             "required": true
+          },
+          {
+            "schema": { "type": "string", "enum": ["1"] },
+            "in": "header",
+            "name": "x-relay-csrf",
+            "required": true
           }
         ],
         "security": [{ "session": [] }],
@@ -4037,6 +4051,12 @@
             "in": "path",
             "name": "userId",
             "required": true
+          },
+          {
+            "schema": { "type": "string", "enum": ["1"] },
+            "in": "header",
+            "name": "x-relay-csrf",
+            "required": true
           }
         ],
         "security": [{ "session": [] }],
@@ -4744,6 +4764,14 @@
             }
           }
         },
+        "parameters": [
+          {
+            "schema": { "type": "string", "enum": ["1"] },
+            "in": "header",
+            "name": "x-relay-csrf",
+            "required": true
+          }
+        ],
         "security": [{ "session": [] }],
         "responses": {
           "201": {

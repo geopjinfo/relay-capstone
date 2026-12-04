@@ -1,4 +1,6 @@
+import { z } from 'zod';
 import {
+  CSRF_HEADER,
   ErrorBody,
   InviteAccept,
   InviteCreated,
@@ -10,6 +12,7 @@ import {
   WorkspaceMembers,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
+import { toErrorResult } from '../controllers/http-result.js';
 import type { createMembersController } from '../controllers/members-controller.js';
 import { actorOf, csrfHeaderOk } from './auth-prehandler.js';
 import { auditSourceFor, authTrailFor } from './audit-source.js';
@@ -28,6 +31,11 @@ const errors = {
 };
 const writes = { ...errors, 413: ErrorBody, 415: ErrorBody };
 const tags = ['members'];
+const csrfHeaders = z.looseObject({ [CSRF_HEADER]: z.literal('1') });
+const acceptDenied = toErrorResult({
+  code: 'forbidden',
+  message: 'Accepting an invitation requires a session cookie and x-relay-csrf: 1',
+});
 
 export function membersRoutes(controller: MembersController): RouteRegistrar {
   return (app) => {
@@ -42,6 +50,7 @@ export function membersRoutes(controller: MembersController): RouteRegistrar {
         bodyLimit: SMALL_BODY_BYTES,
         schema: {
           tags,
+          headers: csrfHeaders,
           params: MemberParams,
           body: MemberRoleWrite,
           response: { 200: WorkspaceMember, ...writes },
@@ -60,7 +69,14 @@ export function membersRoutes(controller: MembersController): RouteRegistrar {
     );
     app.delete(
       '/workspace/members/:userId',
-      { schema: { tags, params: MemberParams, response: { 204: NoBody, ...errors } } },
+      {
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: MemberParams,
+          response: { 204: NoBody, ...errors },
+        },
+      },
       async (req, reply) =>
         sendResult(
           reply,
@@ -71,7 +87,12 @@ export function membersRoutes(controller: MembersController): RouteRegistrar {
       '/workspace/invites',
       {
         bodyLimit: SMALL_BODY_BYTES,
-        schema: { tags, body: InviteWrite, response: { 201: InviteCreated, ...writes } },
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          body: InviteWrite,
+          response: { 201: InviteCreated, ...writes },
+        },
       },
       async (req, reply) =>
         sendResult(reply, await controller.issue(actorOf(req), auditSourceFor(req), req.body)),
@@ -86,17 +107,27 @@ export function inviteAcceptanceRoute(controller: MembersController): RouteRegis
       '/workspace/invites/accept',
       {
         bodyLimit: SMALL_BODY_BYTES,
-        schema: { tags, body: InviteAccept, response: { 201: WorkspaceMember, ...writes } },
+        onRequest(req, reply, done) {
+          void reply.header('cache-control', 'private, no-store');
+          if (req.headers.authorization !== undefined || !csrfHeaderOk(req)) {
+            sendResult(reply, acceptDenied);
+            return;
+          }
+          done();
+        },
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          body: InviteAccept,
+          response: { 201: WorkspaceMember, ...writes },
+        },
       },
       async (req, reply) => {
-        void reply.header('cache-control', 'private, no-store');
         return sendResult(
           reply,
           await controller.accept({
             cookie: req.headers.cookie,
             token: req.body.token,
-            bearerSent: req.headers.authorization !== undefined,
-            csrfPassed: csrfHeaderOk(req),
             trail: authTrailFor(req),
           }),
         );
