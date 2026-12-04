@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -32,7 +33,7 @@ async function insertStep(
 }
 
 describe('initial migration', () => {
-  it('D-060: running migrate again applies nothing', async () => {
+  it('D-060, REQ-446: running migrate again applies nothing', async () => {
     expect(await migrate({ databaseUrl: db.url })).toEqual([]);
     const res = await db.pool.query<{ name: string }>('SELECT name FROM pgmigrations');
     expect(res.rows.map((r) => r.name)).toEqual([
@@ -73,7 +74,27 @@ describe('initial migration', () => {
       '0036_failure_routing',
       '0037_jobs_hygiene',
       '0038_workspace_settings',
+      '0039_api_key_settings_scope',
     ]);
+  });
+
+  it('REQ-446: the validated API key scope constraint accepts settings:manage and rejects an unknown scope', async () => {
+    const { rows } = await db.pool.query<{ convalidated: boolean }>(
+      `SELECT convalidated FROM pg_constraint
+       WHERE conrelid = 'api_keys'::regclass AND conname = 'api_keys_scopes_check'`,
+    );
+    expect(rows).toEqual([{ convalidated: true }]);
+    const insert = `INSERT INTO api_keys (id, workspace_id, name, prefix, secret_sha256, scopes)
+                    VALUES ($1, 'ws_default', 'admin', 'rly_test_abcd1234', $2, $3)`;
+    const hash = (id: string) => createHash('sha256').update(id).digest();
+    await expect(
+      db.pool.query(insert, ['key_settings', hash('key_settings'), ['settings:manage']]),
+    ).resolves.toMatchObject({ rowCount: 1 });
+    await rejects(
+      insert,
+      ['key_unknown', hash('key_unknown'), ['settings:manage', 'settings:unknown']],
+      'api_keys_scopes_check',
+    );
   });
 
   it('REQ-644: jobs reserves heap space and vacuums at a lower scale factor', async () => {

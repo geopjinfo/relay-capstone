@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Production API keys with `settings:manage` can read and update versioned runtime settings, with writes attributed to the key in the audit log (REQ-446, D-685).
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.
 - Workspace overview shows the workspace name and ID, and Runtime limits lets production owners and admins review quota sources and last changes, then edit versioned quotas (REQ-434, D-683).
 - Settings → Admin (REQ-432, D-681) groups workspace access and automation, read-only boot settings, and a placeholder for runtime limits. Existing management links redirect to Admin.

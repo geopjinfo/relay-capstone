@@ -1801,3 +1801,13 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - The screen uses Admin's access check on entry and before each write. Other production roles get an access message. Graded shows read-only guidance because its retention routes are disabled. Demo-token navigation and requests are unchanged.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
+
+### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
+
+Depends on REQ-212 and REQ-430. Decision D-685.
+
+- In production with API keys enabled, a workspace bearer key with `settings:manage` can list settings at `GET /settings/runtime`, read one at `GET /settings/runtime/{key}`, and update one at `PUT /settings/runtime/{key}` with the expected version. A valid key without the scope and the demo token receive 403. Graded exposes none of these routes in HTTP or OpenAPI.
+- Owner and admin cookie sessions retain access and must send `x-relay-csrf: 1` on writes. Bearer writes require no CSRF header, even if the request also carries a session cookie.
+- A successful key write records the key ID as the editor and audit actor, with actor type `api_key` and channel `api`. The existing version check, value validation and atomic audit write apply.
+- Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
+- Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.

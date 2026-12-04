@@ -2231,3 +2231,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
+
+## D-685 Give API keys one scope for runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-446 adds `settings:manage` as the single new API key scope for listing, reading and updating production runtime settings. These are the only admin routes that accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration. Migration `0039_api_key_settings_scope.sql` replaces the scope CHECK using `NOT VALID` and then runs `VALIDATE CONSTRAINT` to verify existing rows.
+- **Why:** Operators can automate quota changes without a browser session. Writes use the existing version check and record the key ID in the audit trail. The replacement CHECK enforces the expanded scope list for new writes as soon as it is installed.
+- **Trade-off:** One grant bundles reads with writes, so even automation that only reads settings needs write authority. Existing keys keep their grants, and operators must apply migration 0039 before issuing a key with the new scope.

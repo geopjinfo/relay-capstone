@@ -54,6 +54,25 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
 }
 
 describe('runtime settings', () => {
+  it('REQ-446: records the API key as the editor and audit actor', async () => {
+    const f = fixture();
+    const key = {
+      kind: 'api_key',
+      keyId: 'key_settings',
+      workspaceId: 'home',
+      scopes: ['settings:manage'],
+    } as const;
+    const body = { version: 0, value: 20 };
+    expect(f.service.allows({ ...key, workspaceId: 'away' })).toBe(false);
+    await expect(f.service.put('api_key', body, key, log, trail)).resolves.toMatchObject({
+      ok: true,
+      value: { changed_by: key.keyId, version: 1 },
+    });
+    expect(f.append).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: key.keyId, actorType: 'api_key', channel: 'api' }),
+    );
+  });
+
   it('REQ-430: resolves env, stored values and defaults and shows boot settings as read-only', async () => {
     const f = fixture('production', { api_key: 42 });
     await expect(f.put(0, 20)).resolves.toMatchObject({
