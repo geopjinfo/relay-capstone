@@ -1738,7 +1738,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A pin replaces a step's run and is marked `pinned`; pins on `condition`, `delay` and `approval` are ignored, so branches still decide.
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
-- It writes no row and makes no network call: `apps/api/src/sandbox/` may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+- It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
 
 ## v2 G9 administration
 
@@ -1751,6 +1751,15 @@ Depends on REQ-243 and REQ-252. Decision D-681.
 - Production owners and admins manage workspace settings using the existing APIs. Editors, approvers and viewers can read the workspace guidance and permitted workflow and system information. Management-only pages show an access message on direct links. Schedule controls in Admin are reserved for owners and admins. The API remains the authority for every operation.
 - Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
 - Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.
+
+### REQ-434 Workspace settings (v2 Must, G9, size S)
+
+Depends on REQ-430 and REQ-432. Decision D-683.
+
+- Workspace overview shows the served workspace name and ID read-only using the provisioned default workspace identity.
+- In production, an owner or admin can open Runtime limits to see every registered quota's effective value, source, last database editor and timestamp. Env overrides name the variable to change and are read-only. The profile and rate limit window are read-only, and System continues to show boot flags.
+- Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
+- Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
 
 ## v2 G14 failed-run recovery
 

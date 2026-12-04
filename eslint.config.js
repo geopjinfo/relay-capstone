@@ -168,18 +168,22 @@ const LAYERS = {
       'Services reach I/O through ports and repositories.',
     ),
   ],
-  // The simulator answers from fakes only, so nothing in it can dial out or touch a row (REQ-333).
-  sandbox: [
-    ban(
-      ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
-      'The simulator uses the engine with fakes; it does no I/O.',
-    ),
-  ],
 };
 
 // One row per workspace: the bans that apply to every file in its src.
 const ROWS = {
   'apps/api': { bans: [], layered: true },
+  // The simulator answers from fakes only, so nothing in it can dial out or touch a row (REQ-333).
+  // The api and the CLI both run it (REQ-502).
+  'packages/sandbox': {
+    bans: [
+      ban(
+        ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
+        'The simulator uses the engine with fakes; it does no I/O.',
+      ),
+    ],
+    layered: false,
+  },
   'apps/worker': {
     bans: [ban(['@relay/nl-compiler'], 'The compiler is an api route only.')],
     layered: true,
