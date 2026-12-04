@@ -68,10 +68,20 @@ describe('failed-run recovery', () => {
       "UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1",
       [grandchild],
     );
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(api.db, DEFAULT_SCOPE).create({
+      id: 'key_recovery_rerun_preview',
+      name: 'Recovery re-run preview',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: ['runs:write'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
     const result = await api.app.inject({
       method: 'GET',
       url: `/runs/${grandchild}/rerun/preview`,
-      headers: AUTH,
+      headers: { authorization: `Bearer ${minted.key}` },
     });
     expect(result.statusCode, result.body).toBe(200);
     expect(result.json()).toMatchObject({
