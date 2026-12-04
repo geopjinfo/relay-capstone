@@ -150,6 +150,7 @@ pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
 pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
 pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
 pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
 pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 ```

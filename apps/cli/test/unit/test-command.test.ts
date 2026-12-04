@@ -1,0 +1,113 @@
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { EXIT } from '../../src/cli.js';
+import { run } from '../support/fake-api.js';
+
+const seeds: unknown = JSON.parse(
+  readFileSync(new URL('../../../../pack/data/seed_workflows.json', import.meta.url), 'utf8'),
+);
+const field: unknown =
+  typeof seeds === 'object' && seeds !== null && 'workflows' in seeds ? seeds.workflows : seeds;
+const list: unknown[] = Array.isArray(field) ? field : [];
+const expense = list.find(
+  (w) => typeof w === 'object' && w !== null && 'id' in w && w.id === 'wf_expense_approval',
+);
+function file(value: unknown, name = 'wf.json'): string {
+  const path = join(mkdtempSync(join(tmpdir(), 'relay-test-')), name);
+  writeFileSync(path, JSON.stringify(value));
+  return path;
+}
+/** The api must never be called: `relay test` runs with no server. */
+const noServer = (): Promise<Response> => Promise.reject(new Error('relay test called the api'));
+const big = {
+  trigger: { body: { amount_usd: 250, employee_email: 'a@x.test', description: 'desk' } },
+};
+
+describe('relay test', () => {
+  it('REQ-502: simulates a definition with no server and prints each step and the end', async () => {
+    const res = await run(['test', file(expense), '--fixtures', file(big, 'fx.json')], noServer);
+    expect(res.err).toEqual([]);
+    expect(res.out).toEqual([
+      'step 1 is_large (condition) succeeded',
+      'approval finance_gate approve',
+      'step 2 finance_gate (approval) succeeded',
+      'step 3 approved_notice (notify) succeeded',
+      'end succeeded after 3 steps',
+    ]);
+    expect(res.code).toBe(EXIT.ok);
+  });
+
+  it('REQ-502: a rejected approval ends cancelled and exits 1; --stop-after ends stopped and exits 0', async () => {
+    const rejected = await run(
+      [
+        'test',
+        file(expense),
+        '--fixtures',
+        file({ ...big, approvals: { finance_gate: 'reject' } }),
+      ],
+      noServer,
+    );
+    expect([rejected.code, rejected.out.slice(-2)]).toEqual([
+      EXIT.failed,
+      [
+        'approval finance_gate reject',
+        'end cancelled after 2 steps: approval_rejected: Approval "finance_gate" was rejected',
+      ],
+    ]);
+    const stopped = await run(
+      ['test', file(expense), '--fixtures', file(big), '--stop-after', 'is_large'],
+      noServer,
+    );
+    expect([stopped.code, stopped.out]).toEqual([
+      EXIT.ok,
+      ['step 1 is_large (condition) succeeded', 'end stopped at is_large after 1 steps'],
+    ]);
+  });
+
+  it('REQ-502: refuses what publish would, a bad stop_after and bad fixtures, before any step', async () => {
+    const dangling = {
+      ...(typeof expense === 'object' && expense !== null ? expense : {}),
+      nodes: [
+        {
+          id: 'only',
+          type: 'notify',
+          params: { channel: 'chat', to: '#c', message: 'x' },
+          next: 'ghost',
+        },
+      ],
+      entry: 'only',
+    };
+    const bad = await run(['test', file(dangling)], noServer);
+    expect(bad.code).toBe(EXIT.failed);
+    expect(bad.out.at(-1)).toBe('invalid');
+    expect(bad.out[0]).toBe(
+      'error dangling_reference nodes.0.next: next "ghost" is not a node in this workflow',
+    );
+
+    const ghost = await run(['test', file(expense), '--stop-after', 'ghost'], noServer);
+    expect([ghost.code, ghost.out]).toEqual([
+      EXIT.failed,
+      ['error invalid_request stop_after: names no node of the definition', 'invalid'],
+    ]);
+
+    const odd = await run(
+      ['test', file(expense), '--fixtures', file({ ai: 1, extra: true })],
+      noServer,
+    );
+    expect(odd.code).toBe(EXIT.failed);
+    expect(odd.out.at(-1)).toBe('invalid');
+    expect(odd.out.some((l) => l.startsWith('error invalid_request: ai:'))).toBe(true);
+    expect(odd.out.some((l) => l.includes('extra'))).toBe(true);
+  });
+
+  it('REQ-502: a failed step names its error and the run cap still applies', async () => {
+    const runaway = list.find(
+      (w) => typeof w === 'object' && w !== null && 'id' in w && w.id === 'wf_runaway',
+    );
+    const res = await run(['test', file(runaway)], noServer);
+    expect(res.code).toBe(EXIT.failed);
+    expect(res.out.at(-1)).toMatch(/^end failed after \d+ steps: max_steps_exceeded: /);
+  });
+});

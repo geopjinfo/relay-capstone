@@ -15,6 +15,7 @@ import {
   type ExitCode,
 } from './common.js';
 import type { CliConfig } from './config.js';
+import { testCommand } from './test-command.js';
 import { deploy, diff, login, logout, pull } from './workflow-commands.js';
 
 export { EXIT, type ExitCode } from './common.js';
@@ -72,6 +73,9 @@ Commands:
       --draft                     The stored draft instead
   diff <file.json>                Compare a file with the serving version
       --exit-code                 Exit 4 when there are changes
+  test <file.json>                Simulate the definition here, with no server (exit 0 on success)
+      --fixtures <file.json>      trigger.body, ai, http, approvals and pins, as /sandbox/simulate
+      --stop-after <nodeId>       End after this node succeeds
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
 
@@ -237,6 +241,8 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         draft: { type: 'boolean' },
         'exit-code': { type: 'boolean' },
         force: { type: 'boolean' },
+        fixtures: { type: 'string' },
+        'stop-after': { type: 'string' },
         interval: { type: 'string' },
         timeout: { type: 'string' },
       },
@@ -274,6 +280,11 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
           one(positionals, 'definition file'),
           values['exit-code'] === true,
         );
+      case 'test':
+        return await testCommand(io, one(positionals, 'definition file'), {
+          fixtures: values.fixtures,
+          stopAfter: values['stop-after'],
+        });
       case 'deploy':
         return await deploy(client, io, one(positionals, 'definition file'), values.force === true);
       case 'tail':

@@ -2256,3 +2256,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** `relay test` (REQ-502) runs the simulator with no server, and apps can't import apps. One function for checks and run keeps the CLI's answer the same as `POST /sandbox/simulate`.
 - **Trade-off:** one more workspace package to build and reference. The api still owns the worker thread, budgets and the concurrency cap; the CLI runs in its own process and trusts its own input.
 
+## D-744 `relay test` checks with every optional feature on
+- **Date:** 2026-12-04
+- **Decision:** `relay test` (REQ-502) runs `simulateRequest` from `@relay/sandbox` on the pack catalog with every optional publish check on (secrets, signed and deduped webhooks, usage, schedules, failure routing, priority, both enforced limits) and the worker's default step ceiling. Fixtures come from a file in the `POST /sandbox/simulate` shape, checked by the contract's own schema.
+- **Why:** with no server there is no profile to ask, and the all-on set accepts every definition a fully featured server accepts, so a CI check never fails a workflow the server would take. One fixtures shape for the api and the CLI means a test case moves between them unchanged.
+- **Trade-off:** a server with a feature off can still refuse at publish what `relay test` passed; `relay validate` and `relay deploy` ask the server. The extension catalog (REQ-207) isn't loaded, so extension nodes fail `relay test` as unknown types.
+
