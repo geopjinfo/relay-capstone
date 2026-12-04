@@ -11,9 +11,24 @@ export function confirmLeavingDuringKeyCreation(cache: QueryClient): boolean {
   );
 }
 
+export const WEBHOOK_SECRET_ISSUANCE = { mutationKey: ['webhooks', 'issue-secret'] } as const;
+
+export function confirmLeavingDuringWebhookIssuance(cache: QueryClient): boolean {
+  return (
+    cache.isMutating(WEBHOOK_SECRET_ISSUANCE) === 0 ||
+    window.confirm(
+      'A signing secret is still being issued. If you leave now, it may become active before you can copy it. Leave anyway?',
+    )
+  );
+}
+
 export const SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',
+  secrets: 'Secrets',
+  'inbound-webhooks': 'Inbound webhooks',
+  'outbound-webhooks': 'Outbound webhooks',
+  schedules: 'Schedules',
   appearance: 'Appearance',
 } as const;
 

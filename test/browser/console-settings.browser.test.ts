@@ -12,15 +12,50 @@ import {
 } from '@relay/db';
 import { hashSessionToken, mintSessionToken } from '../../apps/api/src/lib/session-token.js';
 import { createUserAdminService } from '../../apps/api/src/services/user-admin-service.js';
-import { startApi } from '../../apps/api/test/support/api-harness.js';
+import { AUTH, startApi } from '../../apps/api/test/support/api-harness.js';
 
-it('REQ-252: login, account settings and key creation fit 320 px in light and dark', async () => {
+it('REQ-252: login, account settings, credentials and automation fit 320 px in light and dark', async () => {
   const h = await startApi({
-    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', RELAY_API_KEYS: 'true' },
+    env: {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_API_KEYS: 'true',
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 9).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+      RELAY_SCHEDULES: 'true',
+    },
     consoleDir: fileURLToPath(new URL('../../apps/console/dist/', import.meta.url)),
   });
   try {
     await h.seed();
+    const scheduled = await h.app.inject({
+      method: 'POST',
+      url: '/workflows',
+      headers: AUTH,
+      payload: {
+        id: 'settings-nightly',
+        name: 'Nightly settings workflow',
+        trigger: { type: 'schedule', cron: '0 1 * * *', timezone: 'Europe/Paris' },
+        entry: 'say',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [
+          {
+            id: 'say',
+            type: 'notify',
+            params: { channel: 'chat', to: '#x', message: 'tick' },
+            next: null,
+          },
+        ],
+      },
+    });
+    expect(scheduled.statusCode, scheduled.body).toBe(201);
+    const published = await h.app.inject({
+      method: 'POST',
+      url: '/workflows/settings-nightly/publish',
+      headers: AUTH,
+    });
+    expect(published.statusCode, published.body).toBe(200);
     const bound = await h.app.listen({ host: '127.0.0.1', port: 0 });
     const origin = `http://localhost:${new URL(bound).port}`;
     const admin = await createUserAdminService({
@@ -56,7 +91,7 @@ it('REQ-252: login, account settings and key creation fit 320 px in light and da
         const page = await browser.newPage({ viewport: { width: 320, height: 640 }, colorScheme });
         const fits = () =>
           page.evaluate(() =>
-            [...document.querySelectorAll('html, main, [role="menu"]')].every(
+            [...document.querySelectorAll('html, main, [role="menu"], [role="alertdialog"]')].every(
               (element) => element.scrollWidth <= element.clientWidth,
             ),
           );
@@ -101,6 +136,58 @@ it('REQ-252: login, account settings and key creation fit 320 px in light and da
         expect(await fits()).toBe(true);
         await page.getByRole('button', { name: 'Done' }).click();
         await value.waitFor({ state: 'hidden' });
+        for (const [name, ready] of [
+          ['Secrets', 'Save secret version'],
+          ['Inbound webhooks', 'Copy webhook URL'],
+          ['Outbound webhooks', 'Create webhook'],
+          ['Schedules', 'Pause schedule'],
+        ] as const) {
+          await page.getByRole('button', { name: 'Settings admin' }).click();
+          await page.getByRole('menuitem', { name }).click();
+          await page.getByRole('heading', { name, exact: true }).waitFor();
+          await page.getByRole('button', { name: ready }).first().waitFor();
+          expect(await fits()).toBe(true);
+          if (name === 'Secrets') {
+            const secretName = `DEPLOY_${colorScheme.toUpperCase()}`.padEnd(64, '_');
+            await page.getByLabel('Secret name').fill(secretName);
+            await page.getByLabel('Secret value').fill('write-only-browser-fixture');
+            await page.getByRole('button', { name: ready }).click();
+            await page.getByRole('button', { name: `Versions for ${secretName}` }).click();
+            await page
+              .getByRole('button', { name: `Revoke ${secretName} version 1` })
+              .press('Enter');
+          } else if (name === 'Outbound webhooks') {
+            const form = page.getByRole('form', { name: 'Create webhook' });
+            await form
+              .getByLabel('Endpoint URL')
+              .fill(`https://example.com/${colorScheme}/${'path'.repeat(100)}`);
+            await form.getByLabel('run.failed').check();
+            await form.getByRole('button', { name: ready }).click();
+            await page.getByRole('heading', { name: 'Webhook created' }).waitFor();
+            expect(await fits()).toBe(true);
+            await page.getByRole('button', { name: 'Done' }).click();
+            await page
+              .getByRole('button', { name: 'Rotate signing secret' })
+              .first()
+              .press('Enter');
+          } else if (name === 'Schedules') {
+            await page.getByRole('button', { name: ready }).press('Enter');
+          }
+          if (name !== 'Inbound webhooks') {
+            const dialog = page.getByRole('alertdialog');
+            await dialog.getByRole('button', { name: 'Cancel' }).waitFor();
+            await expect
+              .poll(() =>
+                dialog
+                  .getByRole('button', { name: 'Cancel' })
+                  .evaluate((el) => document.activeElement === el),
+              )
+              .toBe(true);
+            expect(await fits()).toBe(true);
+            await page.keyboard.press('Escape');
+            await dialog.waitFor({ state: 'hidden' });
+          }
+        }
         await page.close();
       }
     } finally {

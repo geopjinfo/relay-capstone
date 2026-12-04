@@ -204,3 +204,27 @@ describe('apiFetch', () => {
     expect((await failure(client.request('/runs'))).retryAfterMs).toBe(10_000);
   });
 });
+
+it.each([403, 404, 409, 502])(
+  'REQ-252: a settings PUT preserves HTTP %i and the contract error',
+  async (status) => {
+    const { client, calls } = setup({
+      'PUT /secrets/DEPLOY': () => apiError(status, 'write_failed', 'Secret write rejected'),
+    });
+    const error = await failure(
+      client.request('/secrets/DEPLOY', {
+        method: 'PUT',
+        body: { value: 'fixture' },
+      }),
+    );
+    expect(error).toMatchObject({
+      kind: 'http',
+      status,
+      code: 'write_failed',
+      message: 'Secret write rejected',
+    });
+    expect(calls.map(({ method, body }) => [method, body])).toEqual([
+      ['PUT', '{"value":"fixture"}'],
+    ]);
+  },
+);

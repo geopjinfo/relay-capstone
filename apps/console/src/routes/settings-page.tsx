@@ -9,6 +9,10 @@ import {
   type SettingsPageId,
 } from '../app/settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
+import { InboundWebhooksPage } from './inbound-webhooks-page.js';
+import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
+import { SchedulesPage } from './schedules-page.js';
+import { SecretsPage } from './secrets-page.js';
 
 const ROLES: Record<WorkspaceRole, string> = {
   owner: 'Has the same workspace permissions as an admin.',
@@ -66,12 +70,16 @@ function PreferenceField(props: { name: Preference; label: string }): JSX.Elemen
 
 export function SettingsPage({ page }: { page: SettingsPageId }): JSX.Element {
   return (
-    <section aria-labelledby="settings-title" className="grid max-w-3xl gap-3">
+    <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
       <h1 id="settings-title" className="m-0">
         {SETTINGS_PAGES[page]}
       </h1>
       {page === 'members' && <Members />}
       {page === 'api-keys' && <ApiKeysPage />}
+      {page === 'secrets' && <SecretsPage />}
+      {page === 'inbound-webhooks' && <InboundWebhooksPage />}
+      {page === 'outbound-webhooks' && <OutboundWebhooksPage />}
+      {page === 'schedules' && <SchedulesPage />}
       {page === 'appearance' && (
         <>
           <PreferenceField name="theme" label="Theme" />

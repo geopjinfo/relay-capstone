@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Signed-in console settings, part two (REQ-252) adds write-only secret version management, inbound webhook URLs and header guidance, outbound endpoint and delivery management with one-time signing secret copy, and schedule pause and resume.
 - Signed-in console settings, part one (REQ-252, D-646) adds an account menu, workspace role guidance with member audit history, API key creation and revocation, and browser preferences for theme, motion and view. The full API key is shown once after creation.
 - Infrastructure ports (REQ-586, D-642) put the run event feed, worker wake notifications and fixed-window rate limiter behind typed interfaces with Postgres adapters. Shared contracts cover ordered replay, payload-free wake fan-out and rate window expiry. Import lint keeps adapters out of engine and domain code, and keeps repositories out of database connection and transaction helpers.
 - Scale-determinism drill (REQ-641) runs the same seeded pack workload with one worker and across local Compose scales of 1 → 3 → 10 → 1. `pnpm drill:scale` checks the ledger hash and the pack duplication checker, and verifies that a killed worker’s lease is reclaimed while drained workers relinquish their leases.
