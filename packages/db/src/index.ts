@@ -337,3 +337,7 @@ export {
   createRecoveryRepository,
   type RecoveryRepository,
 } from './repositories/recovery-repository.js';
+export {
+  createMembersRepository,
+  type MembersRepository,
+} from './repositories/members-repository.js';

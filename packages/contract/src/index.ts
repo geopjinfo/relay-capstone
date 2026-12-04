@@ -50,6 +50,15 @@ export {
   SecretVersion,
   SecretVersionParams,
 } from './secrets.js';
+export {
+  InviteAccept,
+  InviteCreated,
+  InviteWrite,
+  MemberParams,
+  MemberRoleWrite,
+  WorkspaceMember,
+  WorkspaceMembers,
+} from './members.js';
 export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,
@@ -191,6 +200,7 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
+export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,

@@ -169,4 +169,21 @@ describe('builder graph model', () => {
       'No: loop, the run stops at 12 steps',
     );
   });
+
+  it('REQ-316: a workflow with no entry draws the trigger leading to an End pill', () => {
+    const graph = buildGraph({ ...triage, entry: '', nodes: [] });
+    expect(graph.nodes.map((n) => n.data.kind)).toEqual(['trigger', 'end']);
+    expect(graph.nodes[0]?.data.goesTo).toBe('end');
+    expect(graph.edges.map((e) => [e.source, e.target])).toEqual([
+      [TRIGGER_ID, graph.nodes[1]?.id],
+    ]);
+  });
+
+  it('REQ-318: a plain step name rides on the card beside the id, and a blank one is left out', () => {
+    const graph = buildGraph(triage, undefined, { refund_gate: 'Refund approval', route: '  ' });
+    const data = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(data('refund_gate')).toMatchObject({ label: 'refund_gate', name: 'Refund approval' });
+    expect(data('route')).not.toHaveProperty('name');
+    expect(data('classify')).not.toHaveProperty('name');
+  });
 });

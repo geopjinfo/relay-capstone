@@ -20,6 +20,8 @@
   },
   "dependencies": {
     "@relay/contract": "workspace:*",
+    "@relay/engine": "workspace:*",
+    "@relay/sandbox": "workspace:*",
     "@relay/sdk": "workspace:*",
     "zod": "4.6.7"
   },

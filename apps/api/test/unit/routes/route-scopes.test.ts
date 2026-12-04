@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import { API_KEY_SCOPES, ErrorBody, SimulationEvent } from '@relay/contract';
+import {
+  API_KEY_SCOPES,
+  ErrorBody,
+  FLAG_REGISTRY,
+  FlagsResponse,
+  SimulationEvent,
+} from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
-import { buildApi, type RelayFastify } from '../../../src/app.js';
+import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
@@ -29,7 +35,10 @@ const ENV = {
 };
 
 /** The real wiring and buildApi over a pool that never connects, and the platform routes it adds. */
-async function platformRoutesFor(env: Record<string, string>): Promise<{
+async function platformRoutesFor(
+  env: Record<string, string>,
+  auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
+): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
   close: () => Promise<void>;
@@ -63,6 +72,7 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
   const app = buildApi(config, {
     ...deps,
+    ...auth,
     platformRoutes: [
       (platform) => {
         platform.addHook('onRoute', (r) => {
@@ -124,14 +134,93 @@ describe('route scopes', () => {
     }
   });
 
-  it('REQ-430: graded keeps the v1 route surface and the demo token cannot manage production settings', async () => {
+  it('REQ-443: production Features returns the registry and resolved API flags to a viewer', async () => {
+    const api = await platformRoutesFor(
+      { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', RELAY_API_KEYS: 'false' },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'ses_1', userId: 'usr_1' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId: 'ws_default',
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+    );
+    try {
+      const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}` };
+      const boot = await api.inject({ method: 'GET', url: '/ops/flags', headers });
+      expect(boot.statusCode).toBe(200);
+      const flags = FlagsResponse.parse(boot.json());
+      const features = await api.inject({ method: 'GET', url: '/admin/features', headers });
+      expect(features.statusCode).toBe(200);
+      expect(features.json()).toEqual({
+        ...flags,
+        registry: FLAG_REGISTRY.map(({ name, description, graded, defaults }) => ({
+          name,
+          description,
+          graded,
+          default: defaults.production,
+        })),
+      });
+      expect(flags.flags.find(({ name }) => name === 'RELAY_API_KEYS')).toMatchObject({
+        value: false,
+        source: 'env',
+      });
+      expect(flags.flags.some(({ name }) => name === 'RELAY_SSRF_GUARD')).toBe(false);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-443: Features is absent in graded and refuses unauthenticated and bearer requests in production', async () => {
+    const graded = await platformRoutesFor({});
+    const key = mintApiKey('test').key;
+    const prod = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_RATE_LIMITS: 'false',
+      },
+      {
+        apiKeys: {
+          env: 'test',
+          servedWorkspaceId: 'ws_default',
+          find: () =>
+            Promise.resolve({
+              id: 'key_1',
+              workspaceId: 'ws_default',
+              scopes: [...API_KEY_SCOPES],
+            }),
+          touch: () => undefined,
+        },
+      },
+    );
+    try {
+      const request = { method: 'GET', url: '/admin/features' } as const;
+      const demo = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      expect(graded.routes).not.toContain('GET /admin/features');
+      expect((await graded.inject({ ...request, headers: demo })).statusCode).toBe(404);
+      expect((await prod.inject(request)).statusCode).toBe(401);
+      expect((await prod.inject({ ...request, headers: demo })).statusCode).toBe(403);
+      expect(
+        (await prod.inject({ ...request, headers: { authorization: `Bearer ${key}` } })).statusCode,
+      ).toBe(403);
+    } finally {
+      await Promise.all([graded.close(), prod.close()]);
+    }
+  });
+
+  it('REQ-430, REQ-446: graded keeps the v1 route surface and the demo token cannot manage production settings', async () => {
     const graded = await platformRoutesFor({});
     const prod = await platformRoutesFor({
       RELAY_PROFILE: 'production',
       RELAY_DEMO_TOKEN_DISABLED: 'false',
     });
     try {
-      expect(graded.routes.filter((route) => route.includes('/settings/runtime'))).toEqual([]);
+      expect(graded.routes.filter((route) => route.includes('/settings/'))).toEqual([]);
       const res = await prod.inject({
         method: 'PUT',
         url: '/settings/runtime/api_key',
@@ -141,6 +230,57 @@ describe('route scopes', () => {
       expect(res.statusCode).toBe(403);
     } finally {
       await Promise.all([graded.close(), prod.close()]);
+    }
+  });
+
+  it('REQ-435: the graded API omits members and production accepts only session credentials', async () => {
+    const graded = await platformRoutesFor({});
+    const production = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    const authorization = `Bearer ${ENV.RELAY_DEMO_TOKEN}`;
+    const token = `rly_inv_${'A'.repeat(43)}`;
+    try {
+      for (const [api, expected] of [
+        [graded, 404],
+        [production, 403],
+      ] as const) {
+        expect(
+          (await api.inject({ url: '/workspace/members', headers: { authorization } })).statusCode,
+        ).toBe(expected);
+        expect(
+          (
+            await api.inject({
+              method: 'POST',
+              url: '/workspace/invites/accept',
+              headers: { authorization, 'x-relay-csrf': '1' },
+              payload: { token },
+            })
+          ).statusCode,
+        ).toBe(expected);
+      }
+      const unsigned = await production.inject({
+        method: 'POST',
+        url: '/workspace/invites/accept',
+        headers: { 'x-relay-csrf': '1' },
+        payload: { token },
+      });
+      expect(unsigned.statusCode).toBe(401);
+      expect(unsigned.headers['cache-control']).toContain('no-store');
+      expect(
+        (
+          await production.inject({
+            method: 'POST',
+            url: '/workspace/invites/accept',
+            headers: { 'x-relay-csrf': '1' },
+            payload: { token, role: 'owner' },
+          })
+        ).statusCode,
+      ).toBe(400);
+    } finally {
+      await Promise.all([graded.close(), production.close()]);
     }
   });
 
@@ -159,7 +299,7 @@ describe('route scopes', () => {
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-368: reading key scopes off the actions keeps every route at its REQ-212 scope', () => {
+  it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'POST /workflows/compile': 'workflows:write',
@@ -232,13 +372,18 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
-      'GET /settings/runtime': 'no_key',
-      'GET /settings/runtime/:key': 'no_key',
-      'PUT /settings/runtime/:key': 'no_key',
+      'GET /workspace/members': 'no_key',
+      'PATCH /workspace/members/:userId': 'no_key',
+      'DELETE /workspace/members/:userId': 'no_key',
+      'POST /workspace/invites': 'no_key',
+      'GET /settings/runtime': 'settings:manage',
+      'GET /settings/runtime/:key': 'settings:manage',
+      'PUT /settings/runtime/:key': 'settings:manage',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
       'POST /data/erasure': 'no_key',
+      'GET /admin/features': 'no_key',
     });
   });
 
@@ -326,7 +471,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267: no key can call a key management, secrets, audit, webhook or retention route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446: no key can call a key management, secrets, audit, webhook or retention route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -353,13 +498,15 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
-        'GET /settings/runtime',
-        'GET /settings/runtime/:key',
-        'PUT /settings/runtime/:key',
+        'GET /workspace/members',
+        'PATCH /workspace/members/:userId',
+        'DELETE /workspace/members/:userId',
+        'POST /workspace/invites',
         'GET /settings/retention',
         'PUT /settings/retention',
         'POST /runs/:runId/erase',
         'POST /data/erasure',
+        'GET /admin/features',
       ].sort(),
     );
   });
@@ -370,9 +517,12 @@ describe('route scopes', () => {
     expect(scopeFor('GET', undefined)).toBeNull();
   });
 
-  it("REQ-212: the table's CHECK lists the contract scopes, in order", () => {
+  it("REQ-212, REQ-446: the table's CHECK lists the contract scopes, in order", () => {
     const sql = readFileSync(
-      new URL('../../../../../packages/db/migrations/0004_api_keys.sql', import.meta.url),
+      new URL(
+        '../../../../../packages/db/migrations/0039_api_key_settings_scope.sql',
+        import.meta.url,
+      ),
       'utf8',
     );
     const list = /scopes <@ ARRAY\[([^\]]+)\]/.exec(sql)?.[1];

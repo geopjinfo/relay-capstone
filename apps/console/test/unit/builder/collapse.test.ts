@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BACK_IN, BACK_OUT, buildGraph, type Graph } from '../../../src/builder/graph-model.js';
-import { branchKey, collapse } from '../../../src/builder/collapse.js';
+import { branchKey, collapse, pruneCollapsed } from '../../../src/builder/collapse.js';
 import { definitionOf } from '../../support/definitions.js';
 import { workflowFor } from '../../support/fixtures.js';
 
@@ -201,5 +201,38 @@ describe('builder collapse', () => {
     const graph = collapse(buildGraph(def), new Set([branchKey('c', 'Yes')]));
     expect(chipOf(graph)).toBeUndefined();
     expect(node(graph, 'c')?.data.foldable).toEqual({ No: 1 });
+  });
+
+  it('REQ-316: an edit forgets a collapsed branch it emptied or removed', () => {
+    const keys = new Set([
+      branchKey('route', 'Yes'),
+      branchKey('route', 'No'),
+      branchKey('gone', 'Yes'),
+    ]);
+    const full = buildGraph(workflowFor('wf_support_triage').definition);
+    expect([...pruneCollapsed(keys, full)]).toEqual([
+      branchKey('route', 'Yes'),
+      branchKey('route', 'No'),
+    ]);
+    const emptied = definitionOf([
+      ['route', 'condition', 'y', null],
+      ['y', 'notify', null],
+    ]);
+    expect([...pruneCollapsed(keys, buildGraph(emptied))]).toEqual([branchKey('route', 'Yes')]);
+    // Yes pointed at a step the No branch also reaches owns nothing, so it's open again.
+    const shared = definitionOf([
+      ['route', 'condition', 'n', 'n'],
+      ['n', 'notify', null],
+    ]);
+    expect([...pruneCollapsed(keys, buildGraph(shared))]).toEqual([]);
+    // Yes looping back above the condition owns nothing either.
+    const loop = definitionOf([
+      ['a', 'notify', 'route'],
+      ['route', 'condition', 'a', 'n'],
+      ['n', 'notify', null],
+    ]);
+    expect([...pruneCollapsed(keys, buildGraph(loop))]).toEqual([branchKey('route', 'No')]);
+    const unchanged = new Set([branchKey('route', 'Yes')]);
+    expect(pruneCollapsed(unchanged, full)).toBe(unchanged);
   });
 });

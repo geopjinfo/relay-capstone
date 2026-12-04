@@ -439,6 +439,60 @@ it('REQ-252: Outbound webhooks validates creation and edits, disables and enable
   expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
 });
 
+it('REQ-467: selects lifecycle events on create and preserves the subscription on edit', async () => {
+  const user = userEvent.setup();
+  const url = 'http://example.test/events';
+  const workflowId = 'wf_expense_approval';
+  const lifecycle = [
+    'run.waiting_approval',
+    'run.succeeded',
+    'run.failed',
+    'run.cancelled',
+  ] as const;
+  let webhooks: Webhook[] = [];
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks }),
+      'POST /webhooks': () => {
+        const webhook: Webhook = {
+          ...WEBHOOK,
+          url,
+          event_types: [...lifecycle],
+          workflow_id: workflowId,
+        };
+        webhooks = [webhook];
+        return json(201, { ...webhook, secret: 'whsec_creation_fixture' });
+      },
+      'PATCH /webhooks/whk_1': () => json(200, WEBHOOK),
+    },
+  });
+
+  await user.type(await screen.findByLabelText('Endpoint URL'), url);
+  await user.type(screen.getByLabelText('Workflow ID (optional)'), workflowId);
+  for (const type of lifecycle) await user.click(screen.getByRole('checkbox', { name: type }));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await user.click(await screen.findByRole('button', { name: 'Done' }));
+  expect(JSON.parse(calls.find(({ method }) => method === 'POST')?.body ?? '{}')).toMatchObject({
+    url,
+    event_types: lifecycle,
+    workflow_id: workflowId,
+  });
+
+  await user.click(await screen.findByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  for (const type of lifecycle) expect(edit.getByRole('checkbox', { name: type })).toBeChecked();
+  await user.click(edit.getByRole('checkbox', { name: 'run.cancelled' }));
+  await user.click(edit.getByRole('checkbox', { name: 'run.running' }));
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  await waitFor(() => {
+    expect(JSON.parse(calls.find(({ method }) => method === 'PATCH')?.body ?? '{}')).toMatchObject({
+      event_types: ['run.running', 'run.waiting_approval', 'run.succeeded', 'run.failed'],
+      workflow_id: workflowId,
+    });
+  });
+});
+
 it('REQ-252: outbound signing secrets are discarded when a document leaves during issuance', async () => {
   const user = userEvent.setup();
   let respond: (response: Response) => void = () => undefined;

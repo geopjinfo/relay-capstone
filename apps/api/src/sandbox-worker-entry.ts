@@ -1,16 +1,9 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { SimulateRequest } from '@relay/contract';
-import {
-  BRANCHES,
-  NODE_TYPES,
-  PARAM_TYPES,
-  PACK_TRIGGER_TYPES,
-  validateDefinition,
-  type Catalog,
-} from '@relay/engine';
+import { BRANCHES, NODE_TYPES, PARAM_TYPES, PACK_TRIGGER_TYPES, type Catalog } from '@relay/engine';
+import { simulateRequest } from '@relay/sandbox';
 import { z } from 'zod';
 import type { SimulationMessage } from './sandbox-worker.js';
-import { simulate } from './sandbox/simulator.js';
 
 const port = parentPort;
 if (port === null) throw new Error('The simulation entry point requires a worker thread');
@@ -72,45 +65,14 @@ const catalog: Catalog = {
 const post = (message: SimulationMessage) => {
   port.postMessage(message);
 };
-// The planner assumes a published definition. Compilation and the rest of the publish
-// checks share the worker's deadline.
-const checked = validateDefinition(input.definition, catalog, validation);
-const stop = input.stop_after;
-if (!checked.ok) {
-  const [first] = checked.errors;
-  post({
-    type: 'rejected_request',
-    error: { code: first.code, message: first.message, details: checked.errors },
-  });
-} else if (stop !== undefined && !input.definition.nodes.some((node) => node.id === stop)) {
-  post({
-    type: 'rejected_request',
-    error: {
-      code: 'invalid_request',
-      message: `stop_after names no node: ${stop.slice(0, 200)}`,
-      details: [
-        { code: 'invalid_request', path: 'stop_after', message: 'names no node of the definition' },
-      ],
-    },
-  });
-} else {
-  await simulate(
-    catalog,
-    {
-      definition: input.definition,
-      triggerBody: input.trigger?.body ?? {},
-      stepCeiling,
-      ...(input.ai === undefined ? {} : { ai: input.ai }),
-      ...(input.http === undefined ? {} : { http: input.http }),
-      ...(input.approvals === undefined ? {} : { approvals: input.approvals }),
-      ...(input.pins === undefined ? {} : { pins: input.pins }),
-      ...(stop === undefined ? {} : { stopAfter: stop }),
-    },
-    budget,
-    () => performance.now(),
-    (error) => {
-      post({ type: 'unexpected_error', error });
-    },
-    post,
-  );
-}
+const result = await simulateRequest(catalog, input, {
+  validation,
+  stepCeiling,
+  budget,
+  now: () => performance.now(),
+  onError: (error) => {
+    post({ type: 'unexpected_error', error });
+  },
+  onEvent: post,
+});
+if (!result.ok) post({ type: 'rejected_request', error: result.refusal });

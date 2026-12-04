@@ -297,7 +297,7 @@ function executorFor(
  * A secret reference becomes a visible mark, never a value: the simulator holds no workspace key,
  * and the builder sees which header would carry which secret. The worker resolves the same sites.
  */
-export const secretMark = (name: string) => `[secret ${name}]`;
+export const secretMark = (name: string): string => `[secret ${name}]`;
 function withSecretMarks(planned: PlannedStep): PlannedStep {
   const sites = nodeSecretRefs(planned.node);
   if (sites.length === 0) return planned;

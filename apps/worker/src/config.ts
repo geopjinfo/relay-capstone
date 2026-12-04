@@ -259,6 +259,20 @@ export function loadWorkerConfig(
     parsed.data.AI_PROVIDER !== 'direct'
       ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
       : []),
+    // ADR-0006: the flag and the provider label must agree, so a half-set pair fails loudly.
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
+    parsed.data.AI_PROVIDER !== 'prism'
+      ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'production' &&
+    parsed.data.AI_PROVIDER === 'prism' &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'AI_PROVIDER', message: 'prism needs RELAY_AI_GATEWAY=true under production' }]
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);

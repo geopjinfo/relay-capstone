@@ -97,7 +97,7 @@ Config comes from env, validated at startup: a bad value stops the process and n
 
 The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals.
 
-In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **Workspace overview** shows the workspace name and ID. Production owners and admins can use **Runtime limits** to see quota values and their sources, edit database-backed quotas, and create overrides for defaults. Environment overrides show the variable to change. The profile and rate limit window are read-only, and **System** shows the boot profile and the API's feature flags. When run retention is enabled, **Data and retention** lets production owners and admins set how long finished runs are kept and erase runs by ID or subject.
+In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **Workspace overview** shows the workspace name and ID. Production owners and admins can use **Runtime limits** to see quota values and their sources, edit database-backed quotas, and create overrides for defaults. Environment overrides show the variable to change. The profile and rate limit window are read-only, and **System** shows the boot profile and the API's feature flags. In production, open **Features** under System to see the full flag registry, each boot environment variable, the profile default and availability, and the current values and sources the API reports. When run retention is enabled, **Data and retention** lets production owners and admins set how long finished runs are kept and erase runs by ID or subject.
 
 The screenshots below show the demo-token console running the seeds against the mock world.
 
@@ -138,19 +138,34 @@ const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
 
 Paths, parameters, bodies and responses are all typed, and an error status comes back as `error` rather than a throw.
 
+In production, owners and admins manage the roster under **Settings → Admin → Access → Members and roles**. Only owners can change ownership. Invitations bind a role to an email for 24 hours and return a token once. The recipient accepts through the API with a session from a verified OIDC sign-in. See [Workspace invitations in the runbook](docs/RUNBOOK.md#workspace-invitations).
+
 In production, a workspace owner or admin session can view quota values and their sources at `GET /settings/runtime` or `GET /settings/runtime/{key}`. Use `PUT /settings/runtime/{key}` with the observed version to update a quota. The API applies database changes without a restart and gives explicit env overrides precedence. The profile and rate limit window are read-only. See [Runtime quotas in the runbook](docs/RUNBOOK.md#rate-limits).
 
-The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`:
+The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`, or the login `relay login` saved:
 
 ```bash
-export RELAY_TOKEN=<demo token or API key>
+echo "$RELAY_TOKEN" | pnpm relay login --url http://localhost:8080   # saved 0600, for that url only
 pnpm relay validate my-workflow.json        # publish's checks, nothing stored
 pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
+pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
+pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
+pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
+pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 ```
 
-Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+
+To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
+
+```bash
+pnpm cli:bundle                              # apps/cli/dist/bundle: relay.mjs, package.json, licences
+(cd apps/cli/dist/bundle && pnpm pack)       # relay-cli-<version>.tgz
+pnpm dlx "file:$PWD/apps/cli/dist/bundle/relay-cli-0.0.0.tgz" test my-workflow.json   # dlx needs an absolute path
+```
 
 | Route | Does |
 |---|---|
@@ -184,6 +199,8 @@ Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` ti
 | `POST /runs/{id}/erase`, `POST /data/erasure` | Production profile only, owners and admins, never an API key (REQ-267): erase one finished run now (`{"confirm": true}`), or the finished runs whose stored data mentions a person (`{"subject": "lena@example.com", "confirm": true}`, one batch per call, repeat while `more`). Deleted as the purge role; the subject is never stored |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
+
+With `RELAY_WEBHOOKS=true` in production, owners and admins can subscribe an endpoint to run events from Settings → Admin → Outbound webhooks or through `/webhooks`. The Standard Webhooks sender retries delivery with the same `webhook-id` so receivers can deduplicate. See [Outbound webhooks](docs/RUNBOOK.md#outbound-webhooks).
 
 With `RELAY_FAILURE_ROUTING=true` in production, set `"on_failure": {"workflow_id": "wf_handler"}` on a workflow and publish it. The named workflow uses `"trigger": {"type": "on_failure"}`. Failed runs send their details to the handler once. See [Failure routing](docs/RUNBOOK.md#failure-routing).
 

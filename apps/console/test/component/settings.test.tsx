@@ -38,7 +38,7 @@ it('REQ-252, REQ-084: the keyboard account menu closes and Members and roles is 
   await user.click(screen.getByRole('link', { name: 'Settings' }));
   await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
   expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
-  expect(screen.getByText('viewer')).toBeInTheDocument();
+  expect(await screen.findByText('viewer', { selector: 'td' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Member audit log' })).toHaveAttribute(
     'href',
     '#/settings/audit?area=members',

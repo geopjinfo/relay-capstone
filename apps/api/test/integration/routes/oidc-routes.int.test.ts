@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
-import { SessionView } from '@relay/contract';
+import { InviteCreated, SessionView } from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -54,7 +54,9 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     await idp.close();
   });
 
-  async function ssoUser(): Promise<{ id: string; email: string }> {
+  async function ssoUser(
+    workspaceRole: 'owner' | null = 'owner',
+  ): Promise<{ id: string; email: string }> {
     seq += 1;
     const email = `sso${String(seq)}@example.com`;
     const admin = createUserAdminService({
@@ -70,7 +72,7 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
       orgId: DEFAULT_ORG_ID,
       orgRole: 'member',
       workspaceId: DEFAULT_WORKSPACE_ID,
-      workspaceRole: 'owner',
+      workspaceRole,
     });
     if (!res.ok) throw new Error(res.error.message);
     return { id: res.value.userId, email };
@@ -103,6 +105,51 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expect(res.headers.location).toBe(`/console/#/sign-in?error=${error}`);
     expect(setCookies(res.headers['set-cookie'])).toEqual([FLOW_CLEARED]);
   }
+
+  it('REQ-435: a previously linked OIDC account needs a matching verified claim in this session to join', async () => {
+    const inviter = await ssoUser();
+    const invited = await ssoUser(null);
+    const account = { sub: 'req-435-recipient', email: invited.email, email_verified: true };
+    await signIn(account);
+    expect(
+      await h.db
+        .selectFrom('workspace_memberships')
+        .select('user_id')
+        .where('user_id', '=', invited.id)
+        .executeTakeFirst(),
+    ).toBeUndefined();
+    const [ownerSession] = setCookies(
+      (
+        await signIn({
+          sub: 'req-435-inviter',
+          email: inviter.email,
+          email_verified: true,
+        })
+      ).headers['set-cookie'],
+    );
+    const issue = await h.app.inject({
+      method: 'POST',
+      url: '/workspace/invites',
+      headers: { cookie: pairOf(ownerSession), 'x-relay-csrf': '1' },
+      payload: { email: invited.email, role: 'approver' },
+    });
+    expect(issue.statusCode).toBe(201);
+    const { token } = InviteCreated.parse(issue.json());
+    const redeemFrom = async (claim: MockAccount) => {
+      const [cookie] = setCookies((await signIn(claim)).headers['set-cookie']);
+      return h.app.inject({
+        method: 'POST',
+        url: '/workspace/invites/accept',
+        headers: { cookie: pairOf(cookie), 'x-relay-csrf': '1' },
+        payload: { token },
+      });
+    };
+    expect((await redeemFrom({ ...account, email_verified: false })).statusCode).toBe(403);
+    expect((await redeemFrom({ ...account, email: 'different@example.com' })).statusCode).toBe(403);
+    const accepted = await redeemFrom({ ...account, email: invited.email.toUpperCase() });
+    expect(accepted.statusCode).toBe(201);
+    expect(accepted.json()).toMatchObject({ user_id: invited.id, role: 'approver' });
+  });
 
   it('REQ-211: start redirects to the provider with PKCE S256, state and nonce, under no-store', async () => {
     const res = await h.app.inject({ method: 'GET', url: '/auth/oidc/start' });

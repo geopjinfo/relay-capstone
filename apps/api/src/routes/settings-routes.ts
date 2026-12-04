@@ -30,7 +30,8 @@ export function settingsRoutes(
       {
         schema: {
           tags,
-          description: 'List effective settings and their sources.',
+          description:
+            'List effective settings and their sources. Requires an admin session or an API key with settings:manage.',
           response: { 200: SettingsList, ...errors },
         },
       },
@@ -41,7 +42,8 @@ export function settingsRoutes(
       {
         schema: {
           tags,
-          description: 'Get one effective setting and its source.',
+          description:
+            'Get one effective setting and its source. Requires an admin session or an API key with settings:manage.',
           params: SettingParams,
           response: { 200: Setting, ...errors },
         },
@@ -53,7 +55,8 @@ export function settingsRoutes(
       {
         bodyLimit: 1_024,
         onRequest(req, reply, done) {
-          if (actorOf(req)?.kind !== 'session') {
+          const actor = actorOf(req);
+          if (actor === undefined || actor.kind === 'demo_token') {
             sendResult(reply, writeDenied);
             return;
           }
@@ -61,9 +64,16 @@ export function settingsRoutes(
         },
         schema: {
           tags,
-          description: 'Set a runtime setting at the supplied version. Requires x-relay-csrf: 1.',
+          description:
+            'Set a runtime setting at the supplied version. Requires an admin session or an API key with settings:manage. ' +
+            'Cookie sessions require x-relay-csrf: 1.',
           params: SettingParams,
-          headers: z.looseObject({ [CSRF_HEADER]: z.literal('1') }),
+          headers: z.looseObject({
+            [CSRF_HEADER]: z
+              .string()
+              .optional()
+              .describe('Send 1 for cookie-authenticated writes.'),
+          }),
           body: SettingWrite,
           response: { 200: Setting, 409: ErrorBody, 413: ErrorBody, ...errors },
         },

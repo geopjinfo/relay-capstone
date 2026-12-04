@@ -4,16 +4,19 @@ import type { FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
 import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { useAdminSettings } from '../hooks/use-admin-settings.js';
+import { useAdminFeaturesAccess, useAdminSettings } from '../hooks/use-admin-settings.js';
 import { ApiKeysPage } from './api-keys-page.js';
 import { DataRetentionPage } from './data-retention-page.js';
+import { FeaturesPage } from './features-page.js';
 import { InboundWebhooksPage } from './inbound-webhooks-page.js';
 import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
 import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
-import { Members } from './settings-page.js';
+import { MembersPage } from './members-page.js';
+import { MemberRoleGuidance } from './settings-page.js';
 
 type AdminPageId = 'admin' | AdminSectionId;
 
@@ -23,7 +26,7 @@ const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = 
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
-  { label: 'System', pages: ['system'] },
+  { label: 'System', pages: ['system', 'features'] },
 ];
 
 const MANAGEMENT_PAGES = {
@@ -109,9 +112,18 @@ function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
 }
 
 export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
-  const settings = useAdminSettings();
+  // Switching queries must run the access check again, even when the data is cached.
+  return <AdminSettingsPage key={page === 'features' ? 'features' : 'settings'} page={page} />;
+}
+
+function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
+  const features = page === 'features';
+  const settings = useAdminSettings(features);
   const verified = settings.isSuccess && settings.isFetchedAfterMount ? settings.data : undefined;
-  const writable = verified?.writable === true;
+  const featuresWritable = useAdminFeaturesAccess(
+    features && verified?.boot.profile === 'production',
+  );
+  const writable = features ? featuresWritable : verified?.writable === true;
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -137,8 +149,10 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
     if (
       page === 'admin' ||
       page === 'system' ||
+      page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
+      page === 'members' ||
       isManagementPage(page)
     ) {
       if (settings.isError) return null;
@@ -170,7 +184,8 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
           </>
         );
       case 'members':
-        return <Members audit={writable} />;
+        if (graded) return <MemberRoleGuidance />;
+        return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
       case 'api-keys':
         return <ApiKeysPage />;
       case 'secrets':
@@ -201,6 +216,11 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
         return <RuntimeSettingsPage />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
+      case 'features':
+        if (graded) return <p>Features are available in production.</p>;
+        return verified?.registry === undefined ? null : (
+          <FeaturesPage boot={verified.boot} registry={verified.registry} />
+        );
     }
   }
 
@@ -212,22 +232,25 @@ export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
           {SETTINGS_PAGES[page]}
         </h1>
         {graded && <p>Admin is read-only in the graded profile.</p>}
-        {settings.isError && (
-          <div role="alert">
-            <p>
-              {settings.error instanceof ApiError
-                ? 'Could not verify Admin settings.'
-                : settings.error.message}
-            </p>
-            <Button
-              variant="secondary"
-              disabled={settings.isFetching}
-              onClick={() => void settings.refetch()}
-            >
-              Retry
-            </Button>
-          </div>
-        )}
+        {settings.isError &&
+          (features && settings.error instanceof ApiError ? (
+            <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
+          ) : (
+            <div role="alert">
+              <p>
+                {settings.error instanceof ApiError
+                  ? 'Could not verify Admin settings.'
+                  : settings.error.message}
+              </p>
+              <Button
+                variant="secondary"
+                disabled={settings.isFetching}
+                onClick={() => void settings.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ))}
         {content()}
       </section>
     </div>

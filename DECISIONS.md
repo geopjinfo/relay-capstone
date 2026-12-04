@@ -2193,11 +2193,27 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
 - **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
 
+## D-684 Show the feature flag registry in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-443 adds Features under System. The production-only `GET /admin/features` endpoint serves metadata from the typed registry alongside the API's resolved flags to signed-in users with any workspace role. Graded sessions see an availability message. The page shows each boot environment variable, profile availability and the current profile's default. The REQ-430 runtime settings registry currently contains quotas only.
+- **Why:** Operators can see which settings the deployment is using and which environment variables to change. The view serves the registry at request time and keeps server configuration names out of the static console bundle.
+- **Trade-off:** The endpoint reports the API process's settings. Worker-only flags are listed with their registry metadata and display unavailable for their current value and source.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
 - **Why:** The API owns all three quotas and can read them from a shared workspace store without changing fixed-window bucket semantics. Explicit env values keep operator precedence. The production routes require an admin or owner session.
 - **Trade-off:** Each API process caches one workspace snapshot for five seconds. A committed write invalidates that process's cache immediately. Other replicas see the change after expiry. An env override can mask a stored value until an operator removes it and restarts the API.
+
+## D-688 Manage workspace access through members and invitations
+
+**Status** Accepted. **Requirement** REQ-435.
+
+Production admins and owners use the workspace-level `members:manage` permission. Ownership changes and owner invitations require an owner. A workspace transaction lock orders member writes and invitation redemption. The service checks the current actor role and protects the last owner after it takes the lock. A membership trigger takes the same lock and protects the last owner when the operator changes memberships outside the API.
+
+An invite lasts 24 hours, binds one role to one email address, and is replaced when reissued. Relay returns the token once, stores its SHA-256 hash, and consumes it in the same transaction that inserts membership and appends audit history. Acceptance uses the active session cookie and CSRF header before a membership exists. It requires a verified OIDC email from that sign-in which still matches the provisioned user. Local sign-in verifies credentials and does not establish email verification. Invitees use the acceptance endpoint after signing in. Account provisioning remains with the operator, and the inviting administrator shares the token privately.
+
+The Admin roster has controls for permitted actions and links to member audit history. Audit diffs name user or invite IDs and record the role changes without recording addresses or credentials. Production exposes these routes separately from the graded and demo-token flows.
 
 ## D-680 SQL sign-off for 0038
 - **Date:** 2026-12-04
@@ -2239,14 +2255,137 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
 
+## D-690 Derive run lifecycle webhooks through the existing feed consumer
+- **Date:** 2026-12-04
+- **Decision:** REQ-467 uses the production `webhooks` consumer from D-339 for `run.waiting_approval`, `run.succeeded`, `run.failed` and `run.cancelled` alongside `run.queued` and `run.running`. The contract enum supplies the console's checkboxes. Initialize the cursor at the feed head if missing before the API accepts requests. Delivery insertion and cursor advancement still commit together. New IDs use the first 24 hex characters of SHA-256 over the endpoint ID and feed event ID separated by a colon, with the existing `msg_` prefix. Existing rows keep their stored IDs. The D-340 sender uses the stored ID and body for signing, retries and redelivery.
+- **Why:** A first poll that starts after the API accepts work can otherwise skip events committed during startup. A deterministic ID makes re-derivation agree on the delivery's identity, and the existing unique endpoint and event pair preserves the original row on replay.
+- **Trade-off:** The first cursor starts at the current head. Workspace, workflow, enabled and creation-time filters still apply at derivation. Receivers can see repeat attempts and can deduplicate on `webhook-id`. The existing tables and grants are sufficient.
+
+## D-720 Builder edits are pure commands over the definition, copied as plain-text JSON
+- **Date:** 2026-12-04
+- **Decision:** REQ-316's commands (insert, delete, Connect to…, set entry, paste) are pure functions in `apps/console/src/builder/edits.ts` and `clipboard.ts` that take a definition and return a new one or a typed refusal. Undo and redo keep whole definitions, 100 deep (`history.ts`). Deleting a condition asks which branch to keep, and the steps only the dropped branch reached go with it, found by comparing what the entry reaches before and after. Copy writes `{"kind":"relay.steps","version":1,"nodes":[...]}` as `text/plain` only, with credential headers redacted. Paste parses it by hand, strictly (params at most 64 levels deep), gives every pasted step a fresh id and pastes credential headers empty. A command that names an id two steps share is refused. A workflow with every step deleted has an empty `entry`, drawn as the trigger's End pill.
+- **Why:** pure commands are easy to test exhaustively and let undo be a stack of values, with no inverse operations to get wrong. Whole definitions are small (seeds are under 3 KB), so 100 of them cost little. Plain text keeps markup out of the clipboard and works with any editor. The console loads contract types only, so it can't run zod, and a unit test holds the hand-written parser to the contract's `NodeDefinition` and redaction rule. Pasting credentials empty rather than as `[Redacted]` matters because REQ-314 restores a placeholder by node id, and a fresh id can still be one a stored or drafted step had (a copy deleted earlier), which would bring back that step's token.
+- **Trade-off:** edits are page state until the builder saves drafts through REQ-314's routes, so a reload drops them. The canvas controls that call these commands land in a second PR under the same REQ.
+
+## D-721 Builder edit controls live in a step actions panel beside the canvas
+- **Date:** 2026-12-04
+- **Decision:** REQ-316's controls are a "+" on each forward edge, drawn in an SVG `foreignObject` placed by attributes, and a step actions panel under the canvas for the current selection: Connect to… and "Add a step" for each way out, Set as entry, and Delete, which asks for the branch choice in a dialog when a condition is selected. The palette lists `GET /catalog`'s steps by their plain names, with a filter. Copy and paste use the browser's `copy` and `paste` events on the canvas with `text/plain` only, and undo and redo take Ctrl/Cmd+Z, Shift+Z and Y with focus on the canvas. React Flow's box selection and Delete key are off; Shift, Ctrl or Cmd adds a card to the selection.
+- **Why:** a panel of named form controls is reachable by keyboard and screen reader without new focus rules inside the canvas, and REQ-317's steps list can reuse the same commands. `foreignObject` avoids React Flow's `EdgeLabelRenderer`, which positions labels through inline style. Copy and paste events give `text/plain` directly, with no Clipboard API permission prompt. Single-key shortcuts and the Delete key stay off until REQ-514 scopes them (WCAG 2.1.4).
+- **Focus and announcements:** after a panel action or a dialog's submit, focus goes to the panel's heading, since the button pressed may be gone. Undo, Redo and Set as entry are never disabled (a disabled focused button drops focus to the page); they say "Nothing to undo." instead. The status line counts its messages so the same words twice are read twice. The builder keeps its edits across background refetches of the workflow.
+- **Trade-off:** the "+" buttons come before the cards in tab order, since React Flow draws edges first. A loop edge and an edge into a collapsed chip have no "+"; they're changed from the source step's actions. Every edit lays the canvas out again, dropping dragged positions, until REQ-313's sidecar keeps them. Safari fires `copy` and `paste` on a focused card only in some versions; a real-browser check comes with REQ-256's builder flows.
+
+## D-750 The builder's form panel is rendered in-house and edits land as they're typed
+- **Date:** 2026-12-04
+- **Decision:** REQ-318's settings form is built in the console from `GET /catalog`'s `params_schema` and overlay by a small renderer that reads `type`, `enum`, `required`, `minimum`, `maximum` and `description` and nothing else. Each field keeps its own text; a value that parses goes into the definition at once through a `setParam` command, and one that doesn't stays in the field with an inline error while the definition keeps the last good value. The undo history coalesces edits to the same field, so undo takes back a whole value rather than one keystroke. Plain step names are page state shown above the id on the card, kept apart from the id.
+- **Why:** ADR-0004 keeps the server the only validator, and the derived schemas use a handful of keywords, so a generic JSON Schema form library or Ajv in the bundle would add weight and an `eval`-shaped risk under the CSP for no gain. Landing values as typed keeps the canvas, copy and undo looking at one definition, with no Save step to forget; the coalescing keeps the 100-step history useful.
+- **Trade-off:** a name change isn't an undo step, since names aren't part of the definition; it joins the history when the sidecar (REQ-313) and drafts (REQ-314) are wired in. Unknown types and params outside the catalog get a notice, not a raw editor; the JSON developer view is REQ-324. The trigger's config form is the trigger wizard's (REQ-329).
+
 ## D-730 Threat-model v2 areas before they are built
 - **Date:** 2026-12-04
 - **Decision:** REQ-492 adds boundaries B8 to B15 for the AI gateway and BYOK, connections, vendor callbacks, the code step, OpenAPI import, the chaos demo and the Git flow now, while most of them are still designs. Each row is Planned with the REQ whose acceptance criteria hold the control, or Accepted with a reason, and it moves to Built in the PR that merges that REQ. A unit test enforces the mapping. The landing page's trust section links the model today, and the proof page (REQ-594) picks it up when it is built.
 - **Why:** Threats found at design time change acceptance criteria cheaply. Finding them after the code merges means rework. Writing them down now also gives each G8, G10 and G12 PR a row to close.
 - **Trade-off:** Planned rows can drift from what ships. The test checks structure and REQ mapping, not whether a control works, so each building PR still has to update its rows by hand, as section 7 says.
 
-## D-692 SQL sign-off for 0041 and 0042, made on George's behalf
+
+## D-743 The simulator is its own package (amends D-536)
 - **Date:** 2026-12-04
-- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0041_failed_run_recovery.sql` and `0042_validate_recovery_steps.sql` (REQ-581, D-686, ADR-0009) is made on his behalf, not by him. A separate reviewer who didn't build the change read both with the recovery repository. No finding was taken. The purge cascade onto `run_recoveries` needs no grant or policy for `relay_purge`, because referential actions run as the referencing table's owner and bypass row security. The `FOR SHARE` on the workflow row after the job and run locks can't cycle, because a workflow edit locks only the workflow row. A `succeeded` step may still prove `no_effect`, which ADR-0009 allows for a keyed step that sent nothing. `lock_timeout` bounds the wait for the lock, not the VALIDATE scan, so the three validations stay in one statement.
+- **Decision:** `apps/api/src/sandbox` moves to `packages/sandbox` (`@relay/sandbox`) with no change in behaviour. It adds `simulateRequest`, which runs publish's checks, the `stop_after` check and the simulation, the steps the api's worker thread entry did inline. The REQ-333 no-I/O lint ban that D-536 put on `apps/api/src/sandbox/` moves with it, as a row for the package.
+- **Why:** `relay test` (REQ-502) runs the simulator with no server, and apps can't import apps. One function for checks and run keeps the CLI's answer the same as `POST /sandbox/simulate`.
+- **Trade-off:** one more workspace package to build and reference. The api still owns the worker thread, budgets and the concurrency cap; the CLI runs in its own process and trusts its own input.
+
+## D-740 Keep the CLI's login in a 0600 file and send its token only to its own url
+- **Date:** 2026-12-04
+- **Decision:** `relay login` (REQ-502) reads the token from standard input, checks it with `GET /workflows?limit=1`, and saves `{url, token}` to `$XDG_CONFIG_HOME/relay/config.json` (else `~/.config/relay/config.json`), mode 0600 in a 0700 directory. `RELAY_URL` and `RELAY_TOKEN` win over the file, and the saved token is used only when the effective url is the saved one.
+- **Why:** a token on the command line lands in shell history and the process list. Tying the token to its url means `RELAY_URL=https://other relay pull ...` can't hand the saved token to another server.
+- **Trade-off:** the token sits in a plain file, as with `gh` and `docker`; there is no OS keychain support. A broken login file is ignored with a warning rather than refused, so `logout` can always clean it up. A terminal can't hide typed input without a dependency, so login takes only a piped token.
+
+## D-741 Diff and deploy compare a redacted file with the serving version on the client
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` and `relay deploy` (REQ-502) read the serving version (`GET /workflows/{id}/versions`, falling back to the published definition where the profile has no version routes), redact the local file's `trigger.secret` and credential headers as reads do (REQ-045), and diff them in the CLI with nodes matched by id. `deploy` skips the write when there's no change and the draft hasn't moved; `--force` writes anyway. `deploy` runs `POST /workflows/validate` first, so an invalid file never replaces a draft. Without live edit the update takes a serving workflow out of service (D-024), so when publish then fails, `deploy` puts back the version that served: rollback (REQ-221) where versions exist, else the same update and publish with the served definition.
+- **Why:** the server's diff (REQ-221) only compares stored versions, and a file isn't stored. Redacting the file is the only fair comparison against a read that never returns secrets, and it keeps local secrets out of CI logs.
+- **Trade-off:** a change to a secret alone is invisible to `diff` and to the skip check, so it needs `deploy --force`. Between the update and the restore the workflow briefly doesn't serve, and a restore can fail too (a key without `workflows:publish`), which `deploy` reports by name. A dropped connection on publish gets the same restore. Without versions the restore keeps what's stored now, so a secret the file rotated stays, and `deploy` says so. A server-side atomic "update and publish" would close that window, and is left for later.
+
+## D-742 Exit code 4 for `diff --exit-code`
+- **Date:** 2026-12-04
+- **Decision:** `relay diff` exits 0 after any successful comparison, as `git diff` does; `--exit-code` makes it exit 4 when there are changes. 1, 2 and 3 keep their REQ-228 meanings.
+- **Why:** a CI job has to tell "the workflow drifted" from "the api refused or was unreachable". Reusing 1 would make those the same.
+- **Trade-off:** one more code for scripts to know; the usage text and README list it.
+
+## D-744 `relay test` checks with every optional feature on, and a stop counts as a pass
+- **Date:** 2026-12-04
+- **Decision:** `relay test` (REQ-502) runs `simulateRequest` from `@relay/sandbox` on the pack catalog with every optional publish check on (secrets, signed and deduped webhooks, usage, schedules, failure routing, priority, both enforced limits) and the worker's default step ceiling. Fixtures come from a file in the `POST /sandbox/simulate` shape, checked by the contract's own schema. It exits 0 when the simulation ends `succeeded`, or `stopped` at the node `--stop-after` or the fixtures asked for, since that is the run the caller wanted ("test up to here"); every other end is 1.
+- **Why:** with no server there is no profile to ask. The all-on set accepts every v2 field a fully featured server accepts and runs that server's checks, which is the profile CI should test against. One fixtures shape for the api and the CLI means a test case moves between them unchanged.
+- **Trade-off:** against a server with a feature off, results differ both ways. Such a server refuses at publish a field `relay test` passed (an `on_failure` without `RELAY_FAILURE_ROUTING`), and some checks only run with their feature on, so `relay test` refuses what that server would take (a schedule cron that doesn't compile, a malformed secret reference). `relay validate` and `relay deploy` ask the actual server. The extension catalog (REQ-207) isn't loaded, so extension nodes fail `relay test` as unknown types. The api's own simulator currently validates with failure routing off (issue #260).
+
+## D-745 Bundle the CLI with esbuild for `pnpm dlx`
+- **Date:** 2026-12-04
+- **Decision:** George approved esbuild 0.28.2, pinned, as a root devDependency (the version Vite already installs). `scripts/cli-bundle.mjs` bundles `apps/cli/src/main.ts` as one ES module for Node 22, resolving workspace packages through their `@relay/source` TypeScript export, with a `createRequire` banner for bundled CommonJS dependencies. A plugin replaces `src/embedded.ts`, the CLI's only run-time file reads, with the bundle's manifest (name, version, licence) and the pack catalog. The script only overwrites an empty folder or an earlier bundle, so a mistyped output path can't delete anything else. The output folder holds `relay.mjs`, a manifest with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`, since the bundle carries third-party code.
+- **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
+- **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
+
+## D-800 Keep the step picker's recent steps in this browser
+- **Date:** 2026-12-04
+- **Decision:** the step picker (REQ-513) remembers the last five step types picked in `localStorage` under `relay.builder.recent-steps`, newest first, and lists those the catalog still has above the rest. Storage that is blocked, full or malformed reads as no recent steps and never blocks a pick. The category filter offers only the categories present, plus Other for a type without an overlay.
+- **Why:** recent steps are a convenience for one person at one browser and hold only catalog type names, so there is nothing to protect or share. A server-side list would need a migration and an endpoint for a hint.
+- **Trade-off:** the list doesn't follow a person to another browser or device, and it is shared by every workspace opened in the same browser. Moving it to a per-user preference is cheap later if anyone asks.
+
+## D-770 Empty states teach from the glossary and link the README
+- **Date:** 2026-12-04
+- **Decision:** the signed-in workflows, runs and approvals lists (REQ-366) share one `TeachingEmptyState` fed from `EMPTY_STATES` in `copy/copy.ts`. The concept sentence is read from the glossary entry, not written again. The action is the next step from that screen (workflows → the API reference at `/docs`, since workflows are created through the api today; runs → Workflows; pending approvals → Runs; decided → the pending tab). The one link opens the README section on the public repo in a new tab. The filtered "No matching runs" state and the v1 token pages keep their copy, since the graded tests read it.
+- **Why:** one source for each concept means the help popovers (REQ-364) and the empty states can't drift. The README already explains each concept with diagrams, and it is the doc a visitor to the repo reads first.
+- **Trade-off:** the link points at `main` on GitHub, so a console built from an older tag links today's README, and a renamed README heading breaks an anchor silently. When the in-console glossary panel (REQ-364) lands, the link should move there. The workflows action needs the api's `/docs` to be reachable, which a production deployment may guard, and the Vite dev server doesn't proxy `/docs` (the REQ-042 proxy list is pinned to the contract routes), so in `pnpm dev` the API reference is on the api's own port.
+
+## D-685 Give API keys one scope for runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-446 adds `settings:manage` as the single new API key scope for listing, reading and updating production runtime settings. These are the only admin routes that accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration. Migration `0039_api_key_settings_scope.sql` drops and re-adds the scope CHECK as `NOT VALID` under a five-second `lock_timeout`. The runner commits each migration separately, so 0039 releases its `ACCESS EXCLUSIVE` lock before `0040_validate_api_key_scopes.sql` scans existing rows with `VALIDATE CONSTRAINT` under a `SHARE UPDATE EXCLUSIVE` lock.
+- **Why:** Operators can automate quota changes without a browser session. Writes use the existing version check and record the key ID in the audit trail. The replacement CHECK enforces the expanded scope list for new writes as soon as it is installed.
+- **Trade-off:** One grant bundles reads with writes, so even automation that only reads settings needs write authority. Existing keys keep their grants, and operators must apply migration 0039 before issuing a key with the new scope.
+
+## D-687 SQL sign-off for 0039 and 0040, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0039_api_key_settings_scope.sql` and `0040_validate_api_key_scopes.sql` (REQ-446, D-685) is made on his behalf, not by him. A separate reviewer who didn't build the change read it against 0004, 0037 and 0038. The widened check keeps `cardinality(scopes) >= 1` and the six original scopes in order, adds only `settings:manage`, and keeps the constraint name `api_keys_scopes_check`. Its one finding was fixed before sign-off: VALIDATE ran in the same migration transaction and so held ACCESS EXCLUSIVE for the scan. It now runs alone in 0040 under SHARE UPDATE EXCLUSIVE.
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. Between 0039 and 0040 the check is enforced for new writes but existing rows are not yet validated, which is safe here because every existing row already passes the narrower check.
+
+## D-780 Simulator parity counts a rejected gate as a visited step
+- **Date:** 2026-12-04
+- **Decision:** the REQ-339 parity suite reads the simulator's node path as one entry per step `seq`, plus the gate of each `approval` event, with the gate's own step after an approval folded into it. A real run's path is its `steps` rows by `step_seq`.
+- **Why:** a real rejected gate keeps a `cancelled` step row, while the simulator sends only the `approval` event and the `cancelled` end for it; `steps_executed` already agrees. Adding a `cancelled` step status to `SimulationEvent` would change the published OpenAPI, which stays byte-identical in the graded profile.
+- **Trade-off:** the comparison carries a small mapping instead of the two streams matching line for line. If the event stream ever gains a step for a rejected gate, the fold still holds.
+
+## D-760 ADR-0006 settles where the AI gateway's keys live and how it is switched on
+- **Date:** 2026-12-04
+- **Decision:** [ADR-0006](docs/adr/0006-ai-gateway.md) (REQ-410) adopts the G8 design rules: only the gateway holds provider keys, the worker holds one gateway virtual key per workspace, the console talks only to the Relay api, the definition shape doesn't change, and Relay keeps owning retries. The gateway deploys as its own service (image, schema, migrations, login) under `RELAY_PROFILE=production`. Product surfaces call it the AI gateway; the internal Prism-lite name stays in the package, schema, env, `x-prism-*` headers and key prefix.
+- **Why:** every later G8 REQ (REQ-411 to REQ-427) depends on these choices, and a key holder or retry owner picked per REQ would drift. Renaming the internals would break the D-235 migrations and recorded trace meta for a name users never see.
+- **Trade-off:** one more network hop on every production AI call, and two names for one service, which the ADR's Naming section spells out.
+
+## D-761 One worker flag turns the gateway on, and graded keeps its v1 add-on path
+- **Date:** 2026-12-04
+- **Decision:** `RELAY_AI_GATEWAY` joins the flag registry, read by the worker: forced off under graded, off by default under production. With it on, the worker needs `AI_PROVIDER=prism`; under production, `AI_PROVIDER=prism` needs it on. Under graded, `AI_PROVIDER=prism` keeps working as the v1 add-on, an operator's choice.
+- **Why:** a production stack with only one of the two set routes AI calls somewhere other than the operator meant, so both halves fail at startup and name the variable. The plan's rule that graded forces `AI_PROVIDER=mock` would take away a setting graded already accepts after the `v1.0-graded` tag; forcing the flag off under graded keeps every G8 feature out of graded without that.
+- **Trade-off:** a production worker that already used `AI_PROVIDER=prism` must add the flag before it restarts. No v2 release has shipped, so no deployed stack has that shape yet.
+
+## D-762 The gateway refuses the graded profile and leaves Helm packaging for later
+- **Date:** 2026-12-04
+- **Decision:** Prism-lite reads `RELAY_PROFILE` and exits with a config error naming it when the value is `graded`; unset or empty it runs as the local add-on, and a value other than `graded` or `production` is refused. A compose test holds that core services never start the gateway or depend on it. The Helm chart gets the gateway's Deployment, Service, migration Job and secret, off by default, as a separate change.
+- **Why:** the acceptance asks that graded refuses to start the gateway; a worker flag alone can't stop a gateway process from starting in a graded deployment that hands it the profile. The add-on profile in compose doesn't pass `RELAY_PROFILE` to the gateway, so the v1 add-on demo keeps working, and that is also the guard's limit: a gateway that isn't told the profile can't refuse it. Chart templates plus their render checks would double this change for a deployment nobody runs before REQ-411 gives the gateway workspace keys.
+- **Trade-off:** `RELAY_PROFILE` is the one Relay variable the gateway shares, an exception to D-235. A host run from `.env.example` (which sets `graded`) needs `RELAY_PROFILE=` in front of the gateway and its migrate step. Until the chart change lands, a production gateway is deployed beside the chart from the same image, following the RUNBOOK steps.
+
+## D-790 Live-state motion holds the list order on the client
+- **Date:** 2026-12-04
+- **Decision:** REQ-352 keeps the runs list's on-screen order in the explorer (`useHeldRows`): ids already shown keep their place, ids new on the polled first page wait behind "Show N new runs", and ids from Load more append. The change flash reads `--status-running-bg` from the computed style and tints the row with `motion/mini`, and a paused Live swaps the running chip's turning icon for the still one. A missing `matchMedia` counts as reduced motion.
+- **Why:** ADR-0005 rule 4 says polled data never moves rows, and "Longest first" reshuffled as running runs finished. Holding ids on the client needs no api change. Web Animations can't interpolate `var()` in keyframes, so the tint is resolved first. WCAG 2.2.2 wants the one indefinite motion to stop with the Live control.
+- **Trade-off:** a run that enters the first page because its status now matches the filter also counts as new, which is honest but can surprise. The reduced-motion "updated" mark stays until the row unmounts.
+
+
+## D-691 SQL sign-off for 0043, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0043_workspace_members.sql` (REQ-435, D-688) is made on his behalf, not by him. A separate reviewer who didn't build the change read it with the membership lock and repositories. Three findings were taken before sign-off: invite emails must be lower case, invite token hashes must be 32 bytes, and the `sessions` column is added last so the exclusive lock on that live table is held only briefly. Findings not taken: `SECURITY DEFINER` on the owner trigger (its query only runs for the workspace already in scope, and referential cascades run as the table owner), dropping `FOR SHARE` (the trigger uses a try-lock and never waits while holding row locks), and a down migration (no migration here has one).
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. A writer that skips the workspace lock gets a retryable 40001 on contention instead of waiting.
+
+## D-692 SQL sign-off for 0044 and 0045, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0044_failed_run_recovery.sql` and `0045_validate_recovery_steps.sql` (REQ-581, D-686, ADR-0009) is made on his behalf, not by him. A separate reviewer who didn't build the change read both with the recovery repository. No finding was taken. The purge cascade onto `run_recoveries` needs no grant or policy for `relay_purge`, because referential actions run as the referencing table's owner and bypass row security. The `FOR SHARE` on the workflow row after the job and run locks can't cycle, because a workflow edit locks only the workflow row. A `succeeded` step may still prove `no_effect`, which ADR-0009 allows for a keyed step that sent nothing. `lock_timeout` bounds the wait for the lock, not the VALIDATE scan, so the three validations stay in one statement.
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. The dispatch-evidence trigger rejects an explicit `dispatch_state = 'unknown'` on a terminal transition; callers leave it unset and the trigger assigns it.

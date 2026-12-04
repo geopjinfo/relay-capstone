@@ -7,6 +7,7 @@ import type { ApiKeyScope, GrantRole, WorkspaceRole } from '@relay/contract';
  */
 export const ACTIONS = [
   'flags:read',
+  'features:read',
   'workflows:read',
   'workflows:write',
   'workflows:publish',
@@ -21,6 +22,7 @@ export const ACTIONS = [
   'audit:read',
   'data:manage',
   'settings:manage',
+  'members:manage',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -58,6 +60,7 @@ export type KeyScope = ApiKeyScope | typeof ANY_KEY | typeof NO_KEY;
 /** The scope a key needs for each action (REQ-212, D-283); unchanged by roles. */
 export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'flags:read': ANY_KEY,
+  'features:read': NO_KEY,
   'workflows:read': 'workflows:read',
   'workflows:write': 'workflows:write',
   'workflows:publish': 'workflows:write',
@@ -75,7 +78,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
-  'settings:manage': NO_KEY,
+  'settings:manage': 'settings:manage',
+  'members:manage': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -90,6 +94,7 @@ const RANK: Readonly<Record<WorkspaceRole, number>> = {
 /** The lowest workspace role that may do each action (REQ-213, D-291). */
 export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'flags:read': 'viewer',
+  'features:read': 'viewer',
   'workflows:read': 'viewer',
   'runs:read': 'viewer',
   'approvals:read': 'viewer',
@@ -104,6 +109,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'audit:read': 'admin',
   'data:manage': 'admin',
   'settings:manage': 'admin',
+  'members:manage': 'admin',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

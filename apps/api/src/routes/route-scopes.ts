@@ -29,6 +29,7 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
  */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
+  'GET /admin/features': on('features:read'),
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
   'POST /sandbox/simulate': on('workflows:read'),
@@ -82,6 +83,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /bulk-actions/rerun': on('runs:trigger'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /workspace/members': on('members:manage'),
+  'PATCH /workspace/members/:userId': on('members:manage'),
+  'DELETE /workspace/members/:userId': on('members:manage'),
+  'POST /workspace/invites': on('members:manage'),
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),

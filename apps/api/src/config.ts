@@ -10,7 +10,7 @@ import {
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
-import { DEFAULT_STEP_CEILING } from './sandbox/simulator.js';
+import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   loadLocalKeks,
   type KekConfigResult,

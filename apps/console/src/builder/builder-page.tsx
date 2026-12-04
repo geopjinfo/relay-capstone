@@ -1,22 +1,13 @@
-import { useMemo, type JSX } from 'react';
-import type { WorkflowDefinition } from '@relay/contract';
+import type { JSX } from 'react';
 import { hrefFor } from '../app/router.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
-import { Canvas } from './canvas.js';
-import { buildGraph } from './graph-model.js';
-
-function BuilderCanvas(props: { definition: WorkflowDefinition }): JSX.Element {
-  const graph = useMemo(() => buildGraph(props.definition), [props.definition]);
-  return (
-    <Canvas graph={graph} label="Builder canvas" mode="edit" developer heightClass="h-[70vh]" />
-  );
-}
+import { BuilderEditor } from './builder-editor.js';
 
 /**
- * The builder (REQ-315): the workflow's current definition on the canvas, cards movable and
- * tidied. Changing the definition is REQ-316; keeping positions and drafts is REQ-313/314.
+ * The builder (REQ-315, REQ-316): the workflow's current definition on the canvas, cards movable
+ * and tidied, and the definition edited in place. Keeping positions and drafts is REQ-313/314.
  */
 export function BuilderPage(props: { workflowId: string }): JSX.Element {
   const { workflowId } = props;
@@ -31,7 +22,10 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       </p>
       {workflow.isPending && <Loading />}
       {workflow.isError && <ErrorBanner error={workflow.error} />}
-      {workflow.data !== undefined && <BuilderCanvas definition={workflow.data.definition} />}
+      {workflow.data !== undefined && (
+        // The first read seeds the edits; a background refetch must not throw them away.
+        <BuilderEditor key={workflowId} definition={workflow.data.definition} />
+      )}
     </section>
   );
 }

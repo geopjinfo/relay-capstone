@@ -39,6 +39,9 @@
       "path": "../packages/nl-compiler"
     },
     {
+      "path": "../packages/sandbox"
+    },
+    {
       "path": "../apps/trustdesk"
     }
   ]

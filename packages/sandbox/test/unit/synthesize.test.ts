@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { loadCatalog } from '@relay/engine';
-import { simulate } from '../../../src/sandbox/simulator.js';
-import { synthesize } from '../../../src/sandbox/synthesize.js';
+import { simulate } from '../../src/simulator.js';
+import { synthesize } from '../../src/synthesize.js';
 
 const catalog = loadCatalog(
   JSON.parse(
-    readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
   ),
 );
 

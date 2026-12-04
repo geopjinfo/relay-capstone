@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import type { GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
+export { FLAG_SOURCES, FlagsResponse, GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
 export { RELAY_PROFILES } from './relay-profiles.js';
 
 /** `graded` keeps v1 behaviour for the pack's checks; `production` is the hosted shape (REQ-201). */
@@ -12,7 +14,6 @@ export type RelayProfile = z.infer<typeof RelayProfile>;
  * their v1 default; `forced_off` flags are v2 behaviour, and setting one on under graded is a
  * startup error rather than a silent ignore, so a misconfigured stack fails loudly.
  */
-export const GRADED_POLICIES = ['settable', 'forced_off'] as const;
 export type GradedPolicy = (typeof GRADED_POLICIES)[number];
 
 export interface FlagDefinition {
@@ -56,6 +57,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     name: 'RELAY_AI_STRUCTURED_OUTPUT',
     description:
       'The direct AI provider sends an ai node output_schema as response_format json_schema (REQ-428)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+  },
+  {
+    name: 'RELAY_AI_GATEWAY',
+    description:
+      'ai steps go through the AI gateway: needs AI_PROVIDER=prism, and under production AI_PROVIDER=prism needs this on (REQ-410, ADR-0006)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['worker'],
@@ -260,6 +269,7 @@ export const FLAG_NAMES = [
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
+  'RELAY_AI_GATEWAY',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -290,24 +300,6 @@ export type FlagName = (typeof FLAG_NAMES)[number];
 export function flagOn(flags: readonly ResolvedFlag[], name: FlagName): boolean {
   return flags.some((f) => f.name === name && f.value);
 }
-
-export const FLAG_SOURCES = ['default', 'env'] as const;
-
-export const ResolvedFlag = z.strictObject({
-  name: z.string(),
-  value: z.boolean(),
-  source: z.enum(FLAG_SOURCES),
-  graded: z.enum(GRADED_POLICIES),
-  description: z.string(),
-});
-export type ResolvedFlag = z.infer<typeof ResolvedFlag>;
-
-/** `GET /ops/flags`: the profile and every flag's value as this api process resolved it. */
-export const FlagsResponse = z.strictObject({
-  profile: RelayProfile,
-  flags: z.array(ResolvedFlag),
-});
-export type FlagsResponse = z.infer<typeof FlagsResponse>;
 
 export type ProfileResult =
   | { readonly ok: true; readonly profile: RelayProfile; readonly flags: readonly ResolvedFlag[] }

@@ -31,6 +31,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly after?: string;
   /** The open step's number, when it belongs to this card's node. */
   readonly openSeq?: number;
+  /** The plain step name the author gave it, shown above the id (REQ-318). */
+  readonly name?: string;
   /** A second node with an id already used: publish refuses the definition. */
   readonly duplicate?: boolean;
   /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
@@ -50,6 +52,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly branch?: 'Yes' | 'No';
   /** A back edge's return lane, right of every card; set by layout. */
   readonly laneX?: number;
+  /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
+  readonly name?: string;
 }
 
 export type StepNode = Node<StepCardData, 'step'>;
@@ -194,7 +198,11 @@ function edgeId(source: string, label: Link['label']): string {
  * A definition as cards and edges, positions left at zero for `layoutGraph`. With a run, each
  * card carries its latest step and the edges the run took are marked (REQ-249).
  */
-export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Graph {
+export function buildGraph(
+  definition: WorkflowDefinition,
+  run?: RunOverlay,
+  names: Readonly<Record<string, string>> = {},
+): Graph {
   const ids = new Set(definition.nodes.map((n) => n.id));
   const missingId = (id: string): string => {
     let candidate = `\u0000missing:${id}`;
@@ -216,7 +224,9 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
 
   const out = new Map<string, string[]>();
   const links = new Map<string, Link[]>();
-  out.set(TRIGGER_ID, [definition.entry]);
+  // A workflow whose steps were all deleted has no entry (REQ-316): the trigger leads to End.
+  const hasEntry = definition.entry !== '';
+  out.set(TRIGGER_ID, hasEntry ? [definition.entry] : []);
   for (const { node, cardId } of cards) {
     const l = linksOf(node);
     links.set(cardId, l);
@@ -244,12 +254,13 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         kind: 'trigger',
         label: triggerName,
         type: null,
-        goesTo: definition.entry,
+        goesTo: hasEntry ? definition.entry : 'end',
         current: false,
       },
     },
   ];
   for (const { node, cardId, duplicate } of cards) {
+    const named = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
     const visit =
       visits === undefined ? undefined : duplicate ? null : (visits.get(node.id) ?? null);
     nodes.push({
@@ -260,6 +271,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         kind: 'step',
         label: node.id,
         type: node.type,
+        ...(named === undefined || named.trim() === '' ? {} : { name: named }),
         goesTo: goesTo(links.get(cardId) ?? []),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,
@@ -323,7 +335,33 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
       },
     });
   };
-  addEdge(TRIGGER_ID, { target: definition.entry });
+  if (hasEntry) addEdge(TRIGGER_ID, { target: definition.entry });
+  else {
+    const id = `\u0000end:${TRIGGER_ID}:next`;
+    nodes.push({
+      id,
+      type: 'step',
+      position: { x: 0, y: 0 },
+      data: {
+        kind: 'end',
+        label: 'End',
+        type: null,
+        goesTo: 'end',
+        current: false,
+        after: triggerName,
+      },
+    });
+    edges.push({
+      id: edgeId(TRIGGER_ID, undefined),
+      source: TRIGGER_ID,
+      target: id,
+      type: 'smoothstep',
+      markerEnd: { type: MarkerType.ArrowClosed },
+      ariaLabel: `${triggerName} to the end`,
+      className: 'graph-edge graph-edge-end',
+      data: { back: false, taken: false },
+    });
+  }
   for (const { cardId } of cards) for (const l of links.get(cardId) ?? []) addEdge(cardId, l);
   for (const { node, cardId } of cards) {
     for (const slot of endSlots(node)) {

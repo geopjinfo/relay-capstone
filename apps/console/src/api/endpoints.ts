@@ -1,4 +1,5 @@
 import type {
+  CatalogResponse,
   ApiKey,
   ApiKeyList,
   CreateApiKeyRequest,
@@ -54,6 +55,14 @@ export async function listWorkflows(
   signal?: AbortSignal,
 ): Promise<WorkflowList> {
   return (await client.request<WorkflowList>('/workflows', signal ? { signal } : {})).body;
+}
+
+/** The step and trigger catalog with its plain-language overlay (REQ-311): the builder's palette. */
+export async function getCatalog(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<CatalogResponse> {
+  return (await client.request<CatalogResponse>('/catalog', signal ? { signal } : {})).body;
 }
 
 export async function getWorkflow(
