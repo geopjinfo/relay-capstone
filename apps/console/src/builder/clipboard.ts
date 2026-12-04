@@ -6,6 +6,7 @@ import {
   freeId,
   isCondition,
   pointEdge,
+  repeatedIds,
   targetOf,
   type EdgeRef,
   type EditResult,
@@ -15,6 +16,8 @@ import {
 export const CLIP_KIND = 'relay.steps';
 export const CLIP_MAX_NODES = 200;
 export const CLIP_MAX_BYTES = 1024 * 1024;
+/** As deep as `usage` may nest (the contract's USAGE_JSON_MAX_DEPTH); deeper overflows JSON.stringify. */
+export const CLIP_MAX_DEPTH = 64;
 
 // The contract's CREDENTIAL_HEADER and REDACTED; the console imports contract types only, and a
 // unit test keeps these equal.
@@ -28,14 +31,27 @@ const LINKS = ['next', 'on_true', 'on_false'] as const;
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function redacted(node: NodeDef): NodeDef {
+// Every credential header's value replaced: with REDACTED on copy, with '' on paste.
+function credentialsAs(node: NodeDef, value: string): NodeDef {
   const headers = node.params?.['headers'];
   if (node.params === undefined || !isRecord(headers)) return node;
   const safe: Record<string, unknown> = {};
-  for (const [name, value] of Object.entries(headers)) {
-    safe[name] = CREDENTIAL_HEADER.test(name) ? REDACTED : value;
+  for (const [name, v] of Object.entries(headers)) {
+    safe[name] = CREDENTIAL_HEADER.test(name) ? value : v;
   }
   return { ...node, params: { ...node.params, headers: safe } };
+}
+
+function depthWithin(value: unknown, max: number): boolean {
+  const stack: { readonly v: unknown; readonly depth: number }[] = [{ v: value, depth: 0 }];
+  for (let top = stack.pop(); top !== undefined; top = stack.pop()) {
+    if (top.v === null || typeof top.v !== 'object') continue;
+    if (top.depth + 1 > max) return false;
+    for (const item of Array.isArray(top.v) ? top.v : Object.values(top.v)) {
+      stack.push({ v: item, depth: top.depth + 1 });
+    }
+  }
+  return true;
 }
 
 /** Selected ids in run order: the order a walk from the entry meets them, then the rest. */
@@ -69,9 +85,11 @@ function runOrder(definition: WorkflowDefinition, ids: ReadonlySet<string>): Nod
  * credential headers redacted. Null when nothing selected is a step.
  */
 export function copySteps(definition: WorkflowDefinition, ids: readonly string[]): string | null {
-  const picked = new Set(ids);
+  // A repeated id can't say which of its steps it means, so neither is copied.
+  const repeated = repeatedIds(definition);
+  const picked = new Set(ids.filter((id) => !repeated.has(id)));
   const nodes = runOrder(definition, picked).map((node) => {
-    const out: NodeDef = redacted({ ...node });
+    const out: NodeDef = credentialsAs({ ...node }, REDACTED);
     for (const port of LINKS) {
       const t = node[port];
       if (t != null && !picked.has(t)) out[port] = null;
@@ -97,6 +115,9 @@ function parseNode(raw: unknown, i: number): NodeDef | string {
   if (typeof id !== 'string' || id === '') return `${where} has no id.`;
   if (typeof type !== 'string' || type === '') return `${where} has no type.`;
   if (params !== undefined && !isRecord(params)) return `${where}'s params aren't an object.`;
+  if (!depthWithin(params, CLIP_MAX_DEPTH)) {
+    return `${where}'s params nest more than ${String(CLIP_MAX_DEPTH)} levels deep.`;
+  }
   const node: NodeDef = { id, type, ...(params === undefined ? {} : { params }) };
   for (const port of LINKS) {
     const t = raw[port];
@@ -113,7 +134,8 @@ function parseNode(raw: unknown, i: number): NodeDef | string {
  * the contract's NodeDefinition.
  */
 export function parseClip(text: string): ParsedClip {
-  if (new TextEncoder().encode(text).length > CLIP_MAX_BYTES) {
+  // A UTF-16 length past the cap is past it in UTF-8 too; skip encoding a huge paste.
+  if (text.length > CLIP_MAX_BYTES || new TextEncoder().encode(text).length > CLIP_MAX_BYTES) {
     return bad('The clipboard holds more than 1 MiB.');
   }
   let raw: unknown;
@@ -154,9 +176,10 @@ export function parseClip(text: string): ParsedClip {
 }
 
 /**
- * Pastes parsed steps on an edge under fresh ids. The first takes the edge; every open `next`
- * in the clip goes on where the edge went. A fresh id also means a `[Redacted]` header can
- * never be restored from another step's stored value (REQ-314's restore rule matches by id).
+ * Pastes parsed steps on an edge under fresh ids. The first takes the edge; every open `next`,
+ * and every condition's open Yes, goes on where the edge went, as insert does. Credential headers
+ * paste empty: REQ-314 restores a `[Redacted]` by node id, and a fresh id can still be one a
+ * stored or drafted step had, so a placeholder could bring back that step's token.
  */
 export function pasteSteps(
   definition: WorkflowDefinition,
@@ -171,17 +194,18 @@ export function pasteSteps(
   const taken = new Set<string>();
   const renamed = new Map<string, string>();
   for (const n of clip) {
-    const id = freeId(definition, `${n.id}_copy`, taken);
+    const id = freeId(definition, n.id, taken, '_copy');
     taken.add(id);
     renamed.set(n.id, id);
   }
   const pasted = clip.map((n) => {
-    const out: NodeDef = { ...n, id: renamed.get(n.id) ?? n.id };
+    const out: NodeDef = credentialsAs({ ...n, id: renamed.get(n.id) ?? n.id }, '');
     for (const port of LINKS) {
       const t = n[port];
       if (t != null) out[port] = renamed.get(t) ?? null;
     }
-    if (!isCondition(n) && out.next == null) out.next = onward;
+    const open = isCondition(n) ? 'on_true' : 'next';
+    if (out[open] == null) out[open] = onward;
     return out;
   });
   const head = renamed.get(first.id) ?? first.id;

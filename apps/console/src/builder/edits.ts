@@ -20,6 +20,7 @@ export type EditFailure =
   | 'branch_choice_needed'
   | 'invalid_type'
   | 'nothing_selected'
+  | 'duplicate_id'
   | 'bad_clipboard';
 
 export type EditResult =
@@ -49,23 +50,27 @@ export function linksOf(node: NodeDef): { port: Port; target: string }[] {
   });
 }
 
-/** An id lowercase, `a-z0-9_`, never empty, so it reads well in a template (`{{http_request_2.status}}`). */
-function slug(base: string): string {
+// Lowercase `a-z0-9_` and never empty, so the id reads well in a template (`{{delay_2.until}}`).
+function slug(base: string, room: number): string {
   const s = base
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return s === '' ? 'step' : s.slice(0, 80);
+  return s === '' ? 'step' : s.slice(0, room);
 }
 
-/** `base` when free, else `base_2`, `base_3`, …: the first id no node and no `taken` id has. */
+/**
+ * `base` (with `suffix`) when free, else `base_2`, `base_3`, …: the first id no node and no
+ * `taken` id has. The suffix survives the length cut, so `_copy` never falls off a long id.
+ */
 export function freeId(
   definition: WorkflowDefinition,
   base: string,
   taken: ReadonlySet<string> = new Set(),
+  suffix = '',
 ): string {
   const used = new Set(definition.nodes.map((n) => n.id));
-  const root = slug(base);
+  const root = `${slug(base, 80 - suffix.length)}${suffix}`;
   if (!used.has(root) && !taken.has(root)) return root;
   for (let i = 2; ; i += 1) {
     const id = `${root}_${String(i)}`;
@@ -93,7 +98,28 @@ export function pointEdge(
   };
 }
 
+/** Ids more than one node has. A draft can hold them (publish refuses it, D-050). */
+export function repeatedIds(definition: WorkflowDefinition): Set<string> {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const n of definition.nodes) (seen.has(n.id) ? repeated : seen).add(n.id);
+  return repeated;
+}
+
+// An edit names a step by id, so it can't tell two steps with one id apart: refuse rather than guess.
+function refuseRepeated(definition: WorkflowDefinition, ids: readonly string[]): EditResult | null {
+  const repeated = repeatedIds(definition);
+  const hit = ids.find((id) => repeated.has(id));
+  return hit === undefined
+    ? null
+    : fail('duplicate_id', `Two steps are called ${hit}. Rename one before changing either.`);
+}
+
 export function checkEdge(definition: WorkflowDefinition, edge: EdgeRef): EditResult | null {
+  if ('port' in edge) {
+    const repeated = refuseRepeated(definition, [edge.from]);
+    if (repeated !== null) return repeated;
+  }
   if (targetOf(definition, edge) !== undefined || !('port' in edge)) return null;
   const node = definition.nodes.find((n) => n.id === edge.from);
   return node === undefined
@@ -136,6 +162,8 @@ export function connect(
   if (target !== null && !definition.nodes.some((n) => n.id === target)) {
     return fail('unknown_node', `There's no step ${target}.`);
   }
+  const repeated = target === null ? null : refuseRepeated(definition, [target]);
+  if (repeated !== null) return repeated;
   return done(pointEdge(definition, edge, target));
 }
 
@@ -176,8 +204,13 @@ export function deleteSteps(
   for (const id of doomed) {
     if (!byId.has(id)) return fail('unknown_node', `There's no step ${id}.`);
   }
+  const repeated = refuseRepeated(definition, [...doomed]);
+  if (repeated !== null) return repeated;
+  // Own keys only: a step called `constructor` must not find Object.prototype's.
+  const choiceOf = (id: string): BranchChoice | undefined =>
+    Object.hasOwn(choices, id) ? choices[id] : undefined;
   const unchosen = [...doomed].filter(
-    (id) => isCondition(byId.get(id) ?? { type: '' }) && choices[id] === undefined,
+    (id) => isCondition(byId.get(id) ?? { type: '' }) && choiceOf(id) === undefined,
   );
   if (unchosen.length > 0) {
     return fail(
@@ -191,7 +224,7 @@ export function deleteSteps(
     const node = byId.get(id);
     if (node === undefined) return null;
     if (!isCondition(node)) return node.next ?? null;
-    const choice = choices[id];
+    const choice = choiceOf(id);
     const kept = choice === 'keep_yes' ? node.on_true : choice === 'keep_no' ? node.on_false : null;
     for (const port of ['on_true', 'on_false'] as const) {
       const t = node[port];

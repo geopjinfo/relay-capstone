@@ -170,15 +170,56 @@ describe('builder copy and paste', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it('REQ-316: a pasted credential header stays a placeholder under a new id', () => {
+  it('REQ-316: a pasted credential header pastes empty, so no stored token can come back', () => {
     const clip = clipOf(copySteps(shipping, ['issue_refund']));
+    // The copy's id is free again after an earlier copy was deleted: it still gets no token.
     const result = pasteSteps(shipping, clip, { from: 'notify_customer', port: 'next' });
     if (!result.ok) throw new Error(result.message);
     const pasted = node(result.definition, 'issue_refund_copy');
-    expect(pasted?.params?.['headers']).toMatchObject({ Authorization: '[Redacted]' });
-    expect(
-      JSON.stringify(result.definition.nodes.filter((n) => n.id !== 'issue_refund')),
-    ).not.toContain('live-token');
+    expect(pasted?.params?.['headers']).toEqual({
+      Authorization: '',
+      'X-Api-Key': '',
+      Accept: 'json',
+    });
+    expect(JSON.stringify(pasted)).not.toContain('[Redacted]');
+  });
+
+  it('REQ-316: _copy survives the id length cut', () => {
+    const long = 'x'.repeat(80);
+    const clip = clipOf(envelope([{ id: long, type: 'notify' }]));
+    const result = pasteSteps(triage, clip, { trigger: true });
+    if (!result.ok) throw new Error(result.message);
+    expect(result.ids).toEqual([`${'x'.repeat(75)}_copy`]);
+  });
+
+  it('REQ-316: paste refuses params nested past 64 levels', () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < 65; i += 1) deep = { d: deep };
+    const parsed = parseClip(envelope([{ id: 'a', type: 'notify', params: deep }]));
+    expect(parsed).toMatchObject({ ok: false });
+    if (!parsed.ok) expect(parsed.message).toMatch(/more than 64 levels/);
+    let fine: unknown = 1;
+    for (let i = 0; i < 63; i += 1) fine = { d: fine };
+    expect(parseClip(envelope([{ id: 'a', type: 'notify', params: fine }])).ok).toBe(true);
+  });
+
+  it('REQ-316: a pasted condition takes where the edge went on its open Yes, as insert does', () => {
+    const clip = clipOf(copySteps(triage, ['route']));
+    const result = pasteSteps(triage, clip, { from: 'classify', port: 'next' });
+    if (!result.ok) throw new Error(result.message);
+    expect(node(result.definition, 'route_copy')).toMatchObject({
+      on_true: 'route',
+      on_false: null,
+    });
+  });
+
+  it('REQ-316: copy leaves out a step whose id another step repeats', () => {
+    const def: WorkflowDefinition = {
+      ...triage,
+      nodes: [...triage.nodes, { id: 'classify', type: 'notify', next: null }],
+    };
+    expect(copySteps(def, ['classify'])).toBeNull();
+    expect(clipOf(copySteps(def, ['classify', 'route'])).map((n) => n.id)).toEqual(['route']);
   });
 
   it('REQ-316: paste refuses an unknown edge and an empty clip', () => {

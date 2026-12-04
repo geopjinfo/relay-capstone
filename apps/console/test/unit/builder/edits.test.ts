@@ -199,4 +199,33 @@ describe('builder editing commands', () => {
     expect(after.entry).toBe('trigger');
     expect(node(after, 'trigger')?.next).toBe('delay');
   });
+
+  it('REQ-316: a condition named like an Object method still needs its branch choice', () => {
+    const def = definitionOf([
+      ['constructor', 'condition', 'y', 'n'],
+      ['y', 'notify', null],
+      ['n', 'notify', null],
+    ]);
+    expect(deleteSteps(def, ['constructor'])).toMatchObject({
+      ok: false,
+      reason: 'branch_choice_needed',
+    });
+  });
+
+  it('REQ-316: a command refuses an id two steps share, rather than guess which one', () => {
+    const def = definitionOf([
+      ['a', 'notify', 'x'],
+      ['a', 'notify', 'y'],
+      ['x', 'notify', null],
+      ['y', 'notify', null],
+    ]);
+    const refused = { ok: false, reason: 'duplicate_id' };
+    expect(insertStep(def, { from: 'a', port: 'next' }, { type: 'delay' })).toMatchObject(refused);
+    expect(connect(def, { from: 'x', port: 'next' }, 'a')).toMatchObject(refused);
+    expect(connect(def, { from: 'a', port: 'next' }, null)).toMatchObject(refused);
+    expect(deleteSteps(def, ['a'])).toMatchObject(refused);
+    expect(setEntry(def, 'a')).toMatchObject(refused);
+    // Steps with ids of their own still edit.
+    expect(ok(connect(def, { from: 'x', port: 'next' }, 'y')).nodes[2]?.next).toBe('y');
+  });
 });
