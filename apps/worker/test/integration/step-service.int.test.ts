@@ -990,6 +990,15 @@ describe('step attempts and tokens', () => {
     expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: total });
   });
 
+  it('REQ-419: each model call carries the step key {run_id}:{step_seq} and the run trace id', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const runId = await trigger(definition([triage]), { message: 'where is my order?' });
+    await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
+    expect(provider.calls.map((c) => [c.stepKey, c.traceId])).toEqual([
+      [`${runId}:1`, 'a'.repeat(32)],
+    ]);
+  });
+
   const capped = (cap: number): WorkflowDefinition => {
     const def = definition([
       { ...triage, next: 'again' },

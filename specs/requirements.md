@@ -1334,7 +1334,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 ### REQ-274 Tracing: OTLP export config, database spans, traceparent on outbound calls (v2 Should, G5)
 - Export config: besides `OTEL_ENABLED` and `OTEL_EXPORTER_OTLP_ENDPOINT`, the api and worker read `OTEL_EXPORTER_OTLP_HEADERS` (a hosted backend's auth, `name=value` pairs, comma separated, values percent-encoded), `OTEL_EXPORTER_OTLP_TIMEOUT` (1,000 to 60,000 ms per export, default 10,000), `OTEL_TRACES_SAMPLER` (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on` (default), `parentbased_always_off`, `parentbased_traceidratio`), `OTEL_TRACES_SAMPLER_ARG` (0 to 1, only with a ratio sampler) and `OTEL_RESOURCE_ATTRIBUTES` (same pair format). Each is checked at start, tracing on or off, an empty value counting as unset: a bad value (an unknown sampler, a malformed list, a header value Node can't send, a resource entry the SDK would drop) stops the process naming the variable and never quoting the value, where the SDK alone would log nothing and fall back to a default (D-330). The headers go on every export request and are never logged.
 - Database spans: with tracing on, every statement run under a live span (a request, a claim's work after the claim, an attempt) is a client span under it, named `<operation> <table>` (`SELECT runs`, `COMMIT`), with `db.system.name`, `db.operation.name` and `db.collection.name`. Never the SQL text or a parameter. A failed statement records its SQLSTATE as `db.response.status_code` and `error.type`, never the message. A statement with no live span, such as the worker's idle poll or the event stream's shared tail, opens no span (D-331).
-- Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway is REQ-425's.
+- Outbound calls: every HTTP call made inside a span, `http_request` and `notify` through the SSRF guard and the model call alike, carries the W3C `traceparent` of its client span (the undici instrumentation, D-122). The run-level `X-Relay-Trace-Id` header to the gateway goes out only with `RELAY_AI_GATEWAY` on (REQ-419 part one, D-811); gateway spans stay REQ-425's.
 - Tracing stays off by default, and off it changes nothing: no wrapper around the database, no header, no span. Graded behaviour is unchanged.
 
 ### REQ-428 Carry the output schema through the AI port (v2 Must, G6, GR)
@@ -1928,3 +1928,15 @@ Decisions D-760 to D-762.
 - `RELAY_AI_GATEWAY` is a worker flag in the registry: forced off under `graded`, off by default under `production`. With it on, the worker refuses to start unless `AI_PROVIDER=prism`. Under `production`, `AI_PROVIDER=prism` without the flag is a startup error naming `AI_PROVIDER`. Under `graded`, `AI_PROVIDER=prism` keeps its v1 add-on behaviour.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
+
+### REQ-419 Request log (v2 Must, G8, size S)
+
+Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.
+
+Part one, the step link:
+
+- With `RELAY_AI_GATEWAY` on, every model call sends the step's `{run_id}:{step_seq}` as `Idempotency-Key` and the run's `trace_id` as `X-Relay-Trace-Id`. The repair call sends the same key (D-004); the gateway stores it and never dedupes on it (ADR-0006). A run with no `trace_id` sends the key alone.
+- The gateway's log row for the call carries both, so a step's calls can be found from the step and a run's log lines from the call.
+- With the flag off, which graded forces, the request's headers and body are v1's: neither header is sent (D-811).
+
+Part two, search; part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.

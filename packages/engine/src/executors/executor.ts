@@ -12,6 +12,8 @@ export interface ExecutionContext {
    * (RELAY_ENFORCE_LIMITS, REQ-234); absent means no cap.
    */
   readonly aiTokensLeft?: number;
+  /** The run's `trace_id`, when it has one; the ai executor passes it to the provider (REQ-419). */
+  readonly traceId?: string;
 }
 
 export interface NodeExecutor {

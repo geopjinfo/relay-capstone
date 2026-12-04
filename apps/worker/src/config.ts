@@ -178,6 +178,8 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;
+    /** RELAY_AI_GATEWAY: send the step key and trace id with each call (REQ-419). */
+    readonly stepHeaders: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -339,6 +341,7 @@ export function loadWorkerConfig(
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
+      stepHeaders: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,

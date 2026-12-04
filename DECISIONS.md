@@ -2377,6 +2377,18 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** ADR-0005 rule 4 says polled data never moves rows, and "Longest first" reshuffled as running runs finished. Holding ids on the client needs no api change. Web Animations can't interpolate `var()` in keyframes, so the tint is resolved first. WCAG 2.2.2 wants the one indefinite motion to stop with the Live control.
 - **Trade-off:** a run that enters the first page because its status now matches the filter also counts as new, which is honest but can surprise. The reduced-motion "updated" mark stays until the row unmounts.
 
+## D-810 The request log lands in four parts, starting with the step link
+- **Date:** 2026-12-04
+- **Decision:** REQ-419 is built as four PRs in order: the worker sends the step key and trace id to the gateway, the gateway serves a searchable log behind an admin token, prompt capture with its own retention and secret redaction, then the api's `GET /ai/requests` and the console page. The REQ stays `not built` in the traceability table until the last part lands.
+- **Why:** the gateway's log had no way to find a call's step, because the worker never sent the key or trace the log columns were made for (REQ-126). Each later part reads that link, and the whole REQ is well over one reviewable PR.
+- **Trade-off:** until part four, nobody can search the log from the console; the rows are written from part one on, so the history is there when the page arrives.
+
+## D-811 Step headers go out only with the AI gateway flag on
+- **Date:** 2026-12-04
+- **Decision:** the engine always puts the step key and trace id on its `AiRequest`, and `OpenAiCompatibleProvider` sends them as `Idempotency-Key` and `X-Relay-Trace-Id` only with `stepHeaders`, which the worker sets from `RELAY_AI_GATEWAY`. The repair call sends the same key as the first call.
+- **Why:** graded forces the flag off, so the graded request stays byte for byte v1's, including the v1 add-on path with `AI_PROVIDER=prism`. A direct provider configured as one never sees Relay's run ids; the gateway check compares config labels only, so a `prism` worker pointed at a provider would send them (ADR-0006 accepts that). This sends the `X-Relay-Trace-Id` header PLAN-v2 listed under REQ-425, which keeps the gateway spans. The key without the call number is D-004's key; the gateway keeps it for the log and never dedupes on it (ADR-0006), so the repair still reaches the model.
+- **Trade-off:** a v1 add-on stack under graded keeps writing log rows with no step link. That path is frozen at the tag, and production is where the request log is used.
+
 
 ## D-691 SQL sign-off for 0043, made on George's behalf
 - **Date:** 2026-12-04
