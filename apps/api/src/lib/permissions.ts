@@ -20,6 +20,7 @@ export const ACTIONS = [
   'webhooks:manage',
   'audit:read',
   'data:manage',
+  'settings:manage',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -74,6 +75,7 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
+  'settings:manage': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -101,6 +103,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'webhooks:manage': 'admin',
   'audit:read': 'admin',
   'data:manage': 'admin',
+  'settings:manage': 'admin',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

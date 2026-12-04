@@ -1547,6 +1547,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The hero's Plex Sans face is preloaded, so the headline doesn't wait on the stylesheet to ask for it.
 - The build writes a title (at most 70 characters), a description (at most 200), a canonical link, Open Graph and Twitter card tags with absolute URLs, a 1200x630 `og.png` drawn at compile time with no image tool, `robots.txt` and `sitemap.xml`. The origin comes from `RELAY_SITE_URL`, which must be a bare http(s) origin (no path, query, fragment or credentials); it defaults to the compose address.
 
+## v2 G9 runtime settings
+
+### REQ-430 Runtime settings store (v2 Must, G9, size M)
+
+Depends on REQ-201 and REQ-210. Decision D-649.
+
+- Postgres stores the current value, version, last editor and timestamp for each workspace and setting. The API role is restricted to its transaction's workspace by RLS.
+- Workspace owners and admins can list, read and update registered runtime settings. Writes use `can()`, require the last observed version (0 for a missing row), return 409 for a stale version, and commit a before/after diff in the same transaction. The registry admits only public numeric settings and redacts an invalid prior value.
+- The API reports the effective value and its source in env, database, default order. The profile and rate limit window appear as read-only boot settings. The graded profile keeps its v1 routes and refuses settings writes.
+- The API rate limiter reads per-address, per-workflow and per-key quotas through the settings service. A committed write invalidates the local cache, and another replica refreshes within the five-second TTL. The console is covered by later requirements.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)

@@ -2186,3 +2186,15 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-432 groups Workspace, Access, Automation, Limits and System under `#/settings/admin`. The existing management URLs redirect with history replacement. Appearance stays in the account menu and the audit log keeps its address. Management requires a production profile from `/ops/flags` and owner or admin access verified through the existing production audit list endpoint. Admin checks access on entry and again before pause or resume.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
+
+## D-649 Store workspace rate limit quotas as versioned runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
+- **Why:** The API owns all three quotas and can read them from a shared workspace store without changing fixed-window bucket semantics. Explicit env values keep operator precedence. The production routes require an admin or owner session.
+- **Trade-off:** Each API process caches one workspace snapshot for five seconds. A committed write invalidates that process's cache immediately. Other replicas see the change after expiry. An env override can mask a stored value until an operator removes it and restarts the API.
+
+## D-680 SQL sign-off for 0038
+- **Date:** 2026-12-04
+- **Decision:** George approved `0038_workspace_settings.sql` and the settings repository (REQ-430, D-649) after a separate cold read found no blocker. The only lock on an existing table is the brief FK lock on `workspaces` under a 5 s `lock_timeout`. The permissive and restrictive RLS policies hide every row when no workspace is set. `relay_api` gets no DELETE, and the worker, purge and migrator roles get no access. The FK with no ON DELETE matches 0016 and 0028, and no path deletes workspaces. The versioned UPDATE and the `ON CONFLICT DO NOTHING` insert let exactly one writer win under READ COMMITTED.
+- **Why:** the project rule is that every SQL statement is read and approved before merge.
+- **Trade-off:** race safety comes from reading the code, not from a concurrent test, and the value column has no size cap; both are in issue #252.
