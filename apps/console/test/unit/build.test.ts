@@ -110,7 +110,7 @@ describe('console build', () => {
     }
   });
 
-  it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
+  it('REQ-042, REQ-432: dev server proxies the contract routes and Admin boot settings to the api', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual([
       '/api-keys',
@@ -120,6 +120,7 @@ describe('console build', () => {
       '/catalog/workflows',
       '/events',
       '/hooks',
+      '/ops/flags',
       '/runs',
       '/secrets',
       '/webhooks',

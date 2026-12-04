@@ -95,7 +95,11 @@ Config comes from env, validated at startup: a bad value stops the process and n
 
 ## Console
 
-The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals. These were taken on the seeds against the mock world.
+The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals.
+
+In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **System** shows the boot profile and the API's feature flags, and **Limits** is reserved for runtime settings.
+
+The screenshots below show the demo-token console running the seeds against the mock world.
 
 | A run parked on its approval gate | Deciding the approval |
 |---|---|

@@ -17,7 +17,7 @@ import {
   usePublishedTriggers,
 } from './settings-controls.js';
 
-export function SchedulesPage(): JSX.Element {
+export function SchedulesPage({ writable }: { writable: boolean }): JSX.Element {
   const workflows = usePublishedTriggers();
   const [selected, setSelected] = useState('');
   if (workflows.data === undefined)
@@ -53,14 +53,27 @@ export function SchedulesPage(): JSX.Element {
               ))}
             </select>
           </label>
-          <ScheduleDetails key={workflow.id} id={workflow.id} name={workflow.name} />
+          <ScheduleDetails
+            key={workflow.id}
+            id={workflow.id}
+            name={workflow.name}
+            writable={writable}
+          />
         </>
       )}
     </>
   );
 }
 
-function ScheduleDetails({ id, name }: { id: string; name: string }): JSX.Element {
+function ScheduleDetails({
+  id,
+  name,
+  writable,
+}: {
+  id: string;
+  name: string;
+  writable: boolean;
+}): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
   const live = useLive();
@@ -146,45 +159,49 @@ function ScheduleDetails({ id, name }: { id: string; name: string }): JSX.Elemen
         </div>
       </dl>
       {schedule.isError && <SettingsReadState query={schedule} />}
-      {change.isError && <ErrorBanner error={change.error} />}
-      <Button
-        ref={actionButton}
-        variant="secondary"
-        className="justify-self-start"
-        aria-disabled={change.isPending}
-        onClick={() => {
-          if (change.isPending) return;
-          if (current.paused) change.mutate('resume');
-          else setConfirm(true);
-        }}
-      >
-        {current.paused ? 'Resume schedule' : 'Pause schedule'}
-      </Button>
-      <ConfirmDialog
-        copy={
-          confirm
-            ? {
-                title: 'Pause schedule?',
-                description: (
-                  <span className="wrap-anywhere">
-                    {name} will stop starting scheduled runs. Occurrences missed while paused are
-                    skipped when you resume.
-                  </span>
-                ),
-                confirm: 'Pause',
-                destructive: true,
-              }
-            : null
-        }
-        onCancel={() => {
-          setConfirm(false);
-          actionButton.current?.focus();
-        }}
-        onConfirm={() => {
-          setConfirm(false);
-          change.mutate('pause');
-        }}
-      />
+      {writable && (
+        <>
+          {change.isError && <ErrorBanner error={change.error} />}
+          <Button
+            ref={actionButton}
+            variant="secondary"
+            className="justify-self-start"
+            aria-disabled={change.isPending}
+            onClick={() => {
+              if (change.isPending) return;
+              if (current.paused) change.mutate('resume');
+              else setConfirm(true);
+            }}
+          >
+            {current.paused ? 'Resume schedule' : 'Pause schedule'}
+          </Button>
+          <ConfirmDialog
+            copy={
+              confirm
+                ? {
+                    title: 'Pause schedule?',
+                    description: (
+                      <span className="wrap-anywhere">
+                        {name} will stop starting scheduled runs. Occurrences missed while paused
+                        are skipped when you resume.
+                      </span>
+                    ),
+                    confirm: 'Pause',
+                    destructive: true,
+                  }
+                : null
+            }
+            onCancel={() => {
+              setConfirm(false);
+              actionButton.current?.focus();
+            }}
+            onConfirm={() => {
+              setConfirm(false);
+              change.mutate('pause');
+            }}
+          />
+        </>
+      )}
     </section>
   );
 }

@@ -22,7 +22,7 @@ export function confirmLeavingDuringWebhookIssuance(cache: QueryClient): boolean
   );
 }
 
-export const SETTINGS_PAGES = {
+const LEGACY_SETTINGS_PAGES = {
   members: 'Members and roles',
   'api-keys': 'API keys',
   secrets: 'Secrets',
@@ -32,10 +32,29 @@ export const SETTINGS_PAGES = {
   appearance: 'Appearance',
 } as const;
 
+export const SETTINGS_PAGES = {
+  ...LEGACY_SETTINGS_PAGES,
+  admin: 'Admin',
+  limits: 'Runtime limits',
+  system: 'System',
+} as const;
+
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
 
-export function isSettingsPage(value: string | undefined): value is SettingsPageId {
-  return value !== undefined && Object.hasOwn(SETTINGS_PAGES, value);
+export type AdminSectionId = Exclude<SettingsPageId, 'appearance' | 'admin'>;
+
+export function isLegacySettingsPage(
+  value: string | undefined,
+): value is keyof typeof LEGACY_SETTINGS_PAGES {
+  return value !== undefined && Object.hasOwn(LEGACY_SETTINGS_PAGES, value);
+}
+
+export function isAdminSection(value: string | undefined): value is AdminSectionId {
+  return (
+    value === 'limits' ||
+    value === 'system' ||
+    (isLegacySettingsPage(value) && value !== 'appearance')
+  );
 }
 
 export const APPEARANCE = {

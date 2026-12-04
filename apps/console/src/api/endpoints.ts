@@ -325,8 +325,11 @@ export async function cancelRun(
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
-export async function getFlags(client: ApiClient, signal?: AbortSignal): Promise<FlagsResponse> {
-  return (await client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {})).body;
+export function getFlags(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApiResponse<FlagsResponse>> {
+  return client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {});
 }
 
 /** Run counts for a created-time window (REQ-226): the runs list's facet counts (REQ-246). */

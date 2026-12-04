@@ -9,14 +9,17 @@ import { queryKeys } from './query-keys.js';
  * any error. Asked once per session and never retried: the badge is a hint, and a failure here
  * must not reach a banner. Only a signed-in session mounts it, so token tabs keep v1's calls.
  */
-export function useProfile(): RelayProfile | null {
+export function useBootSettings() {
   const { client } = useApi();
-  const flags = useQuery({
+  return useQuery({
     queryKey: queryKeys.flags(),
     queryFn: ({ signal }) => getFlags(client, signal),
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  return flags.data?.profile ?? null;
+}
+
+export function useProfile(): RelayProfile | null {
+  return useBootSettings().data?.body.profile ?? null;
 }

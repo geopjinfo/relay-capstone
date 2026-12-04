@@ -33,6 +33,8 @@ export function routeOf(
       return { name: 'run', runId: params['runId'] ?? '' };
     case '/approvals':
       return { name: 'approvals' };
+    case '/settings/admin':
+    case '/settings/admin/$page':
     case '/settings/$page':
       return parseHash(`#${href}`);
     case '/settings/audit':

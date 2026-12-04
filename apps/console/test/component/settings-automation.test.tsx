@@ -950,7 +950,7 @@ it('REQ-252: pending signing-secret issuance blocks navigation and sign-out unti
     workflows.setAttribute('target', '_self');
     await user.click(workflows);
     expect(confirm).toHaveBeenCalledOnce();
-    expect(window.location.hash).toBe('#/settings/outbound-webhooks');
+    expect(window.location.hash).toBe('#/settings/admin/outbound-webhooks');
 
     screen.getByRole('button', { name: 'Ops' }).focus();
     await user.keyboard('{ArrowDown}');
@@ -968,9 +968,8 @@ it('REQ-252: pending signing-secret issuance blocks navigation and sign-out unti
     await waitFor(() => {
       expect(queryClient.isMutating()).toBe(0);
     });
-    screen.getByRole('button', { name: 'Ops' }).focus();
-    await user.keyboard('{ArrowDown}');
-    await user.click(await screen.findByRole('menuitem', { name: 'Outbound webhooks' }));
+    await user.click(screen.getByRole('link', { name: 'Settings' }));
+    await user.click(await screen.findByRole('link', { name: 'Outbound webhooks' }));
     expect(
       await screen.findByRole('button', { name: 'Rotate signing secret' }),
     ).toBeInTheDocument();

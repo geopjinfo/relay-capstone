@@ -67,7 +67,8 @@ export function renderSignedIn(
     'GET /auth/methods': () => json(200, { local: true, oidc: false }),
     'GET /auth/session': () =>
       json(200, TEST_SESSION, { 'x-relay-event-session': TEST_RUN_EVENT_SESSION }),
-    'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+    'GET /ops/flags': () =>
+      json(200, { profile: 'production', flags: [] }, { 'x-relay-workspace-admin': 'true' }),
     ...LANDING_ROUTES,
     ...options.routes,
   });

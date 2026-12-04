@@ -9,6 +9,7 @@ export const CONTRACT_ROUTES = [
   '/runs',
   '/approvals',
   '/hooks',
+  '/ops/flags',
   '/auth',
   '/events',
   '/api-keys',

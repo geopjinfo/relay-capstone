@@ -1,4 +1,4 @@
-import { isSettingsPage, type SettingsPageId } from './settings.js';
+import { isAdminSection, isLegacySettingsPage, type SettingsPageId } from './settings.js';
 
 /**
  * The console routes (SAD 5.3), as the view model the shell titles and marks the nav by.
@@ -35,9 +35,10 @@ export function parseHash(hash: string): Route {
   const notFound: Route = { name: 'not_found', hash };
   if (parts.length === 0) return { name: 'workflows' };
   const [head, id, ...rest] = parts;
-  // `#/workflows/:id/builder` (REQ-315) is the only address with a third segment.
+  // Only the builder and Admin subsections have a third segment.
   const builder = head === 'workflows' && rest.length === 1 && rest[0] === 'builder';
-  if (rest.length > 0 && !builder) return notFound;
+  const admin = head === 'settings' && id === 'admin';
+  if (rest.length > 0 && !builder && !(admin && rest.length === 1)) return notFound;
   switch (head) {
     case 'workflows': {
       if (id === undefined) return { name: 'workflows' };
@@ -58,7 +59,12 @@ export function parseHash(hash: string): Route {
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
       if (id === 'audit') return { name: 'audit' };
-      return isSettingsPage(id) ? { name: 'settings', page: id } : notFound;
+      if (admin) {
+        const [page] = rest;
+        if (page === undefined) return { name: 'settings', page: 'admin' };
+        return isAdminSection(page) ? { name: 'settings', page } : notFound;
+      }
+      return isLegacySettingsPage(id) ? { name: 'settings', page: id } : notFound;
     case 'sign-in': {
       if (id !== undefined) return notFound;
       const error = new URLSearchParams(query).get('error');
@@ -90,7 +96,9 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
     case 'approvals':
       return '#/approvals';
     case 'settings':
-      return `#/settings/${route.page}`;
+      return route.page === 'appearance' || route.page === 'admin'
+        ? `#/settings/${route.page}`
+        : `#/settings/admin/${route.page}`;
     case 'audit':
       return '#/settings/audit';
     case 'sign_in':

@@ -60,6 +60,7 @@ export interface ApiResponse<T> {
   status: number;
   body: T;
   runEventSession?: string;
+  workspaceAdmin?: true;
 }
 
 export interface ApiClient {
@@ -176,6 +177,9 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         return {
           status: response.status,
           body: result,
+          ...(response.headers.get('x-relay-workspace-admin') === 'true'
+            ? { workspaceAdmin: true }
+            : {}),
           ...(session?.success === true ? { runEventSession: session.data } : {}),
         };
       }
