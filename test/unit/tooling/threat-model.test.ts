@@ -12,6 +12,17 @@ const STRIDE = ['S', 'T', 'R', 'I', 'D', 'E'] as const;
 const STATUS = /^(Built|Planned|Accepted|Partial)\b/;
 const REQ = /REQ-\d{3}/;
 
+/** Traceability status by REQ id, so a Built row can be checked against a REQ that is done. */
+const traced = new Map(
+  read('docs/traceability.md')
+    .split('\n')
+    .filter((l) => l.startsWith('| REQ-'))
+    .map((l) => {
+      const cells = l.split('|').map((c) => c.trim());
+      return [cells[1] ?? '', cells.at(-2) ?? ''] as const;
+    }),
+);
+
 /** The text under a `## ` heading, up to the next one. */
 function section(prefix: string): string {
   const start = model.indexOf(`\n## ${prefix}`);
@@ -70,7 +81,11 @@ describe('threat model v2 (REQ-492)', () => {
 
   it('REQ-492: each v2 boundary covers all six STRIDE letters', () => {
     for (const id of V2_BOUNDARIES) {
-      const letters = new Set(rows(boundary(id)).flatMap((r) => (r[0] ?? '').split(/,\s*/)));
+      const letters = new Set(
+        rows(boundary(id))
+          .filter((r) => !/not applicable/i.test(r[1] ?? ''))
+          .flatMap((r) => (r[0] ?? '').split(/,\s*/)),
+      );
       for (const l of STRIDE) expect(letters.has(l), `${id} ${l}`).toBe(true);
     }
   });
@@ -87,16 +102,29 @@ describe('threat model v2 (REQ-492)', () => {
           // An accepted risk says why, not just the word.
           expect(status.length, where).toBeGreaterThan('Accepted'.length + 20);
         } else {
-          expect(`${control} ${status}`, where).toMatch(REQ);
+          // The status cell itself names the REQ; one cited in passing in the control doesn't count.
+          expect(status, where).toMatch(REQ);
+          expect(control.length, where).toBeGreaterThan(20);
+        }
+        if (/^(Built|Partial)\b/.test(status)) {
+          const ids = [...status.matchAll(/REQ-\d{3}[a-z]?/g)].map((m) => m[0]);
+          expect(
+            ids.some((i) => traced.get(i) === 'done'),
+            `${where}: a Built or Partial row cites a REQ that is done`,
+          ).toBe(true);
         }
       }
     }
   });
 
-  it('REQ-492: the v2 abuse cases each name the REQ whose test proves them', () => {
+  it('REQ-492: every v2 boundary has an abuse case naming the REQ whose test proves it', () => {
     const cases = rows(section('5.')).filter((r) => Number((r[0] ?? '').replace('AC', '')) >= 13);
-    expect(cases.length).toBeGreaterThanOrEqual(V2_BOUNDARIES.length);
-    for (const c of cases) expect(c[3] ?? '', c[0]).toMatch(REQ);
+    for (const c of cases) {
+      expect(c[1] ?? '', c[0]).toMatch(/^\(B\d+\) /);
+      expect(c[3] ?? '', c[0]).toMatch(REQ);
+    }
+    const covered = new Set(cases.map((c) => /^\((B\d+)\)/.exec(c[1] ?? '')?.[1]));
+    for (const id of V2_BOUNDARIES) expect(covered.has(id), id).toBe(true);
   });
 
   it('REQ-492: each v2 residual risk names what closes it or why it stays', () => {

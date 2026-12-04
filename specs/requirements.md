@@ -716,6 +716,8 @@ v2 builds on a frozen graded core: `RELAY_PROFILE=graded` keeps v1 behaviour, an
 - A unit test fails a v2 boundary that is missing, a STRIDE letter it doesn't cover, a row with no REQ and no stated accepted risk, or an abuse case with no REQ.
 - SAD section 11 and the landing page's trust section link the model. The proof page (REQ-594) lists it as the evidence for the security claims when it lands (D-730).
 
+Depends on REQ-208. Decision D-730.
+
 ### REQ-206 Doc debt (v2 Must, G0)
 - SAD section 17 rows say what the code does now: decided rows name their D-entry, rows a v2 REQ builds say `planned (v2)` with the REQ, and no row still reads "proposal" for something decided.
 - SAD section 18 rows that are mitigated in code say `closed`, and each deferred design whose trigger fired names the v2 REQ that builds it.
