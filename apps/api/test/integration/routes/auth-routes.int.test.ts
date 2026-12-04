@@ -331,6 +331,22 @@ describe('local login (production profile, RELAY_LOCAL_LOGIN on)', () => {
     expect(again.statusCode).toBe(204);
   });
 
+  it('REQ-586a: a session with a warm activity memo is refused after its Postgres row is deleted', async () => {
+    const u = await user();
+    const signedIn = await login({
+      email: u.email,
+      password: PASSWORD,
+      code: totpAt(u.secret, step()),
+    });
+    expect(signedIn.statusCode).toBe(200);
+    const headers = { cookie: cookieOf(signedIn.headers['set-cookie']) };
+    const runs = () => h.app.inject({ method: 'GET', url: '/runs', headers });
+
+    expect((await runs()).statusCode).toBe(200);
+    await h.db.deleteFrom('sessions').where('user_id', '=', u.id).execute();
+    expect((await runs()).statusCode).toBe(401);
+  });
+
   it('REQ-211: the operator tool refuses a bad email, a short password and a taken email', async () => {
     const admin = createUserAdminService({
       uow: createUnitOfWork(h.db, (ex) => ({

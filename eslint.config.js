@@ -227,7 +227,7 @@ const ROWS = {
     layered: false,
   },
   'packages/engine': {
-    bans: [ban(['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO], 'The engine does no I/O.')],
+    bans: [NO_ADAPTERS, ban([...IO_CLIENTS, ...IO], 'The engine does no I/O.')],
     layered: false,
   },
   'packages/db': {
@@ -280,10 +280,6 @@ function boundaryBlocks() {
       files: ['**/src/**/*.{ts,tsx}'],
       rules: { ...syntax(...PROCESS_ENV), ...imports([...BASE, NO_NL]) },
     },
-    {
-      files: ['**/src/**/domain/**/*.{ts,tsx}'],
-      rules: imports([...BASE, NO_NL, NO_ADAPTERS]),
-    },
     // Only an app's config.ts reads env; a package never does.
     { files: ['apps/*/src/config.ts'], rules: syntax() },
     // The console may lazy-load routes; its import ban covers the bundler's static graph.
@@ -298,10 +294,6 @@ function boundaryBlocks() {
     blocks.push({
       files: [`${dir}/src/**/*.{ts,tsx}`],
       rules: imports([...BASE, NO_NL, ...row.bans]),
-    });
-    blocks.push({
-      files: [`${dir}/src/**/domain/**/*.{ts,tsx}`],
-      rules: imports([...BASE, NO_NL, ...row.bans, NO_ADAPTERS]),
     });
     if (!row.layered) continue;
     for (const [layer, bans] of Object.entries(LAYERS)) {
@@ -318,9 +310,13 @@ function boundaryBlocks() {
       NO_NL,
       ...ROWS['packages/db'].bans,
       ban(
-        ['**/adapters/**', '**/repositories/**'],
+        ['@relay/db', '**/adapters/**', '**/repositories/**'],
         'Database connections and transactions are shared by repositories and adapters.',
       ),
+      {
+        regex: '^(?:\\.\\./)+index\\.js$',
+        message: 'Import database connection helpers directly to avoid a cycle through the barrel.',
+      },
     ]),
   });
   // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
@@ -354,7 +350,21 @@ function boundaryBlocks() {
       rules: imports([...BASE, ...bans]),
     })),
   );
-  return blocks;
+  // Each import block also has a version for nested domain files so a later layer block
+  // preserves the domain ban when it replaces the previous rule's options.
+  return blocks.flatMap((block) => {
+    const restriction = block.rules['@typescript-eslint/no-restricted-imports'];
+    if (restriction === undefined) return [block];
+    const patterns = restriction[1].patterns;
+    if (patterns.includes(NO_ADAPTERS)) return [block];
+    return [
+      block,
+      {
+        files: block.files.map((file) => [file, '**/src/**/domain/**/*.{ts,tsx}']),
+        rules: imports([...patterns, NO_ADAPTERS]),
+      },
+    ];
+  });
 }
 
 export default tseslint.config(
