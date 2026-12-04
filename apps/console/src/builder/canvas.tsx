@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -12,6 +12,7 @@ import {
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
+import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
@@ -61,7 +62,7 @@ function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[]
   );
 }
 
-function ariaLabelOf(node: StepNode): string {
+function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string {
   const { data } = node;
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
@@ -70,7 +71,9 @@ function ariaLabelOf(node: StepNode): string {
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
   // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
   const named = data.name === undefined ? '' : `${data.name}, `;
-  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
+  const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
+  const kind = category === null ? '' : `, ${categoryLabel(category)}`;
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
   return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
 }
 
@@ -99,6 +102,7 @@ function placed(
   laid: readonly StepNode[],
   stepHref: CanvasProps['stepHref'],
   editing: boolean,
+  categoryOf: CategoryLookup | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
@@ -116,7 +120,7 @@ function placed(
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n),
+      ariaLabel: ariaLabelOf(n, categoryOf),
       // React Flow describes every node with the move help; a marker can't be moved.
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
@@ -192,7 +196,11 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [graph, collapsed, editing],
   );
   const laid = useMemo(() => layoutGraph(shown), [shown]);
-  const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
+  const categoryOf = useContext(CategoryContext);
+  const initial = useMemo(
+    () => placed(laid.nodes, stepHref, editing, categoryOf),
+    [laid, stepHref, editing, categoryOf],
+  );
   // Reset to the layout when the graph changes; React's documented way to derive state.
   const [state, setState] = useState({ from: initial, nodes: initial });
   // After an edit the new graph keeps the editor's selection, so the step actions stay put.

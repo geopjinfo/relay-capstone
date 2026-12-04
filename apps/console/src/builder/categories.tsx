@@ -94,8 +94,10 @@ export function categoryLabel(category: StepCategory | null): string {
   return (category === null ? undefined : BY_ID.get(category))?.label ?? 'Other';
 }
 
+export type CategoryLookup = (type: string) => StepCategory | null;
+
 /** A step type's category in the builder, from the catalog. Null outside the builder. */
-export const CategoryContext = createContext<((type: string) => StepCategory | null) | null>(null);
+export const CategoryContext = createContext<CategoryLookup | null>(null);
 
 /**
  * The category's icon on its hue tile, then its label. The hue never shows alone (REQ-510),

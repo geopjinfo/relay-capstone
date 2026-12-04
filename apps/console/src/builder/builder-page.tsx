@@ -35,11 +35,13 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && (
         // The first read seeds the edits; a background refetch must not throw them away.
-        <CategoryContext value={categoryOf}>
-          <BuilderEditor key={workflowId} definition={workflow.data.definition} />
-        </CategoryContext>
+        <>
+          <CategoryContext value={categoryOf}>
+            <BuilderEditor key={workflowId} definition={workflow.data.definition} />
+          </CategoryContext>
+          <CategoryLegend />
+        </>
       )}
-      <CategoryLegend />
     </section>
   );
 }

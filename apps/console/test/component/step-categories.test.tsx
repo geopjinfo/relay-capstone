@@ -97,12 +97,29 @@ describe('step categories (REQ-510)', () => {
     expect(classify.closest('[data-category]')).toHaveAttribute('data-category', 'ai');
     expect(within(card(canvas, 'route')).getByText('Condition')).toBeInTheDocument();
     expect(within(card(canvas, 'issue_refund')).getByText('App or API')).toBeInTheDocument();
+    // The words on the card are in its accessible name (WCAG 2.5.3).
+    expect(card(canvas, 'issue_refund')).toHaveAccessibleName(/order_action step, App or API,/);
     // A type with no overlay has no category to show.
     expect(card(canvas, 'notify_support').querySelector('[data-category]')).toBeNull();
     const trigger = canvas.querySelector('.graph-card[data-kind="trigger"]');
     if (trigger === null) throw new Error('no trigger card');
     expect(trigger.querySelector('[data-category="trigger"]')).not.toBeNull();
     expect(trigger).toHaveTextContent('Trigger');
+  });
+
+  it('REQ-510: the read-only graph view shows no categories and reads no catalog', async () => {
+    const catalog = vi.fn(() => json(200, CATALOG));
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: {
+        [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+        'GET /catalog': catalog,
+      },
+    });
+    const graph = await screen.findByRole('group', { name: 'Workflow graph' });
+    await within(graph).findByText('refund_gate');
+    expect(graph.querySelector('[data-category]')).toBeNull();
+    expect(catalog).not.toHaveBeenCalled();
   });
 
   it('REQ-510: each row of the step picker shows its category, Other for no overlay', () => {
