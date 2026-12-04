@@ -2330,6 +2330,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. Between 0039 and 0040 the check is enforced for new writes but existing rows are not yet validated, which is safe here because every existing row already passes the narrower check.
 
+## D-780 Simulator parity counts a rejected gate as a visited step
+- **Date:** 2026-12-04
+- **Decision:** the REQ-339 parity suite reads the simulator's node path as one entry per step `seq`, plus the gate of each `approval` event, with the gate's own step after an approval folded into it. A real run's path is its `steps` rows by `step_seq`.
+- **Why:** a real rejected gate keeps a `cancelled` step row, while the simulator sends only the `approval` event and the `cancelled` end for it; `steps_executed` already agrees. Adding a `cancelled` step status to `SimulationEvent` would change the published OpenAPI, which stays byte-identical in the graded profile.
+- **Trade-off:** the comparison carries a small mapping instead of the two streams matching line for line. If the event stream ever gains a step for a rejected gate, the fold still holds.
+
 ## D-760 ADR-0006 settles where the AI gateway's keys live and how it is switched on
 - **Date:** 2026-12-04
 - **Decision:** [ADR-0006](docs/adr/0006-ai-gateway.md) (REQ-410) adopts the G8 design rules: only the gateway holds provider keys, the worker holds one gateway virtual key per workspace, the console talks only to the Relay api, the definition shape doesn't change, and Relay keeps owning retries. The gateway deploys as its own service (image, schema, migrations, login) under `RELAY_PROFILE=production`. Product surfaces call it the AI gateway; the internal Prism-lite name stays in the package, schema, env, `x-prism-*` headers and key prefix.
