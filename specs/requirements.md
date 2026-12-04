@@ -1837,6 +1837,16 @@ Extends REQ-228. Decisions D-740 to D-745.
 - The CLI ships as one file that `pnpm dlx` can run with no workspace install: `pnpm cli:bundle [outDir]` writes `relay.mjs` (every workspace package and dependency inlined, the CLI's package.json and the pack catalog embedded), a `package.json` with a `relay` bin and no dependencies, and `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. Run from a folder outside the repo, the bundle answers `--version` and `relay test` with no other file. `pnpm pack` in that folder makes a tarball `pnpm dlx` runs.
 - Exit codes: 0 success, 1 a refusal, an invalid definition, an unreachable api or a run that didn't succeed, 2 a usage error, 3 a tail that timed out, 4 `diff --exit-code` found changes.
 
+### REQ-446 Scoped API keys for runtime settings (v2 Must, G9, size S)
+
+Depends on REQ-212 and REQ-430. Decision D-685.
+
+- In production with API keys enabled, a workspace bearer key with `settings:manage` can list settings at `GET /settings/runtime`, read one at `GET /settings/runtime/{key}`, and update one at `PUT /settings/runtime/{key}` with the expected version. A valid key without the scope and the demo token receive 403. Graded exposes none of these routes in HTTP or OpenAPI.
+- Owner and admin cookie sessions retain access and must send `x-relay-csrf: 1` on writes. Bearer writes require no CSRF header, even if the request also carries a session cookie.
+- A successful key write records the key ID as the editor and audit actor, with actor type `api_key` and channel `api`. The existing version check, value validation and atomic audit write apply.
+- Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
+- Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
+
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
