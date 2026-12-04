@@ -65,12 +65,12 @@ function fixtureProblems(
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return { fixtures: {}, problems: ['(root): the fixtures file must be a JSON object'] };
   }
-  const fixtures = Object.fromEntries(Object.entries(value));
+  const fixtures: Record<string, unknown> = Object.fromEntries(Object.entries(value));
   const problems: string[] = [];
   if ('definition' in fixtures) {
     problems.push('definition: comes from the definition file, not the fixtures');
   }
-  const fileStop = fixtures['stop_after'];
+  const fileStop: unknown = fixtures['stop_after'];
   if (opts.stopAfter !== undefined && fileStop !== undefined && fileStop !== opts.stopAfter) {
     problems.push('stop_after: the fixtures and --stop-after name different nodes');
   }
