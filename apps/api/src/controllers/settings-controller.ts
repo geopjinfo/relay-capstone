@@ -7,7 +7,7 @@ import { toErrorResult } from './http-result.js';
 
 const denied = toErrorResult({
   code: 'forbidden',
-  message: 'Settings require a workspace admin session',
+  message: 'Settings require a workspace admin session or an API key with settings:manage',
 });
 
 export function createSettingsController(service: ReturnType<typeof createSettingsService>) {

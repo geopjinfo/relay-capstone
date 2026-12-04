@@ -1,20 +1,9 @@
-import type { CreateWebhookRequest, Webhook, WebhookEventType } from '@relay/contract';
+import type { CreateWebhookRequest, Webhook } from '@relay/contract';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The webhook event enum uses Zod Mini under the console CSP.
+import { WebhookEventType } from '@relay/contract/webhook-events';
 import { useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
-
-const EVENTS = {
-  'run.queued': true,
-  'run.running': true,
-  'run.waiting_approval': true,
-  'run.succeeded': true,
-  'run.failed': true,
-  'run.cancelled': true,
-} satisfies Record<WebhookEventType, true>;
-
-function isWebhookEvent(value: FormDataEntryValue): value is WebhookEventType {
-  return typeof value === 'string' && Object.hasOwn(EVENTS, value);
-}
 
 function isEndpointUrl(value: string): boolean {
   try {
@@ -46,7 +35,9 @@ export function WebhookForm({
     const url = fields.get('url');
     const description = fields.get('description');
     const workflow = fields.get('workflow');
-    const event_types = fields.getAll('events').filter(isWebhookEvent);
+    const event_types = fields
+      .getAll('events')
+      .filter((value): value is WebhookEventType => WebhookEventType.safeParse(value).success);
     if (typeof url !== 'string' || typeof description !== 'string' || typeof workflow !== 'string')
       return;
     if (!isEndpointUrl(url)) {
@@ -103,19 +94,17 @@ export function WebhookForm({
       </label>
       <fieldset className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
         <legend className="label-caps">Run events</legend>
-        {Object.keys(EVENTS)
-          .filter(isWebhookEvent)
-          .map((value) => (
-            <label key={value} className="inline-flex min-w-0 items-center gap-1 text-sm">
-              <input
-                type="checkbox"
-                name="events"
-                value={value}
-                defaultChecked={webhook?.event_types.includes(value)}
-              />
-              {value}
-            </label>
-          ))}
+        {WebhookEventType.options.map((value) => (
+          <label key={value} className="inline-flex min-w-0 items-center gap-1 text-sm">
+            <input
+              type="checkbox"
+              name="events"
+              value={value}
+              defaultChecked={webhook?.event_types.includes(value)}
+            />
+            {value}
+          </label>
+        ))}
       </fieldset>
       {invalid !== '' && (
         <p className="m-0" role="alert">

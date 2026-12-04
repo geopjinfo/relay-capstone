@@ -27,10 +27,18 @@ const session = (
 
 // The whole matrix, written out so a change to it is a visible diff here (REQ-213, D-291).
 const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
-  viewer: ['flags:read', 'workflows:read', 'runs:read', 'approvals:read'],
-  approver: ['flags:read', 'workflows:read', 'runs:read', 'approvals:read', 'approvals:decide'],
+  viewer: ['flags:read', 'features:read', 'workflows:read', 'runs:read', 'approvals:read'],
+  approver: [
+    'flags:read',
+    'features:read',
+    'workflows:read',
+    'runs:read',
+    'approvals:read',
+    'approvals:decide',
+  ],
   editor: [
     'flags:read',
+    'features:read',
     'workflows:read',
     'workflows:write',
     'workflows:publish',

@@ -315,9 +315,9 @@ Migration 0003 replaces the reservation status constraint under a brief exclusiv
 
 ## Outbound webhooks
 
-`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
+`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, REQ-467, D-339, D-340, D-690). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`, which stays the same across retries and manual redelivery.
 
-- **Add an endpoint:** `POST /webhooks` with `url`, `event_types` (`run.succeeded`, `run.failed`, ...) and optionally `workflow_id`, as an owner or admin (no API key can). Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **Add an endpoint:** As an owner or admin, use Settings → Admin → Outbound webhooks or `POST /webhooks` with `url`, `event_types` and an optional `workflow_id`. Choose from `run.queued`, `run.running`, `run.waiting_approval`, `run.succeeded`, `run.failed` and `run.cancelled`. Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
 - **A receiver got nothing:** `GET /webhooks/<id>` shows `enabled`, and `GET /webhooks/<id>/deliveries?state=dead` what gave up, with `last_status` and `last_error` (`destination_blocked:` is the SSRF guard; allowlist the receiver if it is meant to be internal). `relay_webhook_deliveries_total{outcome="released"}` rising means the workers can't open the workspace key: see Secrets store. Nothing listed at all: check `relay_change_feed_lag_seconds{consumer="webhooks"}` and the section above, since deliveries wait for the feed. An endpoint gets nothing from before it was created.
 - **Send one again:** `POST /webhooks/<id>/deliveries/<delivery_id>/redeliver` puts it back to `pending`, due now, with the same `webhook-id`, so a receiver that already handled it can tell. A 409 `delivery_in_flight` means a worker is sending it right now; try again in a minute.
 - **Auto-disabled:** an endpoint whose every attempt failed for 5 days shows `disabled_reason: "failing"` and counts in `relay_webhook_endpoints_disabled_total`. Fix the receiver, then `PATCH` `{"enabled": true}`; deliveries derived before the disable go out again from where they stopped.
@@ -469,7 +469,7 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.
 
 - **Set it from the console.** As a production owner or admin, open **Settings → Admin → Data and retention**. Save 1–3650 retention days or select **Keep finished runs indefinitely**. To erase by run ID or subject, enter the target and type `ERASE`. Confirm each subject batch separately. When runs are held or live, wait until they can be erased before trying again.
-- **Set it through the API.** As an owner or admin: `curl -X PUT .../settings/retention -H 'content-type: application/json' -d '{"run_retention_days": 90}'` with the session cookie, or the demo token. `null` turns it off. API keys can't. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
+- **Set it through the API.** Use the owner or admin session example in [Admin API](#admin-api). Set `run_retention_days` to `null` to turn retention off. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
 - **It can't be undone.** A purged run, its steps (prompts and model replies included) and its approvals are gone; only a backup brings them back (Backup and restore). Shorten a retention in steps, and take a backup first.
 - **The purge login.** The job deletes as `relay_purge`. Create a login for it as for the api (Database roles), `CREATE ROLE relay_purge_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_purge;`, and set `DATABASE_PURGE_URL` on the api. Never make the api's own login a member of `relay_purge`: every api session could then delete runs. On the compose stack, where everything connects as the owner, `postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_purge` works. Without it the api logs `run retention is on but DATABASE_PURGE_URL is not set` at start, runs no purge, and answers `PUT` with a number 409 `retention_unavailable`.
 - **Watch it.** `relay_runs_purged_total` counts deleted runs. Each batch that deletes runs writes a `purge_batch` audit row with the counts deleted and held. The API has no timestamp or total for the latest complete pass, so the Data page omits that summary. To inspect individual batches: `SELECT occurred_at, summary FROM audit_events WHERE area = 'data' AND action = 'purge_batch' ORDER BY occurred_at DESC LIMIT 20;`
@@ -479,13 +479,93 @@ With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps 
 - **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
 - **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
 
-## Console administration (REQ-432, REQ-434, REQ-435)
+## Console administration (REQ-432, REQ-434, REQ-435, REQ-443)
 
 Open **Settings → Admin** in a signed-in console. Production owners and admins can manage API keys, secrets, outbound webhooks and schedule pause or resume. **Data and retention** manages finished-run retention and erasure when the feature is enabled (REQ-441). Under graded it shows read-only guidance. Inbound URLs come from published workflows. Use **Members and roles** to manage the roster and issue invitations in production.
 
 **Workspace overview** shows the name and ID of the workspace this deployment serves. In production, owners and admins can open **Runtime limits** to see the effective quotas, their sources, and the last database editor and timestamp. Save a database-backed quota or create an override for a default within the displayed range. If another administrator saved first, the console reloads the current settings. Review the new value before saving again.
 
 For an environment override, change the variable shown in **Runtime limits** and restart the API. The rate limit window and profile are read-only boot settings. Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes.
+
+In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
+
+## Admin API
+
+In production, runtime settings accept an owner or admin session or a bearer key with `settings:manage` (REQ-446). Apply migration 0039 before issuing a key with that scope. Key management, secrets, outbound webhooks, audit, retention and erasure remain session-only in the default production configuration. Routes controlled by feature flags require their flags to be enabled.
+
+Set `API_URL` to the API's HTTPS base URL, `SETTINGS_API_KEY` to the issued key and `COOKIE_JAR` to a curl cookie jar containing an active owner or admin session. Set the resource IDs used below from the corresponding list responses. Cookie-authenticated writes require `x-relay-csrf: 1`.
+
+### Runtime settings
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime/hook_ip"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" -X PUT \
+  --json '{"version":0,"value":700}' "$API_URL/settings/runtime/hook_ip"
+```
+
+Use the current version from the read response. Version 0 creates the first stored value.
+
+### API keys
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"name":"quota automation","scopes":["settings:manage"]}' "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys/$KEY_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/api-keys/$KEY_ID/revoke"
+```
+
+### Secrets
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json @secret.json "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/secrets/$SECRET_NAME/versions/$SECRET_VERSION/revoke"
+```
+
+Provide the new secret in `secret.json` as a JSON object with a `value` string.
+
+### Outbound webhooks
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"url":"https://receiver.example.com/relay","event_types":["run.succeeded"]}' "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
+  --json '{"description":"Run notifications"}' "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/rotate-secret"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID/deliveries"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/deliveries/$DELIVERY_ID/redeliver"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/webhooks/$WEBHOOK_ID"
+```
+
+### Audit
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/verify"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=jsonl"
+```
+
+### Retention and erasure
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"run_retention_days":90}' "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"confirm":true}' "$API_URL/runs/$RUN_ID/erase"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"subject":"person@example.com","confirm":true}' "$API_URL/data/erasure"
+```
 
 ## Schedules
 
@@ -625,7 +705,7 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
   node dist/key-create.js --name deploy --scope workflows:read,workflows:write,runs:read,runs:write --expires-in-days 90
 ```
 
-Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
+Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read`, `approvals:decide` and `settings:manage`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
 
 ## Limits
 
@@ -647,7 +727,7 @@ docker compose exec -T postgres psql -U relay -c \
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
-For a running production API, use an owner or admin session to read `/settings/runtime`. The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. Send `PUT /settings/runtime/{key}` with `x-relay-csrf: 1` and a JSON body such as `{"version":0,"value":700}`. Use version 0 for a new row. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
+For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
 
 Check `source` in the response. An explicit quota env variable wins even after a database write. To use the stored value, remove the env override and restart the API. The rate window and profile may only be set at startup.
 

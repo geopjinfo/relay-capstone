@@ -133,6 +133,7 @@ import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService } from './services/members-service.js';
+import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
@@ -828,7 +829,9 @@ export function wireApi(w: Wiring): WiredApi {
     platformRoutes: [
       opsFlagsRoutes(ops),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
-      ...(production ? [settingsRoutes(createSettingsController(settings))] : []),
+      ...(production
+        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        : []),
       compileRoutes(
         createCompileController(
           w.compile === undefined

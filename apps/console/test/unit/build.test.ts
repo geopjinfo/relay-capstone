@@ -113,6 +113,7 @@ describe('console build', () => {
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual([
+      '/admin/features',
       '/api-keys',
       '/approvals',
       '/audit-events',
@@ -140,6 +141,12 @@ describe('console build', () => {
 
   it('REQ-432: dev server proxies the Admin boot settings route to the api unchanged', () => {
     const entry = (consoleConfig.server?.proxy ?? {})['/ops/flags'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
+  it('REQ-443: dev server proxies the production Features route to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/admin/features'];
     expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
     expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
   });

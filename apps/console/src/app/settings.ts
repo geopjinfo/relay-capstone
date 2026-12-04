@@ -38,6 +38,7 @@ export const SETTINGS_PAGES = {
   data: 'Data and retention',
   limits: 'Runtime limits',
   system: 'System',
+  features: 'Features',
 } as const;
 
 export type SettingsPageId = keyof typeof SETTINGS_PAGES;
@@ -55,6 +56,7 @@ export function isAdminSection(value: string | undefined): value is AdminSection
     value === 'data' ||
     value === 'limits' ||
     value === 'system' ||
+    value === 'features' ||
     (isLegacySettingsPage(value) && value !== 'appearance')
   );
 }

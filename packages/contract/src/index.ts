@@ -200,6 +200,7 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
+export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,

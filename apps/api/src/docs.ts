@@ -93,12 +93,10 @@ const zodTransform = createJsonSchemaTransform({
 type TransformInput = Parameters<typeof zodTransform>[0];
 
 function securityFor(url: string): Record<string, string[]>[] {
-  if (
-    url === '/settings/runtime' ||
-    url.startsWith('/settings/runtime/') ||
-    url.startsWith('/workspace/')
-  )
-    return [{ session: [] }];
+  if (url === '/admin/features' || url.startsWith('/workspace/')) return [{ session: [] }];
+  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
+    return [{ session: [] }, { bearer: [] }];
+  }
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];
   if (PUBLIC_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`))) return [];
   return [{ bearer: [] }];
