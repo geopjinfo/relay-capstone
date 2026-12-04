@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Builder editing commands, part one (REQ-316, D-720): insert a step on any edge, delete with a branch choice for conditions, Connect to…, set entry, multi-select delete, copy and paste as plain-text JSON with fresh ids and redacted credential headers, and a 100-step undo and redo history. The canvas controls follow in part two.
 - `relay` CLI for workflows kept in files, part one (REQ-502, D-740–D-742): `login` saves a piped token for its url (mode 0600) and `logout` deletes it; `pull` writes the serving version as stable sorted JSON; `diff` compares a file with the serving version with secrets redacted (`--exit-code` gives 4 on changes); `deploy` validates, creates or updates, then publishes, skips an unchanged workflow unless `--force`, and puts back the serving version when publish fails after the update; `run` is `trigger --tail`.
 - Threat model v2 (REQ-492, D-730) extends the STRIDE model to the AI gateway and BYOK keys, connections and chat approvals, the code step, OpenAPI import, the chaos demo and the Git flow (boundaries B8 to B15), with eight new abuse cases and residual risks. Each threat names the REQ that holds its control or the reason it is accepted, and a unit test keeps it that way.
 - Admin → Data and retention (REQ-441, D-682) lets production workspace owners and admins set finished-run retention and confirm erasure by run ID or subject.

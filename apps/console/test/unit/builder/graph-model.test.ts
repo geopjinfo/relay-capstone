@@ -169,4 +169,13 @@ describe('builder graph model', () => {
       'No: loop, the run stops at 12 steps',
     );
   });
+
+  it('REQ-316: a workflow with no entry draws the trigger leading to an End pill', () => {
+    const graph = buildGraph({ ...triage, entry: '', nodes: [] });
+    expect(graph.nodes.map((n) => n.data.kind)).toEqual(['trigger', 'end']);
+    expect(graph.nodes[0]?.data.goesTo).toBe('end');
+    expect(graph.edges.map((e) => [e.source, e.target])).toEqual([
+      [TRIGGER_ID, graph.nodes[1]?.id],
+    ]);
+  });
 });
