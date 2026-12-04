@@ -149,7 +149,15 @@ describe('relay test', () => {
               required: ['v'],
             },
           },
-          next: 'call',
+          next: 'pick',
+        },
+        // Without the fixture the model answers the first enum value, "a", and this goes to say.
+        {
+          id: 'pick',
+          type: 'condition',
+          params: { left: '{{nodes.ask.output.v}}', op: 'equals', right: 'b' },
+          on_true: 'call',
+          on_false: 'say',
         },
         {
           id: 'call',
@@ -178,23 +186,26 @@ describe('relay test', () => {
       ],
       noServer,
     );
-    expect(res.out[0]).toBe('step 1 ask (ai) succeeded');
-    expect(res.out).toContain('step 2 call (http_request) retry upstream_http (attempt 2)');
-    expect(res.out.at(-1)).toMatch(/^end failed after 2 steps: upstream_http: /);
+    expect(res.out.slice(0, 2)).toEqual([
+      'step 1 ask (ai) succeeded',
+      'step 2 pick (condition) succeeded',
+    ]);
+    expect(res.out).toContain('step 3 call (http_request) retry upstream_http (attempt 2)');
+    expect(res.out.at(-1)).toMatch(/^end failed after 3 steps: upstream_http: /);
     expect(res.code).toBe(EXIT.failed);
     const pinned = await run(
       [
         'test',
         file(definition),
         '--fixtures',
-        file({ pins: { call: { s: 1 }, say: { ok: true } } }),
+        file({ ai: { ask: { answer: { v: 'b' } } }, pins: { call: { s: 1 }, say: { ok: true } } }),
       ],
       noServer,
     );
-    expect(pinned.out.slice(1)).toEqual([
-      'step 2 call (http_request) succeeded (pinned)',
-      'step 3 say (notify) succeeded (pinned)',
-      'end succeeded after 3 steps',
+    expect(pinned.out.slice(2)).toEqual([
+      'step 3 call (http_request) succeeded (pinned)',
+      'step 4 say (notify) succeeded (pinned)',
+      'end succeeded after 4 steps',
     ]);
   });
 
