@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Teaching empty states (REQ-366, D-770) on the signed-in workflows, runs and approvals lists: each names the concept in one glossary sentence, offers the next step and links the README section that explains it.
 - Outbound run-event webhooks (REQ-467, D-690) use the same lifecycle event choices in the console and API, with stable delivery IDs and a feed cursor initialized before the API accepts work.
 - `pnpm cli:bundle` (REQ-502 part three, D-745) builds the `relay` CLI as one file with esbuild 0.28.2: workspace packages, dependencies, the CLI's package.json and the pack catalog inlined, beside a manifest with no dependencies and the licence files, so `pnpm dlx` runs it from a tarball with no workspace.
 - `relay test <file>` (REQ-502 part two, D-744) simulates a definition in the CLI's own process with no server: `--fixtures` takes the `POST /sandbox/simulate` fixtures, `--stop-after` ends early, and the exit code is 0 only when the simulation succeeds or stops where asked.

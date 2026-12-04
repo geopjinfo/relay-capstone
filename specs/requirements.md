@@ -1509,6 +1509,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The stack is a labelled region reachable with F6; each toast is announced through a polite live region, and an error through an alert. The Dismiss button is always exposed, and the stack has no axe violations.
 - Enter and exit are CSS transitions on `translate` and `opacity` with the motion tokens (exit at `--dur-exit-factor` of `--dur-base`); under reduced motion (the system setting, or `data-motion` on `<html>`, through the shared `motion-cut` variant) nothing moves and the fade is `--dur-fast`.
 
+## v2 G7f help and onboarding
+
+### REQ-366 Teaching empty states (v2 Must, G7f, size S)
+- The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
+- The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
+- The action is the next step from that screen: workflows opens the API reference at `/docs`, where they are created today, runs goes to the workflows list, pending approvals goes to the runs list, decided approvals goes back to the pending tab.
+- The link opens the matching README section in a new tab and says so to assistive tech.
+- The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
+
 ## v2 G7g operator safety
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)

@@ -12,6 +12,8 @@ import { ApprovalDetail } from '../components/approval-detail.js';
 import { Button } from '../components/button.js';
 import { DecisionDialog, type DecisionRequest } from '../components/decision-dialog.js';
 import { EmptyState } from '../components/empty-state.js';
+import { TeachingEmptyState } from '../components/teaching-empty-state.js';
+import { EMPTY_STATES } from '../copy/copy.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
@@ -128,13 +130,30 @@ function InboxPanes(props: {
         )}
         {inbox.isPending && <Loading />}
         {inbox.error !== null && <ErrorBanner error={inbox.error} />}
-        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && (
+        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision === null && (
+          <TeachingEmptyState
+            copy={
+              filter.tab === 'pending'
+                ? EMPTY_STATES.pendingApprovals
+                : EMPTY_STATES.decidedApprovals
+            }
+          />
+        )}
+        {inbox.isSuccess && rows.length === 0 && !inbox.hasMore && filter.decision !== null && (
           <EmptyState
-            title={filter.tab === 'pending' ? 'No pending approvals' : 'No decided approvals'}
+            title="No matching approvals"
+            action={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  onChange({ ...filter, decision: null, approval: null });
+                }}
+              >
+                Show every decision
+              </Button>
+            }
           >
-            {filter.tab === 'pending'
-              ? 'When a run reaches an approval step, it waits here for a decision.'
-              : 'Approvals someone has decided, or that closed with their run, show here.'}
+            No decided approval is {filter.decision}.
           </EmptyState>
         )}
         {inbox.isSuccess && rows.length === 0 && inbox.hasMore && (
