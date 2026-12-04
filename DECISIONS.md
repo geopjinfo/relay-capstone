@@ -2198,3 +2198,10 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** George approved `0038_workspace_settings.sql` and the settings repository (REQ-430, D-649) after a separate cold read found no blocker. The only lock on an existing table is the brief FK lock on `workspaces` under a 5 s `lock_timeout`. The permissive and restrictive RLS policies hide every row when no workspace is set. `relay_api` gets no DELETE, and the worker, purge and migrator roles get no access. The FK with no ON DELETE matches 0016 and 0028, and no path deletes workspaces. The versioned UPDATE and the `ON CONFLICT DO NOTHING` insert let exactly one writer win under READ COMMITTED.
 - **Why:** the project rule is that every SQL statement is read and approved before merge.
 - **Trade-off:** race safety comes from reading the code, not from a concurrent test, and the value column has no size cap; both are in issue #252.
+
+## D-643 Recover in a new run with its committed prefix
+
+- **Date:** 2026-12-04
+- **Decision:** Proposed in REQ-580 and [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. Preview the plan through a read-only endpoint and recheck it at confirmation. In one transaction create at most one child per failed source with the source's snapshot, input, version, pins and successful prefix, locking the published workflow when inserting the child. Count carried rows toward the cap. A restart at an approval supplies its own fresh gate. For other restarts, re-ask the latest unconsumed gate when eligible using its recorded message and a new child-bound approval. Refuse an ambiguous prior dispatch and require the recovery engine feature through REQ-223b.
+- **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
+- **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
