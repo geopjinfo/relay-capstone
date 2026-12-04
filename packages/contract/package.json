@@ -18,6 +18,11 @@
       "types": "./dist/event-stream.d.ts",
       "default": "./dist/event-stream.js"
     },
+    "./feature-flags": {
+      "@relay/source": "./src/feature-flags.ts",
+      "types": "./dist/feature-flags.d.ts",
+      "default": "./dist/feature-flags.js"
+    },
     "./relay-profiles": {
       "@relay/source": "./src/relay-profiles.ts",
       "types": "./dist/relay-profiles.d.ts",
