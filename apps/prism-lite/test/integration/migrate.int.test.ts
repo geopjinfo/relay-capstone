@@ -23,6 +23,7 @@ const MIGRATIONS = [
   '0006_rate_retention',
   '0007_validate_retention',
   '0008_request_search',
+  '0009_prompt_capture',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -46,9 +47,11 @@ describe('prism migrate', () => {
     );
     expect(tables.rows.map((r) => r.t)).toEqual([
       'cache',
+      'capture_settings',
       'keys',
       'pgmigrations',
       'rate',
+      'request_bodies',
       'requests',
       'reservations',
       'usage',
@@ -96,6 +99,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
@@ -129,6 +133,7 @@ describe('prism migrate', () => {
         expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
           '0007_validate_retention',
           '0008_request_search',
+          '0009_prompt_capture',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -181,6 +186,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -213,6 +219,7 @@ describe('prism migrate', () => {
         await migratePrism({ databaseUrl: upgrade.url });
         await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);

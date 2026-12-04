@@ -132,3 +132,23 @@ export interface ResponseCache {
   /** Stores or replaces the entry; it expires ttlMs from the database's now(). */
   put(entry: CachedReply, ttlMs: number): Promise<void>;
 }
+
+export interface CaptureSettings {
+  readonly enabled: boolean;
+  readonly retentionDays: number;
+}
+
+/** Prompt and answer text kept for one logged call, with secret references masked (REQ-419). */
+export interface CapturedBody {
+  readonly requestId: string;
+  readonly messages: readonly { readonly role: string; readonly content: string }[];
+  readonly answer: string | null;
+}
+
+export interface CaptureStore {
+  settings(): Promise<CaptureSettings>;
+  /** Written after the call's log row; a second write for the same call is ignored. */
+  write(body: CapturedBody): Promise<void>;
+  /** Deletes up to `limit` bodies past the retention or without a log row; returns how many. */
+  purge(limit: number): Promise<number>;
+}

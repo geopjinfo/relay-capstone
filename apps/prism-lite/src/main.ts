@@ -7,6 +7,7 @@ import { createChatController } from './controllers/chat-controller.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
+import { createCaptureRepository } from './repositories/capture-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
@@ -37,12 +38,14 @@ pool.on('error', (err) => {
 const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
+const capture = createCaptureRepository(pool);
 const gateway = createGatewayService(config.gateway, {
   keys: createKeyRepository(pool),
   meter,
   upstream: createUpstreamClient(config.upstream),
   requests,
   cache,
+  capture,
   log: logger,
   newId: randomUUID,
   now: () => performance.now(),
@@ -70,6 +73,15 @@ const cachePurge = startSweeper({
   log: logger,
 });
 
+// Captured prompts past their own retention (REQ-419); with capture never on there are none.
+const capturePurge = startSweeper({
+  sweep: (limit) => capture.purge(limit),
+  everyMs: config.sweepMs,
+  batch: SWEEP_BATCH,
+  label: { done: 'purged captured prompts', failed: 'capture purge failed' },
+  log: logger,
+});
+
 let draining = false;
 async function shutdown(signal: string): Promise<void> {
   if (draining) {
@@ -88,6 +100,7 @@ async function shutdown(signal: string): Promise<void> {
     await app.close();
     await sweeper.stop();
     await cachePurge.stop();
+    await capturePurge.stop();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');

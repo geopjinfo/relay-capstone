@@ -1935,4 +1935,12 @@ Part two, search on the gateway (D-812):
 - Each row has its id, time, key id, route (the alias asked for), connection (the upstream that answered or failed last), model, status, error code, tokens, `cost_micros` as a string, fallback, cache hit, latency, `trace_id`, `otel_trace_id`, and the `run_id` and `step_seq` parsed from its step key (null when the key isn't one). No row carries prompt or response text.
 - Migration `prism/0008_request_search.sql` indexes the step key (`text_pattern_ops`, for a run's prefix) and the trace id, and verifies prebuilt indexes like 0007.
 
-Part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.
+Part three, prompt capture on the gateway (D-813):
+
+- `prism.capture_settings` holds one row for the gateway's workspace: capture off and a 7-day retention by default; retention is 1 to 90 days. Migration `prism/0009_prompt_capture.sql`.
+- With capture off, the gateway stores no prompt or answer text. With it on, each call from an authenticated key stores its messages and, for a 200, the answer text in `prism.request_bodies`, against its log row and after it. A call with no valid key stores nothing, and a lost write is logged without changing the reply.
+- Every `{"$secret": "<name>"}` reference in the stored text is masked to `{"$secret":"[Redacted]"}`. An `ai` node's params never resolve a reference (only `http_request` headers and body do, REQ-223), so a reference reaches a prompt only as data a template copied.
+- The toggle is read at most once every 5 seconds; a failed read counts as off.
+- The gateway's sweeper deletes bodies older than the retention read at purge time, oldest first in batches, and any body whose log row request retention (REQ-596) already deleted.
+
+Part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with it. Until capture lands, the gateway stores no prompt or response content at all.

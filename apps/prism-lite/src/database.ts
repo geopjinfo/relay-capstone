@@ -39,9 +39,11 @@ export async function createPrismPool(connectionString: string): Promise<pg.Pool
               ('keys', ARRAY['SELECT']),
               ('usage', ARRAY['SELECT', 'INSERT', 'UPDATE']),
               ('reservations', ARRAY['SELECT', 'INSERT', 'UPDATE']),
-              ('requests', ARRAY['INSERT']),
+              ('requests', ARRAY['SELECT', 'INSERT']),
               ('rate', ARRAY['SELECT', 'INSERT', 'UPDATE']),
-              ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+              ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']),
+              ('capture_settings', ARRAY['SELECT', 'UPDATE']),
+              ('request_bodies', ARRAY['SELECT', 'INSERT', 'DELETE'])
             ) AS required(table_name, privileges)
             CROSS JOIN LATERAL pg_catalog.unnest(required.privileges) AS acl(privilege)
             LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid

@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- AI gateway prompt capture (REQ-419 part three, D-813): off by default, with its own 1 to 90 day retention (7 by default). While it is on, the gateway stores each authenticated call's messages and answer text beside its log row, with `{"$secret"}` references masked, and its sweeper deletes bodies past the retention or whose log row is gone. Prism migration 0009 adds the settings row and the body table.
 - AI gateway request search (REQ-419 part two, D-812): with `PRISM_ADMIN_TOKEN` set, the gateway serves `GET /admin/requests` to a bearer of that token, newest first with a cursor, filtered by time, route, connection, model, status, fallback, trace id, run and step. Rows carry usage, cost and the step link, never prompt or answer text. Prism migration 0008 adds the step key and trace id indexes.
 - AI gateway calls are linked to their run step (REQ-419 part one, D-810, D-811): with `RELAY_AI_GATEWAY` on, each model call sends the step's `{run_id}:{step_seq}` as `Idempotency-Key` and the run's `trace_id` as `X-Relay-Trace-Id`, and the gateway's request log stores both. With the flag off, which graded forces, the request is unchanged.
 - Simulator parity and isolation suite (REQ-339, D-780): every seed path runs through `POST /sandbox/simulate` and as a real graded run on the same AI answers, and must match on node path, terminal status and `steps_executed`, with no new row, mock-world ledger entry, model call or socket from the simulation.
