@@ -1502,6 +1502,13 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Under reduced motion (the system setting, or `data-motion="reduced"` on `<html>`) every view-transition animation is dropped, so the page swaps at once; `data-motion="full"` keeps them.
 - Everything runs under the console CSP: the link's name is set through the CSSOM, never a `style` attribute.
 
+### REQ-352 Live-state motion (v2 Must, G7e)
+- On the v2 runs list a poll never moves a row: rows on screen keep their order (in both sorts), runs that arrive on the polled first page wait behind a "Show N new runs" button that puts them in place, and Load more appends at once. Changing the sort starts the order again.
+- A row whose status a poll changes tints its background once at `--dur-watch` through `src/motion/animate.ts`; under reduced motion nothing moves and the row shows a static "updated" mark (ADR-0005 rule 9).
+- The status chip in a runs-list row and in the run detail summary morphs in (opacity and scale) at `--dur-instant` through `useMotion` when a poll changes it, and does nothing under reduced motion.
+- Pausing Live (REQ-253a) also stops the running chip's turning icon on every screen of a signed-in tab; resuming starts it again. A token tab has no Live and stays as v1.
+- `prefersReducedMotion()` treats a browser without `matchMedia` as reduced. No new api call or dependency.
+
 ### REQ-353 Toasts (v2 Must, G7e)
 - `components/toaster.tsx` gives the console one toast stack (`ToastProvider` in the app root, `useToast()` to show one) on Base UI's toast primitives, at most three at a time in the bottom-right corner. When more arrive the oldest are hidden; their timers keep running, so a hidden plain toast may expire unseen, and an error, which never expires, shows again once a newer toast leaves.
 - A toast has a title, an optional description and at most one action from the verbs catalogue: Undo, View run or Roll back. Running the action closes the toast.

@@ -14,6 +14,7 @@ import {
 import { useAnnounceChange } from '../app/announcer.js';
 import { hrefFor } from '../app/router.js';
 import { runListChange } from '../app/run-list-change.js';
+import { useHeldRows } from '../app/held-rows.js';
 import { Button, buttonClass } from '../components/button.js';
 import { Duration } from '../components/duration.js';
 import { EmptyState } from '../components/empty-state.js';
@@ -24,10 +25,11 @@ import { FacetGroup } from '../components/facet-group.js';
 import { IdCell } from '../components/id-cell.js';
 import { Loading } from '../components/loading.js';
 import { SavedViews } from '../components/saved-views.js';
-import { StatusChip } from '../components/status-chip.js';
+import { LiveStatusChip } from '../components/live-status-chip.js';
 import { Time } from '../components/time.js';
 import { useRunCounts, useRunHistory } from '../hooks/use-runs.js';
 import { useSavedViews } from '../hooks/use-saved-views.js';
+import { useChangeFlash } from '../motion/use-change-flash.js';
 
 const LABEL = 'grid gap-1 label-caps text-fg-muted';
 const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
@@ -38,6 +40,46 @@ const CELL =
 
 function byDuration(rows: RunSummary[]): RunSummary[] {
   return [...rows].sort((a, b) => (b.duration_ms ?? -1) - (a.duration_ms ?? -1));
+}
+
+/** One run; a poll that changes its status flashes the row once (REQ-352). */
+function RunRow(props: { run: RunSummary }): JSX.Element {
+  const { run } = props;
+  const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
+  return (
+    <tr
+      ref={ref}
+      className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+    >
+      <td data-label="Run" className={CELL}>
+        <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
+      </td>
+      <td data-label="Workflow" className={CELL}>
+        <span className="grid">
+          <span>{run.workflow_name}</span>
+          <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+        </span>
+      </td>
+      <td data-label="Status" className={CELL}>
+        <span className="grid justify-items-start gap-0.5">
+          <LiveStatusChip status={run.status} labelled />
+          {updated && <span className="text-xs text-fg-muted">updated</span>}
+          {run.error !== null && (
+            <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
+          )}
+        </span>
+      </td>
+      <td data-label="Trigger" className={CELL}>
+        {run.trigger_type}
+      </td>
+      <td data-label="Created" className={CELL}>
+        <Time value={run.created_at} />
+      </td>
+      <td data-label="Duration" className={CELL}>
+        <Duration ms={run.duration_ms} />
+      </td>
+    </tr>
+  );
 }
 
 /**
@@ -76,6 +118,7 @@ export function RunsExplorer(props: {
     runListChange,
   );
   const rows = filter.sort === 'longest' ? byDuration(history.rows) : history.rows;
+  const held = useHeldRows(rows, first.data?.runs, filter.sort);
   const byStatus = counts.data?.runs.by_status;
   const byTrigger: Partial<Record<string, number>> | undefined = counts.data?.runs.by_trigger;
 
@@ -244,11 +287,16 @@ export function RunsExplorer(props: {
               No run matches these filters.
             </EmptyState>
           )}
+          {held.fresh > 0 && (
+            <Button variant="secondary" className="justify-self-start" onClick={held.reveal}>
+              {`Show ${String(held.fresh)} new run${held.fresh === 1 ? '' : 's'}`}
+            </Button>
+          )}
           {rows.length > 0 && (
             <table className="max-md:block">
               <caption className="visually-hidden">
                 {filter.sort === 'longest'
-                  ? `Runs, longest first among the ${String(rows.length)} loaded`
+                  ? `Runs, longest first among the ${String(held.visible.length)} loaded`
                   : 'Runs, newest first'}
               </caption>
               <thead className="max-md:sr-only">
@@ -262,38 +310,8 @@ export function RunsExplorer(props: {
                 </tr>
               </thead>
               <tbody className="max-md:grid max-md:gap-2">
-                {rows.map((run) => (
-                  <tr
-                    key={run.run_id}
-                    className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
-                  >
-                    <td data-label="Run" className={CELL}>
-                      <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
-                    </td>
-                    <td data-label="Workflow" className={CELL}>
-                      <span className="grid">
-                        <span>{run.workflow_name}</span>
-                        <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
-                      </span>
-                    </td>
-                    <td data-label="Status" className={CELL}>
-                      <span className="grid justify-items-start gap-0.5">
-                        <StatusChip status={run.status} labelled />
-                        {run.error !== null && (
-                          <span className="font-mono text-xs text-fg-muted">{run.error.code}</span>
-                        )}
-                      </span>
-                    </td>
-                    <td data-label="Trigger" className={CELL}>
-                      {run.trigger_type}
-                    </td>
-                    <td data-label="Created" className={CELL}>
-                      <Time value={run.created_at} />
-                    </td>
-                    <td data-label="Duration" className={CELL}>
-                      <Duration ms={run.duration_ms} />
-                    </td>
-                  </tr>
+                {held.visible.map((run) => (
+                  <RunRow key={run.run_id} run={run} />
                 ))}
               </tbody>
             </table>
