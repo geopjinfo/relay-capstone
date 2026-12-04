@@ -4,4 +4,12 @@
 -- constraint's AccessExclusive lock. Earlier installs already have the index.
 SET lock_timeout = '5s';
 
-CREATE INDEX IF NOT EXISTS rate_retention ON prism.rate (minute, key_id);
+-- Skip the table lock if an operator prebuilt this index concurrently.
+-- Migration 0007 verifies its definition and validity.
+DO $$
+BEGIN
+  IF to_regclass('prism.rate_retention') IS NULL THEN
+    CREATE INDEX IF NOT EXISTS rate_retention ON prism.rate (minute, key_id);
+  END IF;
+END
+$$;

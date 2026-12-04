@@ -28,6 +28,18 @@ BEGIN
   ) <> 3 THEN
     RAISE EXCEPTION 'Prism retention tables must belong to the Prism migration owner';
   END IF;
+
+  -- Ownership alone is insufficient: a table grant (including one via PUBLIC)
+  -- can let the gateway install a trigger that runs during the definer's deletes.
+  IF EXISTS (
+    SELECT 1 FROM pg_class c
+    JOIN pg_roles r ON r.rolname = 'prism_gateway'
+    WHERE c.relnamespace = 'prism'::regnamespace
+      AND c.relname IN ('reservations', 'requests', 'rate')
+      AND has_table_privilege(r.oid, c.oid, 'TRIGGER')
+  ) THEN
+    RAISE EXCEPTION 'prism_gateway must not have TRIGGER on Prism retention tables (RUNBOOK)';
+  END IF;
 END
 $$;
 

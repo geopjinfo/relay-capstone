@@ -21,6 +21,7 @@ const MIGRATIONS = [
   '0004_database_role',
   '0005_retention_owner',
   '0006_rate_retention',
+  '0007_validate_retention',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -60,6 +61,54 @@ describe('prism migrate', () => {
     `);
     expect(indexes.rows).toEqual([{ indexname: 'rate_pkey' }, { indexname: 'rate_retention' }]);
   });
+
+  it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
+        ALTER TABLE prism.reservations
+          DROP CONSTRAINT reservations_status_check,
+          ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
+        DROP INDEX prism.reservations_retention, prism.requests_retention;
+        CREATE INDEX requests_retention ON prism.requests (id);
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
+        /requests_retention/,
+      );
+      const constraint = () =>
+        upgrade.pool.query(`
+          SELECT convalidated FROM pg_constraint
+          WHERE conrelid = 'prism.reservations'::regclass AND conname = 'reservations_status_check'
+        `);
+      expect((await constraint()).rows).toEqual([{ convalidated: false }]);
+      await upgrade.pool.query('DROP INDEX prism.requests_retention');
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY reservations_retention
+          ON prism.reservations ((coalesce(settled_at, created_at)), id)
+          WHERE status IN ('settled', 'released', 'expired')
+      `);
+      await upgrade.pool.query(
+        'CREATE INDEX CONCURRENTLY requests_retention ON prism.requests (created_at, id)',
+      );
+      // Hold the locks used by live writes while validation accepts the prebuilds.
+      const writer = await upgrade.pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query('LOCK prism.reservations, prism.requests IN ROW EXCLUSIVE MODE');
+        expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
+          '0007_validate_retention',
+        ]);
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+      }
+      expect((await constraint()).rows).toEqual([{ convalidated: true }]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
 
   it('REQ-597: the migration owner controls the purge routine and its dependencies', async () => {
     const ownership = await db.pool.query(`
@@ -101,7 +150,7 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0005_retention_owner' OR name = '0006_rate_retention';
+        DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -109,7 +158,7 @@ describe('prism migrate', () => {
       `);
       const purge = createPurgeRepository(purgeDb);
       expect(await purge.purgePrismBatch(30, 1)).toBe(false);
-      expect(await migratePrism({ databaseUrl: legacy.url })).toEqual(MIGRATIONS.slice(-2));
+      expect(await migratePrism({ databaseUrl: legacy.url })).toEqual(MIGRATIONS.slice(4));
       expect(await purge.purgePrismBatch(30, 1)).toBe(true);
       const privileges = await legacy.pool.query(`
         SELECT has_schema_privilege('prism_gateway', 'prism', 'USAGE') AS can_use,
@@ -121,6 +170,33 @@ describe('prism migrate', () => {
       await legacy.drop();
     }
   }, 60_000);
+
+  it.each([
+    ['reservations', 'prism_gateway'],
+    ['requests', 'PUBLIC'],
+    ['rate', 'prism_gateway'],
+  ])(
+    'REQ-597: rejects TRIGGER on prism.%s granted to %s before enabling purge',
+    async (table, grantee) => {
+      const upgrade = await createTestDatabase();
+      try {
+        await migratePrism({ databaseUrl: upgrade.url });
+        await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP FUNCTION prism.purge_retention_batch(integer, integer);
+        GRANT TRIGGER ON prism.${table} TO ${grantee};
+      `);
+        await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/TRIGGER/);
+        const result = await upgrade.pool.query(
+          "SELECT to_regprocedure('prism.purge_retention_batch(integer, integer)') AS purge",
+        );
+        expect(result.rows).toEqual([{ purge: null }]);
+      } finally {
+        await upgrade.drop();
+      }
+    },
+    60_000,
+  );
 
   it('REQ-597: a managed migrator uses a precreated role without membership in it', async () => {
     const managed = await createTestDatabase();

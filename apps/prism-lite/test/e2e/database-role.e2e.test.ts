@@ -49,3 +49,31 @@ it('REQ-597: a full Prism login cannot read runs or steps and Relay can still co
     await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
   }
 }, 90_000);
+
+it('REQ-597: refuses startup when a required Prism privilege is missing', async () => {
+  const db = database();
+  await migratePrism({ databaseUrl: db.url });
+  await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
+  try {
+    for (const [privilege, table] of [
+      ['SELECT', 'keys'],
+      ['INSERT', 'usage'],
+      ['UPDATE', 'reservations'],
+      ['INSERT', 'rate'],
+      ['INSERT', 'requests'],
+      ['DELETE', 'cache'],
+    ] as const) {
+      await db.pool.query(`REVOKE ${privilege} ON prism.${table} FROM prism_gateway`);
+      try {
+        const startup = createPrismPool(urlAs('prism_gateway')).then((pool) => pool.end());
+        await expect(startup).rejects.toThrow(/prism_gateway/);
+      } finally {
+        await db.pool.query(`GRANT ${privilege} ON prism.${table} TO prism_gateway`);
+      }
+    }
+    const pool = await createPrismPool(urlAs('prism_gateway'));
+    await pool.end();
+  } finally {
+    await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+  }
+}, 30_000);

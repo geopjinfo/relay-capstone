@@ -74,3 +74,14 @@ it('REQ-596: builds the rate index after committing the reservation constraint c
   );
   expect(read('apps/prism-lite/src/migrate.ts')).toMatch(/singleTransaction:\s*false/);
 });
+
+it('REQ-596: separates the reservation constraint replacement from validation and index builds', () => {
+  const migrations = 'apps/prism-lite/migrations';
+  const replace = read(`${migrations}/0003_retention.sql`);
+  expect(replace).toMatch(/ADD CONSTRAINT reservations_status_check[^;]*NOT VALID;/);
+  expect(replace).not.toMatch(/CREATE INDEX|VALIDATE CONSTRAINT/);
+  const validate = read(`${migrations}/0007_validate_retention.sql`);
+  expect(validate).toMatch(/VALIDATE CONSTRAINT reservations_status_check;/);
+  expect(validate).toMatch(/CREATE INDEX IF NOT EXISTS reservations_retention/);
+  expect(validate).toMatch(/CREATE INDEX IF NOT EXISTS requests_retention/);
+});

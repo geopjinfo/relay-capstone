@@ -6,7 +6,14 @@ export const PRISM_POOL_MAX = 10;
 const roleCheck = z.object({ ready: z.boolean() });
 
 export async function createPrismPool(connectionString: string): Promise<pg.Pool> {
-  const pool = new pg.Pool({ connectionString, max: PRISM_POOL_MAX });
+  const pool = new pg.Pool({
+    connectionString,
+    max: PRISM_POOL_MAX,
+    // The HTTP listener waits for this check. Bound authentication and query
+    // execution on the client so a stalled database or pooler fails startup.
+    connectionTimeoutMillis: 2_000,
+    query_timeout: 6_000,
+  });
   try {
     const result = await pool.query(
       `
@@ -27,6 +34,21 @@ export async function createPrismPool(connectionString: string): Promise<pg.Pool
           AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
           AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid)
           AND NOT EXISTS (
+            SELECT 1
+            FROM (VALUES
+              ('keys', ARRAY['SELECT']),
+              ('usage', ARRAY['SELECT', 'INSERT', 'UPDATE']),
+              ('reservations', ARRAY['SELECT', 'INSERT', 'UPDATE']),
+              ('requests', ARRAY['INSERT']),
+              ('rate', ARRAY['SELECT', 'INSERT', 'UPDATE']),
+              ('cache', ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+            ) AS required(table_name, privileges)
+            CROSS JOIN LATERAL pg_catalog.unnest(required.privileges) AS acl(privilege)
+            LEFT JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid
+              AND c.relname = required.table_name AND c.relkind = 'r'
+            WHERE c.oid IS NULL OR NOT pg_catalog.has_table_privilege(r.oid, c.oid, acl.privilege)
+          )
+          AND NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_class c
             JOIN pg_catalog.pg_namespace ns ON ns.oid = c.relnamespace
             WHERE ns.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
@@ -39,7 +61,9 @@ export async function createPrismPool(connectionString: string): Promise<pg.Pool
       [PRISM_POOL_MAX],
     );
     if (!roleCheck.parse(result.rows[0]).ready) {
-      throw new Error('PRISM_DATABASE_URL must use the provisioned prism_gateway login (RUNBOOK)');
+      throw new Error(
+        'PRISM_DATABASE_URL must use the provisioned prism_gateway login with its required grants (RUNBOOK)',
+      );
     }
     return pool;
   } catch (err) {

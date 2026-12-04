@@ -229,6 +229,17 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) 
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
 - Apply 0037 in a quiet window even after the prebuild. Dropping the old index still needs a brief exclusive lock on `jobs`.
 
+For a live Prism-lite upgrade with large retention tables, run these statements as the Prism migration owner before running `prism-migrate`. Run each statement outside a transaction.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS reservations_retention ON prism.reservations ((coalesce(settled_at, created_at)), id)
+  WHERE status IN ('settled', 'released', 'expired');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS requests_retention ON prism.requests (created_at, id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS rate_retention ON prism.rate (minute, key_id);
+```
+
+Migration 0003 replaces the reservation status constraint under a brief exclusive lock. Migration 0007 validates it while allowing writes and checks that all three indexes are valid and match these definitions. Drop and rebuild a failed or mismatched prebuild before retrying the migration.
+
 ## Change feed falling behind
 
 **Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
@@ -310,11 +321,13 @@ Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the clust
 
 Run `prism-migrate` after Relay's migrations with the Prism migration owner's URL. For Compose, set `PRISM_MIGRATION_DATABASE_URL` to override the local owner URL. When running the migration directly, pass the owner URL as `PRISM_DATABASE_URL`. Migration `0004_database_role` creates `prism_gateway` as `NOLOGIN` and grants access to the Prism tables it uses. Migration `0005_retention_owner` keeps the schema, purge function and its tables under the migration owner because Relay's purge login calls that function. Apply it with the same owner used to create the Prism tables. On an upgrade from a schema owned by `prism_gateway`, that owner also needs authority to reclaim the schema and replace the routine. As the role administrator, enable the gateway login and set a password through your secret provisioning process (for example, `\password prism_gateway` in psql).
 
+If migration 0005 rejects a `TRIGGER` privilege, revoke it on `prism.reservations`, `prism.requests` or `prism.rate` from the role that receives it, including `PUBLIC` if applicable. Correct the default table ACL if it supplied the grant, then rerun the migration.
+
 ```sql
 ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
 ```
 
-Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
+Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving, with a 2-second connection deadline and a 6-second query deadline. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
 
 On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the SQL in `0004_database_role.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
 
@@ -825,7 +838,7 @@ The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [d
 
 1. Dump: `pnpm db:backup`, or by hand `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
 2. Start Postgres alone on a fresh volume: `docker compose down -v`, then `docker compose up -d --wait postgres`. Only Postgres, because the `migrate` service would create the tables first and the restore would then conflict.
-3. Create the group roles first, because a dump's grants and policies name them but roles live outside the database (the SQL is in `scripts/db-restore.sh`, the same as migration 0005's). Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`.
+3. Use the SQL in `scripts/db-restore.sh` to create the three Relay group roles and `prism_gateway NOLOGIN CONNECTION LIMIT 10`. Grants and policies in the dump name these cluster roles. Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`. To start the Prism add-on on the restored cluster, provision its login and credentials as described under [Prism-lite database login](#prism-lite-database-login).
 4. Start the rest: `docker compose up -d --wait`. `migrate` finds the migrations applied and the seeds present, and changes nothing.
 5. `curl -X POST localhost:9210/admin/reset`, then `pnpm verify:smoke`.
 
