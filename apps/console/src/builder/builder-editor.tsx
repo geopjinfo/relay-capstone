@@ -21,6 +21,7 @@ import {
   isCondition,
   portsOf,
   setEntry,
+  setParam,
   type BranchChoice,
   type EdgeRef,
   type EditResult,
@@ -31,6 +32,7 @@ import { buildGraph } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
+import { StepForm, type CatalogEntry } from './step-form.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -138,7 +140,9 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       ? "The step list didn't load. Close this and try again."
       : null;
   const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
-  const graph = useMemo(() => buildGraph(definition), [definition]);
+  // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
+  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
@@ -167,6 +171,22 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       prev.size === next.length && next.every((id) => prev.has(id)) ? prev : new Set(next),
     );
   }, []);
+
+  const formCatalog: CatalogEntry = catalog.isPending
+    ? { state: 'loading' }
+    : catalog.isError
+      ? { state: 'error' }
+      : { state: 'ready', node: catalog.data.nodes.find((n) => n.type === only?.type) };
+  const setParamOf = (id: string, key: string, value: unknown): void => {
+    const result = setParam(definition, id, key, value);
+    if (!result.ok) {
+      setStatus(result.message);
+      return;
+    }
+    // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
+    // the whole value typed into one field.
+    setHistory((h) => record(h, result.definition, `${id}\u0000${key}`));
+  };
 
   const insert = (edge: EdgeRef, type: string): void => {
     const result = insertStep(definition, edge, { type });
@@ -309,6 +329,18 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         )}
         {only !== undefined && (
           <>
+            <StepForm
+              key={only.id}
+              node={only}
+              catalog={formCatalog}
+              name={names[only.id] ?? ''}
+              onName={(name) => {
+                setNames((prev) => ({ ...prev, [only.id]: name }));
+              }}
+              onParam={(key, value) => {
+                setParamOf(only.id, key, value);
+              }}
+            />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}

@@ -132,16 +132,29 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
       )}
-      <span className="truncate font-mono text-xs" title={data.label}>
-        {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
-      </span>
-      <span className="text-xs text-fg-muted">
-        {data.kind === 'step'
-          ? data.type
-          : data.kind === 'trigger'
-            ? 'Trigger'
-            : 'Not in this definition'}
-      </span>
+      {data.name === undefined ? (
+        <>
+          <span className="truncate font-mono text-xs" title={data.label}>
+            {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
+          </span>
+          <span className="text-xs text-fg-muted">
+            {data.kind === 'step'
+              ? data.type
+              : data.kind === 'trigger'
+                ? 'Trigger'
+                : 'Not in this definition'}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="truncate font-medium" title={data.name}>
+            {data.name}
+          </span>
+          <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
+            {`${data.label} · ${data.type ?? ''}`}
+          </span>
+        </>
+      )}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}

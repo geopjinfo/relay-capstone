@@ -31,6 +31,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly after?: string;
   /** The open step's number, when it belongs to this card's node. */
   readonly openSeq?: number;
+  /** The plain step name the author gave it, shown above the id (REQ-318). */
+  readonly name?: string;
   /** A second node with an id already used: publish refuses the definition. */
   readonly duplicate?: boolean;
   /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
@@ -196,7 +198,11 @@ function edgeId(source: string, label: Link['label']): string {
  * A definition as cards and edges, positions left at zero for `layoutGraph`. With a run, each
  * card carries its latest step and the edges the run took are marked (REQ-249).
  */
-export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Graph {
+export function buildGraph(
+  definition: WorkflowDefinition,
+  run?: RunOverlay,
+  names: Readonly<Record<string, string>> = {},
+): Graph {
   const ids = new Set(definition.nodes.map((n) => n.id));
   const missingId = (id: string): string => {
     let candidate = `\u0000missing:${id}`;
@@ -254,6 +260,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
     },
   ];
   for (const { node, cardId, duplicate } of cards) {
+    const named = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
     const visit =
       visits === undefined ? undefined : duplicate ? null : (visits.get(node.id) ?? null);
     nodes.push({
@@ -264,6 +271,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         kind: 'step',
         label: node.id,
         type: node.type,
+        ...(named === undefined || named.trim() === '' ? {} : { name: named }),
         goesTo: goesTo(links.get(cardId) ?? []),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,
