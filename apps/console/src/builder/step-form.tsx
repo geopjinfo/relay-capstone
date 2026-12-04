@@ -32,6 +32,7 @@ function Field(props: {
   field: FormField;
   value: unknown;
   onChange: (value: unknown) => void;
+  onLeave: () => void;
 }): JSX.Element {
   const { field, value } = props;
   const [local, setLocal] = useState(() => ({ value, ...initial(field, value) }));
@@ -56,6 +57,7 @@ function Field(props: {
     'aria-invalid': !parsed.ok,
     'aria-required': field.required,
     'aria-describedby': describedBy,
+    onBlur: props.onLeave,
   };
 
   let input: JSX.Element;
@@ -197,6 +199,7 @@ export function StepForm(props: {
   name: string;
   onName: (name: string) => void;
   onParam: (key: string, value: unknown) => void;
+  onLeave: () => void;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -247,6 +250,7 @@ export function StepForm(props: {
           onChange={(value) => {
             props.onParam(field.key, value);
           }}
+          onLeave={props.onLeave}
         />
       ))}
       {unlisted.length > 0 && (

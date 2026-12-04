@@ -108,11 +108,11 @@ const NODES: CatalogNode[] = [
   ),
 ];
 
-async function openBuilder() {
+async function openBuilder(workflow = workflowFor(WF)) {
   const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
-      [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+      [`GET /workflows/${WF}`]: () => json(200, workflow),
       // No `ai` entry: the classify step stands for a type the catalog doesn't list.
       'GET /catalog': () => json(200, { nodes: NODES, triggers: [] }),
     },
@@ -272,5 +272,57 @@ describe('builder form panel', () => {
     const { canvas, user, container } = await openBuilder();
     await select(user, card(canvas, 'issue_refund'));
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it('REQ-318: a field left and edited again is a new undo step', async () => {
+    const { canvas, user } = await openBuilder();
+    const form = await select(user, card(canvas, 'notify_customer'));
+    const subject = () => within(form).getByRole('textbox', { name: 'Subject' });
+    await user.clear(subject());
+    await user.type(subject(), 'A');
+    await user.click(within(form).getByRole('textbox', { name: 'To' }));
+    await user.type(subject(), 'B');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(subject()).toHaveValue('A');
+  });
+
+  it('REQ-318: a step that gets a deleted step’s id back starts with no name', async () => {
+    const { canvas, user } = await openBuilder();
+    let form = await addStep(user, canvas, /Wait/);
+    await user.type(within(form).getByRole('textbox', { name: 'Name' }), 'Cool-off');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="delay"]')).toBeNull();
+    });
+    form = await addStep(user, canvas, /Wait/);
+    expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveValue('');
+    expect(within(card(canvas, 'delay')).queryByText('Cool-off')).toBeNull();
+  });
+
+  it('REQ-318: a named card says its name first, and a name is at most 120 characters', async () => {
+    const { canvas, user } = await openBuilder();
+    const form = await select(user, card(canvas, 'refund_gate'));
+    const name = within(form).getByRole('textbox', { name: 'Name' });
+    expect(name).toHaveAttribute('maxLength', '120');
+    await user.type(name, 'Refund approval');
+    await waitFor(() => {
+      expect(card(canvas, 'refund_gate')).toHaveAccessibleName(
+        /^Refund approval, refund_gate, approval step/,
+      );
+    });
+  });
+
+  it('REQ-318: params the catalog does not list are named as ones publish refuses', async () => {
+    const wf = workflowFor(WF);
+    const nodes = wf.definition.nodes.map((n) =>
+      n.id === 'refund_gate' ? { ...n, params: { ...n.params, reason: 'x' } } : n,
+    );
+    const { canvas, user } = await openBuilder({ ...wf, definition: { ...wf.definition, nodes } });
+    const form = await select(user, card(canvas, 'refund_gate'));
+    expect(
+      within(form).getByText(
+        "Publish refuses settings the catalog doesn't list for this step: reason.",
+      ),
+    ).toBeInTheDocument();
   });
 });

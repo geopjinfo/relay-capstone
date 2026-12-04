@@ -79,24 +79,25 @@ export function formFields(node: CatalogNode): FormField[] {
     const values = Array.isArray(raw['enum'])
       ? raw['enum'].filter((v): v is string => typeof v === 'string')
       : undefined;
-    const help = ui?.help ?? str(raw['description']);
+    const help = str(ui?.help) ?? str(raw['description']);
+    const placeholder = str(ui?.placeholder);
+    const labels: unknown = ui?.option_labels;
     const min = num(raw['minimum']);
     const max = num(raw['maximum']);
     return [
       {
         key,
-        label: ui?.label ?? key,
-        kind: kindOf(raw['type'], values !== undefined, ui?.widget),
+        label: str(ui?.label) ?? key,
+        kind: kindOf(raw['type'], values !== undefined, str(ui?.widget)),
         required: required.has(key),
         options: (values ?? []).map((value) => ({
           value,
           label:
-            ui?.option_labels !== undefined && Object.hasOwn(ui.option_labels, value)
-              ? (ui.option_labels[value] ?? value)
-              : value,
+            (isObject(labels) && Object.hasOwn(labels, value) ? str(labels[value]) : undefined) ??
+            value,
         })),
         ...(help === undefined ? {} : { help }),
-        ...(ui?.placeholder === undefined ? {} : { placeholder: ui.placeholder }),
+        ...(placeholder === undefined ? {} : { placeholder }),
         ...(min === undefined ? {} : { min }),
         ...(max === undefined ? {} : { max }),
       },

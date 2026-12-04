@@ -142,6 +142,20 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
   // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
+  const forget = (ids: readonly string[]): void => {
+    setNames((prev) =>
+      ids.some((id) => Object.hasOwn(prev, id))
+        ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
+        : prev,
+    );
+  };
+  // Bumped when a field loses focus, which choosing another step always does, so a later edit
+  // to the same field is its own undo step.
+  const [typingRound, setTypingRound] = useState(0);
+  const endTyping = useCallback(() => {
+    setTypingRound((n) => n + 1);
+  }, []);
   const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
@@ -185,11 +199,14 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     }
     // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
     // the whole value typed into one field.
-    setHistory((h) => record(h, result.definition, `${id}\u0000${key}`));
+    setHistory((h) =>
+      record(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
+    );
   };
 
   const insert = (edge: EdgeRef, type: string): void => {
     const result = insertStep(definition, edge, { type });
+    if (result.id !== undefined) forget([result.id]);
     apply(
       result,
       `Added ${result.ok ? (result.id ?? type) : type}.`,
@@ -197,7 +214,12 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     );
   };
   const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
-    apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
+    const result = deleteSteps(definition, picked, choices);
+    if (result.ok) {
+      const left = new Set(result.definition.nodes.map((n) => n.id));
+      forget(ids.filter((id) => !left.has(id)));
+    }
+    apply(result, `Deleted ${picked.join(', ')}.`, []);
   };
   const startDelete = (): void => {
     const conditions = picked.filter((id) =>
@@ -228,6 +250,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       return;
     }
     const result = pasteSteps(definition, clip.nodes, target);
+    if (result.ok) forget(result.ids ?? []);
     apply(
       result,
       `Pasted ${String(clip.nodes.length)} ${clip.nodes.length === 1 ? 'step' : 'steps'}.`,
@@ -333,10 +356,11 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
               key={only.id}
               node={only}
               catalog={formCatalog}
-              name={names[only.id] ?? ''}
+              name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
               onName={(name) => {
                 setNames((prev) => ({ ...prev, [only.id]: name }));
               }}
+              onLeave={endTyping}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
