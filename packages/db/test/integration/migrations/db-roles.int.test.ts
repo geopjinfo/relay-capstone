@@ -115,6 +115,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspace_memberships: ['SELECT'],
     // Run retention per workspace (REQ-267): set by admins, never deleted.
     workspace_retention: ['INSERT', 'SELECT', 'UPDATE'],
+    workspace_settings: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
   },
   relay_worker: {

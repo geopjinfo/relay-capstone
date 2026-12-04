@@ -86,6 +86,23 @@ describe('rolling-deploy guard (REQ-223b)', () => {
     expect(await claim('capable-2', ['secret_refs'])).toBe(runId);
   });
 
+  it('REQ-580: claim and reclaim both require every feature recorded on the run', async () => {
+    const recovery = 'failed_run_recovery';
+    const required = [recovery, 'secret_refs'];
+    const runId = await queuedNeeding(required);
+    expect(await claim('old', ['secret_refs'])).toBeNull();
+    expect(await claim('without-secrets', [recovery])).toBeNull();
+    expect(await claim('capable', required)).toBe(runId);
+
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    expect(await claim('old', ['secret_refs'])).toBeNull();
+    expect(await claim('without-secrets', [recovery])).toBeNull();
+    expect(await claim('capable-2', required)).toBe(runId);
+  });
+
   it('REQ-223b: a run that needs nothing is claimed by any worker, so v1 and graded runs keep the v1 claim', async () => {
     const runId = await queuedNeeding([]);
     expect(await claim('step-one')).toBe(runId);

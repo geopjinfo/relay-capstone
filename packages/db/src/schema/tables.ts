@@ -495,7 +495,17 @@ export interface WorkspaceRetentionTable {
   updated_at: Defaulted<Date>;
 }
 
+interface WorkspaceSettingsTable {
+  workspace_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
 export interface Database {
+  workspace_settings: WorkspaceSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
