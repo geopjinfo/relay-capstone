@@ -95,14 +95,14 @@ describe('runtime settings', () => {
 
   it('REQ-430: bypasses the cache on writes, refreshes after commit and audits the stored diff', async () => {
     const f = fixture();
-    await expect(f.service.get('api_key')).resolves.toMatchObject({
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject({
       source: 'default',
       version: 0,
     });
-    await f.service.get('hook_ip');
+    await f.service.runtime('hook_ip');
     expect(f.list).toHaveBeenCalledTimes(1);
     await expect(f.put(0, 20)).resolves.toMatchObject({ ok: true });
-    await expect(f.service.get('api_key')).resolves.toMatchObject({
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject({
       value: 20,
       source: 'database',
       version: 1,
@@ -120,16 +120,30 @@ describe('runtime settings', () => {
     );
   });
 
-  it('REQ-430: redacts a stored value outside the public registry schema from the diff', async () => {
+  it('REQ-430: falls back for an invalid quota and exposes its version for repair', async () => {
     const f = fixture();
+    const changedAt = new Date();
     f.rows.set('api_key', {
       key: 'api_key',
       value: 'private',
       version: 1,
       changed_by: 'another',
-      changed_at: new Date(),
+      changed_at: changedAt,
     });
-    await expect(f.put(1, 50)).resolves.toMatchObject({ ok: true });
+    const fallback = {
+      key: 'api_key',
+      value: 600,
+      source: 'default',
+      version: 1,
+      changed_by: 'another',
+      changed_at: changedAt.toISOString(),
+    };
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject(fallback);
+    await expect(f.service.list()).resolves.toContainEqual(expect.objectContaining(fallback));
+    const setting = await f.service.get('api_key');
+    expect(setting).toMatchObject(fallback);
+    if (setting.scope !== 'workspace') throw new Error('Expected a workspace setting');
+    await expect(f.put(setting.version, 50)).resolves.toMatchObject({ ok: true });
     expect(f.append).toHaveBeenCalledWith(
       expect.objectContaining({
         summary: { value: { before: null, after: 50 }, version: 2 },
@@ -137,19 +151,33 @@ describe('runtime settings', () => {
     );
   });
 
-  it('REQ-430: expires a cached snapshot and picks up another instance’s change', async () => {
+  it('REQ-430: returns the latest version after a conflict while the limiter cache expires normally', async () => {
     const f = fixture();
-    await f.service.get('api_key');
+    await f.put(0, 20);
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject({ value: 20, version: 1 });
     f.rows.set('api_key', {
       key: 'api_key',
       value: 50,
-      version: 1,
+      version: 2,
       changed_by: 'another',
       changed_at: new Date(),
     });
-    await expect(f.service.get('api_key')).resolves.toMatchObject({ value: 600 });
+    await expect(f.put(1, 15)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'revision_conflict' },
+    });
+    const current = { key: 'api_key', value: 50, source: 'database', version: 2 };
+    const setting = await f.service.get('api_key');
+    expect(setting).toMatchObject(current);
+    await expect(f.service.list()).resolves.toContainEqual(expect.objectContaining(current));
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject({ value: 20, version: 1 });
     f.advance(5_000);
-    await expect(f.service.get('api_key')).resolves.toMatchObject({ value: 50 });
+    await expect(f.service.runtime('api_key')).resolves.toMatchObject(current);
+    if (setting.scope !== 'workspace') throw new Error('Expected a workspace setting');
+    await expect(f.put(setting.version, 15)).resolves.toMatchObject({
+      ok: true,
+      value: { version: 3 },
+    });
   });
 
   it('REQ-430: forbids boot, graded, demo token, viewer and cross-workspace writes', async () => {

@@ -50,17 +50,22 @@ export function createSettingsService(deps: {
     },
   };
 
-  function rows(): Promise<StoredSetting[]> {
+  async function readRows(): Promise<StoredSetting[]> {
+    const { value } = await uow.transaction(async ({ settings }) => ({
+      ok: true,
+      value: await settings.list(),
+    }));
+    return value;
+  }
+
+  function cachedRows(): Promise<StoredSetting[]> {
     const cached = cache.get(workspaceId);
     if (cached !== undefined) return cached;
     // Cache the in-flight read. A write may invalidate it before it settles.
-    const read = uow
-      .transaction(async ({ settings }) => ({ ok: true, value: await settings.list() }))
-      .then(({ value }) => value)
-      .catch((err: unknown) => {
-        if (cache.get(workspaceId) === read) cache.invalidate(workspaceId);
-        throw err;
-      });
+    const read = readRows().catch((err: unknown) => {
+      if (cache.get(workspaceId) === read) cache.invalidate(workspaceId);
+      throw err;
+    });
     cache.put(workspaceId, read, 5_000);
     return read;
   }
@@ -68,23 +73,17 @@ export function createSettingsService(deps: {
   function effective(key: RuntimeSettingKey, row: StoredSetting | undefined): WorkspaceSetting {
     const def = RUNTIME_SETTINGS[key];
     const override = env.overrides[key];
+    const stored = row === undefined ? undefined : def.schema.safeParse(row.value).data;
     return {
       key,
       scope: def.scope,
-      value: override ?? (row === undefined ? def.default : def.schema.parse(row.value)),
-      source: override !== undefined ? 'env' : row === undefined ? 'default' : 'database',
+      value: override ?? stored ?? def.default,
+      source: override !== undefined ? 'env' : stored !== undefined ? 'database' : 'default',
       readonly: profile === 'graded',
       version: row?.version ?? 0,
       changed_by: row?.changed_by ?? null,
       changed_at: row?.changed_at.toISOString() ?? null,
     };
-  }
-
-  async function runtime(key: RuntimeSettingKey): Promise<WorkspaceSetting> {
-    return effective(
-      key,
-      (await rows()).find((row) => row.key === key),
-    );
   }
 
   function allows(actor: Actor | undefined): actor is Extract<Actor, { kind: 'session' }> {
@@ -97,12 +96,21 @@ export function createSettingsService(deps: {
 
   return {
     allows,
-    runtime,
-    get(key: SettingKey) {
-      return key === 'profile' || key === 'rate_window_seconds' ? boot[key] : runtime(key);
+    async runtime(key: RuntimeSettingKey) {
+      return effective(
+        key,
+        (await cachedRows()).find((row) => row.key === key),
+      );
+    },
+    async get(key: SettingKey) {
+      if (key === 'profile' || key === 'rate_window_seconds') return boot[key];
+      return effective(
+        key,
+        (await readRows()).find((row) => row.key === key),
+      );
     },
     async list() {
-      const stored = await rows();
+      const stored = await readRows();
       return [
         ...Object.values(boot),
         ...RuntimeSettingKey.options.map((key) =>
