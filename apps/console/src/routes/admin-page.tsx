@@ -1,0 +1,199 @@
+import { Link } from '@tanstack/react-router';
+import { useEffect, useRef, type JSX } from 'react';
+import type { FlagsResponse } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
+import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
+import { Button } from '../components/button.js';
+import { Loading } from '../components/loading.js';
+import { useAdminSettings } from '../hooks/use-admin-settings.js';
+import { ApiKeysPage } from './api-keys-page.js';
+import { InboundWebhooksPage } from './inbound-webhooks-page.js';
+import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
+import { SchedulesPage } from './schedules-page.js';
+import { SecretsPage } from './secrets-page.js';
+import { Members } from './settings-page.js';
+
+type AdminPageId = 'admin' | AdminSectionId;
+
+const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
+  { label: 'Workspace', pages: ['admin'] },
+  { label: 'Access', pages: ['members', 'api-keys'] },
+  { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
+  { label: 'Limits', pages: ['limits'] },
+  { label: 'System', pages: ['system'] },
+];
+
+const MANAGEMENT_PAGES = {
+  'api-keys': 'API keys',
+  secrets: 'secrets',
+  'outbound-webhooks': 'outbound webhooks',
+} as const;
+
+function isManagementPage(page: AdminPageId): page is keyof typeof MANAGEMENT_PAGES {
+  return Object.hasOwn(MANAGEMENT_PAGES, page);
+}
+
+const NAV_LINK =
+  'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
+
+function AdminNav({ writable }: { writable: boolean }): JSX.Element {
+  return (
+    <nav
+      aria-label="Admin"
+      className="grid content-start grid-cols-[repeat(auto-fit,minmax(8rem,1fr))] gap-3 rounded-control border border-border bg-surface p-3 lg:grid-cols-1"
+    >
+      {GROUPS.map(({ label, pages }) => (
+        <div key={label} className="min-w-0">
+          <h2 className="m-0 px-2 label-caps">{label}</h2>
+          <ul className="m-0 list-none p-0" role="list">
+            {pages
+              .filter((page) => writable || !isManagementPage(page))
+              .map((page) => (
+                <li key={page}>
+                  {page === 'admin' ? (
+                    <Link
+                      to="/settings/admin"
+                      activeOptions={{ exact: true, includeSearch: false }}
+                      className={NAV_LINK}
+                    >
+                      Workspace overview
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/settings/admin/$page"
+                      params={{ page }}
+                      activeOptions={{ exact: true, includeSearch: false }}
+                      className={NAV_LINK}
+                    >
+                      {SETTINGS_PAGES[page]}
+                    </Link>
+                  )}
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
+}
+
+function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
+  return (
+    <dl className="m-0 grid gap-2">
+      <div className="rounded-control border border-border bg-surface p-3">
+        <dt className="font-mono">RELAY_PROFILE</dt>
+        <dd className="m-0">{boot.profile}</dd>
+        <dd className="m-0 text-fg-muted">
+          Deployment environment (defaults to graded outside production builds)
+        </dd>
+      </div>
+      {boot.flags.map(({ name, value, source, description }) => (
+        <div key={name} className="rounded-control border border-border bg-surface p-3">
+          <dt className="font-mono wrap-anywhere">{name}</dt>
+          <dd className="m-0">{value ? 'On' : 'Off'}</dd>
+          <dd className="m-0 text-fg-muted">
+            {source === 'env' ? 'Environment variable' : 'Profile default'}
+          </dd>
+          <dd className="m-0">{description}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+export function AdminPage({ page }: { page: AdminPageId }): JSX.Element {
+  const settings = useAdminSettings();
+  const verified = settings.isSuccess && settings.isFetchedAfterMount ? settings.data : undefined;
+  const writable = verified?.writable === true;
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    // Let the router restore the scroll position before focus can scroll a stacked page.
+    const previousFocus = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === previousFocus) heading.current?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [page]);
+
+  const graded = verified?.boot.profile === 'graded';
+
+  async function verifyWriteAccess(): Promise<boolean> {
+    const result = await settings.refetch({ throwOnError: true });
+    return result.data?.writable === true;
+  }
+
+  function content(): JSX.Element | null {
+    if (page === 'admin' || page === 'system' || isManagementPage(page)) {
+      if (settings.isError) return null;
+      if (verified === undefined) return <Loading />;
+    }
+    if (isManagementPage(page) && !writable) {
+      return graded ? null : <p>Only admins and owners can manage {MANAGEMENT_PAGES[page]}.</p>;
+    }
+    switch (page) {
+      case 'admin':
+        return (
+          <p>
+            {writable
+              ? 'You can manage this workspace.'
+              : 'Your workspace access is read-only here.'}
+          </p>
+        );
+      case 'members':
+        return <Members audit={writable} />;
+      case 'api-keys':
+        return <ApiKeysPage />;
+      case 'secrets':
+        return <SecretsPage />;
+      case 'inbound-webhooks':
+        return <InboundWebhooksPage />;
+      case 'outbound-webhooks':
+        return <OutboundWebhooksPage />;
+      case 'schedules':
+        return (
+          <>
+            {verified?.boot.profile === 'production' && !writable && (
+              <p role="status">Only admins and owners can change schedules.</p>
+            )}
+            <SchedulesPage writable={writable} verifyWriteAccess={verifyWriteAccess} />
+          </>
+        );
+      case 'limits':
+        return <p>Runtime settings are unavailable in this version.</p>;
+      case 'system':
+        return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
+    }
+  }
+
+  return (
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
+      <AdminNav writable={writable} />
+      <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
+        <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
+          {SETTINGS_PAGES[page]}
+        </h1>
+        {graded && <p>Admin is read-only in the graded profile.</p>}
+        {settings.isError && (
+          <div role="alert">
+            <p>
+              {settings.error instanceof ApiError
+                ? 'Could not verify Admin settings.'
+                : settings.error.message}
+            </p>
+            <Button
+              variant="secondary"
+              disabled={settings.isFetching}
+              onClick={() => void settings.refetch()}
+            >
+              Retry
+            </Button>
+          </div>
+        )}
+        {content()}
+      </section>
+    </div>
+  );
+}

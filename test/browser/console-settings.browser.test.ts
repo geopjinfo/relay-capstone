@@ -14,7 +14,7 @@ import { hashSessionToken, mintSessionToken } from '../../apps/api/src/lib/sessi
 import { createUserAdminService } from '../../apps/api/src/services/user-admin-service.js';
 import { AUTH, startApi } from '../../apps/api/test/support/api-harness.js';
 
-it('REQ-252: login, account settings, credentials and automation fit 320 px in light and dark', async () => {
+it('REQ-252, REQ-432: login, the Admin nav, credentials and automation fit 320 px in light and dark', async () => {
   const h = await startApi({
     env: {
       RELAY_PROFILE: 'production',
@@ -91,9 +91,9 @@ it('REQ-252: login, account settings, credentials and automation fit 320 px in l
         const page = await browser.newPage({ viewport: { width: 320, height: 640 }, colorScheme });
         const fits = () =>
           page.evaluate(() =>
-            [...document.querySelectorAll('html, main, [role="menu"], [role="alertdialog"]')].every(
-              (element) => element.scrollWidth <= element.clientWidth,
-            ),
+            [
+              ...document.querySelectorAll('html, main, nav, [role="menu"], [role="alertdialog"]'),
+            ].every((element) => element.scrollWidth <= element.clientWidth),
           );
         await page.goto(`${origin}/console/#/sign-in`);
         await page.getByRole('heading', { name: 'Sign in to Relay' }).waitFor();
@@ -114,16 +114,21 @@ it('REQ-252: login, account settings, credentials and automation fit 320 px in l
           await page.locator('html').evaluate((html) => getComputedStyle(html).colorScheme),
         ).toBe(colorScheme);
         expect(await fits()).toBe(true);
+        await page.getByRole('button', { name: 'Settings admin' }).click();
+        await page.getByRole('menuitem', { name: 'Appearance' }).waitFor();
+        const menu = await page.getByRole('menu').boundingBox();
+        if (menu === null) throw new Error('Account menu is not visible');
+        expect(menu.x).toBeGreaterThanOrEqual(0);
+        expect(menu.x + menu.width).toBeLessThanOrEqual(320);
+        await page.keyboard.press('Escape');
+        await page.getByRole('link', { name: 'Settings', exact: true }).click();
+        const admin = page.getByRole('navigation', { name: 'Admin' });
         for (const name of ['Members and roles', 'API keys']) {
-          await page.getByRole('button', { name: 'Settings admin' }).click();
-          await page.getByRole('menuitem', { name }).waitFor();
-          const menu = await page.getByRole('menu').boundingBox();
-          if (menu === null) throw new Error('Account menu is not visible');
-          expect(menu.x).toBeGreaterThanOrEqual(0);
-          expect(menu.x + menu.width).toBeLessThanOrEqual(320);
-          expect(await fits()).toBe(true);
-          await page.getByRole('menuitem', { name }).click();
+          await admin.getByRole('link', { name, exact: true }).click();
           await page.getByRole('heading', { name, exact: true }).waitFor();
+          expect(
+            await admin.getByRole('link', { name, exact: true }).getAttribute('aria-current'),
+          ).toBe('page');
           expect(await fits()).toBe(true);
         }
         await page.getByLabel('Key name').fill(`Browser ${colorScheme}`);
@@ -142,8 +147,7 @@ it('REQ-252: login, account settings, credentials and automation fit 320 px in l
           ['Outbound webhooks', 'Create webhook'],
           ['Schedules', 'Pause schedule'],
         ] as const) {
-          await page.getByRole('button', { name: 'Settings admin' }).click();
-          await page.getByRole('menuitem', { name }).click();
+          await admin.getByRole('link', { name, exact: true }).click();
           await page.getByRole('heading', { name, exact: true }).waitFor();
           await page.getByRole('button', { name: ready }).first().waitFor();
           expect(await fits()).toBe(true);

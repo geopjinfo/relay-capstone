@@ -11,12 +11,12 @@ import { queryKeys } from './query-keys.js';
  */
 export function useProfile(): RelayProfile | null {
   const { client } = useApi();
-  const flags = useQuery({
+  const settings = useQuery({
     queryKey: queryKeys.flags(),
     queryFn: ({ signal }) => getFlags(client, signal),
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  return flags.data?.profile ?? null;
+  return settings.data?.body.profile ?? null;
 }

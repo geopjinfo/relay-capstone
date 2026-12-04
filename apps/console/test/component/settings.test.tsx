@@ -26,7 +26,7 @@ afterEach(() => {
   delete document.documentElement.dataset.view;
 });
 
-it('REQ-252, REQ-084: the keyboard account menu opens an accessible Members and roles page', async () => {
+it('REQ-252, REQ-084: the keyboard account menu closes and Members and roles is accessible from Settings', async () => {
   const user = userEvent.setup();
   renderSignedIn({ hash: '#/workflows' });
   const account = await screen.findByRole('button', { name: 'Ops' });
@@ -35,8 +35,8 @@ it('REQ-252, REQ-084: the keyboard account menu opens an accessible Members and 
   expect(await screen.findByRole('menuitem', { name: 'Sign out' })).toBeInTheDocument();
   await user.keyboard('{Escape}');
   expect(account).toHaveFocus();
-  await user.click(account);
-  await user.click(await screen.findByRole('menuitem', { name: 'Members and roles' }));
+  await user.click(screen.getByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
   expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
   expect(screen.getByText('viewer')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Member audit log' })).toHaveAttribute(
@@ -152,8 +152,8 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     },
   });
   const reload = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
-  await user.click(await screen.findByRole('button', { name: 'Ops' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+  await user.click(await screen.findByRole('link', { name: 'Settings' }));
+  await user.click(await screen.findByRole('link', { name: 'API keys' }));
   expect(await screen.findByLabelText('Key name')).toBeInTheDocument();
   expect(reload()).toBe(true);
   await user.type(screen.getByLabelText('Key name'), 'Deploy');
@@ -167,14 +167,14 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     const workflows = screen.getByRole('link', { name: 'Workflows' });
     await user.click(workflows);
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(window.location.hash).toBe('#/settings/api-keys');
+    expect(window.location.hash).toBe('#/settings/admin/api-keys');
     expect(create).toBeInTheDocument();
     expect(reload()).toBe(false);
 
     window.history.back();
     await waitFor(() => {
       expect(confirm).toHaveBeenCalledTimes(2);
-      expect(window.location.hash).toBe('#/settings/api-keys');
+      expect(window.location.hash).toBe('#/settings/admin/api-keys');
     });
     expect(create).toBeInTheDocument();
 
@@ -187,8 +187,7 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     });
 
     confirm.mockReturnValue(true);
-    await user.click(screen.getByRole('button', { name: 'Ops' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Members and roles' }));
+    await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
     expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
     expect(confirm).toHaveBeenCalledTimes(4);
     expect(reload()).toBe(true);
@@ -197,11 +196,43 @@ it('REQ-252: leaving while key creation is pending requires confirmation and dis
     await waitFor(() => {
       expect(queryClient.isMutating()).toBe(0);
     });
-    await user.click(screen.getByRole('button', { name: 'Ops' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'API keys' }));
+    await user.click(await screen.findByRole('link', { name: 'API keys' }));
     expect(await screen.findByText(KEY.prefix)).toBeInTheDocument();
     expect(screen.queryByText('rly_test_late_value')).not.toBeInTheDocument();
   } finally {
+    confirm.mockRestore();
+  }
+});
+
+it('REQ-432: an Admin anchor preserves the page title and protects pending API key creation on sign-out', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const response = new Promise<Response>((resolve) => {
+    release = () => {
+      resolve(json(201, { ...KEY, key: 'rly_test_anchored_value' }));
+    };
+  });
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/api-keys#admin-title',
+    routes: {
+      'GET /api-keys': () => json(200, { api_keys: [] }),
+      'POST /api-keys': () => response,
+    },
+  });
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  try {
+    await user.type(await screen.findByLabelText('Key name'), 'Anchored key');
+    await user.click(screen.getByLabelText('runs:read'));
+    await user.click(screen.getByRole('button', { name: 'Create API key' }));
+    await user.click(screen.getByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    expect(document.title).toBe('API keys · Relay');
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('still being created'));
+    expect(calls.some(({ path }) => path === '/auth/logout')).toBe(false);
+    release();
+    expect(await screen.findByText('rly_test_anchored_value')).toBeInTheDocument();
+  } finally {
+    release();
     confirm.mockRestore();
   }
 });

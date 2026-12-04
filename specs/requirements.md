@@ -1728,3 +1728,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A secret reference is sent as the mark `[secret NAME]`, never a value: the simulator holds no workspace key. The step's `input` keeps the reference as written.
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
 - It writes no row and makes no network call: `apps/api/src/sandbox/` may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
+
+## v2 G9 administration
+
+### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
+
+Depends on REQ-243 and REQ-252. Decision D-681.
+
+- Signed-in users open Settings → Admin. The Admin navigation groups Workspace, Access (members and API keys), Automation (secrets, inbound and outbound webhooks, schedules), Limits and System. At narrow widths the navigation reflows above the content. Links work by keyboard and announce the current page.
+- Existing management pages use Admin addresses. Their old addresses redirect with history replacement, and their workflows, audit links and one-time credential safeguards keep working. Personal appearance and the audit log keep their own settings addresses.
+- Production owners and admins manage workspace settings using the existing APIs. Editors, approvers and viewers can read the workspace guidance and permitted workflow and system information. Management-only pages show an access message on direct links. Schedule controls in Admin are reserved for owners and admins. The API remains the authority for every operation.
+- Admin is read-only under graded, and management requires a verified production profile. The demo-token console keeps its existing navigation and requests. System shows the boot profile and each API boot flag with its effective value and source. The profile has no control for switching it.
+- Limits is an informational placeholder while the REQ-430 runtime settings routes are unavailable.

@@ -1,7 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
 import { Link } from '@tanstack/react-router';
 import type { JSX } from 'react';
-import { SETTINGS_PAGES, isSettingsPage } from '../app/settings.js';
 import { buttonClass } from './button.js';
 
 const ITEM =
@@ -20,18 +19,13 @@ export function UserMenu(props: {
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={4} className="z-20">
           <Menu.Popup className="max-w-[calc(100vw-2rem)] rounded-control border border-border-strong bg-surface p-1 text-sm shadow-popover">
-            {Object.keys(SETTINGS_PAGES)
-              .filter(isSettingsPage)
-              .map((page) => (
-                <Menu.LinkItem
-                  key={page}
-                  className={ITEM}
-                  render={<Link to="/settings/$page" params={{ page }} />}
-                  closeOnClick
-                >
-                  {SETTINGS_PAGES[page]}
-                </Menu.LinkItem>
-              ))}
+            <Menu.LinkItem
+              className={ITEM}
+              render={<Link to="/settings/$page" params={{ page: 'appearance' }} />}
+              closeOnClick
+            >
+              Appearance
+            </Menu.LinkItem>
             <Menu.Item className={ITEM} disabled={props.signingOut} onClick={props.onSignOut}>
               Sign out
             </Menu.Item>

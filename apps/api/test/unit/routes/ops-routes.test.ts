@@ -105,6 +105,61 @@ describe('ops routes', () => {
     ]);
   });
 
+  it.each(['owner', 'admin', 'editor', 'approver', 'viewer'] as const)(
+    'REQ-432: /ops/flags serves boot settings without a permission header for %s',
+    async (role) => {
+      const readiness = createReadinessService({
+        state: { draining: false },
+        ping: () => Promise.resolve({ ok: true }),
+        timeoutMs: 1_000,
+      });
+      const ops = createOpsController(readiness, { profile: 'production', flags: [] });
+      app = buildApi(
+        loadApiConfig({
+          NODE_ENV: 'test',
+          DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+          RELAY_DEMO_TOKEN: 't'.repeat(43),
+          RELAY_PROFILE: 'production',
+          RELAY_LOCAL_LOGIN: 'true',
+          RELAY_API_KEYS: 'false',
+        }),
+        {
+          logger: pino({ level: 'silent' }),
+          platformRoutes: [opsFlagsRoutes(ops)],
+          publicRoutes: [],
+          sessions: {
+            find: () => Promise.resolve({ sessionId: 'ses_1', userId: 'usr_1' }),
+            touch: () => undefined,
+          },
+          access: {
+            workspaceId: 'ws_default',
+            accessOf: () => Promise.resolve({ role, grants: new Map() }),
+            workflowOf: () => Promise.resolve(null),
+          },
+        },
+      );
+      const res = await app.inject({
+        method: 'GET',
+        url: '/ops/flags',
+        headers: { cookie: `__Host-relay_session=${'s'.repeat(43)}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers['x-relay-workspace-admin']).toBeUndefined();
+      expect(res.headers['cache-control']).toBe('private, no-store');
+      expect(FlagsResponse.parse(res.json())).toEqual({ profile: 'production', flags: [] });
+    },
+  );
+
+  it('REQ-432: /ops/flags omits the signed-in Admin hint for the demo token', async () => {
+    const res = await build({ draining: false }, true).inject({
+      method: 'GET',
+      url: '/ops/flags',
+      headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-relay-workspace-admin']).toBeUndefined();
+  });
+
   it('REQ-201: /health and /ready never carry the profile or a flag', async () => {
     const api = build({ draining: false }, true);
     for (const url of ['/health', '/ready']) {

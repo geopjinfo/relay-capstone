@@ -1,18 +1,6 @@
 import { useState, type JSX } from 'react';
 import type { WorkspaceRole } from '@relay/contract';
-import {
-  APPEARANCE,
-  readPreference,
-  savePreference,
-  SETTINGS_PAGES,
-  type Preference,
-  type SettingsPageId,
-} from '../app/settings.js';
-import { ApiKeysPage } from './api-keys-page.js';
-import { InboundWebhooksPage } from './inbound-webhooks-page.js';
-import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
-import { SchedulesPage } from './schedules-page.js';
-import { SecretsPage } from './secrets-page.js';
+import { APPEARANCE, readPreference, savePreference, type Preference } from '../app/settings.js';
 
 const ROLES: Record<WorkspaceRole, string> = {
   owner: 'Has the same workspace permissions as an admin.',
@@ -22,7 +10,7 @@ const ROLES: Record<WorkspaceRole, string> = {
   viewer: 'Reads workflows, runs and approvals.',
 };
 
-function Members(): JSX.Element {
+export function Members({ audit }: { audit: boolean }): JSX.Element {
   return (
     <>
       <p>
@@ -36,7 +24,7 @@ function Members(): JSX.Element {
           </div>
         ))}
       </dl>
-      <a href="#/settings/audit?area=members">Member audit log</a>
+      {audit && <a href="#/settings/audit?area=members">Member audit log</a>}
     </>
   );
 }
@@ -68,25 +56,15 @@ function PreferenceField(props: { name: Preference; label: string }): JSX.Elemen
   );
 }
 
-export function SettingsPage({ page }: { page: SettingsPageId }): JSX.Element {
+export function AppearancePage(): JSX.Element {
   return (
     <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
       <h1 id="settings-title" className="m-0">
-        {SETTINGS_PAGES[page]}
+        Appearance
       </h1>
-      {page === 'members' && <Members />}
-      {page === 'api-keys' && <ApiKeysPage />}
-      {page === 'secrets' && <SecretsPage />}
-      {page === 'inbound-webhooks' && <InboundWebhooksPage />}
-      {page === 'outbound-webhooks' && <OutboundWebhooksPage />}
-      {page === 'schedules' && <SchedulesPage />}
-      {page === 'appearance' && (
-        <>
-          <PreferenceField name="theme" label="Theme" />
-          <PreferenceField name="motion" label="Motion" />
-          <PreferenceField name="view" label="View" />
-        </>
-      )}
+      <PreferenceField name="theme" label="Theme" />
+      <PreferenceField name="motion" label="Motion" />
+      <PreferenceField name="view" label="View" />
     </section>
   );
 }
