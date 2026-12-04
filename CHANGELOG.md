@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Motion preference (REQ-348, D-840): Appearance's Motion choice (System, Reduced, Full) now applies before the console first renders and follows a change made in another tab, and the select explains each option. In Chromium a saved "Reduced" leaves no animation running.
 - Simulator parity and isolation suite (REQ-339, D-780): every seed path runs through `POST /sandbox/simulate` and as a real graded run on the same AI answers, and must match on node path, terminal status and `steps_executed`, with no new row, mock-world ledger entry, model call or socket from the simulation.
 - Builder step picker (REQ-513, D-800): the "Add a step" dialog gains a category filter, a Recent group of the last five types picked in this browser, Down from search into the list, Enter on a step to add it, and Enter in search to add the only match. Cancel and Escape return focus to the "+" or button that opened it.
 - [ADR-0006](docs/adr/0006-ai-gateway.md) and the AI gateway in production (REQ-410, D-760–D-762): the worker's `RELAY_AI_GATEWAY` flag (forced off under graded, off by default under production) sends every `ai` step through Prism-lite, called the AI gateway in product surfaces, and requires `AI_PROVIDER=prism`; under production `AI_PROVIDER=prism` now needs the flag. The gateway refuses to start with `RELAY_PROFILE=graded`, and the RUNBOOK lists the production deployment steps.
