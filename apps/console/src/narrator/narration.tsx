@@ -1,6 +1,6 @@
 import { useId, useMemo, type JSX } from 'react';
 import type { WorkflowDefinition } from '@relay/contract';
-import { narrate, type NarratedStep, type StepNames } from './narrate.js';
+import { narrate, plainText, type NarratedStep, type StepNames } from './narrate.js';
 
 function Steps(props: { steps: readonly NarratedStep[] }): JSX.Element {
   return (
@@ -8,7 +8,7 @@ function Steps(props: { steps: readonly NarratedStep[] }): JSX.Element {
       {props.steps.map((s, i) => (
         // The list is rebuilt whole on every change, so the position is a stable key.
         <li key={i}>
-          {s.node_id !== null && <code className="font-mono text-xs">{s.node_id}</code>}
+          {s.node_id !== null && <code className="font-mono text-xs">{plainText(s.node_id)}</code>}
           {s.node_id !== null && ' '}
           {s.text}
           {s.branches?.map((b) => (

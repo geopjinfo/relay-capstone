@@ -292,4 +292,22 @@ describe('builder editing', () => {
       expect(within(story).queryByText('delay')).toBeNull();
     });
   });
+
+  it('REQ-327: the narration shows a hostile step id as capped text on one line', async () => {
+    const wf = workflowFor(WF);
+    const id = `evil\u202e${'z'.repeat(200)}`;
+    const nodes = wf.definition.nodes.map((n) => (n.id === 'notify_support' ? { ...n, id } : n));
+    const route = nodes.map((n) => (n.id === 'route' ? { ...n, on_false: id } : n));
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        [`GET /workflows/${WF}`]: () =>
+          json(200, { ...wf, definition: { ...wf.definition, nodes: route } }),
+        'GET /catalog': () => json(200, CATALOG),
+      },
+    });
+    const story = await screen.findByRole('region', { name: 'What this workflow does' });
+    const shown = within(story).getByText(/^evil z+…$/);
+    expect(shown.textContent).toHaveLength(80);
+  });
 });

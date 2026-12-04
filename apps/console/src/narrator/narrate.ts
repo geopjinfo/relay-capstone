@@ -26,6 +26,9 @@ type Node = NodeDefinition;
 const MAX_TEXT = 80;
 const MAX_FIELDS = 6;
 const MAX_CHOICES = 5;
+const MAX_NEVER = 10;
+// Deeper nesting is cut short, so a long chain of conditions can't exhaust the stack.
+const MAX_DEPTH = 25;
 
 // Same words as the catalog overlay's option labels, so the form and the narration agree.
 const OPS: Readonly<Record<string, string>> = {
@@ -43,11 +46,22 @@ const UNITS = [
 
 // Definition text is untrusted: control and bidi characters could hide or reorder what's shown.
 // eslint-disable-next-line no-control-regex
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g;
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g;
 
-function clean(s: string): string {
+/** Untrusted text made safe to show: one line, no hidden or reordering characters, capped. */
+export function plainText(s: string): string {
   const flat = s.replace(UNSAFE, ' ').replace(/\s+/g, ' ').trim();
-  return flat.length > MAX_TEXT ? `${flat.slice(0, MAX_TEXT - 1)}…` : flat;
+  if (flat.length <= MAX_TEXT) return flat;
+  // Never cut between the two halves of a surrogate pair.
+  const high = /[\ud800-\udbff]/.test(flat.charAt(MAX_TEXT - 2));
+  return `${flat.slice(0, high ? MAX_TEXT - 2 : MAX_TEXT - 1)}…`;
+}
+const clean = plainText;
+
+/** An own string entry only, so a type or op like `constructor` never reads an inherited key. */
+function own(table: Readonly<Record<string, string | undefined>>, key: string): string | undefined {
+  const v = Object.hasOwn(table, key) ? table[key] : undefined;
+  return typeof v === 'string' ? v : undefined;
 }
 
 /** A template path in words: `trigger.body.order_id` is "the input's order_id". */
@@ -129,32 +143,52 @@ function sentence(node: Node, names: StepNames): string {
     case 'condition': {
       const op = typeof p['op'] === 'string' ? p['op'] : '';
       const numeric = op === 'greater_than' || op === 'less_than';
-      return `Checks whether ${value(p['left'])} ${OPS[op] ?? clean(op)} ${value(p['right'], numeric)}.`;
+      return `Checks whether ${value(p['left'])} ${own(OPS, op) ?? clean(op)} ${value(p['right'], numeric)}.`;
     }
     case 'approval':
       return 'Waits for a person to approve. A rejection stops the run.';
     case 'delay':
       return `Waits ${duration(p['seconds'])}.`;
     case 'notify':
-      return p['channel'] === 'chat'
-        ? `Posts a chat message to ${value(p['to'])}.`
-        : `Emails ${value(p['to'])}${p['subject'] === undefined ? '' : ` with the subject ${value(p['subject'])}`}.`;
+      if (p['channel'] === 'chat') return `Posts a chat message to ${value(p['to'])}.`;
+      if (p['channel'] !== 'email') return `Sends a message to ${value(p['to'])}.`;
+      return `Emails ${value(p['to'])}${p['subject'] === undefined ? '' : ` with the subject ${value(p['subject'])}`}.`;
     case 'http_request':
       return `Sends a ${typeof p['method'] === 'string' ? clean(p['method']) : 'HTTP'} request to ${value(p['url'])}.`;
     case 'order_action': {
       const order = `the order named by ${value(p['order_id'])}`;
-      if (p['action'] === 'replacement') return `Sends a replacement for ${order}.`;
-      return p['amount_usd'] === undefined
-        ? `Refunds in full ${order}.`
-        : `Refunds $${value(p['amount_usd'])} of ${order}.`;
+      const action = p['action'];
+      const amount = p['amount_usd'];
+      if (action === 'replacement') return `Sends a replacement for ${order}.`;
+      if (action !== 'refund') {
+        return action === undefined
+          ? `Acts on ${order}, but no action is set.`
+          : `Acts on ${order} with the action ${value(action)}.`;
+      }
+      if (amount === undefined) return `Refunds in full ${order}.`;
+      return `Refunds ${typeof amount === 'number' ? `$${String(amount)}` : value(amount)} of ${order}.`;
     }
     default: {
-      const name = names[node.type];
+      const name = own(names, node.type);
       return name === undefined
         ? `Runs a ${clean(node.type)} step.`
         : `Runs the ${clean(name)} step.`;
     }
   }
+}
+
+// Without recursion, so it holds however deep the walk above was cut short.
+function reachable(entry: string, byId: ReadonlyMap<string, Node>): Set<string> {
+  const seen = new Set<string>();
+  const todo = [entry];
+  for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
+    const node = byId.get(id);
+    if (node === undefined || seen.has(id)) continue;
+    seen.add(id);
+    const outs = node.type === 'condition' ? [node.on_true, node.on_false] : [node.next];
+    for (const o of outs) if (typeof o === 'string') todo.push(o);
+  }
+  return seen;
 }
 
 function startOf(def: WorkflowDefinition): string {
@@ -182,8 +216,11 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
   const told = new Set<string>();
   const onPath = new Set<string>();
 
-  const walk = (from: string | null | undefined): NarratedStep[] => {
+  const walk = (from: string | null | undefined, depth: number): NarratedStep[] => {
     const out: NarratedStep[] = [];
+    if (depth > MAX_DEPTH) {
+      return [{ node_id: null, text: 'More steps follow, nested too deep to tell here.' }];
+    }
     const mine: string[] = [];
     for (let id = from; ;) {
       if (id === null || id === undefined || id === '') {
@@ -207,8 +244,8 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
       mine.push(id);
       if (node.type === 'condition') {
         const branches: NarratedBranch[] = [
-          { label: 'If yes', steps: walk(node.on_true) },
-          { label: 'If no', steps: walk(node.on_false) },
+          { label: 'If yes', steps: walk(node.on_true, depth + 1) },
+          { label: 'If no', steps: walk(node.on_false, depth + 1) },
         ];
         out.push({ node_id: node.id, text: sentence(node, names), branches });
         break;
@@ -221,11 +258,16 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
   };
 
   const steps =
-    def.nodes.length === 0 ? [{ node_id: null, text: 'It has no steps yet.' }] : walk(def.entry);
-  const never = [...byId.keys()].filter((id) => !told.has(id)).map(clean);
+    def.nodes.length === 0
+      ? [{ node_id: null, text: 'It has no steps yet.' }]
+      : def.entry === ''
+        ? [{ node_id: null, text: 'No first step is set, so the run ends.' }]
+        : walk(def.entry, 0);
+  const reached = reachable(def.entry, byId);
+  const never = [...byId.keys()].filter((id) => !reached.has(id)).map(clean);
   const notes = [
     `A run takes at most ${String(def.limits.max_steps)} steps.`,
-    ...(never.length === 0 ? [] : [`Never runs: ${never.join(', ')}.`]),
+    ...(never.length === 0 ? [] : [`Never runs: ${capped(never, MAX_NEVER, 'and')}.`]),
   ];
   return { start: startOf(def), steps, notes };
 }

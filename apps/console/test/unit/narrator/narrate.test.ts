@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkflowDefinition } from '@relay/contract';
-import { narrate, narrationText } from '../../../src/narrator/narrate.js';
+import { narrate, narrationText, plainText } from '../../../src/narrator/narrate.js';
 import { SEEDS } from '../../support/fixtures.js';
 
 function seed(id: string): WorkflowDefinition {
@@ -161,5 +161,61 @@ describe('REQ-327: narrator', () => {
     expect(text).not.toContain('\u202e');
     expect(text).not.toContain('\n');
     expect(text).toBe(`Posts a chat message to "#a ${'x'.repeat(76)}…".`);
+  });
+
+  it('REQ-327: a self-loop, an unset first step and odd params read honestly', () => {
+    expect(narrationText(narrate(draft([wait('a', 'a', 5)])))).toContain('- Goes back to a.');
+    expect(narrate(draft([wait('a', null)], '')).steps[0]?.text).toBe(
+      'No first step is set, so the run ends.',
+    );
+    const act = (params: Record<string, unknown>) =>
+      narrate(draft([{ id: 'o', type: 'order_action', params, next: null }])).steps[0]?.text;
+    expect(act({ order_id: 'ord_1' })).toBe(
+      'Acts on the order named by "ord_1", but no action is set.',
+    );
+    expect(act({ action: 'refnd', order_id: 'ord_1' })).toBe(
+      'Acts on the order named by "ord_1" with the action "refnd".',
+    );
+    expect(act({ action: 'refund', order_id: 'ord_1', amount_usd: 12.5 })).toBe(
+      'Refunds $12.5 of the order named by "ord_1".',
+    );
+  });
+
+  it('REQ-327: inherited names like constructor never stand in for a type or a comparison', () => {
+    const def = draft([
+      {
+        id: 'c',
+        type: 'condition',
+        params: { left: 'x', op: 'constructor', right: 'y' },
+        on_true: 'k',
+        on_false: null,
+      },
+      { id: 'k', type: 'constructor', next: null },
+    ]);
+    const text = narrationText(narrate(def, Object.fromEntries([['wait_event', 'Wait']])));
+    expect(text).toContain('Checks whether "x" constructor "y".');
+    expect(text).toContain('- k: Runs a constructor step.');
+  });
+
+  it('REQ-327: deep nesting is cut short, and a long never-runs list is capped', () => {
+    const chain = Array.from({ length: 3000 }, (_, i) => ({
+      id: `c${String(i)}`,
+      type: 'condition',
+      params: { left: 'a', op: 'equals', right: 'b' },
+      on_true: i === 2999 ? null : `c${String(i + 1)}`,
+      on_false: null,
+    }));
+    const text = narrationText(narrate(draft(chain)));
+    expect(text).toContain('More steps follow, nested too deep to tell here.');
+    expect(text).not.toContain('Never runs');
+    const loose = Array.from({ length: 30 }, (_, i) => wait(`w${String(i)}`, null));
+    expect(narrate(draft(loose)).notes[1]).toBe(
+      'Never runs: w1, w2, w3, w4, w5, w6, w7, w8, w9, w10 and 19 more.',
+    );
+  });
+
+  it('REQ-327: zero-width and other hidden characters are stripped too', () => {
+    expect(plainText('a\u061cb\u200bc\u2060d\ufeffe')).toBe('a b c d e');
+    expect(plainText(`${'x'.repeat(78)}\u{1f600}\u{1f600}\u{1f600}`)).toBe(`${'x'.repeat(78)}…`);
   });
 });
