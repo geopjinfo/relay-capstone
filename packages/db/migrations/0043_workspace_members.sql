@@ -1,15 +1,12 @@
 -- Up Migration
 SET lock_timeout = '5s';
 
--- Existing sessions have no verified-email evidence.
-ALTER TABLE sessions ADD COLUMN verified_email text;
-
 CREATE TABLE workspace_invites (
   workspace_id text NOT NULL REFERENCES workspaces (id),
   id           text NOT NULL,
-  email        text NOT NULL,
+  email        text NOT NULL CHECK (email = lower(email)),
   role         text NOT NULL CHECK (role IN ('owner', 'admin', 'editor', 'approver', 'viewer')),
-  token_sha256 bytea NOT NULL,
+  token_sha256 bytea NOT NULL CHECK (octet_length(token_sha256) = 32),
   expires_at   timestamptz NOT NULL,
   PRIMARY KEY (workspace_id, email),
   UNIQUE (workspace_id, token_sha256)
@@ -64,3 +61,7 @@ $$;
 CREATE TRIGGER workspace_keep_owner
 BEFORE INSERT OR UPDATE OR DELETE ON workspace_memberships
 FOR EACH ROW EXECUTE FUNCTION relay_keep_workspace_owner();
+
+-- Last, so the exclusive lock on the live sessions table is held for the shortest time.
+-- Existing sessions have no verified-email evidence.
+ALTER TABLE sessions ADD COLUMN verified_email text;
