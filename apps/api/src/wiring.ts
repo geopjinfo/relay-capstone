@@ -9,6 +9,7 @@ import {
   createAuditRepository,
   createSecretRepository,
   createRepositories,
+  createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
   createPostgresEventBus,
@@ -127,6 +128,10 @@ import { createSampleService } from './services/sample-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
+import { createRecoveryController } from './controllers/recovery-controller.js';
+import { recoveryRoutes } from './routes/recovery-routes.js';
+import { createRecoveryService } from './services/recovery-service.js';
+import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
@@ -730,6 +735,16 @@ export function wireApi(w: Wiring): WiredApi {
         ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
       })
     : undefined;
+  const recoveryUow = production
+    ? createUnitOfWork(
+        w.db,
+        (ex) => ({
+          ...createRepositories(ex, DEFAULT_SCOPE),
+          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+        }),
+        hooks,
+      )
+    : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -868,7 +883,34 @@ export function wireApi(w: Wiring): WiredApi {
         { comments: flags.profile === 'production' },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
-      runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
+      runRoutes(
+        createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
+        production,
+      ),
+      ...(recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
+        ? [
+            recoveryRoutes(
+              createRecoveryController(
+                createRecoveryService({
+                  uow: recoveryUow,
+                  catalog: w.catalog,
+                  stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+                  ...(priorityOn
+                    ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
+                    : {}),
+                  ...(admissionOn
+                    ? {
+                        admission: {
+                          maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+                          onRefused: () => w.metrics?.queueFull('recovery'),
+                        },
+                      }
+                    : {}),
+                }),
+              ),
+            ),
+          ]
+        : []),
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,

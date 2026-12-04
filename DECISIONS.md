@@ -2228,6 +2228,13 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
 - **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
 
+## D-686 Enable failed-run recovery under ADR-0009
+
+- **Date:** 2026-12-04
+- **Decision:** Accept [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. In production, `RELAY_RECOVERY` enables a read-only plan and an explicitly confirmed recovery. The creation transaction holds the failed source and the published workflow, reserves the source once, materializes the successful prefix through a workspace-checked function, and enqueues and audits the child. The worker resumes from the stored cursor and uses the saved literal message and continuation for a re-asked gate.
+- **Why:** The failed run stays terminal and its completed effects stay accounted for. An unknown dispatch outcome blocks recovery. The database invalidates earlier no-effect evidence at a fresh dispatch checkpoint, including checkpoints written by workers deployed before recovery.
+- **Trade-off:** The child retains the original version and secret pins. It spends the remaining step and token budget and can require fresh approval. Keep workers that declare `failed_run_recovery` available until admitted children finish.
+
 ## D-644 Apply the default workspace retention to Prism-lite
 
 - **Date:** 2026-12-04
@@ -2382,3 +2389,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-348 puts the saved Theme, Motion and View choices on `<html>` from `main.tsx` before `createRoot`, instead of in an `App` effect, and listens for the `storage` event so a choice made in another tab applies at once (an unknown value or cleared storage falls back to System). Appearance's Motion select carries a one-line description of System, Reduced and Full. The Playwright check reads `data-motion` at `DOMContentLoaded` and counts running animations with `document.getAnimations()`.
 - **Why:** the CSP forbids an inline script in `index.html`, so the entry module is the earliest place script can set it, and it runs before React's scheduled first render. An effect runs after the first commit, so a spinner could start under a saved "Reduced". The `storage` event only reaches other tabs, which is exactly the tabs that haven't applied it.
 - **Trade-off:** `index.html` itself paints once before the entry module runs, but `#root` is empty then, so nothing can animate. Appearance still needs a signed-in session (REQ-252), so a token tab keeps whatever was saved in this browser; the browser test saves through storage the way the page does.
+
+## D-692 SQL sign-off for 0044 and 0045, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0044_failed_run_recovery.sql` and `0045_validate_recovery_steps.sql` (REQ-581, D-686, ADR-0009) is made on his behalf, not by him. A separate reviewer who didn't build the change read both with the recovery repository. No finding was taken. The purge cascade onto `run_recoveries` needs no grant or policy for `relay_purge`, because referential actions run as the referencing table's owner and bypass row security. The `FOR SHARE` on the workflow row after the job and run locks can't cycle, because a workflow edit locks only the workflow row. A `succeeded` step may still prove `no_effect`, which ADR-0009 allows for a keyed step that sent nothing. `lock_timeout` bounds the wait for the lock, not the VALIDATE scan, so the three validations stay in one statement.
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. The dispatch-evidence trigger rejects an explicit `dispatch_state = 'unknown'` on a terminal transition; callers leave it unset and the trigger assigns it.

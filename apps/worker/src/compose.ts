@@ -41,7 +41,7 @@ import {
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
-  type EngineFeature,
+  recoveryCeilingFeature,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -88,12 +88,16 @@ export function guardedDispatcher(
 export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly enforceLimits: boolean;
-}): EngineFeature[] {
+  readonly recoveryStepCeiling?: number;
+}): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
+    ...(on.recoveryStepCeiling === undefined
+      ? []
+      : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
   ];
 }
 
@@ -199,6 +203,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     enforceLimits: config.enforceLimits,
   });
   const features = declaredFeatures({
+    ...(config.profile === 'production'
+      ? { recoveryStepCeiling: config.engine.maxStepsCeiling }
+      : {}),
     secrets: secrets !== null,
     enforceLimits: config.enforceLimits,
   });

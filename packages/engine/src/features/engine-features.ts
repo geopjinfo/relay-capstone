@@ -21,6 +21,7 @@ export const ENGINE_FEATURES = [
   'enforced_limits',
   'priority_credit',
   'failure_routing',
+  'failed_run_recovery',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -36,6 +37,10 @@ export const PRESENCE_FRESH_SECONDS = 60;
  */
 export const CLAIM_PROTOCOL = 'claim-features/2';
 
+/** Recovery is planned and executed at the same configured step ceiling. */
+export const recoveryCeilingFeature = (ceiling: number): string =>
+  `failed_run_recovery_ceiling:${String(ceiling)}`;
+
 export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
@@ -44,8 +49,10 @@ export function requiredFeatures(run: {
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'>;
   readonly triggerType?: string;
+  readonly recovery?: boolean;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
+  if (run.recovery === true) needs.push('failed_run_recovery');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

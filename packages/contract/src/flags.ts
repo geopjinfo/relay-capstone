@@ -247,6 +247,13 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_RECOVERY',
+    description: 'Preview and recover a failed run from its committed prefix (REQ-581)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_FAILURE_ROUTING',
     description:
       'Failure routing: a workflow may name an on_failure workflow, which the api starts once for each failed run, and GET /stats/failures groups failed runs by error code (REQ-238)',
@@ -284,6 +291,7 @@ export const FLAG_NAMES = [
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
+  'RELAY_RECOVERY',
   'RELAY_FAILURE_ROUTING',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

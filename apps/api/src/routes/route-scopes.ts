@@ -76,6 +76,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
+  'GET /runs/:runId/recover': on('runs:trigger', 'run'),
+  'POST /runs/:runId/recover': on('runs:trigger', 'run'),
   // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
   'POST /bulk-actions/cancel': on('runs:cancel'),
   'POST /bulk-actions/rerun': on('runs:trigger'),

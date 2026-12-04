@@ -103,11 +103,14 @@ export function createErasureService(deps: ErasureDeps): ErasureService {
       const res = await purgeUow.transaction(async ({ purge }) => {
         const found = await purge.findBySubject(subject, deps.batch);
         const erased = await purge.eraseRuns(found.finished);
+        // A recovery can copy matching data between the first scan and the run locks.
+        const remaining = await purge.findBySubject(subject, deps.batch);
+        const selected = new Set(found.finished);
         return ok({
           erased: erased.length,
           held: found.finished.length - erased.length,
-          live: found.live,
-          more: found.finished.length === deps.batch,
+          live: remaining.live,
+          more: selected.size === deps.batch || remaining.finished.some((id) => !selected.has(id)),
         });
       });
       if (!res.ok) return res;

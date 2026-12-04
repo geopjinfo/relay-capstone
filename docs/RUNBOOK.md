@@ -479,6 +479,33 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **Side effects.** A bulk re-run repeats each run's side effects under new keys, as a single re-run does (see Re-running a run). The new runs: `SELECT run_id, new_run_id FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome = 'done';`
 - **After a crash.** Nothing to do: an item and its run's change commit together, so a restarted api carries on where the last commit left off and never acts on a run twice.
 
+## Recovering a failed run
+
+Recovery is available in production after migrations 0044 and 0045. Deploy the feature-aware
+claim protocol, drain workers that predate it, and deploy production workers that announce
+`failed_run_recovery`. Set the same `ENGINE_MAX_STEPS_CEILING` on every API and worker
+(default 1000), then set `RELAY_RECOVERY=true` on the API. The startup presence check requires
+the recovery feature on every live worker. Preview and confirmation reject new recovery with
+`worker_step_ceiling_unverified` when no fresh worker announces all features the child needs
+or a live worker has a different or unknown ceiling. Each child records the admitted ceiling in
+its claim requirements. Before changing the ceiling or rolling back admission, turn off
+`RELAY_RECOVERY` and keep workers with the original ceiling until their recovery jobs finish.
+
+1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`. Review the
+   failed occurrence, carried steps, skipped sensitive effects, any gate to ask again and the
+   remaining step budget.
+2. Send `POST /runs/{id}/recover` with `{"confirm":true}`. A new child returns 202. Retrying
+   after a timeout returns 200 with the same child and its current status. A 503 `queue_full`
+   includes `Retry-After: 30`.
+3. Open the child trace. The original run stays failed and links to the child. The child uses
+   the original input, version and secret pins. A fresh approval belongs to the child, so the
+   configured self-approval policy applies to the operator who recovered it.
+
+A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove that no
+upstream effect landed. Reconcile that effect externally before considering a deliberate
+re-run. A missing boundary, exhausted step budget, missing pin, draft workflow or purged
+recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.

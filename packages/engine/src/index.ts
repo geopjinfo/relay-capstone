@@ -81,6 +81,7 @@ export {
   ENGINE_FEATURES,
   PRESENCE_FRESH_SECONDS,
   PRESENCE_INTERVAL_MS,
+  recoveryCeilingFeature,
   requiredFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
