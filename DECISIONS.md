@@ -2250,9 +2250,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** a CI job has to tell "the workflow drifted" from "the api refused or was unreachable". Reusing 1 would make those the same.
 - **Trade-off:** one more code for scripts to know; the usage text and README list it.
 
-## D-743 The simulator is its own package
+## D-743 The simulator is its own package (amends D-536)
 - **Date:** 2026-12-04
-- **Decision:** `apps/api/src/sandbox` moves to `packages/sandbox` (`@relay/sandbox`) with no change in behaviour. It adds `simulateRequest`, which runs publish's checks, the `stop_after` check and the simulation, the steps the api's worker thread entry did inline. The REQ-333 no-I/O lint ban moves with it, as a row for the package.
+- **Decision:** `apps/api/src/sandbox` moves to `packages/sandbox` (`@relay/sandbox`) with no change in behaviour. It adds `simulateRequest`, which runs publish's checks, the `stop_after` check and the simulation, the steps the api's worker thread entry did inline. The REQ-333 no-I/O lint ban that D-536 put on `apps/api/src/sandbox/` moves with it, as a row for the package.
 - **Why:** `relay test` (REQ-502) runs the simulator with no server, and apps can't import apps. One function for checks and run keeps the CLI's answer the same as `POST /sandbox/simulate`.
 - **Trade-off:** one more workspace package to build and reference. The api still owns the worker thread, budgets and the concurrency cap; the CLI runs in its own process and trusts its own input.
 

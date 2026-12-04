@@ -148,6 +148,8 @@ apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-069: /ready is 5
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-073: while draining /ready is 503 draining and /health stays 200
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /health and /ready never carry the profile or a flag
 apps/api/test/unit/routes/ops-routes.test.ts > ops routes > REQ-201: /ops/flags needs the Bearer token and lists the profile and every flag with its source
+packages/sandbox/test/unit/request.test.ts > simulateRequest > REQ-333: refuses as the api does, before any step runs
+packages/sandbox/test/unit/request.test.ts > simulateRequest > REQ-333: runs a request in the caller’s own process, streaming each event
 packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: %s returns the mock world status %s
 packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: AI and HTTP pins replace unresolved inputs without overriding approval refusals
 packages/sandbox/test/unit/simulator.test.ts > simulate (REQ-333) > REQ-333: a %i is transient, so it retries
