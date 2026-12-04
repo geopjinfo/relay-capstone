@@ -162,7 +162,7 @@ To use the CLI without the repo, build the single-file bundle and run it through
 ```bash
 pnpm cli:bundle                              # apps/cli/dist/bundle: relay.mjs, package.json, licences
 (cd apps/cli/dist/bundle && pnpm pack)       # relay-cli-<version>.tgz
-pnpm dlx file:apps/cli/dist/bundle/relay-cli-0.0.0.tgz test my-workflow.json
+pnpm dlx "file:$PWD/apps/cli/dist/bundle/relay-cli-0.0.0.tgz" test my-workflow.json   # dlx needs an absolute path
 ```
 
 | Route | Does |
