@@ -1,0 +1,123 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { Setting, SettingsList } from '@relay/contract';
+import {
+  createAuditRepository,
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
+  type WorkspaceRole,
+} from '@relay/db';
+import { createArgon2Hasher } from '../../../src/lib/password.js';
+import { TOTP_STEP_SECONDS, totpAt } from '../../../src/lib/totp.js';
+import { createUserAdminService } from '../../../src/services/user-admin-service.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+import { base32Decode } from '../../support/base32.js';
+
+let h: ApiHarness;
+beforeAll(async () => {
+  h = await startApi({
+    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', RELAY_RATE_API_KEY: '42' },
+  });
+});
+afterAll(async () => h.close());
+
+async function signIn(role: WorkspaceRole) {
+  const password = 'correct horse battery staple';
+  const email = `settings-${role}@example.com`;
+  const users = createUserAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      audit: createAuditRepository(ex),
+    })),
+    hasher: createArgon2Hasher(),
+  });
+  const created = await users.create({
+    email,
+    password,
+    displayName: null,
+    orgId: DEFAULT_ORG_ID,
+    orgRole: 'member',
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: role,
+  });
+  if (!created.ok) throw new Error(created.error.message);
+  const step = Math.floor(Date.now() / 1_000 / TOTP_STEP_SECONDS);
+  const code = totpAt(base32Decode(created.value.totpSecretBase32), step);
+  const login = await h.app.inject({
+    method: 'POST',
+    url: '/auth/login',
+    headers: { 'x-relay-csrf': '1' },
+    payload: { email, password, code },
+  });
+  expect(login.statusCode).toBe(200);
+  const cookie = String(login.headers['set-cookie']).split(';')[0] ?? '';
+  return { id: created.value.userId, headers: { cookie, 'x-relay-csrf': '1' } };
+}
+
+const base = '/settings/runtime';
+const put = (key: string, version: number, value: number, headers: Record<string, string>) =>
+  h.app.inject({ method: 'PUT', url: `${base}/${key}`, headers, payload: { version, value } });
+
+it('REQ-430: a committed admin write takes effect on the running limiter and the loser leaves no audit', async () => {
+  const admin = await signIn('admin');
+  const listed = await h.app.inject({ method: 'GET', url: base, headers: admin.headers });
+  expect(listed.statusCode).toBe(200);
+  expect(SettingsList.parse(listed.json())).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ key: 'api_key', value: 42, source: 'env', version: 0 }),
+      expect.objectContaining({
+        key: 'profile',
+        value: 'production',
+        source: 'env',
+        readonly: true,
+      }),
+    ]),
+  );
+
+  const hook = () => h.app.inject({ method: 'POST', url: '/hooks/wf_missing' });
+  const warm = await hook();
+  expect(warm.statusCode).not.toBe(429);
+  const writes = await Promise.all([
+    put('hook_ip', 0, 1, admin.headers),
+    put('hook_ip', 0, 1, admin.headers),
+  ]);
+  expect(writes.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+  const current = await h.app.inject({
+    method: 'GET',
+    url: `${base}/hook_ip`,
+    headers: admin.headers,
+  });
+  expect(current.statusCode).toBe(200);
+  const setting = Setting.parse(current.json());
+  expect(setting).toMatchObject({
+    value: 1,
+    source: 'database',
+    version: 1,
+    changed_by: admin.id,
+  });
+  expect(setting.scope === 'workspace' && setting.changed_at).toMatch(/^\d{4}-/);
+  expect((await hook()).statusCode).toBe(429);
+
+  expect((await put('hook_ip', 1, 2, admin.headers)).statusCode).toBe(200);
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'summary'])
+    .where('action', '=', 'setting_changed')
+    .where('target_id', '=', 'hook_ip')
+    .orderBy('id')
+    .execute();
+  expect(audit).toEqual([
+    { actor_id: admin.id, summary: { value: { before: null, after: 1 }, version: 1 } },
+    { actor_id: admin.id, summary: { value: { before: 1, after: 2 }, version: 2 } },
+  ]);
+  expect((await put('profile', 0, 1, admin.headers)).statusCode).toBe(403);
+});
+
+it('REQ-430: viewer sessions and the demo token cannot access the admin settings routes', async () => {
+  const viewer = await signIn('viewer');
+  for (const headers of [viewer.headers, AUTH]) {
+    expect((await h.app.inject({ method: 'GET', url: base, headers })).statusCode).toBe(403);
+    expect((await put('api_key', 0, 100, headers)).statusCode).toBe(403);
+  }
+});

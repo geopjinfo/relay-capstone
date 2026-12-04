@@ -8,6 +8,9 @@
   },
   "include": [
     "**/*.ts",
+    "../../../test/e2e/support/db-role-stack.ts",
+    "../../../test/e2e/support/in-process-stack.ts",
+    "../../../test/harness/mock-world.ts",
     "../../../test/harness/database-url.ts",
     "../../../test/harness/postgres-global-setup.ts",
     "../../../test/harness/test-db.ts"
@@ -21,6 +24,18 @@
     },
     {
       "path": "../../../packages/engine"
+    },
+    {
+      "path": "../../../packages/db"
+    },
+    {
+      "path": "../../../packages/contract"
+    },
+    {
+      "path": "../../api"
+    },
+    {
+      "path": "../../worker"
     }
   ]
 }

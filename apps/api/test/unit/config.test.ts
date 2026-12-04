@@ -179,6 +179,23 @@ describe('api config', () => {
     ]);
   });
 
+  it('REQ-430: preserves explicit env provenance even with rate limiting disabled', () => {
+    const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };
+    const config = loadApiConfig({
+      ...prod,
+      RELAY_RATE_LIMITS: 'false',
+      RELAY_RATE_WINDOW_SECONDS: '90',
+      RELAY_RATE_API_KEY: '600',
+    });
+    expect(config.rateLimits).toBeNull();
+    expect(config.settingsEnv).toEqual({
+      profileFromEnv: true,
+      windowOverride: 90,
+      overrides: { api_key: 600 },
+    });
+    expect(loadApiConfig(prod).settingsEnv.overrides).toEqual({});
+  });
+
   it('REQ-260: rate limits exist only with RELAY_RATE_LIMITS, on by default under production', () => {
     expect(loadApiConfig({ ...BASE, RELAY_DEMO_TOKEN: 'dev' }).rateLimits).toBeNull();
     const prod = { ...BASE, RELAY_DEMO_TOKEN: 'dev', RELAY_PROFILE: 'production' };

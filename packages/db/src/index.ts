@@ -328,3 +328,8 @@ export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
+export {
+  createSettingsRepository,
+  type SettingsRepository,
+  type StoredSetting,
+} from './repositories/settings-repository.js';

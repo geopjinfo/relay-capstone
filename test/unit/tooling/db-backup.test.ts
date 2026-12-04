@@ -29,7 +29,7 @@ function temp(prefix: string): string {
 
 /**
  * Runs a script with a stub `docker` on PATH that logs each call. `pg_dump` prints DUMP_TEXT,
- * and every other call exits 0 after reading its stdin, as `pg_restore` would.
+ * and the stub records the provisioning SQL sent to psql before restoring.
  */
 function run(script: string, args: string[], dumpText = 'PGDMP fake archive') {
   const bin = temp('relay-db-stub-');
@@ -39,7 +39,11 @@ function run(script: string, args: string[], dumpText = 'PGDMP fake archive') {
     join(bin, 'docker'),
     `#!/usr/bin/env bash
 echo "docker $*" >> "${log}"
-if [[ "$*" == *"pg_dump"* ]]; then printf '%s' "$DUMP_TEXT"; else cat > /dev/null; fi
+case "$*" in
+  *pg_dump*) printf '%s' "$DUMP_TEXT" ;;
+  *psql*) cat > "${bin}/provision.sql" ;;
+  *) cat > /dev/null ;;
+esac
 exit 0
 `,
   );
@@ -57,6 +61,9 @@ exit 0
     code: r.status,
     out: `${r.stdout}${r.stderr}`,
     calls: readFileSync(log, 'utf8').trim().split('\n').filter(Boolean),
+    provisioningSql: existsSync(join(bin, 'provision.sql'))
+      ? readFileSync(join(bin, 'provision.sql'), 'utf8')
+      : '',
     cwd,
   };
 }
@@ -123,6 +130,16 @@ describe('db:restore', () => {
     const roles = /ARRAY\['relay_api', 'relay_worker', 'relay_purge'\]/;
     expect(read('scripts/db-restore.sh')).toMatch(roles);
     expect(read('packages/db/migrations/0005_db_roles.sql')).toMatch(roles);
+  });
+
+  it('REQ-597: provisions the Prism role before restoring Prism grants from the dump', () => {
+    const r = run('scripts/db-restore.sh', [dump(), '--yes']);
+    expect(r.code).toBe(0);
+    expect(r.provisioningSql).toMatch(/CREATE ROLE prism_gateway NOLOGIN CONNECTION LIMIT 10;/);
+    const provision = r.calls.findIndex((call) => call.includes(' psql '));
+    const restore = r.calls.findIndex((call) => call.includes(' pg_restore '));
+    expect(provision).toBeGreaterThanOrEqual(0);
+    expect(restore).toBeGreaterThan(provision);
   });
 });
 

@@ -168,7 +168,7 @@ describe('sweeper', () => {
     expect(await usage(db.pool, b.id)).toEqual({ spent: 0n, reserved: 0n });
   });
 
-  it('REQ-124: the sweep drops rate rows older than ten minutes and keeps current ones', async () => {
+  it('REQ-596: the hold sweeper leaves rate rows for the retention job', async () => {
     const key = await db.seedKey(`pk_${randomUUID()}`);
     await db.pool.query(
       "INSERT INTO prism.rate (key_id, minute, count) VALUES ($1, date_trunc('minute', now()) - interval '1 hour', 5)",
@@ -180,7 +180,7 @@ describe('sweeper', () => {
       'SELECT count(*)::int AS n FROM prism.rate WHERE key_id = $1',
       [key.id],
     );
-    expect(left.rows[0]?.n).toBe(1);
+    expect(left.rows[0]?.n).toBe(2);
   });
 
   it('REQ-129: a second sweeper backs off while one holds the lock', async () => {

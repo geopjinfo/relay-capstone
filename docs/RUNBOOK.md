@@ -265,6 +265,17 @@ DELETE FROM pgmigrations WHERE name = '0037_jobs_hygiene';
 COMMIT;
 ```
 
+For a live Prism-lite upgrade with large retention tables, run these statements as the Prism migration owner before running `prism-migrate`. Run each statement outside a transaction.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS reservations_retention ON prism.reservations ((coalesce(settled_at, created_at)), id)
+  WHERE status IN ('settled', 'released', 'expired');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS requests_retention ON prism.requests (created_at, id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS rate_retention ON prism.rate (minute, key_id);
+```
+
+Migration 0003 replaces the reservation status constraint under a brief exclusive lock. Migration 0007 validates it while allowing writes and checks that all three indexes are valid and match these definitions. Drop and rebuild a failed or mismatched prebuild before retrying the migration.
+
 ## Change feed falling behind
 
 **Symptom.** `relay_change_feed_lag_seconds{consumer}` (the age of the oldest event the consumer hasn't handled) keeps growing, or `run_events` keeps growing past `RELAY_RUN_EVENTS_RETENTION_HOURS` (72).
@@ -341,6 +352,22 @@ CREATE ROLE relay_worker_login LOGIN PASSWORD '<from the secret store>' IN ROLE 
 Migration 0037 sets a 30-second idle transaction default on the group roles. PostgreSQL applies role defaults at login. For each deployment login, including the purge login, run `ALTER ROLE relay_api_login SET idle_in_transaction_session_timeout = '30s';` with its actual role name and reconnect. Relay pools set their own `DATABASE_IDLE_TX_TIMEOUT_MS` at connection startup, with a default of 15000. Set that variable to 30000 for a pool that should use 30 seconds. Behind PgBouncer the login setting wins, because PgBouncer drops the startup parameter: set each login to its pool's `DATABASE_IDLE_TX_TIMEOUT_MS` rather than 30 seconds, as the PgBouncer procedure below says. Where the group roles were precreated for a schema owner without `CREATEROLE` (D-285), the migration can't alter them: it logs `could not set idle_in_transaction_session_timeout on role …` and carries on. Run the same `ALTER ROLE` on each group role as its owner.
 
 Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the cluster, not the database, and every role can connect to every database by default: give each environment its own cluster, or run `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` to that environment's logins only, so a staging login can't reach production's tables. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The api's role also sees only the workspace its transaction names (REQ-219): an api query that returns nothing it should, or fails with `new row violates row-level security policy "<table>_api_workspace" for table "<table>"`, ran without `set_config('relay.workspace_id', …)` or wrote another workspace's row. Treat it as a bug in that code path, not a grant to add. The graded compose stack connects every process as the owner, so none of this applies there.
+
+### Prism-lite database login
+
+Run `prism-migrate` after Relay's migrations with the Prism migration owner's URL. For Compose, set `PRISM_MIGRATION_DATABASE_URL` to override the local owner URL. When running the migration directly, pass the owner URL as `PRISM_DATABASE_URL`. Migration `0004_database_role` creates `prism_gateway` as `NOLOGIN` and grants access to the Prism tables it uses. Migration `0005_retention_owner` keeps the schema, purge function and its tables under the migration owner because Relay's purge login calls that function. Apply it with the same owner used to create the Prism tables. On an upgrade from a schema owned by `prism_gateway`, that owner also needs authority to reclaim the schema and replace the routine. As the role administrator, enable the gateway login and set a password through your secret provisioning process (for example, `\password prism_gateway` in psql).
+
+If migration 0005 rejects a `TRIGGER` privilege, revoke it on `prism.reservations`, `prism.requests` or `prism.rate` from the role that receives it, including `PUBLIC` if applicable. Correct the default table ACL if it supplied the grant, then rerun the migration.
+
+```sql
+ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
+```
+
+Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving, with a 2-second connection deadline and a 6-second query deadline. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
+
+On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the SQL in `0004_database_role.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
+
+The 10-connection limit is shared across the cluster by all processes using this login. Include those 10 connections alongside api, worker, purge, and administrative connections in the database connection budget. With a pooler, preserve database authentication as `prism_gateway`.
 
 ## Local login
 
@@ -601,6 +628,10 @@ docker compose exec -T postgres psql -U relay -c \
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
+For a running production API, use an owner or admin session to read `/settings/runtime`. The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. Send `PUT /settings/runtime/{key}` with `x-relay-csrf: 1` and a JSON body such as `{"version":0,"value":700}`. Use version 0 for a new row. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
+
+Check `source` in the response. An explicit quota env variable wins even after a database write. To use the stored value, remove the env override and restart the API. The rate window and profile may only be set at startup.
+
 Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
 
 Watch `relay_rate_limited_total{scope}`. A steady `hook_workflow` count means a sender with the secret is sending more than the workflow's limit: raise it if the traffic is real, or rotate the secret if it leaked. A high `hook_ip` count is one client, or one IPv6 /64, flooding: block it at the proxy. To see the hottest buckets now:
@@ -764,7 +795,7 @@ What changes with N replicas:
 - **Event streams.** `RELAY_EVENTS_MAX_STREAMS` (500) and the 20 streams per caller are per process, so the deployment holds up to N times each. A client whose replica stops reconnects to another with `Last-Event-ID` and misses nothing within the 10,000-event replay cap; past it the client gets `reset` and refetches.
 - **Bulk actions.** `RELAY_BULK_RATE_PER_SECOND` is per process: divide the rate you want by N.
 - **Scheduler, bulk processor, limits sweeper.** Every replica runs them; claims keep them apart. Nothing to elect or pin.
-- **Rate limits, login lockout, queue admission.** One shared count in Postgres; the numbers you set are deployment-wide.
+- **Rate limits, login lockout, queue admission.** Counts are shared in Postgres. Rate limit quotas can be stored per workspace, with deployment-wide env overrides.
 - **Auth audit sampling.** Up to 10 rows per kind per minute per replica. `relay_security_events_total` still counts every event.
 - **Database connections and load.** Each replica opens up to `DATABASE_POOL_MAX`; keep N times that plus the workers' pools under Postgres's `max_connections` (see "Database connections exhausted"). Each replica also polls `run_events` while it has streams open, and runs the scheduler, bulk and change-feed polls, so idle database load grows with N.
 - **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
@@ -854,7 +885,7 @@ The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [d
 
 1. Dump: `pnpm db:backup`, or by hand `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
 2. Start Postgres alone on a fresh volume: `docker compose down -v`, then `docker compose up -d --wait postgres`. Only Postgres, because the `migrate` service would create the tables first and the restore would then conflict.
-3. Create the group roles first, because a dump's grants and policies name them but roles live outside the database (the SQL is in `scripts/db-restore.sh`, the same as migration 0005's). Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`.
+3. Use the SQL in `scripts/db-restore.sh` to create the three Relay group roles and `prism_gateway NOLOGIN CONNECTION LIMIT 10`. Grants and policies in the dump name these cluster roles. Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`. To start the Prism add-on on the restored cluster, provision its login and credentials as described under [Prism-lite database login](#prism-lite-database-login).
 4. Start the rest: `docker compose up -d --wait`. `migrate` finds the migrations applied and the seeds present, and changes nothing.
 5. `curl -X POST localhost:9210/admin/reset`, then `pnpm verify:smoke`.
 

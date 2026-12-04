@@ -2187,6 +2187,39 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** Administrators have one place for day-to-day management. The API still checks every request against the current role and grants. Profile selection stays with the deployment.
 - **Trade-off:** System shows the API process's boot settings. Member changes still use operator tooling pending REQ-435. Limits shows a placeholder pending REQ-430.
 
+## D-649 Store workspace rate limit quotas as versioned runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
+- **Why:** The API owns all three quotas and can read them from a shared workspace store without changing fixed-window bucket semantics. Explicit env values keep operator precedence. The production routes require an admin or owner session.
+- **Trade-off:** Each API process caches one workspace snapshot for five seconds. A committed write invalidates that process's cache immediately. Other replicas see the change after expiry. An env override can mask a stored value until an operator removes it and restarts the API.
+
+## D-680 SQL sign-off for 0038
+- **Date:** 2026-12-04
+- **Decision:** George approved `0038_workspace_settings.sql` and the settings repository (REQ-430, D-649) after a separate cold read found no blocker. The only lock on an existing table is the brief FK lock on `workspaces` under a 5 s `lock_timeout`. The permissive and restrictive RLS policies hide every row when no workspace is set. `relay_api` gets no DELETE, and the worker, purge and migrator roles get no access. The FK with no ON DELETE matches 0016 and 0028, and no path deletes workspaces. The versioned UPDATE and the `ON CONFLICT DO NOTHING` insert let exactly one writer win under READ COMMITTED.
+- **Why:** the project rule is that every SQL statement is read and approved before merge.
+- **Trade-off:** race safety comes from reading the code, not from a concurrent test, and the value column has no size cap; both are in issue #252.
+
+## D-643 Recover in a new run with its committed prefix
+
+- **Date:** 2026-12-04
+- **Decision:** Proposed in REQ-580 and [ADR-0009](docs/adr/0009-failed-run-recovery.md) for REQ-581. Preview the plan through a read-only endpoint and recheck it at confirmation. In one transaction create at most one child per failed source with the source's snapshot, input, version, pins and successful prefix, locking the published workflow when inserting the child. Count carried rows toward the cap. A restart at an approval supplies its own fresh gate. For other restarts, re-ask the latest unconsumed gate when eligible using its recorded message and a new child-bound approval. Refuse an ambiguous prior dispatch and require the recovery engine feature through REQ-223b.
+- **Why:** The failed history stays immutable and successful effects stay accounted for. Fresh approval binding and the dispatch refusal let a new run use the frozen key and checkpoint rules.
+- **Trade-off:** Recovery can require another decision, run out of cap or fail on a revoked pin. Workers must support recovery before admission is enabled, and the design needs cold review before REQ-581 starts.
+
+## D-644 Apply the default workspace retention to Prism-lite
+
+- **Date:** 2026-12-04
+- **Decision:** REQ-596 extends the REQ-267 job with batches for Prism-lite, which serves the default workspace. Terminal reservations and rate buckets have a 24-hour window. The workspace's retention setting also applies to request logs, including calls without a recognised key.
+- **Why:** The usage ledger already accounts for terminal reservations, so removing their detail requires no adjustment to spent or reserved balances. A definer function lets the purge login take row locks and delete eligible records without grants on Prism tables.
+- **Trade-off:** A deployment needs the REQ-267 job enabled to clean up Prism data. Null retention keeps request logs indefinitely while the fixed windows still apply.
+
+## D-645 Cap the Prism-lite login at its pool size
+
+- **Date:** 2026-12-04
+- **Decision:** REQ-597 provisions `prism_gateway` as a NOLOGIN role with Prism table grants, then the operator enables its login. The gateway verifies the database identity, role attributes and the 10-connection limit before serving. The migration owner controls the schema, the purge function and the tables it uses.
+- **Why:** PostgreSQL enforces the limit across pools and processes. Keeping DDL with the migration owner protects the Relay purge login from running gateway-controlled SQL.
+- **Trade-off:** The limit is shared across Prism instances. A separate migration credential keeps deployment passwords out of SQL. Managed environments can precreate the role or finish provisioning after a migration warning.
+
 ## D-682 Manage run retention and erasure under Admin Data
 - **Date:** 2026-12-04
 - **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.

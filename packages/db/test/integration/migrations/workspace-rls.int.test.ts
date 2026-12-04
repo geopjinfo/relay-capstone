@@ -41,6 +41,7 @@ const TENANT_TABLES = [
   'bulk_actions',
   'bulk_action_runs',
   'workspace_retention',
+  'workspace_settings',
   'workflow_ui',
   'workflow_builder_drafts',
   'workflow_samples',
@@ -176,6 +177,10 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO workspace_retention (workspace_id, run_retention_days)
      VALUES ('ws_default', 30), ('ws_other', 7)`,
+  );
+  await db.pool.query(
+    `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+     VALUES ('ws_default', 'hook_ip', '1', 1, 'admin'), ('ws_other', 'hook_ip', '2', 1, 'admin')`,
   );
   // Builder metadata in each workspace (REQ-313), so the editor reads and saves only its own.
   await db.pool.query(
@@ -322,6 +327,24 @@ describe('workspace row-level security', () => {
         ),
       ),
     );
+  });
+
+  it('REQ-430: runtime settings are invisible without scope and cannot cross workspaces', async () => {
+    expect(await asApi(null, (c) => count(c, 'workspace_settings'))).toBe(0);
+    await asApi('ws_default', async (c) => {
+      const own = await c.query('SELECT value FROM workspace_settings');
+      expect(own.rows).toEqual([{ value: 1 }]);
+      const update = await c.query(
+        "UPDATE workspace_settings SET value = '3' WHERE workspace_id = 'ws_other'",
+      );
+      expect(update.rowCount).toBe(0);
+      await expectRlsDenied(
+        c.query(
+          `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+         VALUES ('ws_other', 'api_key', '3', 1, 'admin')`,
+        ),
+      );
+    });
   });
 
   it("REQ-219: in one workspace, the api can't read, change or write another's rows", async () => {

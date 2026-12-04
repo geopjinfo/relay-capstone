@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import pg from 'pg';
 import { buildApp } from './app.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { createChatController } from './controllers/chat-controller.js';
+import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
@@ -28,7 +28,7 @@ function configOrExit(): PrismConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.logLevel);
-const pool = new pg.Pool({ connectionString: config.databaseUrl });
+const pool = await createPrismPool(config.databaseUrl);
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });

@@ -53,8 +53,35 @@ describe('compose', () => {
     },
   );
 
+  it('REQ-597: passes the gateway URL from Compose and keeps the migration owner separate', () => {
+    expect(block('prism-lite')).toContain('PRISM_DATABASE_URL: ${PRISM_DATABASE_URL:-}');
+    expect(block('prism-migrate')).toContain(
+      'PRISM_DATABASE_URL: ${PRISM_MIGRATION_DATABASE_URL:-postgres://relay:relay@postgres:5432/relay}',
+    );
+  });
+
   it('REQ-127: the core worker still talks to the mock, not Prism-lite', () => {
     expect(block('worker')).toMatch(/AI_BASE_URL: http:\/\/mock-llm:9001\/v1/);
     expect(block('worker')).not.toMatch(/prism/);
   });
+});
+
+it('REQ-596: builds the rate index after committing the reservation constraint change', () => {
+  const migrations = 'apps/prism-lite/migrations';
+  expect(read(`${migrations}/0003_retention.sql`)).not.toMatch(/ON prism\.rate\b/);
+  expect(read(`${migrations}/0006_rate_retention.sql`)).toMatch(
+    /CREATE INDEX IF NOT EXISTS rate_retention ON prism\.rate/,
+  );
+  expect(read('apps/prism-lite/src/migrate.ts')).toMatch(/singleTransaction:\s*false/);
+});
+
+it('REQ-596: separates the reservation constraint replacement from validation and index builds', () => {
+  const migrations = 'apps/prism-lite/migrations';
+  const replace = read(`${migrations}/0003_retention.sql`);
+  expect(replace).toMatch(/ADD CONSTRAINT reservations_status_check[^;]*NOT VALID;/);
+  expect(replace).not.toMatch(/CREATE INDEX|VALIDATE CONSTRAINT/);
+  const validate = read(`${migrations}/0007_validate_retention.sql`);
+  expect(validate).toMatch(/VALIDATE CONSTRAINT reservations_status_check;/);
+  expect(validate).toMatch(/CREATE INDEX IF NOT EXISTS reservations_retention/);
+  expect(validate).toMatch(/CREATE INDEX IF NOT EXISTS requests_retention/);
 });
