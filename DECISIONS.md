@@ -2298,3 +2298,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** `pnpm dlx` installs a package and its dependencies; the CLI's workspace dependencies aren't published, so the only way to run it outside the repo is to inline them. esbuild is already in the lockfile and builds in about a second.
 - **Trade-off:** `relay.mjs` is about 1.3 MB unminified. Nothing is published to a registry yet, so `pnpm dlx` runs a local or downloaded tarball, given by absolute path (pnpm resolves a relative `file:` from its own cache folder). The bundle is built and tested from source, so a source change that breaks bundling fails the bundle test, not `tsc`.
 
+
+## D-691 SQL sign-off for 0043, made on George's behalf
+- **Date:** 2026-12-04
+- **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `0043_workspace_members.sql` (REQ-435, D-688) is made on his behalf, not by him. A separate reviewer who didn't build the change read it with the membership lock and repositories. Three findings were taken before sign-off: invite emails must be lower case, invite token hashes must be 32 bytes, and the `sessions` column is added last so the exclusive lock on that live table is held only briefly. Findings not taken: `SECURITY DEFINER` on the owner trigger (its query only runs for the workspace already in scope, and referential cascades run as the table owner), dropping `FOR SHARE` (the trigger uses a try-lock and never waits while holding row locks), and a down migration (no migration here has one).
+- **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
+- **Trade-off:** no person read this SQL. A writer that skips the workspace lock gets a retryable 40001 on contention instead of waiting.
