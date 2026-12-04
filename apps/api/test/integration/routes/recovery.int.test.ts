@@ -48,6 +48,46 @@ function recover(source: string, h = api, confirm: unknown = { confirm: true }) 
 }
 
 describe('failed-run recovery', () => {
+  it('REQ-581: re-run impact counts a carried send after two recoveries and ancestor erasure', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool, { gate: true });
+    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
+    await api.tdb.pool.query('DELETE FROM runs WHERE id = $1', [source]);
+    await api.tdb.pool.query("UPDATE jobs SET state = 'done' WHERE run_id = $1", [child]);
+    await api.tdb.pool.query(
+      "UPDATE runs SET status = 'failed', steps_executed = 4, finished_at = now() WHERE id = $1",
+      [child],
+    );
+    await api.tdb.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, finished_at)
+       VALUES ($1, 4, 'gate', 'approval', 'failed', now())`,
+      [child],
+    );
+    const grandchild = RecoveryChild.parse((await recover(child)).json()).run_id;
+    await api.tdb.pool.query('DELETE FROM runs WHERE id = $1', [child]);
+    await api.tdb.pool.query(
+      "UPDATE runs SET status = 'cancelled', finished_at = now() WHERE id = $1",
+      [grandchild],
+    );
+    const result = await api.app.inject({
+      method: 'GET',
+      url: `/runs/${grandchild}/rerun/preview`,
+      headers: AUTH,
+    });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json()).toMatchObject({
+      already_happened: [{ node_id: 'first', step_seq: 1 }],
+      may_repeat_up_to: 1,
+    });
+    expect(
+      (
+        await api.tdb.pool.query(
+          'SELECT idempotency_key FROM steps WHERE run_id = $1 ORDER BY step_seq',
+          [grandchild],
+        )
+      ).rows,
+    ).toEqual(Array.from({ length: 3 }, () => ({ idempotency_key: null })));
+  });
+
   it('REQ-581: two concurrent confirmations commit one child, prefix, ready job and audit event', async () => {
     const { source } = await failedRecoverySource(api.tdb.pool);
     const requests = [0, 1].map(() =>
@@ -215,6 +255,40 @@ describe('failed-run recovery', () => {
     expect((await erase()).json()).toEqual({ erased: 1, held: 0, live: 0, more: false });
   });
 
+  it('REQ-581: one fresh worker must cover every feature required by a pinned child', async () => {
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(`UPDATE runs SET secret_pins = '{"TOKEN":7}' WHERE id = $1`, [source]);
+      await h.tdb.pool.query(
+        `INSERT INTO worker_presence (owner, worker_version, features, seen_at)
+         VALUES ('secrets-only', 'test', $1, now()), ('all-features', 'test', $2, '-infinity')`,
+        [
+          [recoveryCeilingFeature(1000), 'secret_refs'],
+          [...recoveryFeatures, 'secret_refs'],
+        ],
+      );
+      const preview = () =>
+        h.app.inject({ method: 'GET', url: `/runs/${source}/recover`, headers: AUTH });
+      expect(RecoveryPreview.parse((await preview()).json())).toMatchObject({
+        outcome: 'ineligible',
+      });
+      const refused = await recover(source, h);
+      expect(refused.statusCode, refused.body).toBe(409);
+      expect((await h.tdb.pool.query('SELECT 1 FROM run_recoveries')).rowCount).toBe(0);
+
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET seen_at = now() WHERE owner = 'all-features'",
+      );
+      expect(RecoveryPreview.parse((await preview()).json())).toMatchObject({
+        outcome: 'eligible',
+      });
+      expect((await recover(source, h)).statusCode).toBe(202);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-581: previews recovery from committed evidence without creating a child', async () => {
     const { source } = await failedRecoverySource(api.tdb.pool, { gate: true });
     const preview = () =>
@@ -264,32 +338,32 @@ describe('failed-run recovery', () => {
   });
 
   it('REQ-581: a worker lacking the feature cannot claim or reclaim the child', async () => {
-    const { source } = await failedRecoverySource(api.tdb.pool);
-    const child = RecoveryChild.parse((await recover(source)).json()).run_id;
-    // Isolate this job from earlier test children.
-    await api.tdb.pool.query(
-      `UPDATE jobs SET run_at = now() + interval '1 hour' WHERE run_id <> $1 AND state = 'ready'`,
-      [child],
-    );
-    const jobs = createJobRepository(api.db);
-    expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
-    expect(
-      await jobs.claimNext('wrong-ceiling', 5_000, [
-        'failed_run_recovery',
-        recoveryCeilingFeature(51),
-      ]),
-    ).toBeNull();
-    expect(await jobs.claimNext('capable', 5_000, recoveryFeatures)).toMatchObject({
-      lease: { runId: child },
-    });
-    await api.tdb.pool.query(
-      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
-      [child],
-    );
-    expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
-    expect(await jobs.claimNext('capable-again', 5_000, recoveryFeatures)).toMatchObject({
-      lease: { runId: child, reclaimed: true },
-    });
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      const child = RecoveryChild.parse((await recover(source, h)).json()).run_id;
+      const jobs = createJobRepository(h.db);
+      expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
+      expect(
+        await jobs.claimNext('wrong-ceiling', 5_000, [
+          'failed_run_recovery',
+          recoveryCeilingFeature(51),
+        ]),
+      ).toBeNull();
+      expect(await jobs.claimNext('capable', 5_000, recoveryFeatures)).toMatchObject({
+        lease: { runId: child },
+      });
+      await h.tdb.pool.query(
+        `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+        [child],
+      );
+      expect(await jobs.claimNext('old', 5_000, [])).toBeNull();
+      expect(await jobs.claimNext('capable-again', 5_000, recoveryFeatures)).toMatchObject({
+        lease: { runId: child, reclaimed: true },
+      });
+    } finally {
+      await h.close();
+    }
   });
 
   it('REQ-581: queue admission refuses a new child and returns an existing child at capacity', async () => {
@@ -313,6 +387,16 @@ describe('failed-run recovery', () => {
     } finally {
       await h.close();
     }
+  });
+
+  it('REQ-581: the claim drill leaves no worker lease that can veto later recoveries', async () => {
+    const { source } = await failedRecoverySource(api.tdb.pool);
+    const preview = await api.app.inject({
+      method: 'GET',
+      url: `/runs/${source}/recover`,
+      headers: AUTH,
+    });
+    expect(RecoveryPreview.parse(preview.json())).toMatchObject({ outcome: 'eligible' });
   });
 
   it('REQ-581: child creation respects a concurrent edit that moves the workflow to draft', async () => {
@@ -396,38 +480,46 @@ describe('failed-run recovery', () => {
   });
 
   it('REQ-581: the snapshot, workflow version and secret pins come from the source', async () => {
-    const { source, workflow } = await failedRecoverySource(api.tdb.pool);
-    await api.tdb.pool.query(
-      `UPDATE runs SET secret_pins = '{"TOKEN":7}', definition_snapshot =
-           jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$secret":"TOKEN"}}')
-       WHERE id = $1`,
-      [source],
-    );
-    await api.tdb.pool.query(
-      `INSERT INTO workflow_versions (workflow_id, workspace_id, version, definition)
-       SELECT id, workspace_id, 2, definition FROM workflows WHERE id = $1`,
-      [workflow],
-    );
-    await api.tdb.pool.query('UPDATE workflows SET published_version = 2 WHERE id = $1', [
-      workflow,
-    ]);
-    const result = await recover(source);
-    expect(result.statusCode, result.body).toBe(202);
-    const child = RecoveryChild.parse(result.json()).run_id;
-    const { rows } = await api.tdb.pool.query(
-      `SELECT dest.workflow_version, dest.secret_pins, dest.required_features,
-         dest.definition_snapshot = src.definition_snapshot AS same_snapshot
-       FROM runs dest JOIN runs src ON src.id = dest.recovery_of WHERE dest.id = $1`,
-      [child],
-    );
-    expect(rows).toEqual([
-      {
-        workflow_version: 1,
-        secret_pins: { TOKEN: 7 },
-        same_snapshot: true,
-        required_features: [...recoveryFeatures, 'secret_refs'],
-      },
-    ]);
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = array_append(features, 'secret_refs')",
+      );
+      const { source, workflow } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET secret_pins = '{"TOKEN":7}', definition_snapshot =
+             jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$secret":"TOKEN"}}')
+         WHERE id = $1`,
+        [source],
+      );
+      await h.tdb.pool.query(
+        `INSERT INTO workflow_versions (workflow_id, workspace_id, version, definition)
+         SELECT id, workspace_id, 2, definition FROM workflows WHERE id = $1`,
+        [workflow],
+      );
+      await h.tdb.pool.query('UPDATE workflows SET published_version = 2 WHERE id = $1', [
+        workflow,
+      ]);
+      const result = await recover(source, h);
+      expect(result.statusCode, result.body).toBe(202);
+      const child = RecoveryChild.parse(result.json()).run_id;
+      const { rows } = await h.tdb.pool.query(
+        `SELECT dest.workflow_version, dest.secret_pins, dest.required_features,
+           dest.definition_snapshot = src.definition_snapshot AS same_snapshot
+         FROM runs dest JOIN runs src ON src.id = dest.recovery_of WHERE dest.id = $1`,
+        [child],
+      );
+      expect(rows).toEqual([
+        {
+          workflow_version: 1,
+          secret_pins: { TOKEN: 7 },
+          same_snapshot: true,
+          required_features: [...recoveryFeatures, 'secret_refs'],
+        },
+      ]);
+    } finally {
+      await h.close();
+    }
   });
 
   it('REQ-581: the recovering operator cannot approve the child fresh gate', async () => {

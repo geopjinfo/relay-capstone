@@ -33,6 +33,10 @@ describe('recovery transaction crash drill', { timeout: 30_000 }, () => {
         RECOVERY_TEST_PHASE: phase,
       });
       try {
+        await child.waitFor(
+          (line) =>
+            typeof line['msg'] === 'string' && line['msg'].startsWith('Server listening at '),
+        );
         await child.waitFor(isMsg('recovery checkpoint held', { phase }));
       } finally {
         await child.kill();

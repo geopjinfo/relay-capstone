@@ -8,6 +8,7 @@ ALTER TABLE runs ADD COLUMN recovery_of text,
 
 ALTER TABLE steps ADD COLUMN carried_from_run_id text,
   ADD COLUMN carried_from_step_seq integer,
+  ADD COLUMN carried_send boolean NOT NULL DEFAULT false,
   ADD COLUMN approval_message text,
   ADD COLUMN dispatch_state text,
   ADD CONSTRAINT steps_dispatch_state_check
@@ -18,6 +19,10 @@ ALTER TABLE steps ADD CONSTRAINT steps_carried_check CHECK (
   OR (carried_from_run_id IS NOT NULL AND carried_from_step_seq > 0
     AND carried_from_step_seq IS NOT NULL AND status = 'succeeded'
     AND idempotency_key IS NULL AND next_attempt_at IS NULL AND resume_at IS NULL)
+) NOT VALID;
+-- Retain the send history on carried rows even after the original run is purged.
+ALTER TABLE steps ADD CONSTRAINT steps_carried_send_check CHECK (
+  NOT carried_send OR carried_from_run_id IS NOT NULL
 ) NOT VALID;
 
 CREATE TABLE run_recoveries (
@@ -77,11 +82,11 @@ BEGIN
 
       INSERT INTO steps (workspace_id, run_id, step_seq, node_id, node_type, status, attempt,
         output, started_at, finished_at, duration_ms, carried_from_run_id, carried_from_step_seq,
-        approval_message)
+        approval_message, carried_send)
       SELECT ws, p_child, s.step_seq, s.node_id, s.node_type, s.status, s.attempt,
         s.output, s.started_at, s.finished_at, s.duration_ms,
         coalesce(s.carried_from_run_id, s.run_id), coalesce(s.carried_from_step_seq, s.step_seq),
-        coalesce(s.approval_message, a.message)
+        coalesce(s.approval_message, a.message), s.carried_send OR s.idempotency_key IS NOT NULL
       FROM steps s
       LEFT JOIN approvals a ON a.workspace_id = ws AND a.run_id = p_source
         AND a.step_seq = s.step_seq AND a.node_id = s.node_id AND a.status = 'approved'
@@ -104,14 +109,16 @@ GRANT EXECUTE ON FUNCTION relay_copy_recovery_prefix(text, text) TO relay_api;
 DO $migration$
 BEGIN
   EXECUTE format($ddl$
-    CREATE FUNCTION relay_recovery_workers_match(p_ceiling_feature text, p_fresh_seconds double precision)
+    CREATE FUNCTION relay_recovery_workers_match(
+      p_ceiling_feature text, p_required_features text[], p_fresh_seconds double precision
+    )
       RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
       SET search_path = pg_catalog, %I, pg_temp
     AS $match$
       SELECT EXISTS (
         SELECT FROM worker_presence p
         WHERE p.seen_at > now() - make_interval(secs => p_fresh_seconds)
-          AND p.features @> ARRAY['failed_run_recovery', p_ceiling_feature]
+          AND p.features @> p_required_features
       ) AND NOT EXISTS (
         SELECT FROM relay_workers_lacking(p_ceiling_feature, p_fresh_seconds)
       )
@@ -120,8 +127,8 @@ BEGIN
 END;
 $migration$;
 
-REVOKE ALL ON FUNCTION relay_recovery_workers_match(text, double precision) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION relay_recovery_workers_match(text, double precision) TO relay_api;
+REVOKE ALL ON FUNCTION relay_recovery_workers_match(text, text[], double precision) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION relay_recovery_workers_match(text, text[], double precision) TO relay_api;
 
 -- Older workers can still run ordinary jobs during rollout. Their dispatch checkpoints must
 -- invalidate earlier evidence too, even when those workers leave the new column untouched.
@@ -142,7 +149,7 @@ BEGIN
 
   -- Only roles that can create dispatch rows may record positive evidence.
   proved := OLD.status = 'dispatching' AND OLD.dispatch_state IS NOT DISTINCT FROM 'pending'
-    AND NEW.status IN ('succeeded', 'failed', 'cancelled')
+    AND NEW.status IN ('retry_wait', 'succeeded', 'failed', 'cancelled')
     AND NEW.dispatch_state IS NOT DISTINCT FROM 'no_effect'
     AND has_table_privilege(TG_RELID, 'INSERT');
   IF NEW.dispatch_state IS DISTINCT FROM OLD.dispatch_state AND NOT proved AND NOT (

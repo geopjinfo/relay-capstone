@@ -1,5 +1,5 @@
 import { sql, type Kysely } from 'kysely';
-import { PRESENCE_FRESH_SECONDS, recoveryCeilingFeature, requiredFeatures } from '@relay/engine';
+import { PRESENCE_FRESH_SECONDS } from '@relay/engine';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 import type { RecoveryContinuation, RunState, RunStatus } from './run-repository.js';
@@ -10,8 +10,7 @@ interface RecoveryChildInsert {
   userId: string | null;
   currentNode: string;
   carried: number;
-  priorityCredit: boolean;
-  stepCeiling: number;
+  requiredFeatures: string[];
   continuation: RecoveryContinuation | null;
   traceId: string;
   traceParent: string | null;
@@ -20,7 +19,7 @@ interface RecoveryChildInsert {
 export interface RecoveryRepository {
   existing(sourceRunId: string): Promise<{ id: string; status: RunStatus | null } | null>;
   sourceJobState(sourceRunId: string): Promise<JobStateColumn | undefined>;
-  workersMatchCeiling(ceiling: number): Promise<boolean>;
+  workersMatch(ceilingFeature: string, requiredFeatures: string[]): Promise<boolean>;
   isPublished(workflowId: string): Promise<boolean>;
   insertChild(opts: RecoveryChildInsert): Promise<boolean>;
   link(sourceRunId: string, childRunId: string, boundary: number): Promise<void>;
@@ -52,10 +51,10 @@ export function createRecoveryRepository(
       return row?.state;
     },
 
-    async workersMatchCeiling(ceiling) {
+    async workersMatch(ceilingFeature, requiredFeatures) {
       const result = await sql<{ matches: boolean }>`
         SELECT relay_recovery_workers_match(
-          ${recoveryCeilingFeature(ceiling)}, ${PRESENCE_FRESH_SECONDS}
+          ${ceilingFeature}, ${requiredFeatures}::text[], ${PRESENCE_FRESH_SECONDS}
         ) AS matches
       `.execute(db);
       return result.rows[0]?.matches === true;
@@ -74,10 +73,6 @@ export function createRecoveryRepository(
 
     async insertChild(opts) {
       const { source } = opts;
-      const features = [
-        ...requiredFeatures({ ...source, recovery: true, priorityCredit: opts.priorityCredit }),
-        recoveryCeilingFeature(opts.stepCeiling),
-      ].sort();
       const result = await sql<{ id: string }>`
         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
           current_node_id, steps_executed, ai_tokens_used, trace_id, trace_parent, workspace_id,
@@ -87,7 +82,7 @@ export function createRecoveryRepository(
           CASE WHEN src.trigger_type = 'on_failure' THEN src.trigger_type ELSE 'manual' END,
           src.input, ${opts.currentNode}, ${opts.carried}, src.ai_tokens_used, ${opts.traceId},
           ${opts.traceParent}, src.workspace_id, src.secret_pins, ${opts.userId}, src.workflow_version,
-          ${features}::text[], src.id, coalesce(src.recovery_failure_of, src.failure_of),
+          ${opts.requiredFeatures}::text[], src.id, coalesce(src.recovery_failure_of, src.failure_of),
           ${opts.continuation === null ? null : JSON.stringify(opts.continuation)}::jsonb
         FROM runs src
         JOIN workflows wf ON wf.id = src.workflow_id AND wf.workspace_id = src.workspace_id

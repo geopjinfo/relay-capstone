@@ -37,6 +37,7 @@ export interface StepRecord {
   readonly finishedAt: Date | null;
   readonly durationMs: number | null;
   readonly carriedFrom?: { readonly runId: string; readonly stepSeq: number };
+  readonly carriedSend?: true;
   readonly approvalMessage?: string;
   readonly dispatchState?: 'pending' | 'unknown' | 'no_effect';
 }
@@ -145,6 +146,7 @@ const SUMMARY_COLUMNS = [
   'workspace_id',
   'carried_from_run_id',
   'carried_from_step_seq',
+  'carried_send',
   'approval_message',
   'dispatch_state',
 ] as const;
@@ -175,6 +177,7 @@ function toStep(row: Selectable<StepsTable>): StepRecord {
     ...(row.carried_from_run_id == null || row.carried_from_step_seq == null
       ? {}
       : { carriedFrom: { runId: row.carried_from_run_id, stepSeq: row.carried_from_step_seq } }),
+    ...(row.carried_send ? { carriedSend: true } : {}),
     ...(row.approval_message == null ? {} : { approvalMessage: row.approval_message }),
     ...(row.dispatch_state == null ? {} : { dispatchState: row.dispatch_state }),
   };
@@ -316,8 +319,8 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
               idempotency_key: sql<
                 string | null
               >`coalesce(steps.idempotency_key, excluded.idempotency_key)`,
-              // A local refusal can prove the outcome only when a fresh dispatch closes.
-              ...(step.dispatchProvedNoEffect === true && final
+              // Proof from a fresh dispatch survives a retry wait. Earlier uncertainty survives too.
+              ...(step.dispatchProvedNoEffect === true && (final || step.status === 'retry_wait')
                 ? {
                     dispatch_state: sql<Selectable<StepsTable>['dispatch_state']>`
                       CASE WHEN steps.dispatch_state = 'pending' THEN 'no_effect'

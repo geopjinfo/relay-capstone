@@ -106,6 +106,7 @@ export interface StepsTable {
   duration_ms: number | null;
   carried_from_run_id: Defaulted<string | null>;
   carried_from_step_seq: Defaulted<number | null>;
+  carried_send: Defaulted<boolean>;
   approval_message: Defaulted<string | null>;
   dispatch_state: Defaulted<'pending' | 'unknown' | 'no_effect' | null>;
   workspace_id: Defaulted<string>;

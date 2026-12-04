@@ -4,6 +4,7 @@ import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
 import { buildApi } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
+import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { wireApi } from '../../src/wiring.js';
 
 const config = loadApiConfig(process.env);
@@ -37,12 +38,13 @@ const db = createDb(pool, {
     return result;
   },
 });
-const catalog = loadCatalog(JSON.parse(readFileSync('pack/data/node_catalog.json', 'utf8')));
+const catalogJson: unknown = JSON.parse(readFileSync('pack/data/node_catalog.json', 'utf8'));
 const app = buildApi(
   config,
   wireApi({
     db,
-    catalog,
+    catalog: loadCatalog(catalogJson),
+    catalogFiles: catalogFilesFor(catalogJson, false),
     stepCeiling: config.stepCeiling,
     logger,
     state: { draining: false },

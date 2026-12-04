@@ -4,7 +4,10 @@ import { isNodeType, type Catalog, type NodeDef } from '@relay/engine';
 import { fail, ok, type Result } from './result.js';
 import type { RunRepositories } from './run-service.js';
 
-type PreviewStep = Pick<StepRecord, 'nodeId' | 'stepSeq' | 'status' | 'idempotencyKey'>;
+type PreviewStep = Pick<
+  StepRecord,
+  'nodeId' | 'stepSeq' | 'status' | 'idempotencyKey' | 'carriedSend'
+>;
 
 /** Uses only the source snapshot and trace. A keyed send can have landed without a success row. */
 export function deriveRerunPreview(
@@ -17,7 +20,7 @@ export function deriveRerunPreview(
   const mayHaveHappened: RerunPreview['may_have_happened'] = [];
   for (const step of steps) {
     reached.add(step.nodeId);
-    if (step.idempotencyKey === null) continue;
+    if (step.idempotencyKey === null && step.carriedSend !== true) continue;
     const send = { node_id: step.nodeId, step_seq: step.stepSeq };
     if (step.status === 'succeeded') alreadyHappened.push(send);
     else mayHaveHappened.push(send);

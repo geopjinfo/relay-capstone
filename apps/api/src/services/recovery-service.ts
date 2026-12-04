@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RecoveryCreated, RecoveryPreview } from '@relay/contract';
 import type { Repositories, RecoveryRepository, RunState, UnitOfWork } from '@relay/db';
-import type { Catalog } from '@relay/engine';
+import { recoveryCeilingFeature, requiredFeatures, type Catalog } from '@relay/engine';
 import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
@@ -82,7 +82,14 @@ export function createRecoveryService(deps: RecoveryDeps) {
       if (!(await repos.recovery.isPublished(run.workflowId))) {
         return ok({ plan: recoveryRefusal('workflow_not_published') });
       }
-      if (!(await repos.recovery.workersMatchCeiling(deps.stepCeiling))) {
+      const priorityMs =
+        run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
+      const ceilingFeature = recoveryCeilingFeature(deps.stepCeiling);
+      const features = [
+        ...requiredFeatures({ ...run, recovery: true, priorityCredit: priorityMs > 0 }),
+        ceilingFeature,
+      ].sort();
+      if (!(await repos.recovery.workersMatch(ceilingFeature, features))) {
         return ok({ plan: recoveryRefusal('worker_step_ceiling_unverified') });
       }
       if (
@@ -94,8 +101,6 @@ export function createRecoveryService(deps: RecoveryDeps) {
 
       const { continuation, ...plan } = planned;
       if (operation.kind === 'preview') return ok({ plan });
-      const priorityMs =
-        run.snapshot.trigger.priority === 'high' ? (deps.priorityOffsetMs ?? 0) : 0;
       const childId = `run_${randomUUID()}`;
       const trace = startRunTrace(run.workflowId);
       try {
@@ -105,8 +110,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
           userId: operation.actor.actorType === 'user' ? operation.actor.actorId : null,
           currentNode: continuation?.gateNodeId ?? plan.restart.node_id,
           carried: plan.carried_step_count,
-          priorityCredit: priorityMs > 0,
-          stepCeiling: deps.stepCeiling,
+          requiredFeatures: features,
           continuation,
           traceId: trace.traceId,
           traceParent: trace.traceParent,
