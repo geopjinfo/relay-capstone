@@ -3,6 +3,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   statSync,
@@ -201,6 +202,21 @@ describe('relay CLI workflow files', () => {
     ]);
     const out = await run(['logout'], undefined, { config: loaded.config });
     expect([out.code, out.err, existsSync(loginFile)]).toEqual([EXIT.ok, [], false]);
+
+    // A directory where the file should be can't be cleaned up for the user, so both say so.
+    mkdirSync(loginFile);
+    const stuck = await run(['logout'], undefined, { config: loaded.config });
+    expect(stuck.code).toBe(EXIT.usage);
+    expect(stuck.err[0]).toMatch(/^relay: can't remove .*; remove it by hand/);
+    const login = await run(['login'], fakeApi({ 'GET /workflows': json([]) }).fetch, {
+      config: loaded.config,
+      readStdin: () => Promise.resolve('tok'),
+    });
+    expect([login.code, login.err.at(-2)]).toEqual([
+      EXIT.usage,
+      expect.stringMatching(/^relay: can't write .*; remove it by hand/),
+    ]);
+    expect(readdirSync(join(loginFile, '..'))).toEqual(['config.json']);
   });
 
   it('REQ-502: pull writes the serving version as stable sorted JSON', async () => {
@@ -455,6 +471,43 @@ describe('relay CLI workflow files', () => {
     expect(puts.map((c): unknown => JSON.parse(c.body))).toEqual([
       { ...served, name: 'X' },
       served,
+    ]);
+  });
+
+  it('REQ-502: a dropped connection on publish also puts back the serving version', async () => {
+    const api = unpublishing({});
+    const dropping = async (request: Request): Promise<Response> =>
+      request.url.endsWith('/publish')
+        ? Promise.reject(new TypeError('fetch failed'))
+        : api.fetch(request);
+    const res = await run(['deploy', file({ ...served, name: 'X' })], dropping);
+    expect([res.code, res.err]).toEqual([
+      EXIT.failed,
+      [
+        "relay: can't reach http://relay.test: fetch failed",
+        'restored wf_cli version 2, which served before',
+      ],
+    ]);
+  });
+
+  it("REQ-502: a restore without versions says when the file's secret now serves", async () => {
+    let publishes = 0;
+    const api = unpublishing(
+      {
+        'POST /workflows/validate': notFound,
+        'POST /workflows/wf_cli/publish': () =>
+          ++publishes === 1
+            ? json({ error: { code: 'unknown_node_type', message: 'bad' } }, 422)()
+            : json(workflow('published'))(),
+      },
+      true,
+    );
+    const local = { ...served, name: 'X', trigger: { type: 'webhook', secret: 'whsec_new' } };
+    const res = await run(['deploy', file(local)], api.fetch);
+    expect(res.err).toEqual([
+      '422 unknown_node_type: bad',
+      'restored wf_cli, which served before',
+      '  its trigger secret is the one in the file, not the one that served before',
     ]);
   });
 

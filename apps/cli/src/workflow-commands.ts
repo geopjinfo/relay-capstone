@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { REDACTED } from '@relay/contract';
 import { createRelayClient, type RelayClient } from '@relay/sdk';
 import {
   ApiFailure,
@@ -11,6 +12,7 @@ import {
   printShapeIssues,
   printValidation,
   UsageError,
+  type DefinitionBody,
   type ExitCode,
 } from './common.js';
 import type { CliConfig, SavedLogin } from './config.js';
@@ -71,6 +73,9 @@ async function definitionFile(file: string): Promise<Record<string, unknown>> {
   return jsonObject(await readFile(file, 'utf8'), file);
 }
 
+const hasRealSecret = (definition: DefinitionBody): boolean =>
+  definition.trigger.secret !== undefined && definition.trigger.secret !== REDACTED;
+
 const PLAIN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 export interface FileIo {
@@ -109,7 +114,13 @@ export async function login(io: FileIo, url: string): Promise<ExitCode> {
   const fresh = `${io.config.loginFile}.${String(process.pid)}.tmp`;
   rmSync(fresh, { force: true });
   writeFileSync(fresh, `${JSON.stringify(saved)}\n`, { mode: 0o600, flag: 'wx' });
-  renameSync(fresh, io.config.loginFile);
+  try {
+    renameSync(fresh, io.config.loginFile);
+  } catch (err) {
+    rmSync(fresh, { force: true });
+    if (!(err instanceof Error)) throw err;
+    throw new UsageError(`can't write ${io.config.loginFile}; remove it by hand (${err.message})`);
+  }
   io.out(`logged in to ${url}`);
   return EXIT.ok;
 }
@@ -119,7 +130,12 @@ export function logout(io: FileIo): ExitCode {
     rmSync(io.config.loginFile);
     io.out(`logged out; removed ${io.config.loginFile}`);
   } catch (err) {
-    if (!(err instanceof Error && 'code' in err && err.code === 'ENOENT')) throw err;
+    if (!(err instanceof Error && 'code' in err)) throw err;
+    if (err.code !== 'ENOENT') {
+      throw new UsageError(
+        `can't remove ${io.config.loginFile}; remove it by hand (${err.message})`,
+      );
+    }
     io.out('not logged in');
   }
   return EXIT.ok;
@@ -189,6 +205,7 @@ async function restoreServing(
   before: Extract<Remote, { kind: 'serving' }>,
   workflowId: string,
   failure: ApiFailure,
+  newSecret: boolean,
 ): Promise<ApiFailure> {
   const path = { workflowId };
   const lines = [...failure.lines];
@@ -216,6 +233,10 @@ async function restoreServing(
       if (again.data === undefined) throw apiFailure(again.response.status, again.error);
     }
     lines.push(`restored ${workflowId}${versionText(before.version)}, which served before`);
+    if (before.version === null && newSecret) {
+      // Without versions the restore keeps what's stored now, which is the file's secret.
+      lines.push(`  its trigger secret is the one in the file, not the one that served before`);
+    }
   } catch (err) {
     if (!(err instanceof ApiFailure || err instanceof TypeError)) throw err;
     lines.push(notServing);
@@ -260,14 +281,20 @@ export async function deploy(
       ? await client.POST('/workflows', { body: local })
       : await client.PUT('/workflows/{workflowId}', { params: { path }, body: local });
   if (saved.data === undefined) throw apiFailure(saved.response.status, saved.error);
-  const published = await client.POST('/workflows/{workflowId}/publish', {
-    params: { path },
-    body: null,
-  });
-  if (published.data === undefined) {
-    const failure = apiFailure(published.response.status, published.error);
+  const published = await client
+    .POST('/workflows/{workflowId}/publish', { params: { path }, body: null })
+    .catch((err: unknown) => {
+      // A dropped connection here is as bad as a refusal: the update may have unpublished it.
+      if (!(err instanceof TypeError)) throw err;
+      return new ApiFailure([`relay: can't reach ${io.config.url}: ${err.message}`]);
+    });
+  if (published instanceof ApiFailure || published.data === undefined) {
+    const failure =
+      published instanceof ApiFailure
+        ? published
+        : apiFailure(published.response.status, published.error);
     throw remote.kind === 'serving'
-      ? await restoreServing(client, remote, workflowId, failure)
+      ? await restoreServing(client, remote, workflowId, failure, hasRealSecret(local))
       : failure;
   }
   for (const w of published.data.warnings ?? []) io.out(`warning ${w.code}: ${w.message}`);
