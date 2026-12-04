@@ -1,11 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
-import { API_KEY_SCOPES, ErrorBody, SimulationEvent } from '@relay/contract';
+import {
+  API_KEY_SCOPES,
+  ErrorBody,
+  FLAG_REGISTRY,
+  FlagsResponse,
+  SimulationEvent,
+} from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
 import { loadCatalog } from '@relay/engine';
-import { buildApi, type RelayFastify } from '../../../src/app.js';
+import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
@@ -29,7 +35,10 @@ const ENV = {
 };
 
 /** The real wiring and buildApi over a pool that never connects, and the platform routes it adds. */
-async function platformRoutesFor(env: Record<string, string>): Promise<{
+async function platformRoutesFor(
+  env: Record<string, string>,
+  auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
+): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
   close: () => Promise<void>;
@@ -63,6 +72,7 @@ async function platformRoutesFor(env: Record<string, string>): Promise<{
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
   const app = buildApi(config, {
     ...deps,
+    ...auth,
     platformRoutes: [
       (platform) => {
         platform.addHook('onRoute', (r) => {
@@ -121,6 +131,85 @@ describe('route scopes', () => {
       });
     } finally {
       await api.close();
+    }
+  });
+
+  it('REQ-443: production Features returns the registry and resolved API flags to a viewer', async () => {
+    const api = await platformRoutesFor(
+      { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true', RELAY_API_KEYS: 'false' },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'ses_1', userId: 'usr_1' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId: 'ws_default',
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+    );
+    try {
+      const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}` };
+      const boot = await api.inject({ method: 'GET', url: '/ops/flags', headers });
+      expect(boot.statusCode).toBe(200);
+      const flags = FlagsResponse.parse(boot.json());
+      const features = await api.inject({ method: 'GET', url: '/admin/features', headers });
+      expect(features.statusCode).toBe(200);
+      expect(features.json()).toEqual({
+        ...flags,
+        registry: FLAG_REGISTRY.map(({ name, description, graded, defaults }) => ({
+          name,
+          description,
+          graded,
+          default: defaults.production,
+        })),
+      });
+      expect(flags.flags.find(({ name }) => name === 'RELAY_API_KEYS')).toMatchObject({
+        value: false,
+        source: 'env',
+      });
+      expect(flags.flags.some(({ name }) => name === 'RELAY_SSRF_GUARD')).toBe(false);
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-443: Features is absent in graded and refuses unauthenticated and bearer requests in production', async () => {
+    const graded = await platformRoutesFor({});
+    const key = mintApiKey('test').key;
+    const prod = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_RATE_LIMITS: 'false',
+      },
+      {
+        apiKeys: {
+          env: 'test',
+          servedWorkspaceId: 'ws_default',
+          find: () =>
+            Promise.resolve({
+              id: 'key_1',
+              workspaceId: 'ws_default',
+              scopes: [...API_KEY_SCOPES],
+            }),
+          touch: () => undefined,
+        },
+      },
+    );
+    try {
+      const request = { method: 'GET', url: '/admin/features' } as const;
+      const demo = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      expect(graded.routes).not.toContain('GET /admin/features');
+      expect((await graded.inject({ ...request, headers: demo })).statusCode).toBe(404);
+      expect((await prod.inject(request)).statusCode).toBe(401);
+      expect((await prod.inject({ ...request, headers: demo })).statusCode).toBe(403);
+      expect(
+        (await prod.inject({ ...request, headers: { authorization: `Bearer ${key}` } })).statusCode,
+      ).toBe(403);
+    } finally {
+      await Promise.all([graded.close(), prod.close()]);
     }
   });
 
@@ -236,6 +325,7 @@ describe('route scopes', () => {
       'PUT /settings/retention': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
       'POST /data/erasure': 'no_key',
+      'GET /admin/features': 'no_key',
     });
   });
 
@@ -330,6 +420,7 @@ describe('route scopes', () => {
         'PUT /settings/retention',
         'POST /runs/:runId/erase',
         'POST /data/erasure',
+        'GET /admin/features',
       ].sort(),
     );
   });

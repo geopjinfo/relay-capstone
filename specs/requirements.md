@@ -1781,6 +1781,15 @@ Depends on REQ-430 and REQ-432. Decision D-683.
 - Database and default values can be saved as workspace overrides within the registry's integer bounds. Each save sends the observed version, including version 0 for a first write. On 409 the console reloads the current list, informs the user, and requires a new save.
 - Other production roles and graded sessions have no write controls or runtime settings calls. The demo-token console keeps its existing navigation and requests.
 
+### REQ-443 Features in Admin (v2 Must, G9, size S)
+
+Depends on REQ-201 and REQ-430. Decision D-684.
+
+- In production, users with any signed-in workspace role can open Features under System in Settings → Admin. The page lists every flag in the typed registry with its description, default for the active profile, and availability in production or in both profiles.
+- The production-only, session-authenticated `GET /admin/features` returns the registry metadata and the API process’s resolved values and sources. If the API does not report a flag, including worker-only flags, the page marks its current value and source as unavailable.
+- Boot flags are read-only and identify the environment variable to change. The page offers no workspace toggle. If the runtime settings registry marks a flag as workspace-settable, show it read-only with that designation.
+- Graded sessions see a production availability message in Features. Demo-token sessions keep their existing navigation and requests.
+
 ## v2 G14 failed-run recovery
 
 ### REQ-580 Recovery ADR and invariants (v2 Must, G14)
@@ -1821,6 +1830,17 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - The screen uses Admin's access check on entry and before each write. Other production roles get an access message. Graded shows read-only guidance because its retention routes are disabled. Demo-token navigation and requests are unchanged.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
+
+## v2 G10 integrations
+
+### REQ-467 Outbound run-event webhooks (v2 Must, G10, size S)
+
+Depends on REQ-237. Decision D-690.
+
+- With production outbound webhooks enabled, endpoints can subscribe to `run.succeeded`, `run.failed`, `run.cancelled` and `run.waiting_approval` alongside `run.queued` and `run.running`. The contract enum defines the accepted values, and the console's outbound webhook create and edit forms expose the same values as checkboxes.
+- The existing webhook consumer derives one delivery per matching endpoint and committed run transition in its cursor transaction. Rolled-back transitions produce no delivery. The existing workspace, workflow, enabled and endpoint creation-time filters apply.
+- Each delivery uses a stable `webhook-id` for its endpoint and feed event. The existing worker signs and retries deliveries and uses the same ID and stored body on each attempt and on manual redelivery. Receivers can deduplicate repeated sends by that ID.
+- The API initializes the webhook cursor before serving requests when outbound webhooks are enabled. Graded OpenAPI and demo-token behaviour are unchanged.
 
 ## v2 G12 developer experience
 

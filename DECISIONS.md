@@ -2193,6 +2193,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Why:** The console shows effective configuration and keeps precedence, authorization, concurrency and audit history under the existing API.
 - **Trade-off:** Workspace overview displays the seeded identity (`Default workspace`, `ws_default`) because the API serves a single provisioned workspace and exposes no workspace metadata endpoint.
 
+## D-684 Show the feature flag registry in Admin
+- **Date:** 2026-12-04
+- **Decision:** REQ-443 adds Features under System. The production-only `GET /admin/features` endpoint serves metadata from the typed registry alongside the API's resolved flags to signed-in users with any workspace role. Graded sessions see an availability message. The page shows each boot environment variable, profile availability and the current profile's default. The REQ-430 runtime settings registry currently contains quotas only.
+- **Why:** Operators can see which settings the deployment is using and which environment variables to change. The view serves the registry at request time and keeps server configuration names out of the static console bundle.
+- **Trade-off:** The endpoint reports the API process's settings. Worker-only flags are listed with their registry metadata and display unavailable for their current value and source.
+
 ## D-649 Store workspace rate limit quotas as versioned runtime settings
 - **Date:** 2026-12-04
 - **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
@@ -2231,6 +2237,12 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-441 adds Data and retention to the signed-in Admin shell. In production with `RELAY_RETENTION` on, owners and admins can read and save workspace retention and erase by run ID or subject using the REQ-267 routes. The console rechecks Admin access before each write. The graded profile shows read-only guidance.
 - **Why:** Retention settings can permanently remove finished runs. Each immediate erasure requires typing `ERASE`. A subject request handles one batch per confirmation and reports the erased, held and live counts so the operator can decide when to submit again.
 - **Trade-off:** The existing audit API exposes individual batches that deleted runs. It cannot identify the last complete purge pass or its total, so Data omits those fields.
+
+## D-690 Derive run lifecycle webhooks through the existing feed consumer
+- **Date:** 2026-12-04
+- **Decision:** REQ-467 uses the production `webhooks` consumer from D-339 for `run.waiting_approval`, `run.succeeded`, `run.failed` and `run.cancelled` alongside `run.queued` and `run.running`. The contract enum supplies the console's checkboxes. Initialize the cursor at the feed head if missing before the API accepts requests. Delivery insertion and cursor advancement still commit together. New IDs use the first 24 hex characters of SHA-256 over the endpoint ID and feed event ID separated by a colon, with the existing `msg_` prefix. Existing rows keep their stored IDs. The D-340 sender uses the stored ID and body for signing, retries and redelivery.
+- **Why:** A first poll that starts after the API accepts work can otherwise skip events committed during startup. A deterministic ID makes re-derivation agree on the delivery's identity, and the existing unique endpoint and event pair preserves the original row on replay.
+- **Trade-off:** The first cursor starts at the current head. Workspace, workflow, enabled and creation-time filters still apply at derivation. Receivers can see repeat attempts and can deduplicate on `webhook-id`. The existing tables and grants are sufficient.
 
 ## D-720 Builder edits are pure commands over the definition, copied as plain-text JSON
 - **Date:** 2026-12-04
