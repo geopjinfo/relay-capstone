@@ -91,4 +91,14 @@ describe('prism-lite config', () => {
       );
     }
   });
+
+  it('REQ-419: the admin token is unset by default and at least 32 characters when set', () => {
+    expect(loadPrismConfig(BASE).adminToken).toBeUndefined();
+    // Compose passes an unset variable as '': no admin route, not an error.
+    expect(loadPrismConfig({ ...BASE, PRISM_ADMIN_TOKEN: '' }).adminToken).toBeUndefined();
+    expect(() => loadPrismConfig({ ...BASE, PRISM_ADMIN_TOKEN: 'short' })).toThrow(ConfigError);
+    expect(loadPrismConfig({ ...BASE, PRISM_ADMIN_TOKEN: 'a'.repeat(32) }).adminToken).toBe(
+      'a'.repeat(32),
+    );
+  });
 });

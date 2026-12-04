@@ -1927,4 +1927,12 @@ Part one, the step link:
 - The gateway's log row for the call carries both, so a step's calls can be found from the step and a run's log lines from the call.
 - With the flag off, which graded forces, the request's headers and body are v1's: neither header is sent (D-811).
 
-Part two, search; part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.
+Part two, search on the gateway (D-812):
+
+- The gateway serves `GET /admin/requests` only when `PRISM_ADMIN_TOKEN` (at least 32 characters) is set; unset or empty, the route is 404. The token comes as `Authorization: Bearer <token>`, compared in constant time over SHA-256 digests; a missing or wrong one is 401 `unauthorized` and reads nothing. The Relay api is its one caller (ADR-0006).
+- Filters combine with AND: `from` (inclusive) and `to` (exclusive) as ISO times, `route`, `connection`, `model`, `status`, `fallback`, `trace_id`, `run_id`, and `step_seq`, which needs `run_id`. An unknown or repeated parameter or a malformed value is 400 `invalid_request`.
+- Rows come newest first by time, then id. `limit` is 1 to 200 (default 50); `next_cursor` is opaque, keeps microsecond order, and is null on the last page; a cursor the gateway didn't issue is 400.
+- Each row has its id, time, key id, route (the alias asked for), connection (the upstream that answered or failed last), model, status, error code, tokens, `cost_micros` as a string, fallback, cache hit, latency, `trace_id`, `otel_trace_id`, and the `run_id` and `step_seq` parsed from its step key (null when the key isn't one). No row carries prompt or response text.
+- Migration `prism/0008_request_search.sql` indexes the step key (`text_pattern_ops`, for a run's prefix) and the trace id, and verifies prebuilt indexes like 0007.
+
+Part three, capture; part four, api and console: planned as in PLAN-v2 REQ-419 and listed here as each part lands. Until capture lands, the gateway stores no prompt or response content at all.

@@ -75,6 +75,41 @@ export interface RequestLog {
   write(row: RequestRow): Promise<void>;
 }
 
+/** Where a page of the log ends: the last row's time (UTC, microseconds) and id. */
+export interface RequestCursor {
+  readonly at: string;
+  readonly id: string;
+}
+
+/** The admin search's filters, combined with AND (REQ-419). */
+export interface RequestSearch {
+  readonly from?: string;
+  readonly to?: string;
+  readonly route?: string;
+  readonly connection?: string;
+  readonly model?: string;
+  readonly status?: number;
+  readonly fallback?: boolean;
+  readonly traceId?: string;
+  readonly runId?: string;
+  /** Only with runId: one step's calls. */
+  readonly stepSeq?: number;
+  readonly cursor?: RequestCursor;
+  readonly limit: number;
+}
+
+/** A log row as search reads it; never any prompt or response content. */
+export interface StoredRequest extends Omit<RequestRow, 'costMicros'> {
+  /** UTC with microseconds, so a cursor built from it keeps the row order. */
+  readonly createdAt: string;
+  readonly costMicros: string;
+}
+
+export interface RequestFinder {
+  /** Newest first by time, then id; at most `limit` rows. */
+  search(q: RequestSearch): Promise<readonly StoredRequest[]>;
+}
+
 export interface GatewayLog {
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }

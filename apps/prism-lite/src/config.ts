@@ -38,6 +38,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   // Compose passes an unset variable as '', which means the same as unset.
   PRISM_DEMO_KEY: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_DEMO_RPM: int().default(60),
+  // The Relay api's bearer token for the admin routes (REQ-419); unset or '', none are served.
+  PRISM_ADMIN_TOKEN: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
 });
 
@@ -80,6 +82,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       cacheTtlMs: e.PRISM_CACHE_TTL_SECONDS * 1_000,
     },
     sweepMs: e.PRISM_SWEEP_MS,
+    adminToken: e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''
         ? undefined

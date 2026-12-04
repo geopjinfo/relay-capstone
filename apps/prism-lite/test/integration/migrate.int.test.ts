@@ -22,6 +22,7 @@ const MIGRATIONS = [
   '0005_retention_owner',
   '0006_rate_retention',
   '0007_validate_retention',
+  '0008_request_search',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -62,6 +63,18 @@ describe('prism migrate', () => {
     expect(indexes.rows).toEqual([{ indexname: 'rate_pkey' }, { indexname: 'rate_retention' }]);
   });
 
+  it('REQ-419: indexes the request log by step key and trace id for search', async () => {
+    const indexes = await db.pool.query<{ indexdef: string }>(`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'prism' AND indexname IN ('requests_step_key', 'requests_trace')
+      ORDER BY indexname
+    `);
+    expect(indexes.rows.map((r) => r.indexdef)).toEqual([
+      'CREATE INDEX requests_step_key ON prism.requests USING btree (idempotency_key text_pattern_ops)',
+      'CREATE INDEX requests_trace ON prism.requests USING btree (trace_id)',
+    ]);
+  });
+
   it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
     const upgrade = await createTestDatabase();
     try {
@@ -92,6 +105,7 @@ describe('prism migrate', () => {
       await upgrade.pool.query(
         'CREATE INDEX CONCURRENTLY requests_retention ON prism.requests (created_at, id)',
       );
+      // 0008's search indexes survive from the first run, so they count as prebuilt too.
       // Hold the locks used by live writes while validation accepts the prebuilds.
       const writer = await upgrade.pool.connect();
       try {
@@ -99,6 +113,7 @@ describe('prism migrate', () => {
         await writer.query('LOCK prism.reservations, prism.requests IN ROW EXCLUSIVE MODE');
         expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
           '0007_validate_retention',
+          '0008_request_search',
         ]);
       } finally {
         await writer.query('ROLLBACK');
