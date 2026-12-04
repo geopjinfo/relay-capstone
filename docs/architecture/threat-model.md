@@ -46,7 +46,7 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 
  v2, production profile only:
  worker ──B8──▶ AI gateway ──B9──▶ model providers (BYOK keys)
- worker ──B10─▶ vendor APIs, MCP servers (through connections)     vendors ──B11──▶ api (signed callbacks)
+ worker ──B10─▶ vendor APIs, MCP servers and webhook receivers     vendors ──B11──▶ api (signed callbacks)
  worker ──B12─▶ code step sandbox (worker thread, WASM)            spec URL or file ──B13──▶ api importer
  demo visitor ──B14──▶ chaos controller ──▶ filtered Docker proxy   Git repo and CI ──B15──▶ api publish path
 ```
@@ -62,7 +62,7 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | B7 | Prometheus to `/metrics` | Network placement: a separate listener that compose never publishes (D-121) |
 | B8 | Worker to the AI gateway (v2) | One gateway virtual key per workspace, kept in Relay's secrets store (G8 design rules, REQ-410) |
 | B9 | Gateway to model providers, and admins managing BYOK keys | The provider key, which only the gateway holds; admin calls go through the Relay api's `can()` check (REQ-411, REQ-424) |
-| B10 | Worker to vendor APIs and MCP servers through connections (v2) | The connection's credential, bound to the origins an admin set (REQ-460, REQ-465) |
+| B10 | Worker to vendor APIs and MCP servers through connections, and to outbound webhook receivers (v2) | Connection credentials are bound to admin-set origins (REQ-460, REQ-465). Each webhook receiver has its own sealed signing secret (REQ-237, REQ-467) |
 | B11 | Vendor callbacks into the api: chat approvals, email links, inbound email, vendor-signed webhooks (v2) | The vendor's request signature, then the clicker's linked Relay identity and role (REQ-461, REQ-464, REQ-468, REQ-469) |
 | B12 | A step's user code to the worker (v2) | Nothing: the code is untrusted and runs in a QuickJS WebAssembly sandbox with no host access (D-CODE, REQ-497) |
 | B13 | An OpenAPI spec into the importer (v2) | Nothing: the spec is untrusted, fetched through the SSRF guard and parsed within limits (REQ-493) |
@@ -198,6 +198,7 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 | S | An OAuth consent callback is forged, or its code goes to an attacker's redirect URI | Authorization code with PKCE through the console consent flow, following sign-in's pattern of state and verifier in a short-lived `__Host-` cookie (D-289) | Planned (REQ-466) |
 | T | A run picks up a connection that changed after it started | Definitions refer to a connection by name, and the run snapshot pins its version | Planned (REQ-460) |
 | T | An AI step uses an MCP tool to change something without a human | Tools come from an admin allowlist; any tool not marked read-only by the admin needs an approval for each call; unknown, newly listed or self-described read-only tools fail closed | Planned (REQ-470). The MCP server never gets an approve or reject tool either (REQ-132, REQ-471) |
+| S, R | A receiver gets a forged or duplicate run-event webhook | Standard Webhooks signs each attempt with the endpoint's sealed signing secret. Retries and redelivery reuse the same `webhook-id` for receiver deduplication | Built (REQ-237, REQ-467). The receiver must verify signatures and remember processed IDs. |
 | R | A vendor says a send never happened, or happened twice | Each outbound call is its own step with the `{run_id}:{step_seq}` key, sent as `Idempotency-Key` where the vendor supports it; the step stores the vendor's message id; the inspector marks vendors that don't | Planned (REQ-463, REQ-480). Accepted for vendors with no key: check-before-send reduces it, and the per-vendor duplicate rate is published (REQ-592) |
 | I | OAuth tokens or chat app secrets leak from the database | Connections reuse the REQ-223 envelope, are write-only and audited, and inherit org to workspace | Planned (REQ-460, REQ-466) |
 | D | Two workers refresh one OAuth token at once and the vendor revokes both | Refresh runs under a per-connection advisory lock; a 401 refreshes once, then fails the step as an auth error | Planned (REQ-466) |
