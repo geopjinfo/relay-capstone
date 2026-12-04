@@ -124,6 +124,26 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-430: graded keeps the v1 route surface and the demo token cannot manage production settings', async () => {
+    const graded = await platformRoutesFor({});
+    const prod = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    try {
+      expect(graded.routes.filter((route) => route.includes('/settings/runtime'))).toEqual([]);
+      const res = await prod.inject({
+        method: 'PUT',
+        url: '/settings/runtime/api_key',
+        headers: { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` },
+        payload: { version: 0, value: 10 },
+      });
+      expect(res.statusCode).toBe(403);
+    } finally {
+      await Promise.all([graded.close(), prod.close()]);
+    }
+  });
+
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     // Every v2 flag that adds routes is on, so the table must cover them all.
     const api = await platformRoutesFor({
@@ -208,6 +228,9 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /settings/runtime': 'no_key',
+      'GET /settings/runtime/:key': 'no_key',
+      'PUT /settings/runtime/:key': 'no_key',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
@@ -278,6 +301,9 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
+        'GET /settings/runtime',
+        'GET /settings/runtime/:key',
+        'PUT /settings/runtime/:key',
         'GET /settings/retention',
         'PUT /settings/retention',
         'POST /runs/:runId/erase',

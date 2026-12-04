@@ -1,8 +1,15 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
-import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
+import {
+  flagOn,
+  resolveProfile,
+  RUNTIME_SETTINGS,
+  type RelayProfile,
+  type ResolvedFlag,
+} from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
+import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from './sandbox/simulator.js';
 import {
   loadLocalKeks,
@@ -78,9 +85,18 @@ export const API_ENV_SCHEMA = z
     RELAY_LOGIN_LOCK_MINUTES: int(1, 1_440).default(15),
     // Request limits per fixed window (REQ-260, D-302); read only with RELAY_RATE_LIMITS on.
     RELAY_RATE_WINDOW_SECONDS: int(1, 3_600).default(60),
-    RELAY_RATE_HOOK_IP: int(1, 1_000_000).default(300),
-    RELAY_RATE_HOOK_WORKFLOW: int(1, 1_000_000).default(600),
-    RELAY_RATE_API_KEY: int(1, 1_000_000).default(600),
+    [RUNTIME_SETTINGS.hook_ip.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.hook_ip.schema)
+      .default(RUNTIME_SETTINGS.hook_ip.default),
+    [RUNTIME_SETTINGS.hook_workflow.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.hook_workflow.schema)
+      .default(RUNTIME_SETTINGS.hook_workflow.default),
+    [RUNTIME_SETTINGS.api_key.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.api_key.schema)
+      .default(RUNTIME_SETTINGS.api_key.default),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -220,6 +236,7 @@ export interface ApiConfig {
   };
   /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
   readonly rateLimits: RateLimitPolicy | null;
+  readonly settingsEnv: SettingsEnv;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -405,6 +422,17 @@ export function loadApiConfig(
         maxFailures: e.RELAY_LOGIN_MAX_FAILURES,
         lockSeconds: e.RELAY_LOGIN_LOCK_MINUTES * 60,
       },
+    },
+    settingsEnv: {
+      profileFromEnv: Boolean(env['RELAY_PROFILE']),
+      ...(env['RELAY_RATE_WINDOW_SECONDS'] === undefined
+        ? {}
+        : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
+      overrides: Object.fromEntries(
+        Object.values(RUNTIME_SETTINGS)
+          .filter((setting) => env[setting.env] !== undefined)
+          .map((setting) => [setting.key, e[setting.env]]),
+      ),
     },
     rateLimits: flagOn(profile.flags, 'RELAY_RATE_LIMITS')
       ? {

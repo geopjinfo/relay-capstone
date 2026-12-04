@@ -2,7 +2,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
-import { API_ERROR_CODES, JsonObject } from '@relay/contract';
+import { API_ERROR_CODES, JsonObject, SESSION_COOKIE } from '@relay/contract';
 import type { RelayFastify } from './app.js';
 import { ERROR_DESCRIPTIONS, ERROR_STATUS } from './controllers/error-map.js';
 
@@ -93,6 +93,7 @@ const zodTransform = createJsonSchemaTransform({
 type TransformInput = Parameters<typeof zodTransform>[0];
 
 function securityFor(url: string): Record<string, string[]>[] {
+  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) return [{ session: [] }];
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];
   if (PUBLIC_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`))) return [];
   return [{ bearer: [] }];
@@ -138,6 +139,7 @@ export function registerDocs(
   opts: {
     readonly guard: ((req: FastifyRequest, reply: FastifyReply) => Promise<void>) | null;
     readonly strictCsp?: boolean;
+    readonly production?: boolean;
   },
 ): void {
   void app.register(swagger, {
@@ -156,6 +158,9 @@ export function registerDocs(
       components: {
         securitySchemes: {
           bearer: { type: 'http', scheme: 'bearer' },
+          ...(opts.production === true
+            ? { session: { type: 'apiKey' as const, in: 'cookie', name: SESSION_COOKIE } }
+            : {}),
           relaySecret: { type: 'apiKey', in: 'header', name: 'X-Relay-Secret' },
         },
       },

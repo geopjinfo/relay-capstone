@@ -2174,3 +2174,9 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-586a. Use a synchronous Cache port for startup catalog metadata, route permission metadata and the bounded session activity memo. Keep session validity in Postgres and resolve it on every request. Use a separate asynchronous ObjectStore port with a process-local adapter for optional binary storage.
 - **Why:** Catalog and route metadata come from startup inputs and code. The activity memo only debounces writes, so another replica's session revocation is still visible on the next request.
 - **Trade-off:** Cache contents and in-memory objects disappear on process restart. The ObjectStore adapter has no durable storage or cross-replica sharing.
+
+## D-649 Store workspace rate limit quotas as versioned runtime settings
+- **Date:** 2026-12-04
+- **Decision:** REQ-430. Store public quotas for client addresses, workflows and API keys in `workspace_settings`. Admin session writes compare the expected version and append the stored before and after values to `audit_events` in the same transaction. The registry accepts only bounded integers. The profile and rate limit window are boot settings.
+- **Why:** The API owns all three quotas and can read them from a shared workspace store without changing fixed-window bucket semantics. Explicit env values keep operator precedence. The production routes require an admin or owner session.
+- **Trade-off:** Each API process caches one workspace snapshot for five seconds. A committed write invalidates that process's cache immediately. Other replicas see the change after expiry. An env override can mask a stored value until an operator removes it and restarts the API.

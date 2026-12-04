@@ -17,6 +17,7 @@ import {
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
+  createSettingsRepository,
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
@@ -126,6 +127,9 @@ import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
+import { createSettingsController } from './controllers/settings-controller.js';
+import { settingsRoutes } from './routes/settings-routes.js';
+import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
@@ -197,6 +201,7 @@ export interface Wiring {
   readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
+  readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -415,11 +420,31 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         }),
   });
+  const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
+  const settings = createSettingsService({
+    profile: flags.profile,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    windowSeconds: ratePolicy.windowSeconds,
+    env: w.settingsEnv ?? {
+      overrides: w.rateLimits?.limits ?? {},
+      profileFromEnv: false,
+    },
+    cache: createMemoryCache(),
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
         repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
-        policy: w.rateLimits ?? DEFAULT_RATE_LIMITS,
+        policy: ratePolicy,
+        limitFor: async (scope) => (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -769,6 +794,7 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(production ? [settingsRoutes(createSettingsController(settings))] : []),
       compileRoutes(
         createCompileController(
           w.compile === undefined

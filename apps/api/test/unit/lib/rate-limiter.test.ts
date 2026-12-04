@@ -60,6 +60,20 @@ describe('rate limiter', () => {
     expect(limited).toEqual(['hook_ip', 'api_key']);
   });
 
+  it('REQ-430: checks the effective quota each time without reopening the bucket', async () => {
+    const { repo } = fakeRepo();
+    let limit = 2;
+    const limiter = createRateLimiter({
+      repo,
+      policy: DEFAULT_RATE_LIMITS,
+      limitFor: () => Promise.resolve(limit),
+      sweepEvery: 0,
+    });
+    expect(await limiter.check('hook_ip', 'a')).toEqual({ allowed: true });
+    limit = 1;
+    expect(await limiter.check('hook_ip', 'a')).toMatchObject({ allowed: false });
+  });
+
   it('REQ-260: every Nth check sweeps buckets idle for two windows, and a failed sweep is only logged', async () => {
     const { repo, sweeps } = fakeRepo({ sweepFails: true });
     const warned: object[] = [];

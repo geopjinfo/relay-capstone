@@ -131,6 +131,7 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
