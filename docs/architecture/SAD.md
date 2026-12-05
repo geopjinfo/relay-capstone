@@ -337,6 +337,7 @@ flowchart LR
 | Approvals inbox (`#/approvals`, signed-in session only; a token tab keeps the two rows above) | `GET /approvals?status=…&limit=50` paged, `GET /approvals/{id}`, `GET /runs/{id}?steps=summary`, `GET /runs/{id}/steps/{seq}`, approve and reject with an optional `{comment}` | no, v2 | REQ-247, 214, 225, 227 |
 | Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
 | AI requests (`#/ai/requests`, signed-in session only, production with `RELAY_AI_GATEWAY` on; a nav link only then) | `GET /ai/requests` with the filters in the URL and `cursor` for Load more, no bearer token; each row links to its run step (`#/runs/{id}?step=N`) | no, v2 | REQ-419 |
+| Settings → Admin → System health (`#/settings/admin/system`, production, owners and admins) | `GET /ops/health` on Check again and once per visit; warnings link to the RUNBOOK | no, v2 | REQ-433 |
 | Settings → Admin (`#/settings/admin`, signed-in session only) | `GET /ops/flags`, `GET /settings/runtime`, `PUT /settings/runtime/{key}`, existing workspace management and workflow APIs | no, v2 | REQ-252, 432, 434 |
 | Members and roles (`#/settings/admin/members`) | `GET /workspace/members`, `PATCH/DELETE /workspace/members/{userId}`, `POST /workspace/invites` | no, v2 | REQ-435 |
 | Data and retention (`#/settings/admin/data`) | `GET/PUT /settings/retention`, `POST /runs/{runId}/erase`, `POST /data/erasure` | no, v2 | REQ-267, 441 |
@@ -424,7 +425,7 @@ Paths on the api, for reference:
 | `/docs` | Swagger UI and the OpenAPI JSON | None. The docs describe routes and carry no data |
 | `/health` | Liveness | None |
 | `/ready` | Readiness: Postgres answers (13.1.6) | None |
-| `/ops/health` | System health, production only (REQ-375, [D-1262](../../DECISIONS.md)): clock skew, leases, due work, retention backlog, migrations and live workers, from the owner function `relay_health_snapshot` | Platform auth, `health:read` (owner, admin, or a key with `settings:manage`) |
+| `/ops/health` | System health, production only (REQ-375, [D-1262](../../DECISIONS.md)): clock skew, leases, due work, retention backlog, migrations and live workers, from the owner function `relay_health_snapshot`; and the answering process's `instance`: `RELAY_VERSION`, profile, start and uptime, and the KEK's source (REQ-433, [D-1188](../../DECISIONS.md)) | Platform auth, `health:read` (owner, admin, or a key with `settings:manage`) |
 | `/metrics` | Prometheus | See section 11 |
 
 **Response headers and CSP (REQ-083).** Set in one Fastify `onSend` hook, no new dependency. `@fastify/helmet` is the alternative and needs George's OK.
@@ -1620,6 +1621,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_SECRETS_KEK` | 32 random bytes as base64 (44 characters) or hex (64), a secret: never logged or echoed in a config error. Not with `RELAY_SECRETS_KEK_FILE` | none | with `RELAY_SECRETS`, unless the file is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_FILE` | path to a file holding the KEK in the same form, read once at startup | none | with `RELAY_SECRETS`, unless the KEK is set | api, worker | unset |
 | `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE`, `AI_API_KEY_FILE` | path to a file holding that secret, read once at startup, one trailing newline dropped; not with the variable itself (REQ-276, D-409) | none | no | api; `AI_API_KEY_FILE` also the worker | unset |
+| `RELAY_VERSION` | 1 to 64 letters, digits, dots, dashes, plus signs or underscores, starting with a letter or digit: the version System health shows, such as the image tag or commit (REQ-433) | unset | no | api | unset |
 | `RELAY_SECRETS_KEK_PREVIOUS` | comma-separated earlier KEKs in the same form, kept only during a rotation | empty | no | api, worker | unset |
 | `RELAY_AI_GATEWAY` | boolean, a v2 (`forced_off`) flag: the worker's `ai` steps go through the AI gateway (REQ-410, needs `AI_PROVIDER=prism`) and the api serves `GET /ai/requests` (REQ-419) | `false` | no | api, worker | unset |
 | `AI_GATEWAY_ADMIN_URL` | URL of the gateway's admin API, for `GET /ai/requests` (REQ-419) | none | with `RELAY_AI_GATEWAY` | api | unset |

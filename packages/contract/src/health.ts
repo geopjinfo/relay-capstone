@@ -27,10 +27,30 @@ export const SystemHealthCheck = z.strictObject({
 });
 export type SystemHealthCheck = z.infer<typeof SystemHealthCheck>;
 
+/** Where the secrets store's key comes from; `off` without RELAY_SECRETS (REQ-433). */
+export const KEK_SOURCES = ['env', 'file', 'off'] as const;
+
+/** The answering api process (REQ-433): facts, not checks, so they carry no status. */
+export const HealthInstance = z.strictObject({
+  version: z
+    .nullable(z.string())
+    .check(z.describe('RELAY_VERSION as the deployment set it; null when unset')),
+  profile: z.enum(['graded', 'production']),
+  started_at: Timestamp.check(z.describe('When this api process started')),
+  uptime_seconds: z.int().check(z.minimum(0)),
+  secrets_kek: z.enum(KEK_SOURCES),
+  previous_keks: z
+    .int()
+    .check(z.minimum(0), z.describe('Older KEKs still accepted for opening, during a rotation')),
+});
+export type HealthInstance = z.infer<typeof HealthInstance>;
+
 /** `GET /ops/health` (REQ-375): the worst check is the top status, and `off` counts as `ok`. */
 export const SystemHealth = z.strictObject({
   status: z.enum(['ok', 'warn', 'fail']),
   checked_at: Timestamp.check(z.describe("The api host's clock when the checks ran")),
   checks: z.array(SystemHealthCheck),
+  // Optional, so a newer client reads an api from before REQ-433.
+  instance: z.optional(HealthInstance),
 });
 export type SystemHealth = z.infer<typeof SystemHealth>;

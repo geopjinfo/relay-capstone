@@ -1458,6 +1458,19 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 - `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
 - `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
 
+### REQ-433 Overview and system health (v2 Must, G9)
+
+Decisions D-1188 onward. Built in parts: this one shows the instance and REQ-375's checks in the console; the last backup comes in part two, since Relay records no backup today.
+
+Part one, the System health panel (D-1188):
+
+- `GET /ops/health` (REQ-375) also answers `instance`: `version` (`RELAY_VERSION` as the deployment set it, 1 to 64 letters, digits, dots, dashes, plus signs or underscores, else the api refuses to start; null when unset), `profile`, `started_at` and `uptime_seconds` of the answering api process, `secrets_kek` (`env`, `file` or `off`, never the key) and `previous_keks`, the count of older KEKs still accepted. The field is optional in the contract, so a client reads an api from before it. The graded OpenAPI document is unchanged.
+- In production, Settings > Admin > System shows a Health panel to owners and admins: the overall status with its check time, the instance facts, each check with its status and summary (lease reclaims and queue depth among them), and the live workers with their versions and features. Under graded there is no panel and no call.
+- A check that warns or fails links to the RUNBOOK section that fixes it; an `ok` or `off` check has no link. The last backup reads "not recorded" with a link to Backup and restore. With older KEKs still accepted, the panel says to remove `RELAY_SECRETS_KEK_PREVIOUS` after `secrets-rewrap`.
+- A member who isn't an owner or admin sees the flags and a line saying health is for admins, and no health call is made. A 403 says the same; any other failure shows the api's error. The call never sends a stored bearer token.
+- The panel reads once per visit and on "Check again", never polled or refetched on focus, since each read counts jobs and leases in the database.
+- An answer without `instance` shows the checks with the instance facts as unknown.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)

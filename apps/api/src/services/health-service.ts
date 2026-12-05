@@ -36,6 +36,14 @@ export function createHealthService(deps: {
   readonly retention: { readonly batch: number; readonly purgeConfigured: boolean } | null;
   /** A worker is live when it announced itself within this many seconds. */
   readonly freshSeconds: number;
+  /** The answering process (REQ-433); `startedAt` in epoch ms. */
+  readonly instance?: {
+    readonly version: string | null;
+    readonly profile: 'graded' | 'production';
+    readonly secretsKek: 'env' | 'file' | 'off';
+    readonly previousKeks: number;
+    readonly startedAt: number;
+  };
   readonly now?: () => number;
 }): HealthService {
   const now = deps.now ?? Date.now;
@@ -60,10 +68,23 @@ export function createHealthService(deps: {
         migrationsCheck(deps.knownMigrations, res.snapshot.migrations),
         workersCheck(res.snapshot.workers),
       ];
+      const instance = deps.instance;
       return ok({
         status: worst(checks),
         checked_at: new Date(res.midpoint).toISOString(),
         checks,
+        ...(instance === undefined
+          ? {}
+          : {
+              instance: {
+                version: instance.version,
+                profile: instance.profile,
+                started_at: new Date(instance.startedAt).toISOString(),
+                uptime_seconds: Math.max(0, Math.floor((res.midpoint - instance.startedAt) / 1000)),
+                secrets_kek: instance.secretsKek,
+                previous_keks: instance.previousKeks,
+              },
+            }),
       });
     },
   };

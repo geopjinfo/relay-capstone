@@ -162,6 +162,7 @@ const wired = wireApi({
   bulk: config.bulk,
   ...(purgeDb === null ? {} : { purgeDb }),
   ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
+  instance: config.instance,
   ...(config.oidc === null
     ? {}
     : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),

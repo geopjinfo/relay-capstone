@@ -304,7 +304,16 @@ export interface Wiring {
   readonly purgeBatch?: number;
   /** Migration names System health expects applied (REQ-375); the bundled files when absent. */
   readonly knownMigrations?: readonly string[];
+  /** What System health says about this process (REQ-433); unset version and no KEK when absent. */
+  readonly instance?: {
+    readonly version: string | null;
+    readonly secretsKek: 'env' | 'file' | 'off';
+    readonly previousKeks: number;
+  };
 }
+
+/** This process's start, for System health's uptime (REQ-433). */
+const PROCESS_STARTED_AT = Math.round(performance.timeOrigin);
 
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
 export function bundledMigrations(): string[] {
@@ -1109,6 +1118,11 @@ export function wireApi(w: Wiring): WiredApi {
                       }
                     : null,
                   freshSeconds: PRESENCE_FRESH_SECONDS,
+                  instance: {
+                    ...(w.instance ?? { version: null, secretsKek: 'off', previousKeks: 0 }),
+                    profile: flags.profile,
+                    startedAt: PROCESS_STARTED_AT,
+                  },
                 }),
               ),
             ),

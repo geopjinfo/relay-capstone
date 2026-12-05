@@ -54,6 +54,21 @@ describe('GET /ops/health (REQ-375)', () => {
     expect(body.status).toBe('warn');
   });
 
+  it('REQ-433: the answer names this api process: profile, start and uptime, no version or KEK set', async () => {
+    const res = await health(prod);
+    const body = SystemHealth.parse(JSON.parse(res.body));
+    expect(body.instance).toMatchObject({
+      version: null,
+      profile: 'production',
+      secrets_kek: 'off',
+      previous_keks: 0,
+    });
+    const instance = body.instance;
+    if (instance === undefined) throw new Error('expected an instance block');
+    expect(Date.parse(instance.started_at)).toBeLessThanOrEqual(Date.parse(body.checked_at));
+    expect(instance.uptime_seconds).toBeGreaterThanOrEqual(0);
+  });
+
   it('REQ-375: due work with no live worker fails the queue check and the top status', async () => {
     await prod.seed();
     const wf = await sql<{ id: string }>`SELECT id FROM workflows ORDER BY id LIMIT 1`.execute(
