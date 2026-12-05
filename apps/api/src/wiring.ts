@@ -180,7 +180,6 @@ function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
   return metrics === undefined ? {} : { metrics };
 }
 
-/** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 /** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
 async function compileCodeStep(
   source: string,
@@ -189,6 +188,7 @@ async function compileCodeStep(
   return (await checkCode(source, language))?.message ?? null;
 }
 
+/** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
 export interface Wiring {

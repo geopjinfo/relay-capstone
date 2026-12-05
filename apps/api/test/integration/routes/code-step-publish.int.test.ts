@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CatalogResponse, ErrorBody, ValidateResponse } from '@relay/contract';
+import { MAX_CODE_CHECKS } from '../../../src/services/workflow-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -106,6 +107,27 @@ describe('code step at publish', () => {
     const after = await validate(withCode, codeWorkflow('return { total: 1 as number };'));
     expect(after.errors).toEqual([]);
   });
+
+  // A thread start per check: slower than the other tests by design.
+  it(
+    'REQ-497: one publish compiles a bounded number of distinct code steps',
+    { timeout: 30_000 },
+    async () => {
+      const base = codeWorkflow('return { total: 0 };');
+      const template = base.nodes[0];
+      if (template === undefined) throw new Error('no node');
+      const nodes = Array.from({ length: MAX_CODE_CHECKS + 1 }, (_, i) => ({
+        ...template,
+        id: `c${String(i)}`,
+        params: { ...template.params, source: `return { total: ${String(i)} };` },
+        next: i === MAX_CODE_CHECKS ? null : `c${String(i + 1)}`,
+      }));
+      const got = await validate(withCode, { ...base, entry: 'c0', nodes });
+      expect(got.errors.map((e) => [e.code, e.path])).toEqual([
+        ['invalid_param_type', `nodes.${String(MAX_CODE_CHECKS)}.params.source`],
+      ]);
+    },
+  );
 
   it('REQ-497: the catalog lists the code node only with RELAY_EXT_CATALOG, and publish follows it', async () => {
     const catalog = async (h: ApiHarness) =>

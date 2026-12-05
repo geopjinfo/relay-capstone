@@ -356,6 +356,20 @@ describe('checkCode', () => {
   });
 
   it(
+    'REQ-497: a source that closes its wrapper early runs nothing at check time',
+    { timeout: SLOW },
+    async () => {
+      const started = performance.now();
+      expect(await checkCode('}); while (true) {} (function () {', 'javascript')).toBeNull();
+      expect(
+        await checkCode('}); throw new Error("ran"); (function () {', 'javascript'),
+      ).toBeNull();
+      // Two thread starts, nowhere near the 1 s a running loop would take each.
+      expect(performance.now() - started).toBeLessThan(1_500);
+    },
+  );
+
+  it(
     'REQ-497: deeply nested TypeScript fails on its own and leaves later checks working',
     { timeout: SLOW },
     async () => {

@@ -158,6 +158,9 @@ export interface WorkflowService {
   validate(definition: WorkflowDefinition): Promise<ValidationView>;
 }
 
+/** Each check starts a sandbox thread (about 60 ms, E-018), so one publish runs at most these. */
+export const MAX_CODE_CHECKS = 25;
+
 // The audit summary names the workflow and its status, never the definition (REQ-215).
 const target = (wf: WorkflowRecord) =>
   ({ area: 'workflows', targetType: 'workflow', targetId: wf.id }) as const;
@@ -273,17 +276,13 @@ export function createWorkflowService(deps: {
    */
   const optionsFor = async (def: WorkflowDefinition | null): Promise<ValidateOptions> => {
     const check = deps.codeCheck;
-    if (
-      def === null ||
-      check === undefined ||
-      deps.extension === null ||
-      deps.extension === undefined
-    ) {
+    if (check === undefined || deps.extension === null || deps.extension === undefined) {
       return options;
     }
     const results = new Map<string, string | null>();
     const key = (source: string, language: string) => `${language}\u0000${source}`;
-    for (const node of def.nodes) {
+    // With no stored definition yet (one created meanwhile), the lookup below refuses every source.
+    for (const node of def?.nodes ?? []) {
       if (node.type !== 'code') continue;
       const source = node.params?.['source'];
       const language = node.params?.['language'];
@@ -291,8 +290,14 @@ export function createWorkflowService(deps: {
         continue; // the param checks report these
       if (Buffer.byteLength(source, 'utf8') > MAX_CODE_SOURCE_BYTES) continue; // refused by size
       const k = key(source, language);
-      // One at a time: a definition with many code steps shouldn't start a thread for each at once.
-      if (!results.has(k)) results.set(k, await check(source, language));
+      if (results.has(k)) continue;
+      // One at a time, and a bounded number, so one request can't hold the api for long.
+      results.set(
+        k,
+        results.size < MAX_CODE_CHECKS
+          ? await check(source, language)
+          : `publish compiles at most ${String(MAX_CODE_CHECKS)} distinct code steps per workflow`,
+      );
     }
     return {
       ...options,
@@ -356,9 +361,9 @@ export function createWorkflowService(deps: {
     source: AuditSource,
     actor: Actor | undefined,
     clientIp: string,
-    /** Set for a rollback: the version whose definition this publishes again. */
     /** From `optionsFor`, read before the transaction. */
     checks: ValidateOptions,
+    /** Set for a rollback: the version whose definition this publishes again. */
     fromVersion?: number,
   ): Promise<Result<PublishedWorkflow>> => {
     const wf = await repos.workflows.get(id);

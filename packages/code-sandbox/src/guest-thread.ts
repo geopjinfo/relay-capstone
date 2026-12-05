@@ -185,9 +185,9 @@ async function run(job: GuestJob): Promise<GuestReply> {
     context.newString(job.inputJson),
   );
   if (input.error !== undefined) return fail(describeError(context, input.error, 'run'));
-  const fn = context.evalCode(prepared.source, 'step.js');
+  // compileOnly stops at bytecode: a source that closes the wrapper early runs nothing here.
+  const fn = context.evalCode(prepared.source, 'step.js', { compileOnly: job.checkOnly });
   if (fn.error !== undefined) return fail(describeError(context, fn.error, 'compile'));
-  // Evaluating the wrapper only creates the function; the step's own code hasn't run.
   if (job.checkOnly) return { ok: true, outputJson: 'null' };
   const result = context.callFunction(fn.value, context.undefined, input.value);
   if (result.error !== undefined) return fail(describeError(context, result.error, 'run'));
