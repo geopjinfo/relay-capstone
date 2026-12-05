@@ -23,8 +23,8 @@ export function useMembers() {
   });
 }
 
-/** A role change, or removal when `role` is null; the audit log rereads either way. */
-export function useMemberChange() {
+/** A role change, or removal when `role` is null; `done` runs once the roster and audit reread. */
+export function useMemberChange(done: (change: MemberChange) => void) {
   const { client } = useApi();
   const cache = useQueryClient();
   return useMutation({
@@ -37,29 +37,35 @@ export function useMemberChange() {
           : { method: 'PATCH', body: { role }, cookieOnly: true },
       );
     },
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: async (_data, change) => {
+      await Promise.all([
         cache.invalidateQueries({ queryKey: queryKeys.members() }),
         cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-      ]),
+      ]);
+      done(change);
+    },
   });
 }
 
 /**
- * Issues an invitation. `received` runs with the token before the audit reread, and the page
- * decides there whether it may still show it.
+ * Issues an invitation. `visit` is read when the request starts, and `received` gets the token
+ * with that visit before the audit reread, so the page shows it only to the visit that asked.
  */
-export function useInviteMember(received: (invite: InviteCreated) => void) {
+export function useInviteMember<Visit>(
+  visit: () => Visit,
+  received: (invite: InviteCreated, sentDuring: Visit) => void,
+) {
   const { client } = useApi();
   const cache = useQueryClient();
   return useMutation({
     mutationFn: async (body: InviteWrite) => {
+      const sentDuring = visit();
       const { body: invite } = await client.request<InviteCreated>('/workspace/invites', {
         method: 'POST',
         body,
         cookieOnly: true,
       });
-      received(invite);
+      received(invite, sentDuring);
     },
     onSuccess: () => cache.invalidateQueries({ queryKey: queryKeys.audit() }),
   });

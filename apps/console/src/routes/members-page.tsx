@@ -47,8 +47,6 @@ export function MembersPage(): JSX.Element {
   const [issued, setIssued] = useState<InviteCreated | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const visit = useRef<symbol | null>(null);
-  // The visit an invitation was sent in; its token shows only if the person is still there.
-  const inviteVisit = useRef<symbol | null>(null);
 
   useEffect(() => {
     function startVisit(): void {
@@ -68,10 +66,16 @@ export function MembersPage(): JSX.Element {
     };
   }, []);
 
-  const change = useMemberChange();
-  const issue = useInviteMember((invite) => {
-    if (inviteVisit.current !== null && inviteVisit.current === visit.current) setIssued(invite);
+  const change = useMemberChange(({ role }) => {
+    setNotice(role === null ? 'Member removed.' : 'Role saved.');
   });
+  // The token shows only if the person is still on the visit that sent the invitation.
+  const issue = useInviteMember(
+    () => visit.current,
+    (invite, sentDuring) => {
+      if (sentDuring !== null && sentDuring === visit.current) setIssued(invite);
+    },
+  );
 
   function submitInvite(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -81,7 +85,6 @@ export function MembersPage(): JSX.Element {
     if (typeof email !== 'string' || role === undefined) return;
     change.reset();
     setNotice(null);
-    inviteVisit.current = visit.current;
     issue.mutate({ email, role });
   }
 
@@ -94,11 +97,7 @@ export function MembersPage(): JSX.Element {
   function submitChange(update: MemberChange): void {
     issue.reset();
     setNotice(null);
-    change.mutate(update, {
-      onSuccess: () => {
-        setNotice(update.role === null ? 'Member removed.' : 'Role saved.');
-      },
-    });
+    change.mutate(update);
   }
 
   if (roster.isPending) return <Loading />;
