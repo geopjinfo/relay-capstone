@@ -131,11 +131,13 @@ describe('approval card', () => {
     );
   });
 
-  it('REQ-363: Approve and Reject sit in a bar fixed to the bottom, thumb-sized', async () => {
+  it('REQ-363: Approve and Reject end a screen-high card at thumb height, never fixed', async () => {
     await openCard('apr_1', world([a1]));
     const group = bar();
-    expect(group.className).toMatch(/\bfixed\b/);
-    expect(group.className).toMatch(/\bbottom-0\b/);
+    // Pushed to the foot of a card at least the screen's height, in the flow (D-390).
+    expect(group.className).toMatch(/\bmt-auto\b/);
+    expect(group.className).not.toMatch(/\b(fixed|sticky)\b/);
+    expect(group.closest('section')?.className).toMatch(/min-h-\[calc\(100dvh/);
     for (const name of ['Approve', 'Reject']) {
       const button = within(group).getByRole('button', { name });
       expect(button.className).toMatch(/\bmin-h-12\b/);
@@ -151,9 +153,19 @@ describe('approval card', () => {
       comment: 'Over budget',
     });
     await openCard('apr_1', world([decided]));
+    const facts = screen.getByRole('list', { name: 'Key facts' });
+    expect(facts).toHaveTextContent('Rejected');
     expect(screen.getByText('Over budget')).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Decision' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-363: a closed approval says it closed with its run, undecided', async () => {
+    await openCard('apr_1', world([approval('apr_1', { status: 'closed', decided_at: null })]));
+    const facts = screen.getByRole('list', { name: 'Key facts' });
+    expect(facts).toHaveTextContent(/Closed\s*with its run, undecided/);
+    expect(facts).not.toHaveTextContent('not yet');
+    expect(screen.queryByRole('group', { name: 'Decision' })).not.toBeInTheDocument();
   });
 
   it('REQ-363: approving takes two steps, announced, and nothing is sent before the confirm', async () => {
@@ -167,6 +179,11 @@ describe('approval card', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Back' }));
     expect(within(bar()).getByRole('button', { name: 'Approve' })).toHaveFocus();
     expect(posts(calls)).toEqual([]);
+    // A second swap straight after is announced at once, not held back as a repeat.
+    await user.click(within(bar()).getByRole('button', { name: 'Reject' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Back' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Approve' }));
+    expect(live()).toHaveTextContent(/Confirm approving apr_1/);
   });
 
   it('REQ-363: Back from a reject returns focus to Reject', async () => {
@@ -175,6 +192,7 @@ describe('approval card', () => {
     await user.click(within(bar()).getByRole('button', { name: 'Reject' }));
     expect(screen.getByRole('textbox', { name: /Reason/ })).toHaveFocus();
     expect(live()).toHaveTextContent(/give a reason/i);
+    expect(within(bar()).getByText(/ends as cancelled/)).toBeVisible();
     await user.click(within(bar()).getByRole('button', { name: 'Back' }));
     expect(within(bar()).getByRole('button', { name: 'Reject' })).toHaveFocus();
   });
@@ -280,6 +298,43 @@ describe('approval card', () => {
     });
     expect(screen.getByRole('heading', { level: 1, name: 'Approval apr_1' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/approve/apr_1');
+  });
+
+  it('REQ-363: a failed re-read after a failed send keeps the card and its bar', async () => {
+    const user = userEvent.setup();
+    const routes = world([a1, a2], { fail: 'apr_1' });
+    let reads = 0;
+    routes['GET /approvals/apr_1'] = () => {
+      reads += 1;
+      return reads === 1 ? json(200, a1) : apiError(500, 'internal_error', 'Read failed');
+    };
+    await openCard('apr_1', routes);
+    await user.click(within(bar()).getByRole('button', { name: 'Approve' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Confirm approve' }));
+    expect(await screen.findByText('Something broke')).toBeVisible();
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(1);
+    });
+    expect(within(bar()).getByRole('button', { name: 'Approve' })).toHaveFocus();
+  });
+
+  it('REQ-363: an answer that lands after the person left moves nothing', async () => {
+    const user = userEvent.setup();
+    let release = (): void => undefined;
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await openCard('apr_1', world([a1, a2], { hold }));
+    await user.click(within(bar()).getByRole('button', { name: 'Approve' }));
+    await user.click(within(bar()).getByRole('button', { name: 'Confirm approve' }));
+    await user.click(screen.getByRole('link', { name: 'Inbox' }));
+    await screen.findByRole('heading', { level: 1, name: 'Approvals' });
+    release();
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/approvals');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(window.location.hash).toBe('#/approvals');
   });
 
   it('REQ-363: the card and its confirm step have no axe violations', async () => {

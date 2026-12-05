@@ -47,7 +47,9 @@ function RunFact(props: { runId: string }): JSX.Element | null {
 }
 
 /**
- * The bottom bar: Reject and Approve at thumb height, then a confirm in their place. A reject
+ * The decision bar: Reject and Approve at thumb height, then a confirm in their place. It ends
+ * the card, which fills the screen, so on a phone it sits at the bottom while staying in the flow and
+ * never covers a focused control (D-390, D-881). A reject
  * confirm also takes the reason, which the api stores as the decision comment (REQ-214).
  */
 function DecisionBar(props: {
@@ -112,86 +114,85 @@ function DecisionBar(props: {
     <div
       role="group"
       aria-label="Decision"
-      className="fixed inset-x-0 bottom-0 z-10 border-t border-border-strong bg-surface px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+      className="mt-auto grid gap-2 border-t border-border-strong pt-3 pb-[env(safe-area-inset-bottom)]"
     >
-      <div className="mx-auto grid max-w-xl gap-2">
-        {step === 'idle' && (
+      {step === 'idle' && (
+        <div className="flex gap-3">
+          <Button
+            ref={rejectRef}
+            variant="destructive"
+            className={BIG}
+            onClick={() => {
+              open('reject');
+            }}
+          >
+            Reject
+          </Button>
+          <Button
+            ref={approveRef}
+            className={BIG}
+            onClick={() => {
+              open('approve');
+            }}
+          >
+            Approve
+          </Button>
+        </div>
+      )}
+      {step === 'approve' && (
+        <>
+          <p className="m-0 text-sm">{STEP_TEXT.approve(approval.id)}</p>
           <div className="flex gap-3">
-            <Button
-              ref={rejectRef}
-              variant="destructive"
-              className={BIG}
-              onClick={() => {
-                open('reject');
-              }}
-            >
-              Reject
+            <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
+              Back
             </Button>
             <Button
-              ref={approveRef}
+              ref={confirmRef}
               className={BIG}
+              disabled={sending}
               onClick={() => {
-                open('approve');
+                if (!sending) onConfirm('approve', undefined);
               }}
             >
-              Approve
+              {sending ? 'Sending...' : 'Confirm approve'}
             </Button>
           </div>
-        )}
-        {step === 'approve' && (
-          <>
-            <p className="m-0 text-sm">{STEP_TEXT.approve(approval.id)}</p>
-            <div className="flex gap-3">
-              <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
-                Back
-              </Button>
-              <Button
-                ref={confirmRef}
-                className={BIG}
-                disabled={sending}
-                onClick={() => {
-                  if (!sending) onConfirm('approve', undefined);
-                }}
-              >
-                {sending ? 'Sending...' : 'Confirm approve'}
-              </Button>
-            </div>
-          </>
-        )}
-        {step === 'reject' && (
-          <form noValidate onSubmit={submitReject} className="grid gap-2">
-            <label className="grid gap-1 text-sm">
-              Reason (required)
-              <textarea
-                ref={reasonRef}
-                value={reason}
-                rows={2}
-                maxLength={COMMENT_MAX}
-                aria-invalid={invalid ? 'true' : undefined}
-                aria-describedby={invalid ? 'reject-reason-error' : undefined}
-                disabled={sending}
-                onChange={(e) => {
-                  setReason(e.currentTarget.value);
-                  if (invalid) setInvalid(false);
-                }}
-              />
-            </label>
-            {invalid && (
-              <p id="reject-reason-error" className="m-0 text-sm text-danger-text">
-                Give a reason to reject.
-              </p>
-            )}
-            <div className="flex gap-3">
-              <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
-                Back
-              </Button>
-              <Button type="submit" variant="destructive" className={BIG} disabled={sending}>
-                {sending ? 'Sending...' : 'Confirm reject'}
-              </Button>
-            </div>
-          </form>
-        )}
-      </div>
+        </>
+      )}
+      {step === 'reject' && (
+        <form noValidate onSubmit={submitReject} className="grid gap-2">
+          <p className="m-0 text-sm">Rejecting stops the run here, and it ends as cancelled.</p>
+          <label className="grid gap-1 text-sm">
+            Reason (required)
+            <textarea
+              ref={reasonRef}
+              value={reason}
+              rows={2}
+              maxLength={COMMENT_MAX}
+              aria-invalid={invalid ? 'true' : undefined}
+              aria-describedby={invalid ? 'reject-reason-error' : undefined}
+              disabled={sending}
+              onChange={(e) => {
+                setReason(e.currentTarget.value);
+                if (invalid) setInvalid(false);
+              }}
+            />
+          </label>
+          {invalid && (
+            <p id="reject-reason-error" className="m-0 text-sm text-danger-text">
+              Give a reason to reject.
+            </p>
+          )}
+          <div className="flex gap-3">
+            <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
+              Back
+            </Button>
+            <Button type="submit" variant="destructive" className={BIG} disabled={sending}>
+              {sending ? 'Sending...' : 'Confirm reject'}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }
@@ -212,7 +213,8 @@ function ApprovalCard(props: {
     if (loaded) heading.current?.focus();
   }, [loaded]);
 
-  if (query.isError) {
+  // Data already on screen wins over a failed re-read, so the bar stays to retry from.
+  if (query.data === undefined && query.isError) {
     return (
       <section aria-labelledby="approval-card-title" className="mx-auto grid max-w-xl gap-3">
         <h1 id="approval-card-title" className="m-0">
@@ -234,7 +236,7 @@ function ApprovalCard(props: {
   return (
     <section
       aria-labelledby="approval-card-title"
-      className={`mx-auto grid max-w-xl gap-4 ${pending ? 'pb-48' : ''}`}
+      className="mx-auto flex min-h-[calc(100dvh-10rem)] max-w-xl flex-col gap-4"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h1 id="approval-card-title" ref={heading} tabIndex={-1} className="m-0 text-xl">
@@ -279,7 +281,11 @@ function ApprovalCard(props: {
           <li className={FACT}>
             <span className={TERM}>Outcome</span>
             <StatusChip status={approval.status} labelled />
-            <Time value={approval.decided_at} />
+            {approval.status === 'closed' ? (
+              <span>with its run, undecided</span>
+            ) : (
+              <Time value={approval.decided_at} />
+            )}
           </li>
         )}
         {!pending && approval.comment !== undefined && (
@@ -307,7 +313,8 @@ function ApprovalCard(props: {
   );
 }
 
-function CaughtUp(props: { listFailed: boolean }): JSX.Element {
+/** After the last answer; `listUnknown` when the pending list wasn't in, to pick a next from. */
+function CaughtUp(props: { listUnknown: boolean }): JSX.Element {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();
@@ -315,11 +322,11 @@ function CaughtUp(props: { listFailed: boolean }): JSX.Element {
   return (
     <section aria-labelledby="caught-up-title" className="mx-auto grid max-w-xl gap-3">
       <h1 id="caught-up-title" ref={heading} tabIndex={-1} className="m-0">
-        {props.listFailed ? 'Decision sent' : 'All caught up'}
+        {props.listUnknown ? 'Nothing to open next' : 'All caught up'}
       </h1>
       <p className="m-0">
-        {props.listFailed
-          ? 'The list of waiting approvals could not be read, so there is no next one to open.'
+        {props.listUnknown
+          ? 'The list of waiting approvals isn’t available, so the inbox is the place to look.'
           : 'No other approvals are waiting.'}
       </p>
       <a href={hrefFor({ name: 'approvals' })}>Back to the approvals inbox</a>
@@ -338,12 +345,22 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
   const navigate = useNavigate();
   const inbox = useApprovalInbox('pending');
   const announce = useAnnounce();
-  // Keyed by the words: the announcer holds back only a repeat of the same line.
+  // Each line gets its own key: these follow the person's own taps, so none is held back.
+  const said = useRef(0);
   const say = (text: string): void => {
-    announce(`approval-card:${text}`, text);
+    said.current += 1;
+    announce(`approval-card:${String(said.current)}`, text);
   };
+  // A mutation's callbacks outlive the page; once the person has left, an answer moves nothing.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [failures, setFailures] = useState<ReadonlyMap<string, unknown>>(() => new Map());
-  const [caughtUp, setCaughtUp] = useState<{ at: string; listFailed: boolean } | null>(null);
+  const [caughtUp, setCaughtUp] = useState<{ at: string; listUnknown: boolean } | null>(null);
   // The pending list as of the last render, read when an answer lands.
   const rows = useRef(inbox);
   useEffect(() => {
@@ -351,6 +368,7 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
   });
 
   const decide = useInboxDecision((o: DecisionOutcome) => {
+    if (!mounted.current) return;
     if (o.kind === 'failed') {
       setFailures((m) => new Map(m).set(o.approvalId, o.error));
       return;
@@ -362,7 +380,7 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
     const list = rows.current;
     const next = list.isSuccess ? list.approvals.find((a) => a.id !== o.approvalId) : undefined;
     if (next === undefined) {
-      setCaughtUp({ at: o.approvalId, listFailed: !list.isSuccess });
+      setCaughtUp({ at: o.approvalId, listUnknown: !list.isSuccess });
       return;
     }
     void navigate({ to: '/approve/$approvalId', params: { approvalId: next.id } });
@@ -372,7 +390,7 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
   return (
     <>
       {caughtUp?.at === approvalId ? (
-        <CaughtUp listFailed={caughtUp.listFailed} />
+        <CaughtUp listUnknown={caughtUp.listUnknown} />
       ) : (
         <ApprovalCard
           key={approvalId}
