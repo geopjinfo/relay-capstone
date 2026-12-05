@@ -1891,6 +1891,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
+### REQ-332 Builder test suite, part one (v2 Must, G7b)
+- `pnpm test:browser` opens the builder from the built console under its real CSP in Chromium, signed in as a workspace admin of the production profile, and drives it with the keyboard alone. A trusted `pointerdown` anywhere fails a flow that claims keyboard only.
+- From blank: a one-step workflow gets an approval and an order step through "Add step after", the step picker's filter and arrow keys, and each step's settings fields, then publishes through the publish dialog. The stored definition is the one built, step by step.
+- Fixing the approval warning: on a refund no approval guards, "Show issues" and "Add an approval before refund" clear the warning; one Undo takes the whole fix back and Redo restores it; publish then shows no warning and stores the approval as the entry, before the refund.
+- Tab never leaves the step picker, the data picker or the publish dialog, and Escape returns focus to the button that opened each.
+- Every keyboard flow runs with motion on (neither the system nor the in-app setting cuts it) and ends with no CSP violation, page error or console error.
+- Axe reports no WCAG 2.2 A or AA violation in light or dark on the opened builder, the Issues list with the approval path shown, a selected step's settings, the step picker, the data picker and the publish dialog.
+- A 200-step workflow opens with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard stays within 300 ms and each key press in a settings field within 500 ms, measured as the longest input event to the next paint (Event Timing). These are regression ceilings (E-020); typing under 200 ms belongs to REQ-326.
+- Starting from a template and from plain English join this suite when the gallery (REQ-342) and the describe flow (REQ-328) exist (D-1160).
+
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
 - Under `RELAY_PROFILE=production`, `PUT /workflows/{id}/builder/draft` with `{definition, ui}` and `If-Match: <revision>` (0 to start) autosaves; the definition only has to be a JSON object of at most 1 MiB, as `PUT /workflows/{id}` takes (413 `payload_too_large` otherwise). It never changes `workflows.definition`, the status or a version, so a published workflow's hooks keep answering 202.

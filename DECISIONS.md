@@ -2648,3 +2648,16 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** the v2 plan's REQ-394 row asks for a short looping clip per step. Each clip is instead a drawing whose frames come in on the clip's own scroll-driven view timeline (`view-timeline-name: --clip`, staggered `animation-range`s on the shared `settle` keyframes), so it plays as it scrolls into view and replays whenever it is scrolled past again. Under reduced motion or without scroll timelines it shows the final frame.
 - **Why:** REQ-399 says every landing animation runs once and the page loads no script, and its browser test holds every animation to one iteration. A timed CSS loop would also need a pause control past 5 s (WCAG 2.2.2), which takes script, and a clip below the fold would finish before anyone reached it. Tying it to the scroll keeps it inside the ADR-0005 rules and the loop cap.
 - **Trade-off:** a reader who stops scrolling sees a still clip, not a repeating one. The clips are drawings until the captured screenshots of REQ-398 exist, and they don't show the canvas moving cards or the simulator stepping, only the steps arriving. The phone clip's final frame shows Confirm approve under Reject and Approve, where the console swaps them, because frames only ever arrive.
+
+## D-1160 The builder suite ships the flows the console can start today
+- **Date:** 2026-12-05
+- **Decision:** REQ-332 part one covers the keyboard flows that exist on main: building out a one-step workflow ("from blank", created through the api because the console has no new-workflow button yet) and fixing the approval warning. Starting from a template and from plain English join the same suite as acceptance criteria of the gallery (REQ-342) and the describe flow (REQ-328), which don't exist yet.
+- **Why:** the plan row lists four flows, but two have no entry point to test. Waiting would hold back the axe, CSP and size checks the builder already needs.
+- **Trade-off:** REQ-332 stays partly open until REQ-342 and REQ-328 land, and those items carry the extra tests.
+
+## D-1161 Builder size checks are regression ceilings with the measured numbers recorded
+- **Date:** 2026-12-05
+- **Decision:** the 200-step check holds opening to 3 s, keyboard selection to 300 ms and a key press in a settings field to 500 ms, each the longest Event Timing entry from input to the next paint. The measured numbers go in EXPERIMENTS E-020. The size test focuses the Steps list directly instead of tabbing there.
+- **Why:** on the cloud runner a key press at 200 steps costs 150 to 300 ms, because each edit rebuilds and redraws all 202 canvas cards; selection costs 70 to 130 ms. A 200 ms typing target would fail today, and making it pass is REQ-326's work (visible-only rendering), not a test's. The canvas also puts about 400 tab stops (an add button per edge and a card per step) ahead of the Steps list, so tabbing there would measure the walk, not the builder.
+- **Trade-off:** a slowdown under the ceiling goes unnoticed until it crosses it. REQ-326 should tighten the key-press ceiling to 200 ms and give the canvas a single tab stop.
+

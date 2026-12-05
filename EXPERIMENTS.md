@@ -289,6 +289,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
 - **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
 
+## E-020 Builder latency at 200 steps (REQ-332)
+- **Question:** how fast does the builder open and answer the keyboard on a 200-step workflow, before REQ-326 adds visible-only rendering?
+- **Setup:** branch `feature/builder-test-suite`, built console served by the api under its CSP, production profile, headless Chromium from Playwright on a 4-core cloud VM. The workflow is a chain of 200 `notify` steps.
+- **Command:** `pnpm test:browser`, the REQ-332 size test, run three times.
+- **Result:** opening to all 200 steps listed took 530 to 760 ms, with all 202 canvas cards drawn. Selecting a step by keyboard took 70 to 130 ms (longest Event Timing entry). Each key press in a settings field took 150 to 300 ms.
+- **Against target:** the INP "good" line is 200 ms. Selection meets it; typing doesn't, because every edit rebuilds the graph and redraws every card.
+- **Decision:** ceilings of 3 s, 300 ms and 500 ms catch regressions now (D-1161). REQ-326 owns getting typing under 200 ms.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
