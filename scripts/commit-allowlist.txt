@@ -45,6 +45,7 @@ Dockerfile
 apps/*
 packages/*
 examples/*
+templates/*
 test/*
 scripts/*
 deploy/*

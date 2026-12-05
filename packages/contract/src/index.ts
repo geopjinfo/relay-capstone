@@ -305,6 +305,7 @@ export {
   WorkspaceSetting,
 } from './settings.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export { TemplateManifest } from './template-manifest.js';
 export {
   ProductionRunResponse,
   ProductionStep,

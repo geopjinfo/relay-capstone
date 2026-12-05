@@ -2870,3 +2870,8 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `ValidateOptions.codeSyntax` returns `{ kind: 'syntax' | 'unchecked', message }`. Only `syntax` gets the "source does not compile:" prefix. The api reports a source past the 25-source cap, a draft that changed between the check and publish, and a pre-publish read that failed as `unchecked`, each with its own message. A failed read is logged as a warning and no longer looks like a draft that changed.
 - **Why:** the cap and the read failure said "source does not compile" about code that may be fine (#306), which sends an author hunting for a syntax error that isn't there.
 - **Trade-off:** the result type is wider than a string, so a future caller of `codeSyntax` has to choose a kind; the engine's own tests cover both.
+
+## D-1290 Templates are versioned files with simulator samples
+- **Date:** 2026-12-05
+- **Decision:** REQ-340 keeps a strict manifest and a derived SVG in each template directory. Editable fields address existing definition values with JSON pointers. Seed generation replaces pack webhook credentials with the contract's redaction marker. Run `node --conditions=@relay/source --import tsx scripts/template-assets.ts seeds` to regenerate the four seed manifests and their thumbnails, or use `thumbnails` to regenerate thumbnails for all manifests. Unit tests compare generated assets and run samples through REQ-333. REQ-341 and REQ-342 can consume the files under the off-by-default production flag `RELAY_TEMPLATES`.
+- **Why:** reviewing definitions and examples together makes changes visible in git. The same simulator used by the builder checks the declared sample results, including the runaway workflow's intentional failure.

@@ -9,6 +9,7 @@
   "include": [
     "**/*.ts",
     "../examples/**/*.ts",
+    "../scripts/template-assets.ts",
     "../vitest.config.ts",
     "../apps/api/test/support/api-harness.ts",
     "../apps/console/bundle-budget.ts",

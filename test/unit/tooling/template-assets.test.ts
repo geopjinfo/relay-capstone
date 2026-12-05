@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
+import { loadCatalog } from '@relay/engine';
+import { check, resolveConfig } from 'prettier';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_STEP_CEILING, simulateRequest } from '../../../packages/sandbox/src/index.js';
+import {
+  generateSeedManifests,
+  readTemplates,
+  serializeManifest,
+  renderThumbnail,
+} from '../../../scripts/template-assets.js';
+
+const manifest = {
+  id: 'example',
+  definition: {
+    id: 'example',
+    name: 'Example',
+    trigger: { type: 'manual' },
+    limits: { max_steps: 1 },
+    entry: 'step',
+    nodes: [{ id: 'step', type: 'notify', params: { 'a/b~c': [null] }, next: null }],
+  },
+  fields: [],
+  samples: [{ name: 'Example', fixtures: {}, expected_status: 'succeeded' }],
+};
+
+describe('template assets', () => {
+  it('REQ-340: every template directory contains a valid manifest with its own id', () => {
+    const templates = readTemplates();
+    expect(templates.length).toBeGreaterThanOrEqual(4);
+    for (const { directory, manifest } of templates) {
+      expect(manifest.id).toBe(directory);
+    }
+  });
+
+  it('REQ-340: requires a strict manifest, complete samples and credential-free definitions', () => {
+    expect(TemplateManifest.safeParse(manifest).success).toBe(true);
+    expect(TemplateManifest.safeParse({ ...manifest, extra: true }).success).toBe(false);
+    expect(TemplateManifest.safeParse({ ...manifest, id: '../outside' }).success).toBe(false);
+    expect(TemplateManifest.safeParse({ ...manifest, samples: [] }).success).toBe(false);
+    expect(
+      TemplateManifest.safeParse({
+        ...manifest,
+        samples: [{ name: 'Stopped early', fixtures: {}, expected_status: 'stopped' }],
+      }).success,
+    ).toBe(false);
+    expect(
+      TemplateManifest.safeParse({
+        ...manifest,
+        samples: [
+          { name: 'Stopped early', fixtures: { stop_after: 'step' }, expected_status: 'succeeded' },
+        ],
+      }).success,
+    ).toBe(false);
+    expect(
+      TemplateManifest.safeParse({
+        ...manifest,
+        definition: { ...manifest.definition, trigger: { type: 'webhook', secret: 'example' } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each(['/trigger/type', '/limits/max_steps', '/nodes/0/params/a~1b~0c/0'])(
+    'REQ-340: accepts an existing editable field at %s',
+    (pointer) => {
+      expect(
+        TemplateManifest.safeParse({ ...manifest, fields: [{ label: 'Field', pointer }] }).success,
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    '',
+    '#/trigger/type',
+    '/entry',
+    '/trigger',
+    '/limits/max_steps_extra',
+    '/nodes/0/next',
+    '/nodes/0/params',
+    '/nodes/01/params/a~1b~0c/0',
+    '/nodes/1/params/a~1b~0c/0',
+    '/nodes/0/params/a~1b~0c/00',
+    '/nodes/0/params/a~1b~0c/-',
+    '/nodes/0/params/a~1b~0c/length',
+    '/nodes/0/params/a~1b~0c/0/x',
+    '/nodes/0/params/a~2b',
+    '/nodes/0/params/toString',
+    '/nodes/0/params/__proto__',
+  ])('REQ-340: refuses a pointer outside an existing editable field (%j)', (pointer) => {
+    const result = TemplateManifest.safeParse({
+      ...manifest,
+      fields: [{ label: 'Field', pointer }],
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) expect(result.error.issues[0]?.path).toEqual(['fields', 0, 'pointer']);
+  });
+
+  it('REQ-340: all four checked-in seed manifests match generator output', async () => {
+    const seeds = generateSeedManifests();
+    expect(seeds).toHaveLength(4);
+    const templates = readTemplates();
+    for (const seed of seeds) {
+      const template = templates.find(({ directory }) => directory === seed.id);
+      if (!template) throw new Error(`Missing generated seed ${seed.id}`);
+      const filepath = fileURLToPath(new URL('manifest.json', template.url));
+      const generated = await serializeManifest(seed);
+      expect(
+        await check(generated, { ...(await resolveConfig(filepath)), filepath }),
+        seed.id,
+      ).toBe(true);
+      expect(template.source, seed.id).toBe(generated);
+    }
+  });
+
+  it('REQ-340: every sample reaches its declared terminal state in the simulator', async () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(new URL('../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const catalog = loadCatalog(raw);
+    for (const { manifest } of readTemplates()) {
+      for (const { name, fixtures, expected_status } of manifest.samples) {
+        const context = `${manifest.id} / ${name}`;
+        const result = await simulateRequest(
+          catalog,
+          { ...fixtures, definition: manifest.definition },
+          { validation: {}, stepCeiling: DEFAULT_STEP_CEILING },
+        );
+        if (!result.ok) {
+          throw new Error(`${context}: simulation refused (${result.refusal.code})`);
+        }
+        expect(
+          result.events.filter((event) => event.type === 'end'),
+          context,
+        ).toHaveLength(1);
+        expect(result.events.at(-1), context).toMatchObject({
+          type: 'end',
+          status: expected_status,
+        });
+      }
+    }
+  });
+
+  it('REQ-340: every checked-in thumbnail matches regeneration byte for byte', () => {
+    for (const { directory, manifest, url } of readTemplates()) {
+      const actual = readFileSync(new URL('thumbnail.svg', url));
+      expect(actual.equals(Buffer.from(renderThumbnail(manifest))), directory).toBe(true);
+    }
+  });
+
+  it('REQ-340: templates are opt-in under production and unavailable under graded', () => {
+    const flag = 'RELAY_TEMPLATES';
+    const production = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+    const enabled = resolveProfile({ RELAY_PROFILE: 'production', [flag]: 'true' }, 'api');
+    const graded = resolveProfile({ RELAY_PROFILE: 'graded' }, 'api');
+    if (!production.ok || !enabled.ok || !graded.ok) throw new Error('Profile resolution failed');
+    expect(production.flags).toContainEqual(expect.objectContaining({ name: flag, value: false }));
+    expect(flagOn(enabled.flags, flag)).toBe(true);
+    expect(graded.flags.some(({ name }) => name === flag)).toBe(false);
+    expect(resolveProfile({ RELAY_PROFILE: 'graded', [flag]: 'true' }, 'api').ok).toBe(false);
+  });
+});
