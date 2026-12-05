@@ -1715,6 +1715,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
 - The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
 
+### REQ-626 send_email node and Resend transport (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on, the extension catalog adds `send_email`: `to`, `subject` and `text` (required, templatable), `reply_to` (optional, templatable) and `credential` (optional, a `{"$secret": "NAME"}` reference only). It is a side effect, so each step carries the key `{run_id}:{step_seq}`. Output: `{delivered: true, message_id, transport}`.
+- Publish refuses a `credential` that is not a secret reference, or any credential with `RELAY_SECRETS` off, as 422 `invalid_secret_ref` at `nodes.<i>.params.credential`. `send_email` needs no literal `url`, since the worker's transport is its only destination.
+- The worker's `RELAY_EMAIL_TRANSPORT` picks the transport: `none` (default) fails every `send_email` step permanently with `email_unavailable`; `resend` posts to `RELAY_RESEND_URL/emails` with the credential as a bearer token and the step key as `Idempotency-Key`. `RELAY_EMAIL_FROM` is the sender and is required with a transport.
+- `to` and `reply_to` must each be one plain address, or the step fails permanently with `invalid_email` and nothing is sent. Line breaks in `subject` become spaces. With `RELAY_EMAIL_ALLOWED_DOMAINS` set, any other recipient domain fails permanently with `recipient_not_allowed`.
+- A 429, a 5xx, a timeout or Resend's 409 `concurrent_idempotent_requests` is transient and retried with the same key; any other 4xx is permanent. `RELAY_RESEND_URL` must be https unless its host is loopback. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
+- The worker registers the `send_email` executor only when its extension catalog lists it. The builder's simulator runs the step's checks for real and records the email it would send as an outbound request, sending nothing.
+
 ## v2 G13 add-on showcases
 
 The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
