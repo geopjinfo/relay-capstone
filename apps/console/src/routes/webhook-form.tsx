@@ -57,7 +57,7 @@ export function WebhookForm({
       return;
     }
     // An edit that keeps the masked URL sends no URL, so only a typed one is checked.
-    if (kind !== 'standard' && url !== webhook?.url && !url.startsWith('https://')) {
+    if (kind !== 'standard' && url !== webhook?.url && URL.parse(url)?.protocol !== 'https:') {
       setInvalid('A Slack or Teams URL must use HTTPS.');
       return;
     }

@@ -517,7 +517,15 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
   await user.click(within(channel).getByRole('button', { name: 'Edit webhook' }));
   const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
   expect(edit.queryByLabelText('Send as')).toBeNull();
-  expect(edit.getByText(/The saved URL stays hidden/)).toBeInTheDocument();
+  expect(edit.getByLabelText('Endpoint URL')).toHaveAccessibleDescription(
+    /The saved URL stays hidden/,
+  );
+  const typed = edit.getByLabelText('Endpoint URL');
+  await user.clear(typed);
+  await user.type(typed, 'http://example.webhook.office.com/new');
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  expect(edit.getByRole('alert')).toHaveTextContent('A Slack or Teams URL must use HTTPS.');
+  expect(calls.some(({ method }) => method === 'PATCH')).toBe(false);
   await user.click(edit.getByRole('button', { name: 'Cancel edit' }));
   await user.click(within(channel).getByRole('button', { name: 'Send test' }));
   expect(await within(channel).findByRole('status')).toHaveTextContent(
@@ -526,6 +534,27 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
   expect(calls.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([
     '/webhooks/whk_1/test',
   ]);
+});
+
+it('REQ-440: a refused test send is shown and the row is read again', async () => {
+  const user = userEvent.setup();
+  let webhook: Webhook = WEBHOOK;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'POST /webhooks/whk_1/test': () => {
+        webhook = { ...WEBHOOK, enabled: false, disabled_reason: 'failing' };
+        return apiError(400, 'invalid_request', 'webhook whk_1 is disabled');
+      },
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Send test' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('webhook whk_1 is disabled');
+  expect(await screen.findByText(/^Disabled after repeated failures/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
 });
 
 it('REQ-440: editing a chat channel leaves its masked URL out of the PATCH', async () => {

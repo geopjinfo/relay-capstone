@@ -180,6 +180,11 @@ function WebhookManagement({
           return testWebhook(client, command.id);
       }
     },
+    onError: async () => {
+      // The row may be stale (a test on an endpoint disabled meanwhile), so re-read it.
+      setTested(null);
+      await refresh();
+    },
     onSuccess: async (_, command) => {
       if (command.kind === 'edit' && editing === command.id) {
         if (editButton.current?.closest('li')?.contains(document.activeElement) === true) {
