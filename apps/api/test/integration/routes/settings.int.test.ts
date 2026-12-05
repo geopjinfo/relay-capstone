@@ -270,6 +270,9 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
     putOrg('hook_workflow', 1, 801, admin.headers),
   ]);
   expect(raced.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+  const winner =
+    raced[0].statusCode === 200 ? { id: orgOwner.id, value: 800 } : { id: admin.id, value: 801 };
+  expect(await read('hook_workflow')).toMatchObject({ org_value: winner.value, org_version: 2 });
   // Env still beats the org.
   expect((await putOrg('api_key', 0, 900, orgOwner.headers)).statusCode).toBe(200);
   expect(await read('api_key')).toMatchObject({ value: 42, source: 'env', org_value: 900 });
@@ -292,9 +295,9 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
       summary: { value: { before: null, after: 250 }, version: 1 },
     },
     {
-      actor_id: expect.any(String),
+      actor_id: winner.id,
       target_id: 'hook_workflow',
-      summary: { value: { before: 900, after: expect.any(Number) }, version: 2 },
+      summary: { value: { before: 900, after: winner.value }, version: 2 },
     },
     {
       actor_id: orgOwner.id,
