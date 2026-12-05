@@ -2232,6 +2232,11 @@ Part three, project grants (D-1183):
 - A session that a cap could narrow for an action is checked against the route's own workflow, run or approval, not just the workspace; reads stay open because no cap is below viewer. Starting or stopping a bulk cancel or rerun is refused to such a session, since the filter could reach a capped project. Setting the role a member already has writes no audit row, and the write re-checks under the membership lock that the caller is still an admin or owner.
 - `GET /projects/{id}/grants`, `PUT /projects/{id}/grants/{userId}` (`{role}`) and `DELETE /projects/{id}/grants/{userId}` are for workspace admins and owners with a session. A missing member or project is 404. Each set and removal appends an audit row (`project_grant_set` with the old and new role, `project_grant_removed`). A grant goes with its project or the membership it names. Row-level security holds grants to the workspace.
 - Same flag as parts one and two; the graded OpenAPI document is unchanged. Grants and caps live in the database, so the api reads them on every signed-in request and a change takes effect on the next one.
+
+Part four, the console screen for caps (D-1185):
+
+- In Settings > Admin > Projects, each project has an "Access for {name}" section for admins and owners. It reads the project's caps only when opened, lists each capped member with their cap, and lets an admin change a cap, remove it, or add one for a member below admin who has no cap there yet. Admins and owners are not offered.
+- Saving a cap that didn't change sends nothing and says so. A refused write shows the api's message and reads the caps and the member list again. Members without admin access see no access sections.
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
