@@ -11,12 +11,12 @@ import {
 } from '../api/settings-history.js';
 import { queryKeys } from './query-keys.js';
 
-export type RollbackOutcome =
+type RollbackOutcome =
   | { readonly kind: 'done'; readonly message: string }
   | { readonly kind: 'conflict' }
   | { readonly kind: 'refused'; readonly message: string };
 
-export type RollbackAction =
+type RollbackAction =
   | { readonly kind: 'one'; readonly entry: SettingHistoryEntry }
   | { readonly kind: 'all'; readonly entry: SettingHistoryEntry };
 
