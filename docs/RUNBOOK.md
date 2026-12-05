@@ -461,15 +461,16 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 
 ## Rolling out a feature the worker must support
 
-Some v2 features change what a run needs from the worker that runs it: today, secret references (`secret_refs`, turned on by `RELAY_SECRETS`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
+Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), and code steps (`code_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares it when its extension catalog lists `code`, and a run whose definition holds a `code` node needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
 
 1. **Ship the claim everywhere, feature off.** Deploy the new worker image to every worker with the feature's flag still off on the api. Drain the old workers (`SIGTERM`, then wait for their leases to end). Nothing needs the feature yet, so the new claim changes nothing.
-2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
+2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for `code_step`: `RELAY_EXT_CATALOG=true`) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
 
 - **Who is live.** `SELECT owner, worker_version, features, seen_at FROM worker_presence ORDER BY seen_at DESC;` A row older than 60 s no longer counts. A worker that was killed keeps its row until then, so wait a minute after a forced stop.
 - **A run stuck in `queued` with `required_features`.** No live worker declares what it needs (`SELECT required_features FROM runs WHERE id = '<run>'`). Turn the feature on for at least one worker; the run is claimed on its next poll.
 - **Every api start checks, not only the first.** A worker started later without the feature never claims those runs, so they wait; but the next api restart or scale-out refuses until that worker has the feature or is stopped. Keep canaries and one-off workers on the same feature settings.
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
+- **Code runs queued before `code_step` existed.** They carry no need, so any worker can claim them. Let them finish, or keep every worker on `RELAY_EXT_CATALOG=true`, before starting a worker without it.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
 ## Re-running a run
