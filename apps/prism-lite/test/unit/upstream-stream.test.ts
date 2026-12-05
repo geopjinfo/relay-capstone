@@ -185,6 +185,37 @@ describe('upstream stream', () => {
     });
   });
 
+  it('REQ-523: time spent by a slow consumer does not count as provider silence', async () => {
+    handler = (_q, _b, res) => {
+      sse(res);
+      res.end(`${chunk('a')}${chunk('b')}${chunk('c')}data: [DONE]\n\n`);
+    };
+    const r = await client().stream(call({ idleMs: 100 }));
+    if (r.kind !== 'open') throw new Error(`not open: ${r.message}`);
+    const seen: unknown[] = [];
+    for await (const e of r.rest) {
+      seen.push(contentOf(e));
+      await wait(250);
+    }
+    expect(seen).toEqual(['b', 'c']);
+  });
+
+  it('REQ-523: a provider error event fails the stream, before or after the first event', async () => {
+    handler = (_q, _b, res) => {
+      sse(res);
+      res.end('event: error\ndata: {"error":{"message":"overloaded"}}\n\n');
+    };
+    expect(await client().stream(call())).toMatchObject({ kind: 'failed', failure: 'unavailable' });
+
+    handler = (_q, _b, res) => {
+      sse(res);
+      res.end(`${chunk('a')}event: error\ndata: {"error":{}}\n\n`);
+    };
+    const r = await client().stream(call());
+    if (r.kind !== 'open') throw new Error(`not open: ${r.message}`);
+    await expect(drain(r.rest)).rejects.toMatchObject({ failure: 'unavailable' });
+  });
+
   it('REQ-523: a stream that keeps sending past the total limit is ended', async () => {
     let timer: NodeJS.Timeout | undefined;
     handler = (_q, _b, res) => {

@@ -40,18 +40,25 @@ export function statusFailure(status: number): Failed | undefined {
   return undefined;
 }
 
-/** The joined `data:` lines of one SSE event block, or undefined for a comment-only block. */
-function dataOf(block: string): string | undefined {
-  const lines = block
-    .split(/\r\n|\n|\r/)
-    .filter((l) => l.startsWith('data:'))
-    .map((l) => (l.startsWith('data: ') ? l.slice(6) : l.slice(5)));
-  return lines.length === 0 ? undefined : lines.join('\n');
+const field = (line: string, name: string): string | undefined => {
+  if (!line.startsWith(`${name}:`)) return undefined;
+  const v = line.slice(name.length + 1);
+  return v.startsWith(' ') ? v.slice(1) : v;
+};
+
+/** One SSE event block's name and joined `data:` lines; no data means a comment or keep-alive. */
+function parseBlock(block: string): { event: string | undefined; data: string | undefined } {
+  const lines = block.split(/\r\n|\n|\r/);
+  const data = lines.map((l) => field(l, 'data')).filter((v) => v !== undefined);
+  const event = lines.map((l) => field(l, 'event')).find((v) => v !== undefined);
+  return { event, data: data.length === 0 ? undefined : data.join('\n') };
 }
 
 /** Reads SSE events off a body, holding at most `max` bytes in all. */
 class EventReader {
   private buf = '';
+  /** Where the next search for a blank line starts, so each byte is scanned about once. */
+  private scanned = 0;
   private size = 0;
   private ended = false;
   private readonly decoder = new TextDecoder();
@@ -65,7 +72,9 @@ class EventReader {
     for (;;) {
       const block = this.take();
       if (block !== undefined) {
-        const raw = dataOf(block);
+        const { event, data: raw } = parseBlock(block);
+        // A provider's own error event ends the stream; passing it on as a chunk would hide it.
+        if (event === 'error') throw new StreamFailure('unavailable', 'provider sent an error event');
         if (raw === undefined) continue;
         if (raw === '[DONE]') return 'done';
         let data: unknown;
@@ -92,12 +101,17 @@ class EventReader {
 
   /** The next complete event block; once the body ended, whatever is left counts as one. */
   private take(): string | undefined {
-    const end = /\r\n\r\n|\n\n|\r\r/.exec(this.buf);
+    // Back up 3 characters: a blank line can straddle two reads.
+    const sep = /\r\n\r\n|\n\n|\r\r/g;
+    sep.lastIndex = Math.max(0, this.scanned - 3);
+    const end = sep.exec(this.buf);
     if (end !== null) {
       const block = this.buf.slice(0, end.index);
       this.buf = this.buf.slice(end.index + end[0].length);
+      this.scanned = 0;
       return block;
     }
+    this.scanned = this.buf.length;
     if (this.ended && this.buf.trim() !== '') {
       const block = this.buf;
       this.buf = '';
@@ -199,18 +213,21 @@ export async function openStream(
     const f = err instanceof StreamFailure ? err : new StreamFailure('unavailable', 'broke');
     return failed(f.failure, res.status, f.message);
   }
+  clearTimeout(gap);
   if (first === 'done') {
     cancel();
     return failed('unavailable', res.status, 'stream ended before any event');
   }
-  arm(req.idleMs);
 
+  // The idle timer runs only while waiting on the provider: time the consumer spends writing to
+  // a slow client isn't the provider's silence. The total timer covers both.
   async function* rest(): AsyncGenerator<StreamEvent> {
     try {
       for (;;) {
-        const e = await next();
-        if (e === 'done') return;
         arm(req.idleMs);
+        const e = await next();
+        clearTimeout(gap);
+        if (e === 'done') return;
         yield e;
       }
     } finally {
