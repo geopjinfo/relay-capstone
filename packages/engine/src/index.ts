@@ -108,6 +108,7 @@ export {
   type TemplateError,
   type TemplateScope,
 } from './templates/resolve.js';
+export { DEFAULT_REDACTION } from './templates/redaction.js';
 export {
   assertRunTransition,
   assertStepTransition,

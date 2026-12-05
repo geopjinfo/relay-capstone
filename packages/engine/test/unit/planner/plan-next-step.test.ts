@@ -8,7 +8,9 @@ import {
   type PlanInput,
   type PlanOutcome,
 } from '../../../src/planner/plan-next-step.js';
-import type { TemplateScope } from '../../../src/templates/resolve.js';
+import { aiExecutor } from '../../../src/executors/ai.js';
+import { FakeAiProvider } from '../../../src/testing/fake-ai-provider.js';
+import { resolveParams, type TemplateScope } from '../../../src/templates/resolve.js';
 import { readPackJson } from '../../support/pack-data.js';
 
 const catalog = loadCatalog(readPackJson('node_catalog.json'));
@@ -38,6 +40,98 @@ function plan(overrides: Partial<PlanInput> & { definition: WorkflowDefinition }
 }
 
 describe('planNextStep', () => {
+  it('REQ-571: the provider sees only the masked prompt, on the first call and the repair, and so do the attempts', async () => {
+    const definition: WorkflowDefinition = {
+      ...seed('wf_support_triage'),
+      redaction: { patterns: ['email', 'phone'] },
+    };
+    const scope: TemplateScope = {
+      trigger: { body: { message: 'I am ann@example.com, call +1 415 555 0134', order_id: 'o1' } },
+      nodes: {},
+    };
+    const planned = plan({ definition, scope });
+    if (planned.kind !== 'step') throw new Error(planned.kind);
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    const result = await aiExecutor({
+      provider,
+      model: 'alpha-small',
+      maxTokens: 1024,
+      timeoutMs: 15_000,
+    }).execute(planned.planned, { attempt: 1, signal: new AbortController().signal });
+    expect(provider.calls).toHaveLength(2);
+    const sent = JSON.stringify(provider.calls.map((c) => c.messages));
+    const stored = JSON.stringify(result.kind === 'succeeded' ? result.attempts : null);
+    for (const text of [sent, stored, JSON.stringify(planned.planned.input)]) {
+      expect(text).not.toContain('ann@example.com');
+      expect(text).not.toContain('555 0134');
+      expect(text).toContain('I am [email], call [phone]');
+    }
+  });
+
+  it('REQ-571: with no redaction block, every seed ai prompt plans exactly as the plain resolver renders it', () => {
+    const scope: TemplateScope = {
+      trigger: { body: { message: 'me@example.com +1 415 555 0134', order_id: 'o1' } },
+      nodes: {},
+    };
+    const ai = seeds.flatMap((s) =>
+      s.nodes.filter((n) => n.type === 'ai').map((n) => [s, n] as const),
+    );
+    expect(ai.length).toBeGreaterThan(0);
+    for (const [definition, node] of ai) {
+      expect(definition).not.toHaveProperty('redaction');
+      const outcome = plan({ definition, scope, currentNodeId: node.id });
+      if (outcome.kind !== 'step') throw new Error(outcome.kind);
+      expect({ ok: true, value: outcome.planned.input }).toEqual(
+        resolveParams(node.params ?? {}, outcome.planned.spec, scope),
+      );
+    }
+  });
+
+  it("REQ-571: an ai step's prompt is masked by the definition's redaction rules, on plan and on resume", () => {
+    const base = seed('wf_support_triage');
+    const definition: WorkflowDefinition = {
+      ...base,
+      redaction: { paths: ['trigger.body.order_id'], patterns: ['email'] },
+    };
+    const scope: TemplateScope = {
+      trigger: { body: { message: 'Refund me, I am ann@example.com', order_id: 'ord_7' } },
+      nodes: {},
+    };
+    const first = plan({ definition, scope });
+    if (first.kind !== 'step') throw new Error(first.kind);
+    const prompt = String(first.planned.input['prompt']);
+    expect(prompt).toContain('Refund me, I am [email]');
+    expect(prompt).toContain('Order ID: [masked]');
+    expect(prompt).not.toContain('ann@example.com');
+    expect(prompt).not.toContain('ord_7');
+    const resumed = plan({
+      definition,
+      scope,
+      stepsExecuted: 1,
+      openStep: {
+        stepSeq: 1,
+        nodeId: 'classify',
+        nodeType: 'ai',
+        status: 'retry_wait',
+        idempotencyKey: null,
+        attempt: 1,
+      },
+    });
+    expect(resumed).toMatchObject({ kind: 'resume', planned: { input: { prompt } } });
+    // Without the block the prompt is v1's, and other steps never see the rules.
+    const plain = plan({ definition: base, scope });
+    if (plain.kind !== 'step') throw new Error(plain.kind);
+    expect(String(plain.planned.input['prompt'])).toContain('ann@example.com');
+    const gate = plan({
+      definition,
+      scope: { ...scope, nodes: { classify: { output: { priority: 'high', summary: 's' } } } },
+      currentNodeId: 'refund_gate',
+      stepsExecuted: 2,
+    });
+    if (gate.kind !== 'step') throw new Error(gate.kind);
+    expect(String(gate.planned.input['message'])).toContain('ord_7');
+  });
+
   it('REQ-581: a saved re-ask plans and resumes at the same sequence with literal input', () => {
     const definition = seed('wf_expense_approval');
     const reask = {
