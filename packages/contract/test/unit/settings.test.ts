@@ -6,6 +6,8 @@ import {
   SETTING_LEVELS,
   type SettingInheritance,
 } from '../../src/settings.js';
+import { SettingHistoryEntry } from '../../src/settings-history.js';
+import { AUDIT_ACTOR_TYPES } from '../../src/audit.js';
 
 const overridable: SettingInheritance = {
   default: 10,
@@ -63,4 +65,8 @@ describe('settings inheritance', () => {
       mistral: 'org-mistral',
     });
   });
+});
+
+it('REQ-444: history names the same actor types the audit trail records', () => {
+  expect(SettingHistoryEntry.shape.actor_type.options).toEqual([...AUDIT_ACTOR_TYPES]);
 });

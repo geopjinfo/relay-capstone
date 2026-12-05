@@ -1,5 +1,4 @@
 import * as z from 'zod/mini';
-import { AUDIT_ACTOR_TYPES } from './audit.js';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
 export const RuntimeSettingKey = z.enum(['hook_ip', 'hook_workflow', 'api_key']);
@@ -130,44 +129,3 @@ export type BootSetting = z.infer<typeof BootSetting>;
 
 export const Setting = z.discriminatedUnion('scope', [WorkspaceSetting, BootSetting]);
 export const SettingsList = z.array(Setting);
-
-const SettingVersion = z.int().check(z.minimum(0), z.maximum(2_147_483_647));
-
-/** One version of a workspace value, read from the audit trail (REQ-444). */
-export const SettingHistoryEntry = z.object({
-  version: z.int().check(z.minimum(1)),
-  // Null means unset at the workspace level, so the org value or default applied.
-  before: z.nullable(z.int()),
-  after: z.nullable(z.int()),
-  actor_type: z.enum(AUDIT_ACTOR_TYPES),
-  actor_id: z.nullable(z.string()),
-  at: z.iso.datetime(),
-  rollback_to: z.nullable(z.int()),
-  rollback_before: z.nullable(z.iso.datetime()),
-});
-export type SettingHistoryEntry = z.infer<typeof SettingHistoryEntry>;
-
-export const SettingHistory = z.object({
-  key: RuntimeSettingKey,
-  entries: z.array(SettingHistoryEntry),
-  // Older versions exist past the page limit.
-  truncated: z.boolean(),
-});
-export type SettingHistory = z.infer<typeof SettingHistory>;
-
-export const RuntimeSettingParams = z.object({ key: RuntimeSettingKey });
-
-export const SettingRollback = z.strictObject({
-  to_version: z.int().check(z.minimum(1), z.maximum(2_147_483_647)),
-  version: SettingVersion,
-});
-export type SettingRollback = z.infer<typeof SettingRollback>;
-
-export const SettingsRollback = z.strictObject({
-  before: z.iso.datetime(),
-  // Every runtime key, so a key added later can't be left out and fail as a conflict.
-  versions: z.record(RuntimeSettingKey, SettingVersion),
-});
-export type SettingsRollback = z.infer<typeof SettingsRollback>;
-
-export const WorkspaceSettingsList = z.array(WorkspaceSetting);
