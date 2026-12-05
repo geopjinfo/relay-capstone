@@ -5,8 +5,10 @@ import type { RequestFinder, RequestLog, RequestSearch, StoredRequest } from '..
 const INSERT = `
 INSERT INTO prism.requests (
   id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
-  cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id, cache_hit
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`;
+  cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id, cache_hit,
+  cache, route_reason, attempts, charged_micros, charge_status
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+  $17, $18, $19, $20, $21)`;
 
 // Content columns don't exist yet; this list is what search may ever return without capture.
 const SELECT = `
@@ -112,6 +114,11 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
         r.traceId,
         r.otelTraceId,
         r.cacheHit,
+        r.cache,
+        r.routeReason,
+        r.attempts,
+        r.chargedMicros.toString(),
+        r.chargeStatus,
       ]);
     },
     async search(q) {

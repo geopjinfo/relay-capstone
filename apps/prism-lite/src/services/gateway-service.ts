@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
-import { PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
+import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
@@ -175,7 +175,7 @@ function errorReply(err: PrismError): ChatReply {
     status: err.status,
     headers:
       err.retryAfterSeconds === undefined ? {} : { 'retry-after': String(err.retryAfterSeconds) },
-    body: { error: { code: err.code, message: err.message } },
+    body: errorBody(err),
   };
 }
 
@@ -255,6 +255,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         completionTokens: null,
         costMicros: 0n,
         fallback: false,
+        cache: 'bypass',
+        routeReason: null,
+        attempts: 0,
+        chargedMicros: 0n,
+        chargeStatus: 'none',
         latencyMs: 0,
         idempotencyKey: req.idempotencyKey ?? null,
         traceId: req.traceId ?? null,
@@ -300,19 +305,42 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     return key.policy.stream && deps.streamer !== undefined;
   }
 
-  /** Tried once more on a throw, then logged; the sweeper expires a hold that never settles. */
-  async function settle(reservationId: string, charged: bigint): Promise<void> {
+  /**
+   * Tried once more on a throw, then logged; the sweeper expires a hold that never settles.
+   * A retry that finds nothing held reads the reservation: the first commit may have landed with
+   * only its reply lost (REQ-529).
+   */
+  async function settle(
+    row: MutableRow,
+    reservationId: string,
+    charged: bigint,
+    hold: bigint,
+  ): Promise<void> {
     try {
-      const settled = await deps.meter
-        .settle(reservationId, charged)
-        .catch(() => deps.meter.settle(reservationId, charged));
-      if (!settled) {
+      let settled: boolean;
+      let retried = false;
+      try {
+        settled = await deps.meter.settle(reservationId, charged);
+      } catch {
+        retried = true;
+        settled = await deps.meter.settle(reservationId, charged);
+      }
+      if (
+        settled ||
+        (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
+      ) {
+        row.chargeStatus = 'settled';
+        // The meter charges LEAST(actual, hold); the row says the same.
+        row.chargedMicros = charged < hold ? charged : hold;
+      } else {
+        row.chargeStatus = 'expired';
         deps.log.warn(
           { reservation_id: reservationId },
           'late settle: reservation already expired',
         );
       }
     } catch (err) {
+      row.chargeStatus = 'failed';
       deps.log.warn(
         { err, reservation_id: reservationId },
         'settle failed; the sweeper will expire the hold',
@@ -402,6 +430,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       throw new PrismError('invalid_request', 'streaming is not enabled for this key');
     }
     const alias = resolveAlias(req, key, row.id, routed);
+    row.routeReason = routed.reason ?? null;
     const chain = chainFor(alias, deps.catalog?.routes);
     if (chain === undefined || !key.allowedModels.includes(alias)) {
       const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
@@ -423,6 +452,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
+      row.cache = 'miss';
       const hit = await lookup(cacheHash, key.id);
       if (hit !== undefined) {
         row.provider = hit.provider;
@@ -430,6 +460,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         row.promptTokens = hit.promptTokens;
         row.completionTokens = hit.completionTokens;
         row.cacheHit = true;
+        row.cache = 'hit';
         return {
           status: 200,
           headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
@@ -497,6 +528,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           // An attempt that can't fit the caller's deadline isn't started (REQ-128).
           if (timeoutMs < config.minAttemptMs) break chain;
           attempt += 1;
+          row.attempts += 1;
           const callStarted = deps.now();
           const result = await deps.upstream.call({ target, body, timeoutMs });
           deps.log.info(
@@ -561,7 +593,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       // A failed call costs nothing; either way the hold is released (D-237). An open stream
       // settles when it ends instead.
-      if (!handedOver) await settle(reservationId, charged);
+      if (!handedOver) await settle(row, reservationId, charged, hold);
     }
   }
 
@@ -595,6 +627,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           Math.min(config.attemptTimeoutMs, budgetMs - (deps.now() - started)),
         );
         if (timeoutMs < config.minAttemptMs || signal.aborted) break chain;
+        row.attempts += 1;
         const result: UpstreamStreamResult = await streamer.stream({
           target,
           body,
@@ -727,7 +760,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       signal.removeEventListener('abort', onAbort);
       open.cancel();
       if (stalled) sink.close();
-      await settle(row.id, charged);
+      await settle(row, row.id, charged, hold);
       row.status = 200;
       row.errorCode = errorCode;
       row.promptTokens = usage?.prompt ?? null;

@@ -41,7 +41,8 @@ export interface FakeMeter extends Meter {
 
 export function fakeMeter(
   answer: Admission['kind'] = 'admitted',
-  settleResult: boolean | 'throw' | 'throw-once' = true,
+  /** `lost-reply`: the first settle commits but throws, so the retry finds no hold. */
+  settleResult: boolean | 'throw' | 'throw-once' | 'lost-reply' = true,
 ): FakeMeter {
   const admits: FakeMeter['admits'] = [];
   const settles: FakeMeter['settles'] = [];
@@ -63,10 +64,17 @@ export function fakeMeter(
     settle(reservationId, actualMicros) {
       settles.push({ reservationId, actualMicros });
       if (settleResult === 'throw') return Promise.reject(new Error('connection lost'));
-      if (settleResult === 'throw-once' && settles.length === 1) {
+      if (
+        (settleResult === 'throw-once' || settleResult === 'lost-reply') &&
+        settles.length === 1
+      ) {
         return Promise.reject(new Error('connection lost'));
       }
-      return Promise.resolve(settleResult !== false);
+      return Promise.resolve(settleResult !== false && settleResult !== 'lost-reply');
+    },
+    reservationStatus() {
+      if (settleResult === 'lost-reply') return Promise.resolve('settled');
+      return Promise.resolve(settleResult === false ? 'expired' : undefined);
     },
   };
 }

@@ -174,6 +174,20 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(streamer.cancels).toBe(1);
   });
 
+  it('REQ-529: a stream that failed over logs both attempts, a bypassed cache and its settled charge', async () => {
+    const { gateway, log } = setup([
+      failed('unavailable'),
+      { events: [delta('b'), usageChunk(4, 2)] },
+    ]);
+    await pipe(await gateway.chat(request()));
+    expect(log.rows[0]).toMatchObject({
+      cache: 'bypass',
+      attempts: 2,
+      chargeStatus: 'settled',
+      chargedMicros: costMicros('beta-small', 4, 2),
+    });
+  });
+
   it('REQ-523: sends the stream limits upstream and holds the budget for the whole stream', async () => {
     const { gateway, streamer, meter } = setup([{ events: [delta('a'), usageChunk(1, 1)] }]);
     await pipe(await gateway.chat(request()));

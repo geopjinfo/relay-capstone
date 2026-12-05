@@ -71,10 +71,30 @@ describe('prism cache repository', () => {
       traceId: null,
       otelTraceId: null,
       cacheHit: true,
+      cache: 'hit',
+      routeReason: null,
+      attempts: 0,
+      chargedMicros: 0n,
+      chargeStatus: 'none',
     });
-    const row = await db.pool.query<{ cache_hit: boolean; cost_micros: string }>(
-      "SELECT cache_hit, cost_micros::text FROM prism.requests WHERE id = 'req-cache-1'",
+    const row = await db.pool.query<{
+      cache_hit: boolean;
+      cost_micros: string;
+      cache: string;
+      attempts: number;
+      charged_micros: string;
+      charge_status: string;
+    }>(
+      `SELECT cache_hit, cost_micros::text, cache, attempts, charged_micros::text, charge_status
+       FROM prism.requests WHERE id = 'req-cache-1'`,
     );
-    expect(row.rows[0]).toEqual({ cache_hit: true, cost_micros: '0' });
+    expect(row.rows[0]).toEqual({
+      cache_hit: true,
+      cost_micros: '0',
+      cache: 'hit',
+      attempts: 0,
+      charged_micros: '0',
+      charge_status: 'none',
+    });
   });
 });
