@@ -110,7 +110,7 @@ export function ApprovalDetail(props: {
       >
         {approval.message}
       </blockquote>
-      <dl className="m-0 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
         <dt className={TERM}>Status</dt>
         <dd className={VALUE}>
           <StatusChip status={approval.status} />

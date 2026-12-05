@@ -1,10 +1,5 @@
-import {
-  isNodeType,
-  parseDefinition,
-  validateDefinition,
-  type Catalog,
-  type WorkflowDefinition,
-} from '@relay/engine';
+import { parseDefinition, validateDefinition, type WorkflowDefinition } from '@relay/engine';
+import { asActive, type ActiveCatalog, type CatalogInput } from './active-catalog.js';
 
 // The model proposes, this file decides (addons.md section 2, "The referee").
 
@@ -251,7 +246,7 @@ function stamp(workflow: Readonly<Record<string, unknown>>, identity: DraftIdent
 
 function judgeWorkflow(
   raw: Readonly<Record<string, unknown>>,
-  catalog: Catalog,
+  active: ActiveCatalog,
   identity: DraftIdentity,
 ): Judged {
   const { workflow, explanation } = raw;
@@ -272,20 +267,25 @@ function judgeWorkflow(
   }
   const def = parsed.definition;
   const issues: CompileIssue[] = [];
+  const invented = new Set<string>();
   def.nodes.forEach((n, i) => {
-    if (!isNodeType(n.type)) {
+    if (active.nodeSpec(n.type) === undefined) {
+      const path = `nodes.${String(i)}.type`;
+      invented.add(path);
       issues.push({
         code: 'invented_node_type',
-        path: `nodes.${String(i)}.type`,
-        message: `"${n.type}" is not a catalog type; use one of ${catalog.nodeTypes.join(', ')} or refuse`,
+        path,
+        message: `"${n.type}" is not a catalog type; use one of ${active.nodeTypes.join(', ')} or refuse`,
       });
     }
   });
-  const result = validateDefinition(def, catalog);
+  // Validation is the pack's; an active extension type it can't take yet still fails here, as
+  // publish would refuse it (REQ-560).
+  const result = validateDefinition(def, active.pack);
   if (!result.ok) {
     for (const e of result.errors) {
       // An invented type is already reported above with a better message.
-      if (e.code === 'invalid_node_type') continue;
+      if (e.code === 'invalid_node_type' && invented.has(e.path)) continue;
       issues.push({ code: `publish:${e.code}`, path: e.path, message: e.message });
     }
   }
@@ -316,11 +316,12 @@ function judgeWorkflow(
 export function judge(
   answer: string,
   ctx: {
-    readonly catalog: Catalog;
+    readonly catalog: CatalogInput;
     readonly identity: DraftIdentity;
     readonly secrets: readonly string[];
   },
 ): Judged {
+  const active = asActive(ctx.catalog);
   const read = readAnswer(answer);
   // The parser's message tells the model where its JSON broke, so a repair can fix it.
   if (!read.ok) {
@@ -352,8 +353,8 @@ export function judge(
   if (raw.kind === 'refusal') {
     const types: string[] = [];
     collectTypes(raw, types);
-    const triggers: readonly string[] = ctx.catalog.triggerTypes;
-    const invented = types.filter((t) => !isNodeType(t) && !triggers.includes(t));
+    const triggers: readonly string[] = active.pack.triggerTypes;
+    const invented = types.filter((t) => active.nodeSpec(t) === undefined && !triggers.includes(t));
     if (invented.length > 0) {
       return fail(
         'invented_node_type',
@@ -363,6 +364,6 @@ export function judge(
     }
     return judgeRefusal(raw);
   }
-  if (raw.kind === 'workflow') return judgeWorkflow(raw, ctx.catalog, ctx.identity);
+  if (raw.kind === 'workflow') return judgeWorkflow(raw, active, ctx.identity);
   return fail('invalid_shape', 'kind', 'kind must be "workflow" or "refusal"');
 }

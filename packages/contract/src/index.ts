@@ -78,6 +78,7 @@ export {
 } from './common.js';
 export {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ErrorBody,
   ErrorDetail,
   PUBLISH_ERROR_CODES,
@@ -291,6 +292,7 @@ export {
   type BootSetting,
   type WorkspaceSetting,
 } from './settings.js';
+export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   ProductionRunResponse,
   ProductionStep,
@@ -300,3 +302,13 @@ export {
   RecoveryConflict,
   RecoveryPreview,
 } from './recovery.js';
+export {
+  HierarchyNameWrite,
+  Organization,
+  Project,
+  ProjectId,
+  ProjectParams,
+  Projects,
+  WorkflowProjectWrite,
+  Workspace,
+} from './hierarchy.js';

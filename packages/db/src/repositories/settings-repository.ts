@@ -9,11 +9,12 @@ export type StoredSetting = Pick<
 >;
 
 export interface SettingsRepository {
+  get(key: string): Promise<StoredSetting | undefined>;
   list(): Promise<StoredSetting[]>;
   put(
     key: string,
     version: number,
-    value: number,
+    value: number | Record<string, unknown>,
     actor: string,
   ): Promise<{ before: StoredSetting | undefined; after: StoredSetting } | undefined>;
 }
@@ -28,6 +29,7 @@ export function createSettingsRepository(
       .select(COLUMNS)
       .where('workspace_id', '=', scope.workspaceId);
   return {
+    get: (key) => read().where('key', '=', key).executeTakeFirst(),
     list: () => read().execute(),
     async put(key, version, value, actor) {
       const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };

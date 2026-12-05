@@ -15,6 +15,7 @@ import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
 import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
+import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { MemberRoleGuidance } from './settings-page.js';
 
@@ -208,7 +209,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             <dl className="m-0 grid gap-2 rounded-control border border-border bg-surface p-3">
               <div>
                 <dt className="text-fg-muted">Workspace name</dt>
-                <dd className="m-0">Default workspace</dd>
+                <dd className="m-0">
+                  <WorkspaceSetupLink />
+                </dd>
               </div>
               <div>
                 <dt className="text-fg-muted">Workspace ID</dt>

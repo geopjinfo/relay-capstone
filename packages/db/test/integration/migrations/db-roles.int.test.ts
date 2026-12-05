@@ -74,7 +74,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
-    projects: ['SELECT'],
+    projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.

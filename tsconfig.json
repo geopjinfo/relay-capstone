@@ -21,6 +21,7 @@
       "path": "./packages/sdk"
     },
     { "path": "./packages/sandbox" },
+    { "path": "./packages/code-sandbox" },
     {
       "path": "./apps/api"
     },
@@ -58,6 +59,7 @@
       "path": "./packages/sdk/test"
     },
     { "path": "./packages/sandbox/test" },
+    { "path": "./packages/code-sandbox/test" },
     {
       "path": "./apps/api/test"
     },

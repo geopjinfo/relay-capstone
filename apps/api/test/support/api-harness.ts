@@ -11,7 +11,8 @@ import {
   loadSeeds,
   type Database,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalogs } from '@relay/engine';
+import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
@@ -117,11 +118,15 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  const catalogs = loadCatalogs(catalogJson, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  });
   const wired = wireApi({
     db,
-    catalog: loadCatalog(catalogJson),
+    catalog: catalogs.pack,
+    extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(catalogJson, false),
+    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },
     metrics,
