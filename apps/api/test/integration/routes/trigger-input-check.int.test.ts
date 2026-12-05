@@ -8,6 +8,7 @@ const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
 
 let prod: ApiHarness;
 let prodOff: ApiHarness;
+let graded: ApiHarness;
 beforeAll(async () => {
   prod = await startApi({ env: { RELAY_PROFILE: 'production' } });
   // The same database, so a version published with input_schema is triggered with the flag off.
@@ -15,8 +16,10 @@ beforeAll(async () => {
     env: { RELAY_PROFILE: 'production', RELAY_WORKFLOW_USAGE: 'false' },
     database: prod.tdb,
   });
+  graded = await startApi({ database: prod.tdb });
 });
 afterAll(async () => {
+  await graded.close();
   await prodOff.close();
   await prod.close();
 });
@@ -174,5 +177,10 @@ describe('trigger input check (REQ-622)', () => {
     const input = { input: { order_id: 1 } };
     expect((await post(prod, '/workflows/wf_in_manual/trigger', input)).statusCode).toBe(422);
     expect((await post(prodOff, '/workflows/wf_in_manual/trigger', input)).statusCode).toBe(202);
+  });
+
+  it('REQ-622: under the graded profile a version published with input_schema is not checked', async () => {
+    const input = { input: { order_id: 1 } };
+    expect((await post(graded, '/workflows/wf_in_manual/trigger', input)).statusCode).toBe(202);
   });
 });
