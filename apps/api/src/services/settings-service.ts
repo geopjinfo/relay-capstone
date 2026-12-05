@@ -42,7 +42,7 @@ const ChangeSummary = z.object({
 
 function toEntry(event: AuditEventRecord): SettingHistoryEntry {
   const parsed = ChangeSummary.safeParse(event.summary);
-  // Only this service writes setting_changed, so another shape is a bug to surface, not skip.
+  // Runtime keys' setting_changed rows are written only here, so another shape is a bug to surface.
   if (!parsed.success) throw new Error(`audit event ${event.id} has an unexpected setting summary`);
   const { value, version, rollback_to, rollback_before } = parsed.data;
   return {
@@ -280,25 +280,30 @@ export function createSettingsService(deps: {
     return ok(setting);
   }
 
-  /** The workspace value just before `before`, or 'unchanged' when nothing changed since. */
+  /**
+   * The workspace value just before `before`, or 'unchanged' when nothing changed since. It must be
+   * known from kept history: retention drops the oldest audit rows first, so with no row before the
+   * cut, the oldest row since must be version 1 for its `before` to be the value then.
+   */
   async function valueBefore(
     { auditRead }: Repos,
     key: RuntimeSettingKey,
     before: string,
+    currentVersion: number,
   ): Promise<Result<number | null | 'unchanged'>> {
     const earlier = await auditRead.page({ ...historyOf(key), to: before }, 1);
     const last = earlier.events[0];
     if (last !== undefined) return ok(toEntry(last).after);
-    // No version before it: the value then is what the first change since replaced.
+    if (currentVersion === 0) return ok('unchanged');
     const since = await auditRead.page({ ...historyOf(key), from: before }, SETTING_HISTORY_MAX);
-    if (since.next !== null) {
+    const first = since.events.at(-1);
+    if (since.next !== null || first === undefined || toEntry(first).version !== 1) {
       return fail(
         'range_too_large',
-        `${key} changed more than ${String(SETTING_HISTORY_MAX)} times since then`,
+        `${key}'s value at that time is not in the kept history; pick a later time`,
       );
     }
-    const first = since.events.at(-1);
-    return ok(first === undefined ? 'unchanged' : toEntry(first).before);
+    return ok(toEntry(first).before);
   }
 
   /** Rollbacks need what a write needs, and the graded profile never changes settings. */
@@ -391,7 +396,7 @@ export function createSettingsService(deps: {
         for (const key of RuntimeSettingKey.options) {
           const current = rows.find((row) => row.key === key);
           if ((current?.version ?? 0) !== versions[key]) return conflict();
-          const then = await valueBefore(repos, key, before);
+          const then = await valueBefore(repos, key, before, current?.version ?? 0);
           if (!then.ok) return then;
           const now = RUNTIME_SETTINGS[key].schema.safeParse(current?.value).data ?? null;
           if (then.value === 'unchanged' || then.value === now) continue;

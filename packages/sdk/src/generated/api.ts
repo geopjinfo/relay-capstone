@@ -31424,9 +31424,7 @@ export interface paths {
             /** Format: date-time */
             before: string;
             versions: {
-              api_key: number;
-              hook_ip: number;
-              hook_workflow: number;
+              [key: string]: number;
             };
           };
         };

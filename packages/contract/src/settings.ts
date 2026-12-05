@@ -1,4 +1,5 @@
 import * as z from 'zod/mini';
+import { AUDIT_ACTOR_TYPES } from './audit.js';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
 export const RuntimeSettingKey = z.enum(['hook_ip', 'hook_workflow', 'api_key']);
@@ -138,7 +139,7 @@ export const SettingHistoryEntry = z.object({
   // Null means unset at the workspace level, so the org value or default applied.
   before: z.nullable(z.int()),
   after: z.nullable(z.int()),
-  actor_type: z.enum(['user', 'api_key', 'demo_token', 'system']),
+  actor_type: z.enum(AUDIT_ACTOR_TYPES),
   actor_id: z.nullable(z.string()),
   at: z.iso.datetime(),
   rollback_to: z.nullable(z.int()),
@@ -164,11 +165,8 @@ export type SettingRollback = z.infer<typeof SettingRollback>;
 
 export const SettingsRollback = z.strictObject({
   before: z.iso.datetime(),
-  versions: z.strictObject({
-    hook_ip: SettingVersion,
-    hook_workflow: SettingVersion,
-    api_key: SettingVersion,
-  }),
+  // Every runtime key, so a key added later can't be left out and fail as a conflict.
+  versions: z.record(RuntimeSettingKey, SettingVersion),
 });
 export type SettingsRollback = z.infer<typeof SettingsRollback>;
 

@@ -35,11 +35,15 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
 
 // Answers with the same saved setting the PUT mock returns.
 const rollback = vi.fn<SettingsController['rollback']>((...args) => put(...args));
+const rollbackAll = vi.fn<SettingsController['rollbackAll']>(() =>
+  Promise.resolve({ status: 200, body: [] }),
+);
 
 let app: RelayFastify;
 beforeEach(() => {
   put.mockClear();
   rollback.mockClear();
+  rollbackAll.mockClear();
   app = buildApi(
     loadApiConfig({
       NODE_ENV: 'test',
@@ -57,7 +61,7 @@ beforeEach(() => {
           putOrg: vi.fn(),
           history: vi.fn(),
           rollback,
-          rollbackAll: vi.fn(),
+          rollbackAll,
         }),
       ],
       publicRoutes: [],
@@ -149,6 +153,24 @@ it('REQ-444: a rollback is a CSRF-checked write, and the section route is not re
     payload,
   });
   expect(unknown.statusCode).toBe(400);
+  const section = {
+    before: '2026-12-05T10:00:00Z',
+    versions: { api_key: 1, hook_ip: 0, hook_workflow: 0 },
+  };
+  const all = await app.inject({
+    method: 'POST',
+    url: '/settings/runtime/rollback',
+    headers,
+    payload: section,
+  });
+  expect(all.statusCode).toBe(200);
+  expect(rollbackAll).toHaveBeenCalledWith(
+    section,
+    expect.anything(),
+    expect.anything(),
+    expect.anything(),
+  );
+  expect(rollback).toHaveBeenCalledOnce();
   const paths = app.swagger().paths ?? {};
   expect(paths['/settings/runtime/rollback']?.post?.description).toContain('x-relay-csrf: 1');
   expect(paths['/settings/runtime/{key}/history']?.get).toBeDefined();

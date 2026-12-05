@@ -11238,13 +11238,16 @@
                   },
                   "versions": {
                     "type": "object",
-                    "properties": {
-                      "hook_ip": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-                      "hook_workflow": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
-                      "api_key": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
+                    "propertyNames": {
+                      "type": "string",
+                      "enum": ["hook_ip", "hook_workflow", "api_key"]
                     },
-                    "required": ["hook_ip", "hook_workflow", "api_key"],
-                    "additionalProperties": false
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 2147483647
+                    },
+                    "required": ["hook_ip", "hook_workflow", "api_key"]
                   }
                 },
                 "required": ["before", "versions"],

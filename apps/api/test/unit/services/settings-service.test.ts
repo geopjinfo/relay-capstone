@@ -550,6 +550,24 @@ describe('settings history and rollback', () => {
     expect(f.append).toHaveBeenCalledTimes(8);
   });
 
+  it('REQ-444: a section rollback refuses a time older than the kept history instead of guessing', async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    await f.put(1, 30);
+    await f.put(2, 40);
+    const cut = f.events[1]?.occurredAt ?? '';
+    // Retention dropped the two oldest rows; version 3 alone can't say what applied at the cut.
+    f.events.splice(0, 2);
+    const versions = { api_key: 3, hook_workflow: 0, hook_ip: 0 };
+    await expect(
+      f.service.rollbackAll({ before: '2025-01-01T00:00:00Z', versions }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
+    await expect(
+      f.service.rollbackAll({ before: cut, versions }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
+    expect(f.rows.get('api_key')?.value).toBe(40);
+  });
+
   it('REQ-444: a section rollback refuses stale versions, a bad body and too much history', async () => {
     const f = fixture();
     const before = '2025-12-31T00:00:00.000000Z';
