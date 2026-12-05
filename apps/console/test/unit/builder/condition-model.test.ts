@@ -62,7 +62,9 @@ describe('Condition builder model (REQ-320)', () => {
       'complaint',
       'question',
     ]);
-    expect(choicesFor(withInput, catalog, ' {{ trigger.body.tier }} ')).toEqual(['gold', 'silver']);
+    expect(choicesFor(withInput, catalog, '{{ trigger.body.tier }}')).toEqual(['gold', 'silver']);
+    // The engine keeps the spaces, so " gold " never equals "gold": no choices to offer.
+    expect(choicesFor(withInput, catalog, ' {{trigger.body.tier}} ')).toBeNull();
     expect(choicesFor(withInput, catalog, '{{trigger.body.size}}')).toEqual(['1', '2', '3']);
     expect(choicesFor(withInput, catalog, '{{trigger.body.order.status}}')).toEqual([
       'open',

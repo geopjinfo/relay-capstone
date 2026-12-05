@@ -19,15 +19,6 @@ export const BRANCH_NAME_MAX = 60;
 // A select of thousands of values helps nobody; past this the right side stays free text.
 const MAX_CHOICES = 100;
 
-/** The words a person reads for each op; the catalog overlay's labels win when it has them. */
-export const OP_WORDS: Readonly<Record<string, string>> = {
-  equals: 'is',
-  not_equals: 'is not',
-  greater_than: 'is more than',
-  less_than: 'is less than',
-  contains: 'contains',
-};
-
 export const isNumericOp = (op: unknown): boolean => op === 'greater_than' || op === 'less_than';
 
 // The engine's rule (executors/condition.ts): a decimal number, exponent allowed; a parity test
@@ -40,10 +31,13 @@ export function asNumber(text: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** The one data path a side holds when it is exactly one `{{...}}` and nothing else. */
-export function onlyRef(text: unknown): string | null {
+/**
+ * The one data path a side holds when it is exactly one `{{...}}` and nothing else. `padded` also
+ * takes spaces around it: a number still parses through them, but an equals compare keeps them.
+ */
+export function onlyRef(text: unknown, padded = false): string | null {
   if (typeof text !== 'string') return null;
-  const parts = templateParts(text.trim());
+  const parts = templateParts(padded ? text.trim() : text);
   const [part] = parts;
   return parts.length === 1 && part?.kind === 'ref' && part.ref.kind !== 'not_data'
     ? part.ref.path
@@ -68,6 +62,21 @@ function fieldSchema(
   return node === undefined ? undefined : schemaAt(outputSchemaOf(node, catalog), rest);
 }
 
+/** The enum a data path's field declares, or `true`/`false` for a boolean; null when nothing says. */
+function declaredValues(
+  definition: WorkflowDefinition,
+  catalog: readonly CatalogNode[],
+  path: string,
+): readonly unknown[] | null {
+  const schema = fieldSchema(definition, catalog, path);
+  const values = own(schema, 'enum');
+  if (Array.isArray(values)) {
+    const list: readonly unknown[] = values;
+    return list;
+  }
+  return own(schema, 'type') === 'boolean' ? [true, false] : null;
+}
+
 /**
  * The values the left side can take, as the text the engine compares, or null when nothing says.
  * An enum gives its values; a boolean gives `true` and `false`, which is how the engine renders it.
@@ -79,25 +88,26 @@ export function choicesFor(
 ): string[] | null {
   const path = onlyRef(left);
   if (path === null) return null;
-  const schema = fieldSchema(definition, catalog, path);
-  const values = own(schema, 'enum');
-  if (Array.isArray(values)) {
-    const words = values.flatMap((v) =>
-      typeof v === 'string' ||
-      typeof v === 'boolean' ||
-      (typeof v === 'number' && Number.isFinite(v))
-        ? [String(v)]
-        : [],
-    );
-    const unique = [...new Set(words)];
-    return unique.length === 0 || unique.length > MAX_CHOICES ? null : unique;
-  }
-  return own(schema, 'type') === 'boolean' ? ['true', 'false'] : null;
+  const values = declaredValues(definition, catalog, path);
+  if (values === null) return null;
+  const words = values.flatMap((v) =>
+    typeof v === 'string' || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))
+      ? [String(v)]
+      : [],
+  );
+  const unique = [...new Set(words)];
+  return unique.length === 0 || unique.length > MAX_CHOICES ? null : unique;
 }
+
+// Lint's rule: a number, or text the engine reads as one. null and booleans never are.
+const numeric = (v: unknown): boolean =>
+  typeof v === 'number' || (typeof v === 'string' && asNumber(v) !== undefined);
+
+const SHOWN = 5;
 
 /**
  * Why a numeric comparison can't work on one side, or null. A literal must be a number; a field
- * whose choices are all words never is. A field with no known choices could still be a number.
+ * whose declared values are none of them numbers never is. A field that declares nothing could be.
  */
 export function numericProblem(
   definition: WorkflowDefinition,
@@ -109,11 +119,13 @@ export function numericProblem(
   if (!templateParts(side).some((p) => p.kind === 'ref')) {
     return asNumber(side) === undefined ? `"${side}" isn't a number` : null;
   }
-  const choices = choicesFor(definition, catalog, side);
-  if (choices !== null && choices.every((c) => asNumber(c) === undefined)) {
-    return `it is one of ${choices.map((c) => `"${c}"`).join(', ')}, none a number`;
-  }
-  return null;
+  const path = onlyRef(side, true);
+  const values = path === null ? null : declaredValues(definition, catalog, path);
+  if (values === null || values.some(numeric)) return null;
+  if (values.length === 0) return 'it has no values it can take';
+  const shown = values.slice(0, SHOWN).map((v) => JSON.stringify(v));
+  const more = values.length > SHOWN ? ` and ${String(values.length - SHOWN)} more` : '';
+  return `it is one of ${shown.join(', ')}${more}, none a number`;
 }
 
 export interface BranchNames {
