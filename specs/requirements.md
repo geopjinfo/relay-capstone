@@ -1782,9 +1782,6 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.
 - Tests: unit tests with a scripted upstream, fake clock, random and sleep cover each retryable failure, a rejected one, the jitter bound, the deadline cutoff and relay keys; HTTP tests against the pack mocks set to `down`, `rate_limited` and slow show a showcase key retrying alpha before beta answers, and a relay key making one pass.
 ### REQ-523 Prism streaming pass-through (v2 Must, G13)
-- `stream: true` is accepted only for a key whose `stream` is on (REQ-520). For any other key it is a 400 `invalid_request` after the key check and before any hold, rate slot or upstream call, and the call is logged. A malformed key still gets 401 first. Streaming calls skip the exact-match cache (REQ-280); cached stream replays are REQ-524.
-
-### REQ-523 Prism streaming pass-through (v2 Must, G13)
 - `stream: true` is accepted only for a key whose `stream` is on (REQ-520). For any other known key it is a 400 `invalid_request` with no hold, rate slot, upstream call or log row; a missing or unknown key still gets the 401. Streaming calls skip the exact-match cache (REQ-280); cached stream replays are REQ-524.
 - The gateway forwards `stream: true` and forces `stream_options.include_usage` upstream, whatever the caller sent. The caller may send `stream_options` but no other new field.
 - Each upstream SSE event is written to the client as it arrives, with no buffering of the stream. A test proves the first content event reaches the client while the mock provider is still sending. The stream ends with an `event: prism.usage` event (`prompt_tokens`, `completion_tokens`, `cost_usd`, `estimated`), then `data: [DONE]`.
