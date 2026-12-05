@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import { json } from '../support/fake-api.js';
@@ -140,4 +140,33 @@ it('REQ-431: a setup another tab finished replaces the wizard without a stale co
     expect(screen.queryByRole('heading', { name: 'Set up your workspace' })).toBeNull();
   });
   expect(screen.queryByText('Setup changed. Read the current step and try again.')).toBeNull();
+});
+
+it('REQ-431, REQ-435: an invitation that answers after the page was hidden never shows its token', async () => {
+  const user = userEvent.setup();
+  let finish!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const progress = { step: 'invite', paused: false, version: 2, workflow_id: null };
+  renderSignedIn({
+    hash: '#/settings/admin',
+    routes: {
+      'GET /auth/methods': () => json(200, { local: true, oidc: true }),
+      'GET /auth/session': () => json(200, { ...TEST_SESSION, method: 'oidc' }),
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [flag(true)] }),
+      [`GET ${path}`]: () => json(200, { name: 'Operations', progress }),
+      'POST /workspace/invites': () => response,
+    },
+  });
+  await user.type(await screen.findByLabelText('Invite email'), 'new@example.com');
+  const issue = screen.getByRole('button', { name: 'Create invitation' });
+  await user.click(issue);
+  fireEvent(window, new Event('pagehide'));
+  fireEvent(window, new Event('pageshow'));
+  finish(json(201, { token, expires_at: '2026-12-05T12:00:00.000Z' }));
+  await waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Create invitation' })).toBeEnabled();
+  });
+  expect(screen.queryByDisplayValue(token)).toBeNull();
 });
