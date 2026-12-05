@@ -1443,6 +1443,12 @@ Depends on REQ-237. Decision D-1140.
 - While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
+### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
+Decision D-1311. Follows the 2026-12-05 standards audit.
+- `pnpm lint` runs `scripts/comment-check.mjs` over the tracked sources in `apps`, `packages`, `scripts`, `examples` and `test`, and fails on a banner or divider comment, a comment that opens with "This function" (or method, class, file and the like), a FIXME, XXX or HACK, and a TODO that isn't written `TODO(REQ-nnn): why` or `TODO(D-nnn): why`.
+- It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
+- The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
+
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
 
