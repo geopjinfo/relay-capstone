@@ -6,6 +6,7 @@ import { gateAllows, type GateRow } from '../gate/gate.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { StepStatus } from '../state-machine/state-machine.js';
 import { inspectUntrusted } from '../guard/input-guard.js';
+import { redactorFor } from '../templates/redaction.js';
 import { resolveParams, templatedTexts, type TemplateScope } from '../templates/resolve.js';
 import { urlEncodersFor } from '../templates/url-encoding.js';
 import type { InputGuardRecord, StepError, StepResult } from '../types.js';
@@ -118,7 +119,17 @@ function buildStep(
   const params = node.params ?? {};
   // A code step's input keeps its values' types (D-955); every pack node renders text as in v1.
   const typed = nodeType === 'code' ? ['input'] : [];
-  const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType), typed);
+  // Only an ai step's prompt leaves Relay for a model, so only it is masked (REQ-571).
+  const rules = input.definition.redaction;
+  const redactors = nodeType === 'ai' && rules !== undefined ? { prompt: redactorFor(rules) } : {};
+  const resolved = resolveParams(
+    params,
+    spec,
+    input.scope,
+    urlEncodersFor(nodeType),
+    typed,
+    redactors,
+  );
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
   const guard = inputGuard(input, nodeType, params);

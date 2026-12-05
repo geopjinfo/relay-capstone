@@ -31,7 +31,7 @@ const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES
 const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
 /** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
-const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards'] as const;
+const PRODUCTION_ONLY_DEFINITION_FIELDS = ['guards', 'redaction'] as const;
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -46,7 +46,7 @@ function withoutProductionCodes(node: unknown): void {
     return;
   }
   if (!isRecord(node)) return;
-  const props = node['properties'];
+  const props = node.properties;
   // A workflow definition is the schema with both entry and nodes.
   if (isRecord(props) && 'entry' in props && 'nodes' in props) {
     for (const field of PRODUCTION_ONLY_DEFINITION_FIELDS) Reflect.deleteProperty(props, field);

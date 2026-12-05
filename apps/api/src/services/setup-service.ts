@@ -6,7 +6,7 @@ import {
   type WorkflowChoice,
 } from '@relay/contract';
 import type { Repositories, SettingsRepository, UnitOfWork } from '@relay/db';
-import type { WorkflowDefinition } from '@relay/engine';
+import { DEFAULT_REDACTION, type WorkflowDefinition } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok } from './result.js';
@@ -107,7 +107,12 @@ export function createSetupService(uow: UnitOfWork<SetupRepos>) {
         const saved = await repos.settings.put(KEY, version, value, userId);
         if (saved === undefined) return conflict();
         if (workflow !== null) {
-          const created = await repos.workflows.create(workflow);
+          // The wizard only runs under production, so its starter gets production's masking too (REQ-571).
+          const created = await repos.workflows.create(
+            workflow.redaction === undefined
+              ? { ...workflow, redaction: { patterns: [...DEFAULT_REDACTION.patterns] } }
+              : workflow,
+          );
           if (created.kind !== 'created') return conflict();
           await recordAudit(repos.audit, source, {
             area: 'workflows',

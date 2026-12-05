@@ -22,6 +22,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_input_schema',
   'invalid_on_failure',
   'invalid_guards',
+  'invalid_redaction',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -81,6 +82,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'waitpoint_not_pending',
   // A guards block is production-only (REQ-499), so graded publish never sends this.
   'invalid_guards',
+  // A redaction block is production-only (REQ-571), so graded publish never sends this.
+  'invalid_redaction',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -170,6 +170,67 @@ it('REQ-497: a code step the pre-publish check never saw is refused, not publish
   }
 });
 
+it('REQ-571: a new workflow gets the default redaction only when it has no block of its own', async () => {
+  const db = createDb(new Pool());
+  try {
+    const repositories = createRepositories(db);
+    vi.spyOn(repositories.workflows, 'get').mockResolvedValue(null);
+    vi.spyOn(repositories.audit, 'append').mockResolvedValue();
+    const created = vi.spyOn(repositories.workflows, 'create').mockImplementation((definition) =>
+      Promise.resolve({
+        kind: 'created',
+        workflow: {
+          id: definition.id,
+          name: definition.name,
+          description: null,
+          status: 'draft',
+          definition,
+          createdAt: new Date(0),
+          updatedAt: new Date(0),
+          publishedAt: null,
+          publishedVersion: null,
+        },
+      }),
+    );
+    const base = {
+      id: 'wf_new',
+      name: 'New',
+      trigger: { type: 'manual' },
+      entry: 'say',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'say',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'hi' },
+          next: null,
+        },
+      ],
+    };
+    const service = (defaultRedaction?: { patterns: string[] }) =>
+      createWorkflowService({
+        uow: { transaction: (fn) => fn(repositories) },
+        workspaceId: DEFAULT_WORKSPACE_ID,
+        catalog: loadCatalog(catalogJson),
+        pageKey: () => null,
+        ...(defaultRedaction === undefined ? {} : { defaultRedaction }),
+      });
+    const log = pino({ level: 'silent' });
+    const source = auditSourceOf(undefined, null, null);
+    const prod = service({ patterns: ['email', 'phone', 'card'] });
+    await prod.create(base, log, source);
+    await prod.create({ ...base, redaction: {} }, log, source);
+    await service().create(base, log, source);
+    expect(created.mock.calls.map(([d]) => d.redaction)).toEqual([
+      { patterns: ['email', 'phone', 'card'] },
+      {},
+      undefined,
+    ]);
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
 it('REQ-497: when the pre-publish read fails, code steps are refused as unchecked, not as broken code', async () => {
   const db = createDb(new Pool());
   try {

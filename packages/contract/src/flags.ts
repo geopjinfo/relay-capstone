@@ -297,6 +297,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SUPPORT_DESK',
+    description: 'Support desk showcase in the console (REQ-548)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -333,6 +341,7 @@ export const FLAG_NAMES = [
   'RELAY_AI_INPUT_GUARD',
   'RELAY_WORKSPACE_PROJECTS',
   'RELAY_ADMIN_INTEGRATIONS',
+  'RELAY_SUPPORT_DESK',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
