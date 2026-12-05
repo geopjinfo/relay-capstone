@@ -145,6 +145,7 @@ export async function startApi(
     bulk: config.bulk,
     ...(purgeDb === undefined ? {} : { purgeDb }),
     ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
+    instance: config.instance,
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),

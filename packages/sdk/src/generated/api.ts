@@ -22487,6 +22487,22 @@ export interface paths {
                 /** @description One line a person can act on */
                 summary: string;
               }[];
+              instance?: {
+                /** @description Older KEKs still accepted for opening, during a rotation */
+                previous_keks: number;
+                /** @enum {string} */
+                profile: 'graded' | 'production';
+                /** @enum {string} */
+                secrets_kek: 'env' | 'file' | 'off';
+                /**
+                 * Format: date-time
+                 * @description When this api process started
+                 */
+                started_at: string;
+                uptime_seconds: number;
+                /** @description RELAY_VERSION as the deployment set it; null when unset */
+                version: string | null;
+              };
               /** @enum {string} */
               status: 'ok' | 'warn' | 'fail';
             };

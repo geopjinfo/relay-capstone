@@ -242,6 +242,8 @@ export {
   HealthCheckName,
   SystemHealth,
   HealthStatus,
+  HealthInstance,
+  KEK_SOURCES,
 } from './health.js';
 export {
   FLAG_NAMES,

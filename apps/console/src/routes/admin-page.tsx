@@ -18,6 +18,7 @@ import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
 import { ProjectsPage } from './projects-page.js';
+import { SystemHealthPanel } from './system-health.js';
 import { MemberRoleGuidance } from './settings-page.js';
 
 type AdminPageId = 'admin' | AdminSectionId;
@@ -281,7 +282,20 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         if (!writable) return <p>Only admins and owners can view security settings.</p>;
         return <RuntimeSettingsPage key="security" section="security" />;
       case 'system':
-        return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
+        if (verified === undefined) return null;
+        if (verified.boot.profile !== 'production') return <SystemSettings boot={verified.boot} />;
+        // System health is an owner's or admin's (REQ-433): anyone else gets the flags alone.
+        return (
+          <>
+            {writable ? (
+              <SystemHealthPanel />
+            ) : (
+              <p className="m-0">Only admins and owners can see system health.</p>
+            )}
+            <h2 className="m-0">Profile and flags</h2>
+            <SystemSettings boot={verified.boot} />
+          </>
+        );
       case 'features':
         if (graded) return <p>Features are available in production.</p>;
         return verified?.registry === undefined ? null : (
