@@ -327,6 +327,7 @@ describe('route scopes', () => {
       RELAY_SETUP_WIZARD: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
+      RELAY_APPROVAL_POLICIES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
     });
@@ -398,6 +399,9 @@ describe('route scopes', () => {
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
+      'GET /approvals/:approvalId/votes': 'approvals:read',
+      'GET /workflows/:workflowId/approval-policies': 'workflows:read',
+      'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',

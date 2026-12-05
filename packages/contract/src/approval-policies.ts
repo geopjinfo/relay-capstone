@@ -1,0 +1,69 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+import { WorkspaceRole } from './roles.js';
+
+/** The most approvals a gate can need, and the most named approvers (REQ-287). */
+export const MAX_REQUIRED_APPROVALS = 10;
+export const MAX_POLICY_APPROVERS = 50;
+
+const UserId = z.string().min(1).max(100);
+
+/**
+ * A new version of a gate's approval policy (REQ-287). `version` is the version the writer read,
+ * 0 for none; the write is refused with 409 if another landed first.
+ */
+export const PutApprovalPolicyRequest = z
+  .strictObject({
+    version: z.int().min(0),
+    required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
+    approver_user_ids: z
+      .array(UserId)
+      .max(MAX_POLICY_APPROVERS)
+      .refine((ids) => new Set(ids).size === ids.length, 'approver_user_ids must be unique')
+      .default([]),
+  })
+  .refine(
+    (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
+    {
+      error: 'required_approvals can be at most the number of approver_user_ids',
+      path: ['required_approvals'],
+    },
+  );
+export type PutApprovalPolicyRequest = z.infer<typeof PutApprovalPolicyRequest>;
+
+export const ApprovalPolicy = z.strictObject({
+  workflow_id: z.string(),
+  node_id: z.string(),
+  version: z.int().positive(),
+  required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
+  approver_user_ids: z.array(z.string()).describe('Empty: anyone who may decide on the workflow'),
+  created_by: z.string(),
+  created_at: Timestamp,
+});
+export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
+
+export const ApprovalPolicyList = z.strictObject({
+  policies: z.array(ApprovalPolicy).describe("Each gate's newest version, by node id"),
+});
+export type ApprovalPolicyList = z.infer<typeof ApprovalPolicyList>;
+
+export const ApprovalPolicyParams = z.strictObject({
+  workflowId: z.string().min(1).max(100),
+  nodeId: z.string().min(1).max(100),
+});
+export type ApprovalPolicyParams = z.infer<typeof ApprovalPolicyParams>;
+
+export const ApprovalVote = z.strictObject({
+  user_id: z.string(),
+  role: WorkspaceRole,
+  comment: z.string().optional(),
+  voted_at: Timestamp,
+});
+
+/** A gate's votes and the policy version its run follows; no policy means one decision decides. */
+export const ApprovalVotes = z.strictObject({
+  policy_version: z.int().positive().nullable(),
+  required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
+  votes: z.array(ApprovalVote),
+});
+export type ApprovalVotes = z.infer<typeof ApprovalVotes>;

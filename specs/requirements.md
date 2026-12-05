@@ -2364,3 +2364,17 @@ Follow-ups (D-1220, D-1221, D-1222):
 - A source publish didn't compile is refused in words that say so, never with the "source does not compile:" prefix: past the 25 distinct sources a publish compiles, and when the pre-publish read of the workflow fails (logged as a warning). Both still fail closed.
 - A run whose snapshot holds a `code` node needs the engine feature `code_step` (D-1222). A worker declares it only when its extension catalog lists `code`, so a worker without the extension never claims such a run. Recovery's worker check requires it, so a recovery with no live worker declaring it is refused as `worker_step_ceiling_unverified`. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it. Runs without a code node, graded runs included, need nothing new.
 - With `RELAY_EXT_CATALOG` on, a run holding `code` steps can be recovered (REQ-581): a succeeded code step is carried like any other, and a failed one can be the restart boundary with no gate, since it has no side effect and needs no approval. Without the extension a code step stays an `invalid_boundary`.
+
+## v2 G6 approval extensions
+
+### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
+
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Form schema and expiry are parts two and three.
+
+- The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
+- A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0053_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
+- A run follows the newest version created no later than the run, compared in the database, so a policy changed while a run waits doesn't reach that run. With no such version the gate is v1's.
+- With named approvers, anyone else, an API key and the demo token get 403 `forbidden` ("Only this gate's named approvers can decide it").
+- With `required_approvals` above 1, approve needs a signed-in person (403 otherwise). Each approve stores one vote per person (`approval_votes`); until the count reaches the requirement the answer is 200 with the approval still `pending` and the run `waiting_approval`, audited as `vote_recorded`. The approve that reaches it decides the gate as before. A person voting twice gets 409 `approval_already_decided`. A reject by an allowed decider decides the gate at once.
+- Every vote and decision takes the run's job lock first (lock order jobs → approvals → runs, D-067), so two last votes at once decide the gate once and the loser's vote rolls back. No-self-approval (REQ-214) is checked before a vote is stored.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.

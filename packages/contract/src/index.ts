@@ -205,6 +205,16 @@ export {
   MAX_DECISION_COMMENT,
 } from './approvals.js';
 export {
+  ApprovalPolicy,
+  ApprovalPolicyList,
+  ApprovalPolicyParams,
+  ApprovalVote,
+  ApprovalVotes,
+  MAX_POLICY_APPROVERS,
+  MAX_REQUIRED_APPROVALS,
+  PutApprovalPolicyRequest,
+} from './approval-policies.js';
+export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
   CompileRefusalResponse,

@@ -1112,6 +1112,8 @@ Approve, reject and cancel all lock the job row first and only then touch `appro
 | api, approve and reject routes (the decision API) | `pending` to `approved` or `rejected`, with `decided_by` and `decided_at` | Only on a human decision |
 | api, cancel route | `pending` to `closed` | When a `waiting_approval` run is cancelled |
 
+**Approval policies (REQ-287, D-1280).** With `RELAY_APPROVAL_POLICIES`, the decision reads the gate's policy after the job lock: the newest `approval_policies` version created no later than the run. Named approvers refuse anyone else. A gate that needs N approvals inserts one `approval_votes` row per signed-in approver and answers `pending` until the Nth, whose approve runs the same conditional UPDATE as above; one allowed reject decides at once. Votes only ever come in under the job lock, so the count can't race and the writers table above is unchanged: votes never write `approvals`.
+
 Nothing else writes the table, and no row is ever moved out of `approved` or `rejected`. This refines D-006, which says "only the decision API writes that table": the worker has to create the pending row, and cancel has to close it, but only the decision API can produce the `approved` that opens a gate. A payload or model output has no path to any of these writers. The refinement needs its own D-entry (section 17).
 
 **Gate binding.** Each approval is bound to `(run_id, node_id, gate step_seq)`. When the run reaches a `requires_approval` node at `step_seq` S, the gate looks only at the most recent approval gate this run passed before S:

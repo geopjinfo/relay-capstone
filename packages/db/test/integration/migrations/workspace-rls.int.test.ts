@@ -52,6 +52,9 @@ const TENANT_TABLES = [
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
+  // Approval policies and votes (REQ-287).
+  'approval_policies',
+  'approval_votes',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -162,6 +165,18 @@ beforeAll(async () => {
        (workspace_id, workflow_id, idempotency_key, request_sha256, run_id)
      VALUES ('ws_default', $1, 'k-home', $3, $2), ('ws_other', $4, 'k-other', $3, $5)`,
     [homeWf, homeRun, keyHash, otherWf, otherRun],
+  );
+  // An approval policy and a vote in each workspace (REQ-287).
+  await db.pool.query(
+    `INSERT INTO approval_policies
+       (workspace_id, workflow_id, node_id, version, required_approvals, created_by)
+     VALUES ('ws_default', $1, 'gate', 1, 2, 'usr_x'), ('ws_other', $2, 'gate', 1, 2, 'usr_x')`,
+    [homeWf, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO approval_votes (approval_id, workspace_id, user_id, role)
+     VALUES ('apr_home', 'ws_default', 'usr_x', 'approver'),
+            ('apr_other', 'ws_other', 'usr_x', 'approver')`,
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
