@@ -75,7 +75,7 @@ export function createInputChecker(limits: InputCheckerLimits = {}): InputChecke
     limits.onCompile?.(key);
     const res = compileInputSchema(schema);
     // Publish compiled this schema before the version could serve, so this is a broken row.
-    if (!res.ok) throw new Error(`input_schema of ${key} no longer compiles: ${res.reason}`);
+    if (!res.ok) throw new Error(`schema ${key} no longer compiles: ${res.reason}`);
     const entry = { validate: res.validate, size: res.validate.toString().length };
     cache.set(key, entry);
     total += entry.size;

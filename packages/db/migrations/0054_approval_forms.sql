@@ -3,11 +3,11 @@
 -- input_schema grammar; each approve or reject under it stores the decider's answers.
 SET lock_timeout = '5s';
 
--- Nullable, so every version written before this stays a gate with no form.
+-- Nullable, so every version written before this stays a gate with no form. The api caps its
+-- size; jsonb's text spells numbers out (1e300 is 300 digits), so a byte CHECK here can't agree.
 ALTER TABLE approval_policies
   ADD COLUMN form_schema jsonb
-    CHECK (form_schema IS NULL OR (jsonb_typeof(form_schema) = 'object'
-      AND octet_length(form_schema::text) <= 8192));
+    CHECK (form_schema IS NULL OR jsonb_typeof(form_schema) = 'object');
 
 CREATE TABLE approval_answers (
   approval_id    text NOT NULL REFERENCES approvals (id) ON DELETE CASCADE,
@@ -16,9 +16,10 @@ CREATE TABLE approval_answers (
   author         text NOT NULL CHECK (char_length(author) BETWEEN 1 AND 200),
   decision       text NOT NULL CHECK (decision IN ('approved', 'rejected')),
   policy_version integer NOT NULL CHECK (policy_version >= 1),
-  answers        jsonb NOT NULL CHECK (jsonb_typeof(answers) = 'object'
-    AND octet_length(answers::text) <= 16384),
-  answered_at    timestamptz NOT NULL DEFAULT now(),
+  -- The api caps answers at 16 KB of compact JSON before they get here, as for form_schema.
+  answers        jsonb NOT NULL CHECK (jsonb_typeof(answers) = 'object'),
+  -- The write's own time: decisions queue on the job lock, so a transaction's start can be early.
+  answered_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
   -- One approve and one reject per person: an approve vote can still be followed by a reject.
   PRIMARY KEY (approval_id, author, decision)
 );

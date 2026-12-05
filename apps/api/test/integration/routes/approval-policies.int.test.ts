@@ -364,6 +364,25 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
       form: { reason: 'client visit', cost_center: 'ops' },
     });
     expect(DecisionResponse.parse(JSON.parse(first.body)).status).toBe('pending');
+    // A second approve is refused, and the first answers stay as they were.
+    const repeat = await decide(a.headers, approvalId, 'approve', {
+      form: { reason: 'changed my mind', cost_center: 'eng' },
+    });
+    expect(repeat.statusCode).toBe(409);
+    expect((await votesOf(approvalId)).answers).toEqual([
+      expect.objectContaining({
+        author: a.id,
+        answers: { reason: 'client visit', cost_center: 'ops' },
+      }),
+    ]);
+    // Open properties still can't store more than the answers cap.
+    const huge = await decide(b.headers, approvalId, 'approve', {
+      form: { reason: 'r'.repeat(150), cost_center: 'ops', extra: 'x'.repeat(17_000) },
+    });
+    expect(huge.statusCode, huge.body).toBe(422);
+    expect(errorOf(huge.body).details).toEqual([
+      expect.objectContaining({ code: 'input_invalid', path: 'form' }),
+    ]);
     const second = await decide(b.headers, approvalId, 'approve', {
       form: { reason: 'agreed', cost_center: 'ops' },
     });
@@ -393,7 +412,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     ]);
   });
 
-  it('REQ-287: a reject fills in the form too, a gate without one refuses a form, and a bad form_schema is a 422', async () => {
+  it('REQ-287: a reject fills in the form too, a gate without one refuses a form, and a bad or oversized form_schema is a 422', async () => {
     const before = await current();
     const bad = await h.app.inject({
       method: 'PUT',
@@ -410,10 +429,42 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     });
     expect(bad.statusCode, bad.body).toBe(422);
     expect(errorOf(bad.body).code).toBe('invalid_input_schema');
+    // 8 KB of compact JSON is the cap, the same as a trigger's input_schema.
+    // Long field names, since the grammar allows at most 100 properties.
+    const fields = (n: number) =>
+      Object.fromEntries(
+        Array.from({ length: 90 }, (_, i) => [
+          `field_${String(i)}`.padEnd(n, 'x'),
+          { type: 'string' },
+        ]),
+      );
+    const props = fields(70);
+    const big = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        version: before,
+        required_approvals: 1,
+        form_schema: { type: 'object', properties: props },
+      }),
+    });
+    expect(big.statusCode, big.body).toBe(422);
+    expect(errorOf(big.body).message).toBe('form_schema is at most 8192 bytes of JSON');
     expect(await current()).toBe(before);
+    // Just under the cap stores, though jsonb's own text of it is longer.
+    const near = fields(68);
+    expect(JSON.stringify({ type: 'object', properties: near }).length).toBeLessThan(8192);
+    expect(JSON.stringify({ type: 'object', properties: near }).length).toBeGreaterThan(7900);
+    await putPolicy(1, [], { type: 'object', properties: near });
 
     const policy = await putPolicy(1, [], FORM);
     const gated = await pendingApproval(h);
+    const bare = await decide(AUTH, gated.approvalId, 'reject');
+    expect(bare.statusCode, bare.body).toBe(422);
+    expect(errorOf(bare.body).details).toEqual([
+      { code: 'input_invalid', path: 'form', message: 'is required' },
+    ]);
     const rejected = await decide(AUTH, gated.approvalId, 'reject', {
       form: { reason: 'over budget', cost_center: 'eng' },
     });
@@ -427,6 +478,16 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         answers: { reason: 'over budget', cost_center: 'eng' },
       }),
     ]);
+
+    // An open form stores numbers jsonb spells out in full (1e300 is 300 digits there): the cap
+    // is the api's, on compact JSON, so the database never turns it into a 500.
+    await putPolicy(1, [], { type: 'object' });
+    const open = await pendingApproval(h);
+    const spelled = await decide(AUTH, open.approvalId, 'approve', {
+      form: { big: Array.from({ length: 400 }, () => 1e300) },
+    });
+    expect(spelled.statusCode, spelled.body).toBe(200);
+    expect((await votesOf(open.approvalId)).answers).toHaveLength(1);
 
     await putPolicy(1);
     const plain = await pendingApproval(h);

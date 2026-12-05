@@ -225,7 +225,8 @@ export function createApprovalPolicyRepository(
           policy_version: answer.policyVersion,
           answers: JSON.stringify(answer.answers),
         })
-        .onConflict((oc) => oc.doNothing())
+        // Only a repeat of the same decision by the same author; its vote or decision then refuses.
+        .onConflict((oc) => oc.columns(['approval_id', 'author', 'decision']).doNothing())
         .execute();
     },
 
