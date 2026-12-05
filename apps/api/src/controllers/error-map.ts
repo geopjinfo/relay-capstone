@@ -36,6 +36,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_changed: 409,
   workflow_not_published: 409,
   idempotency_key_reused: 422,
+  input_invalid: 422,
   approval_already_decided: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
@@ -102,6 +103,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
+  input_invalid:
+    "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:

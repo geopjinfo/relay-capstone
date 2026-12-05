@@ -339,6 +339,56 @@ describe('failed-run recovery', () => {
     ).toBe(0);
   });
 
+  it('REQ-581: a run holding a code step is recoverable only when the api loads the extension catalog', async () => {
+    const withCode = await startRecoveryApi({ env: { ...environment, RELAY_EXT_CATALOG: 'true' } });
+    try {
+      const make = async (pool: typeof api.tdb.pool) => {
+        const { source } = await failedRecoverySource(pool);
+        // The carried first step becomes a code step, in the snapshot and in its recorded row.
+        await pool.query(
+          `UPDATE runs SET definition_snapshot = jsonb_set(definition_snapshot, '{nodes,0}',
+             (definition_snapshot #> '{nodes,0}') || $2::jsonb)
+           WHERE id = $1`,
+          [
+            source,
+            JSON.stringify({
+              type: 'code',
+              params: {
+                language: 'javascript',
+                source: 'return { notification_id: "x" };',
+                input: {},
+                output_schema: { type: 'object' },
+              },
+            }),
+          ],
+        );
+        await pool.query(
+          `UPDATE steps SET node_type = 'code', idempotency_key = NULL
+           WHERE run_id = $1 AND step_seq = 1`,
+          [source],
+        );
+        return source;
+      };
+      const preview = async (h: ApiHarness, source: string) =>
+        RecoveryPreview.parse(
+          (
+            await h.app.inject({ method: 'GET', url: `/runs/${source}/recover`, headers: AUTH })
+          ).json(),
+        );
+      expect(await preview(withCode, await make(withCode.tdb.pool))).toMatchObject({
+        outcome: 'eligible',
+        restart: { node_id: 'retry', step_seq: 2 },
+        carried_step_count: 1,
+      });
+      expect(await preview(api, await make(api.tdb.pool))).toEqual({
+        outcome: 'ineligible',
+        reason: 'invalid_boundary',
+      });
+    } finally {
+      await withCode.close();
+    }
+  });
+
   it('REQ-581: refuses non-failed runs and requires explicit confirmation', async () => {
     const { source } = await failedRecoverySource(api.tdb.pool);
     await api.tdb.pool.query(`UPDATE runs SET status = 'succeeded' WHERE id = $1`, [source]);

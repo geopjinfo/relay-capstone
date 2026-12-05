@@ -58,6 +58,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
+  'input_invalid',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',

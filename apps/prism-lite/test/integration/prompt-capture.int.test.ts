@@ -35,6 +35,11 @@ async function logRow(id: string): Promise<void> {
     traceId: null,
     otelTraceId: null,
     cacheHit: false,
+    cache: 'bypass',
+    routeReason: null,
+    attempts: 1,
+    chargedMicros: 0n,
+    chargeStatus: 'settled',
   });
 }
 

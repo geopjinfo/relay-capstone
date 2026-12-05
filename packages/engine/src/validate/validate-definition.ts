@@ -8,6 +8,11 @@ import type {
 } from '../catalog/catalog.js';
 import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
+import {
+  checkMatchInputParams,
+  MATCH_INPUT_MAX_CASES,
+  MATCH_INPUT_MAX_CASES_PER_DEFINITION,
+} from '../executors/match-input.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
@@ -396,8 +401,12 @@ function checkCodeSource(
     return;
   }
   const problem = options.codeSyntax?.(source, language) ?? null;
-  if (problem !== null)
-    issues.error('invalid_param_type', path, `source does not compile: ${problem}`);
+  if (problem === null) return;
+  issues.error(
+    'invalid_param_type',
+    path,
+    problem.kind === 'syntax' ? `source does not compile: ${problem.message}` : problem.message,
+  );
 }
 
 function stringsIn(value: unknown): string[] {
@@ -687,7 +696,19 @@ export interface ValidateOptions {
    * Compiles a `code` node's source the way the sandbox will, returning the problem or null. The
    * engine does no I/O and can't load the sandbox, so the caller supplies it (REQ-497).
    */
-  readonly codeSyntax?: (source: string, language: 'javascript' | 'typescript') => string | null;
+  readonly codeSyntax?: (
+    source: string,
+    language: 'javascript' | 'typescript',
+  ) => CodeSourceProblem | null;
+}
+
+/**
+ * Why a code step's source is refused: it doesn't compile, or the caller couldn't check it (a cap
+ * or a failed read), which is never reported as a compile error (D-1221).
+ */
+export interface CodeSourceProblem {
+  readonly kind: 'syntax' | 'unchecked';
+  readonly message: string;
 }
 
 /** A code step's source cap; a workflow is configuration, not a place to ship a library. */
@@ -720,6 +741,7 @@ export function validateDefinition(
   }
 
   const seenIds = new Set<string>();
+  let matchCases = 0;
   def.nodes.forEach((node, index) => {
     const base = `nodes.${String(index)}`;
     if (seenIds.has(node.id)) {
@@ -734,6 +756,27 @@ export function validateDefinition(
     const spec = stepSpec(catalog, options.extension, node.type);
     if (spec !== undefined) {
       checkParams(node, spec, base, issues, options);
+      const routing = node.params?.['routing'];
+      // checkParams already reported a missing or non-object routing; this checks its insides.
+      if (spec.type === 'match_input' && isJsonObject(routing)) {
+        const nodeCases = Array.isArray(routing['cases']) ? routing['cases'].length : 0;
+        matchCases += nodeCases;
+        // A node over its own cap gets the per-node message from checkMatchInputParams instead.
+        if (
+          nodeCases <= MATCH_INPUT_MAX_CASES &&
+          matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION
+        ) {
+          issues.error(
+            'invalid_param_type',
+            `${base}.params.routing.cases`,
+            `a workflow's match_input nodes list at most ${String(MATCH_INPUT_MAX_CASES_PER_DEFINITION)} cases in all`,
+          );
+        } else {
+          for (const problem of checkMatchInputParams(routing)) {
+            issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+          }
+        }
+      }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);

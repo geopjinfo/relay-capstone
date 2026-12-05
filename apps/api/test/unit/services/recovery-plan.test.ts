@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { loadCatalog, type WorkflowDefinition } from '@relay/engine';
+import { loadCatalog, loadCatalogs, type WorkflowDefinition } from '@relay/engine';
 import { describe, expect, it } from 'vitest';
 import { planRecovery, type RecoveryStep } from '../../../src/services/recovery-plan.js';
 
@@ -148,6 +148,59 @@ describe('failed-run recovery planning', () => {
     });
     expect(plan([gate, read, { ...keyed, dispatchState: 'no_effect' }])).toMatchObject({
       outcome: 'eligible',
+    });
+  });
+
+  it('REQ-581: a code step is a known step, before the boundary or as it, only with the extension loaded', () => {
+    const packJson: unknown = JSON.parse(
+      readFileSync(new URL('../../../../../pack/data/node_catalog.json', import.meta.url), 'utf8'),
+    );
+    const on = loadCatalogs(packJson, { extension: true });
+    const code = { language: 'javascript', source: 'return {};', input: {}, output_schema: {} };
+    const codeSnapshot: WorkflowDefinition = {
+      ...snapshot,
+      entry: 'shape',
+      nodes: [
+        { id: 'shape', type: 'code', params: code, next: 'lookup' },
+        { id: 'lookup', type: 'http_request', params: { method: 'GET' }, next: 'total' },
+        { id: 'total', type: 'code', params: code, next: null },
+      ],
+    };
+    const shape: RecoveryStep = { ...read, stepSeq: 1, nodeId: 'shape', nodeType: 'code' };
+    const lookup: RecoveryStep = { ...read, stepSeq: 2 };
+    const total: RecoveryStep = {
+      stepSeq: 3,
+      nodeId: 'total',
+      nodeType: 'code',
+      status: 'failed',
+      idempotencyKey: null,
+    };
+    const run = {
+      status: 'failed' as const,
+      snapshot: codeSnapshot,
+      stepsExecuted: 3,
+      currentNodeId: 'total',
+      workflowVersion: 1,
+      secretPins: {},
+      error: { code: 'code_error', message: 'boom', node_id: 'total' },
+    };
+    // No side effect and no approval, so restarting a code step needs no gate.
+    expect(planRecovery(run, [shape, lookup, total], on.pack, 8, on.extension)).toEqual({
+      outcome: 'eligible',
+      restart: { node_id: 'total', step_seq: 3 },
+      carried_step_count: 2,
+      gate: null,
+      skipped_effects: [],
+      remaining_steps: 5,
+      continuation: null,
+    });
+    expect(planRecovery(run, [shape, lookup, total], on.pack, 8, null)).toEqual({
+      outcome: 'ineligible',
+      reason: 'invalid_boundary',
+    });
+    expect(planRecovery(run, [shape, lookup, total], catalog, 8)).toEqual({
+      outcome: 'ineligible',
+      reason: 'invalid_boundary',
     });
   });
 });
