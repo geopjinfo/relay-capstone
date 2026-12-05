@@ -32,19 +32,22 @@ const HeaderName = z
     'is reserved',
   );
 const Credential = z.string().min(1).max(CONNECTION_SECRET_MAX);
-// Sent as a header value: a control character (a pasted trailing newline, say) would fail every
-// call at send time, so it is refused when the admin can still see why.
+// Sent as a header value: a control character (a pasted trailing newline, say) or a character
+// past 0xFF would fail every call at send time, and HTTP clients trim outer spaces and tabs, so
+// the credential sent would differ from the one stored. All are refused when the admin can still
+// see why.
 const HeaderCredential = Credential.refine((v) => {
   for (let i = 0; i < v.length; i += 1) {
     const c = v.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) return false;
+    if (c < 0x20 || c === 0x7f || c > 0xff) return false;
   }
-  return true;
-}, 'must not contain control characters such as a newline');
+  return v.trim() === v;
+}, 'must be printable Latin-1 with no control characters, such as a newline, and no leading or trailing space');
 
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
- * The worker turns these into request headers in REQ-465; nothing here sends anything.
+ * The worker turns bearer, api_key and basic credentials into a request header when a step names
+ * the connection (REQ-460 part two); hmac signs a body, which waits for REQ-465.
  */
 export const CONNECTION_SHAPES = {
   bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },
@@ -172,3 +175,47 @@ export type Connection = z.infer<typeof Connection>;
 
 export const ConnectionList = z.strictObject({ connections: z.array(ConnectionSummary) });
 export type ConnectionList = z.infer<typeof ConnectionList>;
+
+/**
+ * `POST /connections/{name}/check`: one live GET to `url` with the current version's credential
+ * (REQ-460 part three). The url's origin must be one the version allows.
+ */
+export const CheckConnectionRequest = z.strictObject({
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    // Allowed origins refuse user info, so a check url does too.
+    .refine((u) => {
+      const parsed = URL.parse(u);
+      return parsed !== null && parsed.username === '' && parsed.password === '';
+    }, 'must not contain user info')
+    .describe('An http(s) URL on one of the current version’s allowed origins, fetched with GET'),
+});
+export type CheckConnectionRequest = z.infer<typeof CheckConnectionRequest>;
+
+/** What a check found. The response body is never kept or shown; only its status is. */
+export const ConnectionCheck = z.strictObject({
+  name: z.string(),
+  version: z.int().min(1),
+  status: z.enum(['ok', 'failing']),
+  http_status: z.int().nullable().describe('The response status, or null when none came back'),
+  error: z
+    .string()
+    .nullable()
+    .describe('Why the check failed: the status, a timeout, a network error or a refusal'),
+  checked_at: Timestamp,
+  recorded: z
+    .boolean()
+    .describe('False when the connection changed or was disabled while the check ran'),
+});
+export type ConnectionCheck = z.infer<typeof ConnectionCheck>;
+
+/** `GET /connections/{name}/usage`: published workflows whose serving version names it. */
+export const ConnectionUsage = z.strictObject({
+  name: z.string(),
+  workflows: z.array(
+    z.strictObject({ id: z.string(), name: z.string(), version: z.int().min(1).nullable() }),
+  ),
+  truncated: z.boolean().describe('True when more than the 200 shown use it'),
+});
+export type ConnectionUsage = z.infer<typeof ConnectionUsage>;

@@ -231,6 +231,14 @@ export {
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
 export {
+  HEALTH_CHECKS,
+  HEALTH_STATUSES,
+  SystemHealthCheck,
+  HealthCheckName,
+  SystemHealth,
+  HealthStatus,
+} from './health.js';
+export {
   FLAG_NAMES,
   FLAG_REGISTRY,
   flagOn,
@@ -355,12 +363,14 @@ export {
   Workspace,
 } from './hierarchy.js';
 export {
+  CheckConnectionRequest,
   CONNECTION_ORIGINS_MAX,
   CONNECTION_SECRET_MAX,
   CONNECTION_SHAPES,
   CONNECTION_STATUSES,
   CONNECTION_TYPES,
   Connection,
+  ConnectionCheck,
   ConnectionList,
   ConnectionName,
   ConnectionOrigin,
@@ -368,6 +378,7 @@ export {
   ConnectionStatus,
   ConnectionSummary,
   ConnectionType,
+  ConnectionUsage,
   ConnectionVersion,
   normalizeOrigin,
   PutConnectionRequest,

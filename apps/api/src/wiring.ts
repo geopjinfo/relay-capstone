@@ -1,4 +1,11 @@
-import type { KekSealer } from '@relay/clients';
+import { readdirSync } from 'node:fs';
+import {
+  createSsrfGuardedAgent,
+  exchange,
+  type ExchangeOptions,
+  type KekSealer,
+} from '@relay/clients';
+import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
@@ -37,6 +44,9 @@ import {
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createHealthRepository,
+  createRetentionRepository,
+  MIGRATIONS_DIR,
   type LoginThrottlePolicy,
   type TriggerType,
 } from '@relay/db';
@@ -53,6 +63,7 @@ import {
 import {
   DatabaseFailureError,
   DEFAULT_REDACTION,
+  PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
   type SecretCipher,
@@ -69,7 +80,7 @@ import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
-import { createOpsController } from './controllers/ops-controller.js';
+import { createHealthController, createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -86,7 +97,8 @@ import {
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
-import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
+import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.js';
+import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
 import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
@@ -97,7 +109,7 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
-import { createConnectionService } from './services/connection-service.js';
+import { createConnectionService, type ConnectionProbe } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
@@ -223,6 +235,11 @@ export interface Wiring {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
+  /**
+   * How a connection check reaches its vendor (REQ-460). Defaults to the SSRF guard with no
+   * allowlist, so a check reaches only public addresses; tests pass their own.
+   */
+  readonly connectionProbe?: ConnectionProbe;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -285,6 +302,16 @@ export interface Wiring {
   readonly purgeDb?: Kysely<Database>;
   /** Runs a subject erasure takes per call (RELAY_PURGE_BATCH); the default when absent. */
   readonly purgeBatch?: number;
+  /** Migration names System health expects applied (REQ-375); the bundled files when absent. */
+  readonly knownMigrations?: readonly string[];
+}
+
+/** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
+export function bundledMigrations(): string[] {
+  return readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith('.sql'))
+    .map((f) => f.slice(0, -'.sql'.length))
+    .sort();
 }
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
@@ -414,7 +441,10 @@ export function wireRetentionJob(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
-export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
+export function changeFeedRepositories(opts: {
+  readonly secrets: boolean;
+  readonly connections?: boolean;
+}) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
     webhookDerive: createWebhookDeriveRepository(ex),
@@ -425,6 +455,9 @@ export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
       return {
         ...createRepositories(ex, scope),
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
+        ...(opts.connections === true
+          ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
       };
     },
   });
@@ -444,6 +477,38 @@ export type WiredApi = ApiDeps & {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
+/** A connection check's whole budget: connect, send and read the status (REQ-460). */
+const CONNECTION_CHECK_TIMEOUT_MS = 5_000;
+// A check reads the status only; the body is drained up to this and dropped.
+const CONNECTION_CHECK_MAX_BYTES = 65_536;
+
+/**
+ * A connection check's GET (REQ-460, D-1274): through `dispatcher` (the SSRF guard), no
+ * redirects, a 5 s budget, and the body read only to be dropped.
+ */
+export function createConnectionProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionProbe {
+  return async ({ url, headers }) => {
+    try {
+      const res = await exchange(
+        { method: 'GET', url, headers },
+        {
+          timeoutMs,
+          maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
+          signal: new AbortController().signal,
+          dispatcher,
+        },
+      );
+      return { kind: 'response', status: res.status };
+    } catch (err) {
+      if (err instanceof UpstreamError) return { kind: 'failed', code: err.code };
+      throw err;
+    }
+  };
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -454,11 +519,13 @@ export function wireApi(w: Wiring): WiredApi {
   });
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
+  const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const publishFlags = {
     secrets: secretsOn,
+    connections: connectionsOn,
     webhookDedupe: idempotencyKeys,
     workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
@@ -531,20 +598,26 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
-  const triggerUow = secretsOn
-    ? createUnitOfWork(
-        w.db,
-        (ex) => ({
-          ...createRepositories(ex, DEFAULT_SCOPE),
-          secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-        }),
-        hooks,
-      )
-    : uow;
+  // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const triggerUow =
+    secretsOn || connectionsOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({
+            ...createRepositories(ex, DEFAULT_SCOPE),
+            ...(secretsOn ? { secrets: createSecretRepository(ex, DEFAULT_SCOPE) } : {}),
+            ...(connectionsOn
+              ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
+              : {}),
+          }),
+          hooks,
+        )
+      : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
+    connections: connectionsOn,
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
@@ -682,6 +755,8 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
                 cipher: w.secretCipher,
                 workspaceId: DEFAULT_SCOPE.workspaceId,
+                probe:
+                  w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
               }),
             ),
           ),
@@ -1014,7 +1089,32 @@ export function wireApi(w: Wiring): WiredApi {
         : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
       ...(production
-        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        ? [
+            featuresRoutes(flags.flags),
+            settingsRoutes(createSettingsController(settings)),
+            opsHealthRoutes(
+              createHealthController(
+                createHealthService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      health: createHealthRepository(ex),
+                      retention: createRetentionRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                  knownMigrations: w.knownMigrations ?? bundledMigrations(),
+                  retention: flagOn(flags.flags, 'RELAY_RETENTION')
+                    ? {
+                        batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
+                        purgeConfigured: w.purgeDb !== undefined,
+                      }
+                    : null,
+                  freshSeconds: PRESENCE_FRESH_SECONDS,
+                }),
+              ),
+            ),
+          ]
         : []),
       compileRoutes(
         createCompileController(

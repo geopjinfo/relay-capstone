@@ -348,6 +348,7 @@ describe('route scopes', () => {
   it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
+      'GET /ops/health': 'settings:manage',
       'GET /organization': 'no_key',
       'PATCH /organization': 'no_key',
       'GET /workspace': 'no_key',
@@ -429,6 +430,8 @@ describe('route scopes', () => {
       'GET /connections/:name': 'no_key',
       'POST /connections/:name/disable': 'no_key',
       'POST /connections/:name/enable': 'no_key',
+      'POST /connections/:name/check': 'no_key',
+      'GET /connections/:name/usage': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -579,6 +582,8 @@ describe('route scopes', () => {
         'PUT /connections/:name',
         'POST /connections/:name/disable',
         'POST /connections/:name/enable',
+        'POST /connections/:name/check',
+        'GET /connections/:name/usage',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

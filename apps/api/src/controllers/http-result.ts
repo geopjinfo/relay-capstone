@@ -13,6 +13,7 @@ export interface HttpResult<T> {
 export const SUCCESS_STATUS = {
   ready: 200,
   flags: 200,
+  health: 200,
   listWorkflows: 200,
   getWorkflow: 200,
   createWorkflow: 201,
@@ -83,6 +84,8 @@ export const SUCCESS_STATUS = {
   listConnections: 200,
   getConnection: 200,
   setConnectionEnabled: 200,
+  checkConnection: 200,
+  connectionUsage: 200,
   createWebhook: 201,
   listWebhooks: 200,
   getWebhook: 200,

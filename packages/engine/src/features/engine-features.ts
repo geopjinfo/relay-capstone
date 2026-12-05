@@ -22,10 +22,12 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * run whose snapshot holds a `code` node and guards RELAY_EXT_CATALOG: only a worker whose
  * extension catalog lists `code` can run one (REQ-497, D-1222). `match_input_step` and
  * `wait_event_step` do the same for the other extension nodes (D-1193), so a worker built before a
- * node type existed never claims a run that holds one. `ai_input_guard` is needed by a run whose
- * snapshot declares `guards.ai_input` and guards RELAY_AI_INPUT_GUARD: an older worker would run
- * its ai steps unchecked (REQ-499, D-1195). `ai_input_guard_approval` is also needed under
- * `require_approval`: a part-one worker would send a flagged input to the model (D-1197).
+ * node type existed never claims a run that holds one.
+ * `connection_refs` is needed by a run that pinned connections (REQ-460).
+ * `ai_input_guard` is needed by a run whose snapshot declares `guards.ai_input` and guards
+ * RELAY_AI_INPUT_GUARD: an older worker would run its ai steps unchecked (REQ-499, D-1195).
+ * `ai_input_guard_approval` is also needed under `require_approval`: a part-one worker would
+ * send a flagged input to the model (D-1197).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -36,6 +38,7 @@ export const ENGINE_FEATURES = [
   'code_step',
   'match_input_step',
   'wait_event_step',
+  'connection_refs',
   'ai_input_guard',
   'ai_input_guard_approval',
 ] as const;
@@ -79,6 +82,7 @@ export function extensionStepFeatures(nodeTypes: readonly string[]): EngineFeatu
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
     readonly nodes?: readonly { readonly type: string }[];
@@ -101,6 +105,9 @@ export function requiredFeatures(run: {
   if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
+  }
+  if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
+    needs.push('connection_refs');
   }
   return needs.sort();
 }

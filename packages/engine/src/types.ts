@@ -29,6 +29,8 @@ export type StepErrorCode =
   | 'no_route_matched'
   | 'invalid_routing'
   | 'wait_timed_out'
+  | 'connection_disabled'
+  | 'connection_unusable'
   | 'ai_input_flagged';
 
 export interface StepError {

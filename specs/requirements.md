@@ -1443,6 +1443,21 @@ Depends on REQ-237. Decision D-1140.
 - While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
+### REQ-375 `relay doctor` and System health (v2 Should, G5)
+Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
+
+- Under `RELAY_PROFILE=production` the api serves `GET /ops/health`; under graded it is 404 and the graded OpenAPI document is unchanged. It needs a new action, `health:read`: owner or admin, or an API key with `settings:manage`; the demo token keeps its v1 reach. No credential is 401.
+- The answer is `{status, checked_at, checks[]}`, each check `{name, status, summary, details}` with status `ok`, `warn`, `fail` or `off`, and the top status the worst of them (`off` counts as `ok`). Checks, in order:
+  - `clock`: the database clock (`clock_timestamp()`) against the api host's clock, measured at the midpoint of the query. Within 1 s is `ok`, within 5 s `warn`, more `fail`, since leases and retries are timed on the database clock and logs on the host's.
+  - `leases`: jobs leased now, leases expired and not yet reclaimed with the oldest one's age, and live jobs (ready or leased) whose run was reclaimed at least once. An expired lease older than 60 s is `warn`: no worker is reclaiming.
+  - `queue`: jobs due now. Due work with no live worker is `fail`.
+  - `retention`: `off` without `RELAY_RETENTION` or with no retention set; otherwise the workspace's finished runs past their retention, counted up to 10,000. A backlog over ten purge batches is `warn`.
+  - `migrations`: migrations bundled with this api and not applied are `fail`; applied migrations this api doesn't know (the database is newer) are `warn`.
+  - `workers`: live workers (announced within 60 s, REQ-223b) with their versions and feature sets. None is `warn`; more than one version or feature set is `warn` (a rolling deploy in progress, or one stuck); a lease holder with no presence row is `warn` (a worker from before the guard).
+- Instance-wide numbers come from one owner function, `relay_health_snapshot`, which returns counts, worker rows and migration names only, so the api role gets no new table grant. The retention count reads the api's own workspace under its usual row security.
+- `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
+- `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -2075,6 +2090,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The step card lists an AI step's answer keys as chips.
 - Composer parts are page state until the layout sidecar keeps them (`WorkflowUiNode.composer`, REQ-313, REQ-314); the definition alone is enough to reopen the composer.
 
+### REQ-322 Approval step settings (v2 Must, G7b)
+- An approval step's settings keep its one `message` param, with the data picker and chips (REQ-319), and add help around it. The engine, the api and publish are unchanged.
+- "What the approver needs to see" lists each value a sensitive step after this approval uses that the message doesn't show yet: each value a `requires_approval` step reads through `{{...}}` in its templatable params, where this approval is one of the nearest approvals before that step on a path a run can take. That is publish lint's `approval_context_missing` rule (D-AO/S2). Each value has "Add to message", and "Add all" appears when there is more than one. Adding writes a line `<field>: {{path}}` at the end of the message (`input` for the whole input, `<step> output` for a whole step output), as one undo step per click (D-1245). The help shows only while the message is plain text.
+- "What the approver sees" previews the message as the approver will read it. Each reference shows its example value when a sample or example gives one, otherwise its name in brackets. Under it a stub reads "Approve: the run goes on to <next step>", or "the run ends" when nothing follows, and "Reject: the run stops and ends cancelled. Nothing after this step runs." The stub is text, never an edge.
+- An `approval_context_missing` finding offers a one-click fix, "Show it in <approval>'s message" (or "Show it in the N approvals before <step>" when several approvals guard it). It adds the step's missing values to every nearest approval that doesn't show them, as one undo step, and the finding clears on the next check. The fix is offered only while the finding's step still has the id the finding named (REQ-516's stale guard), and only when every approval it would edit has a unique id and a plain-text message.
+- The console works out the nearest approvals with lint's own rule, and a root test checks both agree on random flows (D-1246).
+- Already built: "Add an approval before" for `approval_path_missing` and `approval_already_used` (REQ-516).
+- Should, not built: the "who approves" picker stored in a versioned approval policy. It waits on REQ-287.
+
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
@@ -2294,7 +2318,7 @@ Depends on REQ-237. Decision D-690.
 
 ### REQ-460 Connections framework (v2 Must, G10, size M, GR)
 
-Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 and D-1271. Built in three parts; part one, the model and admin API, is below. Part two (references in definitions, pinning on the run and step-time resolution) and part three (the test button, `last_checked_at` and the org scope) follow.
+Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 to D-1275. Built in four parts; part one (the model and admin API), part two (references in definitions, pinning on the run and step-time resolution) and part three (the live check and the "used by" list) are below. Part four, the org scope, follows: it needs an org data key.
 
 - The v2 flag `RELAY_CONNECTIONS` (production only, refused under `graded`, off by default) registers `PUT /connections/{name}`, `GET /connections`, `GET /connections/{name}` and `POST /connections/{name}/disable` and `/enable`. It needs `RELAY_SECRETS`: the api refuses to start without it, naming the variable. The routes take `secrets:manage` (admins and owners); no API key can call them. With the flag off the routes aren't there, and the graded route set and `openapi.json` don't change.
 - A connection has a name (the secret name pattern), a type, a status (`unchecked`, `ok`, `failing`, `disabled`) and versions. The types are `bearer` (token), `api_key` (header name; key), `basic` (user name without a colon; password) and `hmac` (header name, `sha256` or `sha512`, `hex` or `base64`; secret). Each type's `config` and `secrets` are checked by a strict schema, and a header the transport or the idempotency contract owns (`Host`, `Content-Length`, `Transfer-Encoding`, `Idempotency-Key`) is refused with 400.
@@ -2305,6 +2329,23 @@ Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 and D-1271. Built in t
 - Concurrent puts to one name get distinct versions: a write locks the workspace key row, then the connection row.
 - Every change is one audit row in the same transaction (area `secrets`, target type `connection`): `connection_version_added` with the version, type, origins and whether the credentials changed, `connection_disabled` and `connection_enabled` with the status before and after.
 - Versions are never rewritten or deleted: the api role holds INSERT and SELECT on both tables and only column UPDATEs on the connection row, under the workspace RLS every tenant table has.
+- A header credential (a bearer token or an API key) is printable Latin-1 with no control character and no leading or trailing space or tab, else 400: HTTP clients trim outer whitespace and refuse other characters, so what is sent would differ from what was stored.
+
+Part two:
+
+- With `RELAY_CONNECTIONS` on, a definition can name a connection as `{"$connection": "NAME"}`, only as an `http_request` header value and only in a node whose `url` has a literal scheme and host. Anything else holding a `$connection` key (a body, a URL, another node type, a reference with another key or a bad name) fails publish with 422 `invalid_connection_ref` naming its path. With the flag off such an object is ordinary data, as in v1.
+- A trigger pins the current version of every connection the definition names into `runs.connection_pins`, in the transaction that inserts the run. A name with no connection, or a disabled one, is 422 `connection_missing` and no run is made. A run that pins any connection needs the engine feature `connection_refs`, so only a worker with connections on claims it, and the api refuses to start with the flag on while a live worker lacks it.
+- Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
+- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
+- Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
+
+Part three:
+
+- `POST /connections/{name}/check` with `{"url": "..."}` (secrets:manage, no API key) sends one GET to `url` with the current version's credential, rendered as a step would send it. The url's origin must be one the current version allows; a disabled connection, an `hmac` one or a url off its origins is 422 `connection_check_refused` and nothing is sent. An unknown name is 404.
+- The call goes through the SSRF guard with no allowlist, so a check reaches only public addresses; it has a 5 s budget, follows no redirect and reads at most 64 KiB of the body, which is never returned, logged or kept.
+- A 2xx records `ok`; anything else records `failing` with `last_error` set to `HTTP <status>`, the transport's code (`upstream_timeout`, `upstream_network`, `destination_blocked`, ...) or `credentials_unreadable`. Both set `last_checked_at`. A check that finishes after a new version was stored, or after a disable, records nothing on the connection and says `recorded: false`.
+- Every check that gets past the refusals writes one audit row, `connection_checked`, with the version, the origin, the outcome, the response status and the error code; never the credential, the url's path or the body. A refused check sends nothing and writes no row. A check url with user info is a 400.
+- `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
 
 ## v2 G12 developer experience
 
@@ -2339,6 +2380,16 @@ Depends on REQ-210. Decisions D-900, D-901.
 - With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
+
+### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
+Depends on REQ-448. Decision D-1194.
+
+- A test database seeded with two organizations of two workspaces each, every workspace holding a workflow, a run waiting on an approval, its job and step, and each org an `org_settings` row, proves the schema and repositories hold one org's data away from another's.
+- The second org and its workspaces are plain inserts. Each new workspace gets its own default project, and `migrate` then has nothing to apply, so a deployment that allows a second org needs no migration. v2 has no "one org" setting to switch: nothing in the api creates an org, so the limit is that path, not the schema.
+- The api role, with its transaction set to any of the four workspaces, reads only that workspace's workflows, runs, jobs, steps, approvals, project and workspace row, and only its own org and that org's settings.
+- The api role can't insert a workflow into another org's workspace or a setting into another org, and its updates to another org's run, approval or setting touch no row.
+- The scoped repositories on the api role return only their workspace's workflows, runs and approvals, find nothing by another org's ids, and the hierarchy repository reports the workspace's own org. With the repository filter dropped, row-level security alone still returns only that workspace.
+- The worker role still sees every workspace in every org, since it claims across them.
 
 ### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
 Depends on REQ-448. Decision D-1180.
@@ -2412,7 +2463,16 @@ Part four, the api route (D-814):
 - It takes part two's filters with the same rules or stricter ones (`from` and `to` in UTC only, `step_seq` up to 999,999,999), so a query it accepts the gateway accepts too; a bad query is 400 `invalid_request` and never reaches the gateway. It forwards the query with the admin token as a bearer, and the default limit, 50, explicitly.
 - A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
 
-Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+Part five, the console page (D-1187):
+
+- A signed-in session in production with `RELAY_AI_GATEWAY` on gets an "AI requests" nav link and the page `#/ai/requests`. With the flag off or under graded there is no link, and the page says the log is off and calls nothing. Until the flags are read there is no link and the page shows it is loading, calling nothing else. A token tab gets no link, and the page asks for a session and calls nothing, so a token tab's calls stay v1's.
+- The page lists the gateway's calls newest first: time, route (with the route reason when the gateway chose it), connection, model, status with its error code, tokens, cost in dollars from `cost_micros` without losing digits, fallback with attempts, cache, latency, and the run step. The run step links to `#/runs/{run_id}?step={step_seq}`, and the trace id links to every call in that trace.
+- Filters live in the URL: route, connection, model, status, fallback, a time range, run id, step and trace. A value in the URL that the api would refuse is dropped, as is a step without a run. In the form, a status outside 100 to 599 or a malformed run id is refused before any call. The trace link keeps only the time range. "Clear filters" drops them all.
+- Load more follows `next_cursor` with the same filters and the same window start. A failed page says so and keeps the loaded rows.
+- The page says that the log holds no prompt or answer text, and that a step's messages are on its attempts in the run, kept as long as the run is. The call never sends a stored bearer token.
+- A 403 says the sign-in can't read the log; any other failure shows the api's error.
+
+The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 

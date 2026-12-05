@@ -236,6 +236,8 @@ export function createWorkflowService(deps: {
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
   /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223) and allows signing (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: publish checks `{"$connection": ...}` references (REQ-460). */
+  readonly connections?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
@@ -310,6 +312,7 @@ export function createWorkflowService(deps: {
   };
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
+    connections: deps.connections === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,

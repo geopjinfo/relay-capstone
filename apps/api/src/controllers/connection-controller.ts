@@ -1,6 +1,8 @@
 import type {
   Connection,
+  ConnectionCheck,
   ConnectionList,
+  ConnectionUsage,
   ConnectionSummary as WireSummary,
   ConnectionVersion as WireVersion,
   ErrorBody,
@@ -31,6 +33,13 @@ export interface ConnectionController {
     log: Logger,
     source: AuditSource,
   ): Promise<HttpResult<Connection | ErrorBody>>;
+  check(
+    name: string,
+    url: string,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<HttpResult<ConnectionCheck | ErrorBody>>;
+  usage(name: string): Promise<HttpResult<ConnectionUsage | ErrorBody>>;
 }
 
 const iso = (d: Date | null) => (d === null ? null : d.toISOString());
@@ -108,6 +117,50 @@ export function createConnectionController(service: ConnectionService): Connecti
         enabled ? 'connection enabled' : 'connection disabled',
       );
       return { status: SUCCESS_STATUS.setConnectionEnabled, body: toWire(res.value) };
+    },
+    async check(name, url, log, source) {
+      const res = await service.check(name, url, source);
+      if (!res.ok) return toErrorResult(res.error);
+      const c = res.value;
+      // The outcome only: the url's path may name an account, and the credential never logs.
+      log.info(
+        {
+          connection_name: name,
+          connection_version: c.version,
+          connection_check: c.status,
+          http_status: c.httpStatus,
+          error_code: c.error,
+        },
+        'connection checked',
+      );
+      return {
+        status: SUCCESS_STATUS.checkConnection,
+        body: {
+          name: c.name,
+          version: c.version,
+          status: c.status,
+          http_status: c.httpStatus,
+          error: c.error,
+          checked_at: c.checkedAt.toISOString(),
+          recorded: c.recorded,
+        },
+      };
+    },
+    async usage(name) {
+      const res = await service.usage(name);
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.connectionUsage,
+        body: {
+          name: res.value.name,
+          workflows: res.value.workflows.map((w) => ({
+            id: w.id,
+            name: w.name,
+            version: w.version,
+          })),
+          truncated: res.value.truncated,
+        },
+      };
     },
   };
 }

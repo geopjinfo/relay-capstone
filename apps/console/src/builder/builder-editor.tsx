@@ -19,6 +19,8 @@ import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { unshownAt } from './approval-context.js';
+import { type ApprovalData } from './approval-form.js';
 import { type ConditionData } from './condition-form.js';
 import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
@@ -316,6 +318,17 @@ export function BuilderEditor(props: {
       },
     };
   })();
+  // The selected approval's missing values and where it leads (REQ-322).
+  const approvalData = useMemo((): ApprovalData | undefined => {
+    if (only === undefined || only.type !== 'approval') return undefined;
+    const index = definition.nodes.indexOf(only);
+    const next = only.next ?? null;
+    return {
+      unshown: index < 0 ? [] : unshownAt(definition, index, catalog.data?.nodes ?? []),
+      next,
+      nextExists: next !== null && definition.nodes.some((n) => n.id === next),
+    };
+  }, [definition, only, catalog.data]);
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -544,6 +557,7 @@ export function BuilderEditor(props: {
                 setParamOf(only.id, key, value);
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
+              {...(approvalData === undefined ? {} : { approval: approvalData })}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}

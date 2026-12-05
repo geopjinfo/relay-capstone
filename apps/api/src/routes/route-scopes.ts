@@ -31,6 +31,7 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
  */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
+  'GET /ops/health': on('health:read'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
@@ -139,6 +140,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /connections/:name': on('secrets:manage'),
   'POST /connections/:name/disable': on('secrets:manage'),
   'POST /connections/:name/enable': on('secrets:manage'),
+  'POST /connections/:name/check': on('secrets:manage'),
+  'GET /connections/:name/usage': on('secrets:manage'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),

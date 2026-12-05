@@ -167,6 +167,12 @@ export {
   type WorkerPresenceRepository,
 } from './repositories/worker-presence-repository.js';
 export {
+  createHealthRepository,
+  type HealthRepository,
+  type HealthSnapshot,
+  type HealthWorker,
+} from './repositories/health-repository.js';
+export {
   FEED_START,
   createRunEventRepository,
   type RunEvent,
@@ -300,8 +306,11 @@ export {
   type WorkspaceKeyRepository,
 } from './repositories/secret-repository.js';
 export {
+  createConnectionReader,
   createConnectionRepository,
+  type ConnectionReader,
   type ConnectionRepository,
+  type PinnedConnection,
   type ConnectionStatus,
   type ConnectionSummary,
   type ConnectionType,

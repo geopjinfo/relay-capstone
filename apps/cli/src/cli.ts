@@ -15,6 +15,7 @@ import {
 } from './common.js';
 import type { DiscoveredWorkflow } from '@relay/contract';
 import type { CliConfig } from './config.js';
+import { doctor } from './doctor.js';
 import { cliPackageJson } from './embedded.js';
 import { testCommand } from './test-command.js';
 import { deploy, diff, login, logout, pull } from './workflow-commands.js';
@@ -79,11 +80,14 @@ Commands:
       --stop-after <nodeId>       End after this node succeeds
   deploy <file.json>              Validate, create or update, then publish
       --force                     Even when nothing changed (a secret-only change)
+  doctor                          Check the deployment's health (production profile)
+      --strict                    Exit 1 on a warning too
+      --json                      Print the answer as JSON
 
 Environment: RELAY_URL (default the saved login's, else http://localhost:8080), RELAY_TOKEN
 (demo token or API key; default the saved login's when the url matches).
 Exit codes: 0 success, 1 refused, invalid or the run did not succeed, 2 usage, 3 tail timed out,
-4 diff --exit-code found changes.
+4 diff --exit-code found changes. doctor exits 1 when a check fails.
 relay --version prints the version and licence.`;
 
 const TERMINAL: ReadonlySet<string> = new Set(['succeeded', 'failed', 'cancelled']);
@@ -375,8 +379,13 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         'stop-after': { type: 'string' },
         interval: { type: 'string' },
         timeout: { type: 'string' },
+        strict: { type: 'boolean' },
+        json: { type: 'boolean' },
       },
     });
+    if (command !== 'doctor' && (values.strict === true || values.json === true)) {
+      throw new UsageError('--strict and --json are doctor options');
+    }
     const tailOpts = {
       intervalMs: positiveInt(values.interval, 1000, 'interval'),
       timeoutMs: positiveInt(values.timeout, 600, 'timeout') * 1000,
@@ -421,6 +430,12 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         if (positionals.length > 1) throw new UsageError('expected at most one workflow id');
         return await discover(client, io, positionals[0]);
       }
+      case 'doctor':
+        if (positionals.length > 0) throw new UsageError('doctor takes no positional');
+        return await doctor(client, io, {
+          strict: values.strict === true,
+          json: values.json === true,
+        });
       case 'tail':
         return await tail(client, io, one(positionals, 'run id'), tailOpts);
       default:
