@@ -57,6 +57,7 @@ describe('declared engine features', () => {
       'failure_routing',
       'ai_input_guard',
       'ai_input_guard_approval',
+      'http_request_params',
     ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
@@ -65,7 +66,14 @@ describe('declared engine features', () => {
       'failure_routing',
       'ai_input_guard',
       'ai_input_guard_approval',
+      'http_request_params',
     ]);
+  });
+
+  it('REQ-465: every worker declares http_request_params, since it reads query, response and caps', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).toContain(
+      'http_request_params',
+    );
   });
 
   it('REQ-238: every worker declares failure_routing', () => {

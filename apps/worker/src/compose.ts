@@ -118,6 +118,8 @@ export function declaredFeatures(on: {
     'failure_routing',
     'ai_input_guard',
     'ai_input_guard_approval',
+    // Every worker from REQ-465 on reads http_request's query, response and caps.
+    'http_request_params',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),

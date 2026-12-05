@@ -178,3 +178,42 @@ describe('HttpSideEffectClient', () => {
     ).rejects.toMatchObject({ code: 'upstream_invalid_response', class: 'permanent' });
   });
 });
+
+describe('HttpSideEffectClient per-call caps (REQ-465)', () => {
+  it('REQ-465: a step’s response cap lowers the client’s and can’t raise it', async () => {
+    const { pool, http } = client({ maxResponseBytes: 1024 });
+    pool
+      .intercept({ path: '/big', method: 'GET' })
+      .reply(200, { pad: 'x'.repeat(200) }, json)
+      .times(2);
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/big', headers: {}, maxResponseBytes: 100 },
+        signal,
+      ),
+    ).rejects.toMatchObject({
+      code: 'response_too_large',
+      message: 'upstream response is over 100 bytes',
+    });
+    // Asking for more than the worker allows gets the worker's cap, which this reply fits.
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/big', headers: {}, maxResponseBytes: 1_000_000 },
+        signal,
+      ),
+    ).resolves.toMatchObject({ status: 200 });
+  });
+
+  it('REQ-465: a step’s timeout shortens the client’s', async () => {
+    const { pool, http } = client({ timeoutMs: 5_000 });
+    pool.intercept({ path: '/slow', method: 'GET' }).reply(200, {}, json).delay(1_000);
+    const started = Date.now();
+    await expect(
+      http.send(
+        { method: 'GET', url: 'http://world.test/slow', headers: {}, timeoutMs: 100 },
+        signal,
+      ),
+    ).rejects.toMatchObject({ code: 'upstream_timeout' });
+    expect(Date.now() - started).toBeLessThan(900);
+  });
+});

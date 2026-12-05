@@ -150,8 +150,15 @@ describe('feature guard for limits (REQ-234)', () => {
       },
     ];
     const refusals = await featureRefusals(connectionsOn, p);
-    expect(p.asked).toEqual([['connection_refs', PRESENCE_FRESH_SECONDS]]);
-    expect(refusals).toMatchObject([{ feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' }]);
+    expect(p.asked).toEqual([
+      ['connection_refs', PRESENCE_FRESH_SECONDS],
+      ['http_request_params', PRESENCE_FRESH_SECONDS],
+    ]);
+    expect(refusals).toMatchObject([
+      { feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' },
+      // REQ-465: a worker that would drop http_request's query, response or caps is refused too.
+      { feature: 'http_request_params', flag: 'RELAY_CONNECTIONS' },
+    ]);
   });
 
   it('REQ-499: RELAY_AI_INPUT_GUARD on checks for workers lacking ai_input_guard', async () => {
