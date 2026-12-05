@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { parseRoutingCases } from './domain/router/dataset.js';
@@ -56,7 +56,9 @@ export function runRoutingEval(
     }
     const heldOutText = read(heldOutPath);
     const sha = sha256(heldOutText);
-    if (heldOutPath === defaultPath && sha !== HELD_OUT_SHA256) {
+    // Real paths, so a symlink to our file is checked as our file.
+    const isOurs = realpathSync(heldOutPath) === realpathSync(defaultPath);
+    if (isOurs && sha !== HELD_OUT_SHA256) {
       return fail(2, `${HELD_OUT} is not the held-out set D-1100 hashed (got ${sha})`);
     }
     const heldOut = parseRoutingCases(heldOutText, heldOutPath);
@@ -64,7 +66,7 @@ export function runRoutingEval(
     const report = evaluateRouting(parseRoutingCases(trainText, TRAIN), heldOut, weights);
     // The JSON first: a report on stdout must mean every output was written.
     if (values.out !== undefined) writeFileSync(values.out, `${JSON.stringify(report, null, 2)}\n`);
-    const label = heldOutPath === defaultPath ? HELD_OUT : heldOutPath;
+    const label = isOurs ? HELD_OUT : heldOutPath;
     return {
       code: 0,
       stdout: formatRoutingReport(report, `${label} (sha256:${sha.slice(0, 16)})`),

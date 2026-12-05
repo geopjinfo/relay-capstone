@@ -138,7 +138,7 @@ describe('REQ-528: routing eval', () => {
     });
 
     it.each([['--held-out=missing.jsonl'], ['--held-out'], ['--bogus'], ['extra']])(
-      'REQ-528: a bad argument %j is an error, never a run on the default set',
+      'REQ-528: %j (bad flag or missing file) is an error, never a run on the default set',
       (...argv) => {
         const dir = appCopy();
         const r = runRoutingEval(argv, dir, ROUTER_WEIGHTS);
