@@ -14448,6 +14448,395 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/catalog/connections': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Each connection by name with the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480). Nothing else about a connection is shown here. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              connections: {
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
+                name: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/catalog/workflows': {
     parameters: {
       query?: never;
@@ -14984,6 +15373,11 @@ export interface paths {
               connections: {
                 allowed_origins: string[];
                 current_version: number;
+                /**
+                 * @description The current version's declaration
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 last_checked_at: string | null;
                 last_error: string | null;
                 name: string;
@@ -15378,6 +15772,11 @@ export interface paths {
             'application/json': {
               allowed_origins: string[];
               current_version: number;
+              /**
+               * @description The current version's declaration
+               * @enum {string}
+               */
+              idempotency: 'honoured' | 'not_honoured' | 'unknown';
               last_checked_at: string | null;
               last_error: string | null;
               name: string;
@@ -15394,6 +15793,11 @@ export interface paths {
                 };
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
@@ -15937,6 +16341,11 @@ export interface paths {
                 /** @description Where this credential may be sent: scheme, host and port, set by an admin */
                 allowed_origins: string[];
                 config: Record<string, never>;
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
                 secrets?: {
                   token: string;
@@ -15950,6 +16359,11 @@ export interface paths {
                 config: {
                   header: string;
                 };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
                 secrets?: {
                   key: string;
@@ -15963,6 +16377,11 @@ export interface paths {
                 config: {
                   username: string;
                 };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
                 secrets?: {
                   password: string;
@@ -15980,6 +16399,11 @@ export interface paths {
                   encoding: 'hex' | 'base64';
                   header: string;
                 };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
                 secrets?: {
                   secret: string;
@@ -15999,6 +16423,11 @@ export interface paths {
             'application/json': {
               allowed_origins: string[];
               current_version: number;
+              /**
+               * @description The current version's declaration
+               * @enum {string}
+               */
+              idempotency: 'honoured' | 'not_honoured' | 'unknown';
               last_checked_at: string | null;
               last_error: string | null;
               name: string;
@@ -16015,6 +16444,11 @@ export interface paths {
                 };
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
@@ -17674,6 +18108,11 @@ export interface paths {
             'application/json': {
               allowed_origins: string[];
               current_version: number;
+              /**
+               * @description The current version's declaration
+               * @enum {string}
+               */
+              idempotency: 'honoured' | 'not_honoured' | 'unknown';
               last_checked_at: string | null;
               last_error: string | null;
               name: string;
@@ -17690,6 +18129,11 @@ export interface paths {
                 };
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
@@ -18428,6 +18872,11 @@ export interface paths {
             'application/json': {
               allowed_origins: string[];
               current_version: number;
+              /**
+               * @description The current version's declaration
+               * @enum {string}
+               */
+              idempotency: 'honoured' | 'not_honoured' | 'unknown';
               last_checked_at: string | null;
               last_error: string | null;
               name: string;
@@ -18444,6 +18893,11 @@ export interface paths {
                 };
                 /** Format: date-time */
                 created_at: string;
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown
+                 * @enum {string}
+                 */
+                idempotency: 'honoured' | 'not_honoured' | 'unknown';
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */

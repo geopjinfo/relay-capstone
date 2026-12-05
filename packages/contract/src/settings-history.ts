@@ -1,9 +1,8 @@
 import * as z from 'zod/mini';
 import { RuntimeSettingKey, WorkspaceSetting } from './settings.js';
 
-// History and rollback live apart from settings.ts, which the console bundles: these schemas are
-// api-side only and would otherwise grow its initial JS (REQ-088).
-const SettingVersion = z.int().check(z.minimum(0), z.maximum(2_147_483_647));
+// Apart from settings.ts, which the console's first load bundles: only the lazy History panel
+// reads these (REQ-088, REQ-444).
 
 /** One version of a workspace value, read from the audit trail (REQ-444). */
 export const SettingHistoryEntry = z.object({
@@ -29,20 +28,5 @@ export const SettingHistory = z.object({
 });
 export type SettingHistory = z.infer<typeof SettingHistory>;
 
-export const RuntimeSettingParams = z.object({ key: RuntimeSettingKey });
-
-export const SettingRollback = z.strictObject({
-  to_version: z.int().check(z.minimum(1), z.maximum(2_147_483_647)),
-  version: SettingVersion,
-});
-export type SettingRollback = z.infer<typeof SettingRollback>;
-
-export const SettingsRollback = z.strictObject({
-  section: z.enum(['limits', 'security']),
-  before: z.iso.datetime(),
-  // The observed version of each setting in the section; the api checks every one is named.
-  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
-});
-export type SettingsRollback = z.infer<typeof SettingsRollback>;
-
 export const WorkspaceSettingsList = z.array(WorkspaceSetting);
+export type WorkspaceSettingsList = z.infer<typeof WorkspaceSettingsList>;
