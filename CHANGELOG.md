@@ -267,6 +267,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Two console tests no longer race the first fetch of a run: the REQ-359 Simple view test waits for the step inspector, and the REQ-352 summary chip test waits until "running" is shown before the poll changes the status. Both pages render their heading before the run arrives, so under load the tests read too early.
+- Builder component tests load the lazy builder chunk before their first test, so a cold chunk load under full-suite load no longer times out the first `findBy` (REQ-319 data picker).
 - Code steps (REQ-497, D-1220, D-1221): lint no longer reports templates written inside a code step's source or output schema, a run holding code steps can be recovered when the extension catalog is on (REQ-581), and publish no longer calls a source it never compiled (over the 25-source cap, or after a failed read) a compile error.
 - A production Prism-lite gateway is now proven to exit before listening while showcase keys exist (REQ-521).
 - Loading a Prism pack folder with several unreadable files now names all of them, in file order, instead of whichever read failed first, which also made a REQ-521 test flaky.

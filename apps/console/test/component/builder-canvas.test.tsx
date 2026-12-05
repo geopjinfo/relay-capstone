@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
+import '../support/builder-chunk.js';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
