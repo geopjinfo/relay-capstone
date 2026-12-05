@@ -6,6 +6,7 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
+import { renderBody } from './notification-format.js';
 import type { WebhookAttemptOutcome } from '../observability/metrics.js';
 
 /**
@@ -144,7 +145,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
     if (key === 'corrupt')
       return { kind: 'failed', status: null, error: 'the signing secret does not open; rotate it' };
     // jsonb hands back the same content each time; this string is what is signed and sent.
-    const body = JSON.stringify(d.payload);
+    const body = renderBody(d.kind, d.payload);
     try {
       const res = await deps.post({
         url: d.url,
