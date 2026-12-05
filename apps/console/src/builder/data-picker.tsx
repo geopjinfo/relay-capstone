@@ -15,6 +15,7 @@ export function DataPicker(props: {
   /** The field the data goes into, for the title. */
   field: string;
   sources: readonly DataSource[];
+  notice?: string;
   returnFocus: boolean;
   onPick: (path: string) => void;
   onCancel: () => void;
@@ -83,6 +84,7 @@ export function DataPicker(props: {
           className="rounded-control border px-2 py-1"
         />
       </label>
+      {props.notice !== undefined && <p className="m-0 text-sm text-fg-muted">{props.notice}</p>}
       <div ref={list} className="grid max-h-80 gap-3 overflow-y-auto">
         {all.length === 0 && <p className="m-0 text-sm text-fg-muted">No data matches.</p>}
         {shown.map(({ source, fields }, g) => {
@@ -97,8 +99,9 @@ export function DataPicker(props: {
                   <span className="block text-xs font-normal text-warning-text">{SOME_PATHS}</span>
                 )}
               </legend>
-              {/* Arrow keys move across groups, so each radio names its source itself. */}
-              <span id={`${groupId}-from`} className="sr-only">
+              {/* Arrow keys move across groups, so each radio names its source itself; hidden, since
+                  the legend already says it to anyone browsing. */}
+              <span id={`${groupId}-from`} hidden>
                 {`from ${from}${source.availability === 'some_paths' ? ', only on some paths' : ''}`}
               </span>
               {fields.map((f, i) => {

@@ -2538,7 +2538,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Date:** 2026-12-05
 - **Decision:** REQ-319's chips render in a row under a templatable field, one per `{{...}}` reference, with a "Show raw" toggle and a remove button each. The field itself stays a plain `<input>` or `<textarea>`, and "Insert data…" writes `{{path}}` at its selection. The picker is a dialog of native radios grouped by source, the same pattern as the step picker (REQ-513).
 - **Why:** chips inside a `contenteditable` break the things the field already gets right: screen readers announce mixed inline widgets badly, IME composition and the browser's own undo fight the chip nodes, and paste has to be scrubbed of HTML by hand. A native field pastes text only by design and keeps one undo step per field (D-750).
-- **Trade-off:** the reference shows twice, as raw text in the field and as a chip under it, and a person can't drag a chip into place. Typing `{{` doesn't open the picker yet.
+- **Trade-off:** the reference shows twice, as raw text in the field and as a chip under it, and a person can't drag a chip into place. Typing `{{` doesn't open the picker yet. A templatable JSON param (an http body or headers) shows chips but no "Insert data…": a reference put at the caret would land outside a JSON string and break the object, so that waits for an insert that writes inside a string value.
 
 ## D-981 The console works out which steps a step can read, by publish lint's rule
 - **Date:** 2026-12-05
