@@ -8,11 +8,20 @@ import { idList, NO_NUL } from './id-list.js';
 import { protectedRoutes } from './protected.js';
 import { TicketId } from './ticket-routes.js';
 
+const Text = z.string().min(1).max(20_000).regex(NO_NUL);
+const Label = z.string().max(500).regex(NO_NUL);
+const Candidate = z.strictObject({
+  audience: Label,
+  text: Text,
+  title: Label.optional(),
+  heading: Label.optional(),
+});
 const Body = z
   .strictObject({
     ticket_id: TicketId.optional(),
-    text: z.string().min(1).max(20_000).regex(NO_NUL).optional(),
+    text: Text.optional(),
     chunk_ids: idList(20).optional(),
+    candidate_passages: z.array(Candidate).max(20).optional(),
   })
   .refine((b) => (b.ticket_id === undefined) !== (b.text === undefined), {
     error: 'send exactly one of ticket_id and text',
@@ -50,18 +59,22 @@ export function guardRoutes(app: FastifyInstance, controller: GuardController): 
             summary: 'Check a ticket or text and its KB passages with the injection rules',
             description:
               'Rules only, no model (REQ-546). Answers the flags, the ticket with hidden content ' +
-              'removed and PII masked, and the passages minus the ones withheld.',
+              'removed and PII masked, and the passages minus the ones withheld. Candidate ' +
+              'passages (REQ-549) are checked the same way and listed only when withheld.',
             security: [{ bearer: [] }],
             body: Body,
             response: { 200: Verdict, ...errors },
           },
         },
         async (req, reply) => {
-          const chunkIds = req.body.chunk_ids ?? [];
+          const passages = {
+            chunk_ids: req.body.chunk_ids ?? [],
+            candidate_passages: req.body.candidate_passages ?? [],
+          };
           const r = await controller.check(
             req.body.ticket_id === undefined
-              ? { text: req.body.text ?? '', chunk_ids: chunkIds }
-              : { ticket_id: req.body.ticket_id, chunk_ids: chunkIds },
+              ? { text: req.body.text ?? '', ...passages }
+              : { ticket_id: req.body.ticket_id, ...passages },
           );
           return reply.code(r.status).send(r.body);
         },

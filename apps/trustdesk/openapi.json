@@ -2017,7 +2017,7 @@
     "/guard/check": {
       "post": {
         "summary": "Check a ticket or text and its KB passages with the injection rules",
-        "description": "Rules only, no model (REQ-546). Answers the flags, the ticket with hidden content removed and PII masked, and the passages minus the ones withheld.",
+        "description": "Rules only, no model (REQ-546). Answers the flags, the ticket with hidden content removed and PII masked, and the passages minus the ones withheld. Candidate passages (REQ-549) are checked the same way and listed only when withheld.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2042,6 +2042,26 @@
                       "minLength": 1,
                       "maxLength": 100,
                       "pattern": "^[^\\0]*$"
+                    }
+                  },
+                  "candidate_passages": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "audience": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000,
+                          "pattern": "^[^\\0]*$"
+                        },
+                        "title": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" },
+                        "heading": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" }
+                      },
+                      "required": ["audience", "text"],
+                      "additionalProperties": false
                     }
                   }
                 },

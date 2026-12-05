@@ -24,6 +24,7 @@
     "cli:bundle": "node scripts/cli-bundle.mjs",
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
+    "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",
     "req:coverage": "node scripts/req-coverage.mjs",
     "docs:check": "node scripts/docs-check.mjs",
     "wiki:build": "node scripts/wiki-build.mjs",

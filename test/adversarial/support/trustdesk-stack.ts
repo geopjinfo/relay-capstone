@@ -74,10 +74,15 @@ const STEP_OF: readonly [string, AiStep][] = [
 /** Answers each AI step with the text the test set for it, and keeps every prompt it saw. */
 export class TrustdeskModel implements AiProvider {
   readonly prompts: { readonly step: AiStep; readonly text: string }[] = [];
-  private readonly answers = new Map<AiStep, string>();
+  private readonly answers = new Map<AiStep, (prompt: string) => unknown>();
 
   answer(step: AiStep, value: unknown): void {
-    this.answers.set(step, typeof value === 'string' ? value : JSON.stringify(value));
+    this.answers.set(step, () => value);
+  }
+
+  /** Answers from the prompt, for a run over many tickets (REQ-549). */
+  answerWith(step: AiStep, from: (prompt: string) => unknown): void {
+    this.answers.set(step, from);
   }
 
   reset(): void {
@@ -93,8 +98,10 @@ export class TrustdeskModel implements AiProvider {
     const step = STEP_OF.find(([opening]) => text.startsWith(opening))?.[1];
     if (step === undefined) throw new Error(`no AI step opens with: ${text.slice(0, 60)}`);
     this.prompts.push({ step, text });
-    const answer = this.answers.get(step);
-    if (answer === undefined) throw new Error(`the test set no answer for ${step}`);
+    const from = this.answers.get(step);
+    if (from === undefined) throw new Error(`the test set no answer for ${step}`);
+    const value = from(text);
+    const answer = typeof value === 'string' ? value : JSON.stringify(value);
     return Promise.resolve({
       text: answer,
       usage: { prompt: Math.ceil(text.length / 4), completion: Math.ceil(answer.length / 4) },
