@@ -380,7 +380,7 @@ The showcase runs the gateway on its own, with no Relay service (REQ-520, D-1011
 
 If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ letters and digits`, set the variable, then run `docker compose -f compose.prism.yaml down -v` before starting again: the database directory already exists, so Postgres won't rerun its init script. The login is created only with a new volume, so the same applies after changing the password. If the gateway exits naming `prism_gateway`, its password doesn't match the one the volume was created with, or the variable is unset.
 
-Every key the stack seeds today is a `relay` key, held by the database to one pass with no semantic cache and no streaming; showcase keys come with REQ-521.
+`prism-migrate` also loads the pack in `apps/prism-lite/data` (REQ-521): four `showcase` keys, the price table and the `fast` and `smart` chains. The keys are `prism-team-alpha` (both aliases), `prism-team-beta` (`fast` only, so `smart` is 403 `model_not_allowed`), `prism-team-throttled` (2 requests a minute, so the third is 429) and `prism-team-broke` (no budget, so every call is 402). The `demo` key stays a `relay` key, held by the database to one pass with no semantic cache and no streaming. The gateway reads the chains and prices when it starts. After editing a pack file, run `docker compose -f compose.prism.yaml up -d --force-recreate prism-migrate prism-lite`: a changed chain becomes a new version of its alias, and identical files change nothing. A file that fails its checks stops `prism-migrate` with every problem listed by file and path, and the database is left as it was.
 
 ## Local login
 

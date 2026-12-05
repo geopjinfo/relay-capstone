@@ -8,6 +8,7 @@ import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
 import { createCaptureRepository } from './repositories/capture-repository.js';
+import { loadCatalog } from './repositories/catalog-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
@@ -39,6 +40,13 @@ const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
 const capture = createCaptureRepository(pool);
+const catalog = await loadCatalog(pool);
+logger.info(
+  catalog === undefined
+    ? { catalog: 'built-in' }
+    : { catalog: 'pack', aliases: Object.keys(catalog.routes).sort() },
+  'alias chains loaded',
+);
 const gateway = createGatewayService(config.gateway, {
   keys: createKeyRepository(pool),
   meter,
@@ -46,6 +54,7 @@ const gateway = createGatewayService(config.gateway, {
   requests,
   cache,
   capture,
+  ...(catalog === undefined ? {} : { catalog }),
   log: logger,
   newId: randomUUID,
   now: () => performance.now(),

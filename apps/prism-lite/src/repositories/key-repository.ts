@@ -49,7 +49,7 @@ export interface KeyRepository extends KeyStore {
   ): Promise<void>;
 }
 
-export function createKeyRepository(pool: pg.Pool): KeyRepository {
+export function createKeyRepository(pool: pg.Pool | pg.PoolClient): KeyRepository {
   return {
     async findByHash(hash) {
       const res = await pool.query(FIND, [hash]);

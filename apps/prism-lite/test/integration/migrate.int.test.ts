@@ -25,6 +25,7 @@ const MIGRATIONS = [
   '0008_request_search',
   '0009_prompt_capture',
   '0010_key_origin',
+  '0011_pack_data',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -50,11 +51,13 @@ describe('prism migrate', () => {
       'cache',
       'capture_settings',
       'keys',
+      'model_prices',
       'pgmigrations',
       'rate',
       'request_bodies',
       'requests',
       'reservations',
+      'routes',
       'usage',
     ]);
   }, 60_000);
@@ -85,7 +88,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
-        DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
         DROP INDEX prism.requests_step_key;
@@ -103,7 +106,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
-        DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
         ALTER TABLE prism.reservations
@@ -141,6 +144,7 @@ describe('prism migrate', () => {
           '0008_request_search',
           '0009_prompt_capture',
           '0010_key_origin',
+          '0011_pack_data',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -193,7 +197,7 @@ describe('prism migrate', () => {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
-        DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
         ALTER SCHEMA prism OWNER TO prism_gateway;
@@ -228,7 +232,7 @@ describe('prism migrate', () => {
         await migratePrism({ databaseUrl: upgrade.url });
         await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
-        DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);

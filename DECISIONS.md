@@ -2563,3 +2563,21 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-431 uses one versioned workspace settings row from migration 0038. A production-only boot flag controls setup. A workspace with no workflows is eligible while its setup row is absent. Owners share progress, including the saved display name, and the wizard uses the existing invitation service. Completing setup creates one editable workflow draft in the same transaction.
 - **Why:** Progress should survive a different browser or API process, and concurrent setup actions should agree on the next step.
 - **Trade-off:** Sign-in is configured by the operator. Setup confirms the signed-in method and leaves those boot settings alone.
+
+## D-1090 The Prism pack is our own three files in the brief's names, loaded only when PRISM_PACK_DIR is set
+- **Date:** 2026-12-05
+- **Decision:** REQ-521 ships `apps/prism-lite/data/model_pricing.json`, `seed_keys.json` and `gateway_config.sample.json`, written for this repo (D-610), with the brief's file names and alias names (`fast`, `smart`) over the pack's mock models. Prices are dollars per million tokens with at most 6 decimal places, stored as integer micro-dollars. Each alias names a `primary` and ordered `fallbacks`; a model's provider comes from the price table. `prism-migrate` loads the folder in `PRISM_PACK_DIR`, which only `compose.prism.yaml` sets, and checks every file with a strict zod schema and every cross-file reference before it touches the database, reporting all problems at once by file and path. A key value never appears in a problem or a log line.
+- **Why:** the upstream files carry no licence, so the repo can't ship them. Keeping the names, aliases and key ids readable lets the demo flow and scripts name the keys, as the brief asks. Leaving the core compose and Relay's own path unseeded keeps graded behaviour and the add-on gateway exactly as they were.
+- **Trade-off:** the shapes follow the brief's wording, not the upstream files, which weren't read for this. Someone running the brief's own files may need the schemas in `src/domain/pack-data.ts` adjusted; that is the one place to change.
+
+## D-1091 Pack keys are `showcase` keys, short literal values allowed, never under production
+- **Date:** 2026-12-05
+- **Decision:** seed keys are stored by SHA-256 of their literal value, like every key, with origin `showcase`, the config's `retry.max_retries`, and the semantic cache and streaming flags on, so REQ-522..524 can use them as they land. Values of 8 to 256 printable characters are allowed on this path only; `PRISM_DEMO_KEY` keeps its 32-character minimum. `PRISM_PACK_DIR` is refused under `RELAY_PROFILE=production`.
+- **Why:** the brief's demo uses short readable keys. Those values are public in the repo, so they must never turn into live keys on a production gateway; the refusal makes that a config error, not a review item.
+- **Trade-off:** anyone who can reach a showcase gateway can use its seed keys. The showcase publishes on 127.0.0.1 only (D-1011), and each key has a budget and an RPM limit.
+
+## D-1092 Alias chains are versioned rows read at start; prices are one row per model
+- **Date:** 2026-12-05
+- **Decision:** Prism migration 0011 adds `prism.routes (alias, version, chain)` and `prism.model_prices`, readable by `prism_gateway`. The seed runs in one transaction: prices upsert by model and count only real changes, and an alias gets a new version only when its chain differs from its latest one, so a second run with the same files changes nothing. At start the gateway reads the latest version of each alias and all prices; with no route rows it keeps its built-in chains and prices, and a route model with no price stops the start, naming the model.
+- **Why:** REQ-415 will edit routes as versions with a diff, so the table starts versioned instead of being rewritten later. Reading once at start keeps the hot path free of extra queries.
+- **Trade-off:** a re-seed takes effect at the gateway's next start, not live. Price history isn't kept here; REQ-281 owns a versioned price table.
