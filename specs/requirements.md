@@ -1939,6 +1939,14 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
 
+### REQ-448 Organization, workspace and project model (v2 Must, G9, size M)
+Depends on REQ-210. Decisions D-900, D-901.
+
+- Organizations own workspaces, and projects group workflows inside their workspace. Migrations 0046–0049 retain the default organization, seed one default project per workspace, and backfill unassigned workflows while preserving existing assignments. New workspaces receive a default project and new workflows inherit it. Add the workflow constraint as NOT VALID and validate it in a separate migration.
+- Hierarchy tables use the workspace membership pattern for RLS and least-privilege API grants. A missing workspace context exposes no hierarchy rows, and neither project access nor workflow assignment can cross workspaces.
+- With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
+- The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
+
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
