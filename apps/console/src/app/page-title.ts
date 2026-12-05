@@ -23,6 +23,8 @@ export function titleFor(route: Route): string {
       return `Run ${route.runId} · ${PRODUCT}`;
     case 'approvals':
       return `Approvals · ${PRODUCT}`;
+    case 'approval_card':
+      return `Approval ${route.approvalId} · ${PRODUCT}`;
     case 'audit':
       return `Audit log · ${PRODUCT}`;
     case 'settings':
@@ -48,6 +50,7 @@ export function sectionOf(route: Route): NavSection | null {
     case 'run':
       return 'runs';
     case 'approvals':
+    case 'approval_card':
       return 'approvals';
     case 'audit':
       return 'audit';
