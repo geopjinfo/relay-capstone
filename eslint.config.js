@@ -76,6 +76,20 @@ const MOTION_DIRECT = ban(
   ['motion/mini', 'motion/react-mini'],
   'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
 );
+// Pages and components fetch through hooks; api/, hooks/, use-*.ts and the app shell and root
+// are the data layer (D-1315). ApiError stays open so a component can tell a 403 from a failure.
+const CONSOLE_API = {
+  group: ['**/api/**'],
+  allowImportNames: ['ApiError'],
+  allowTypeImports: true,
+  message:
+    'Reach the api through a hook (hooks/ or a use-*.ts file), not from a page or component.',
+};
+const CONSOLE_DATA = [
+  'apps/console/src/{api,hooks,app}/**/*.{ts,tsx}',
+  'apps/console/src/main.tsx',
+  'apps/console/src/**/use-*.{ts,tsx}',
+];
 // Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
 // or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
@@ -251,6 +265,34 @@ export const LAYER_BASELINE = [
     waive: [UP.domain],
     fix: 'A5',
   })),
+  ...[
+    'apps/console/src/builder/publish-dialog.tsx',
+    'apps/console/src/components/rerun-button.tsx',
+    'apps/console/src/components/workflow-operations.tsx',
+    'apps/console/src/routes/api-keys-page.tsx',
+    'apps/console/src/routes/audit-page.tsx',
+    'apps/console/src/routes/data-retention-page.tsx',
+    'apps/console/src/routes/members-page.tsx',
+    'apps/console/src/routes/outbound-webhooks-page.tsx',
+    'apps/console/src/routes/project-access.tsx',
+    'apps/console/src/routes/projects-page.tsx',
+    'apps/console/src/routes/runtime-settings-page.tsx',
+    'apps/console/src/routes/schedules-page.tsx',
+    'apps/console/src/routes/secrets-page.tsx',
+    'apps/console/src/routes/settings-controls.tsx',
+    'apps/console/src/routes/setup-wizard.tsx',
+    'apps/console/src/routes/sign-in-page.tsx',
+    'apps/console/src/routes/support-desk/page.tsx',
+    'apps/console/src/routes/support-desk/triage-result.tsx',
+    'apps/console/src/routes/system-health.tsx',
+    'apps/console/src/routes/webhook-deliveries.tsx',
+    'apps/console/src/simulator/test-panel.tsx',
+  ].map((file) => ({
+    file,
+    layer: file.split('/')[3],
+    waive: [CONSOLE_API],
+    fix: file.includes('/routes/') ? 'B1' : 'B2',
+  })),
 ];
 
 // One row per workspace: the bans that apply to every file in its src.
@@ -310,6 +352,7 @@ const ROWS = {
       MOTION_HYBRID,
       MOTION_REACT,
       MOTION_DIRECT,
+      CONSOLE_API,
     ],
     layered: false,
   },
@@ -354,6 +397,10 @@ const ROWS = {
     layered: false,
   },
 };
+
+function consoleBans(omit) {
+  return [...BASE, NO_NL, ...ROWS['apps/console'].bans.filter((b) => !omit.includes(b))];
+}
 
 function boundaryBlocks() {
   const imports = (patterns) => ({
@@ -406,24 +453,21 @@ function boundaryBlocks() {
       },
     ]),
   });
-  // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
-  blocks.push({
-    files: ['apps/console/src/motion/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_DIRECT),
-    ]),
-  });
-  // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
-  blocks.push({
-    files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_REACT),
-    ]),
-  });
+  // src/motion is where tiers 1 and 2 are wrapped (REQ-356), and tier 3 lives in the lazy
+  // builder and graph chunk (ADR-0005). The data layer drops CONSOLE_API on top of that.
+  for (const files of [['apps/console/src/**/*.{ts,tsx}'], CONSOLE_DATA]) {
+    if (files === CONSOLE_DATA) blocks.push({ files, rules: imports(consoleBans([CONSOLE_API])) });
+    for (const [folder, motionBan] of [
+      ['motion', MOTION_DIRECT],
+      ['{builder,graph}', MOTION_REACT],
+    ]) {
+      const scoped = files.map((f) =>
+        f.replace('apps/console/src/', `apps/console/src/${folder}/`),
+      );
+      const omit = files === CONSOLE_DATA ? [motionBan, CONSOLE_API] : [motionBan];
+      blocks.push({ files: scoped, rules: imports(consoleBans(omit)) });
+    }
+  }
   // The composition root sees every layer, and only the api's compile files and main.ts see
   // the compiler (CODING_STANDARDS §4).
   for (const [dir, row] of Object.entries(ROWS)) {
@@ -440,6 +484,14 @@ function boundaryBlocks() {
   for (const entry of LAYER_BASELINE) {
     const app = Object.keys(ROWS).find((dir) => entry.file.startsWith(`${dir}/`));
     if (app === undefined) throw new Error(`LAYER_BASELINE: no row for ${entry.file}`);
+    if (app === 'apps/console') {
+      const motion = /\/src\/(builder|graph)\//.test(entry.file) ? [MOTION_REACT] : [];
+      blocks.push({
+        files: [entry.file],
+        rules: imports(consoleBans([...motion, ...entry.waive])),
+      });
+      continue;
+    }
     const kept = LAYERS[entry.layer].filter((b) => !entry.waive.includes(b));
     const domain = entry.layer === 'domain' ? [NO_ADAPTERS] : [];
     blocks.push({
