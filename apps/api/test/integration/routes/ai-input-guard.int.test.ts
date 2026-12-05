@@ -59,21 +59,48 @@ const post = (h: ApiHarness, url: string, payload?: unknown) =>
 const get = (h: ApiHarness, url: string) => h.app.inject({ method: 'GET', url, headers: AUTH });
 
 describe('REQ-499: injection guard on AI steps', () => {
-  it('REQ-499: a guards block is refused at publish as invalid_guards unless RELAY_AI_INPUT_GUARD is on', async () => {
-    for (const h of [graded, flagOff]) {
-      const made = await post(h, '/workflows', def('wf_guard_off', 'block'));
-      expect(made.statusCode, made.body).toBe(201);
-      const res = await post(h, '/workflows/wf_guard_off/publish');
-      expect(res.statusCode, res.body).toBe(422);
-      expect(errorOf(res.body)).toMatchObject({
-        code: 'invalid_guards',
-        details: [{ code: 'invalid_guards', path: 'guards' }],
-      });
-    }
-    const made = await post(guarded, '/workflows', def('wf_guard_on', 'block'));
+  it('REQ-499: graded refuses a guards block as v1 refused an unknown key, on create and edit', async () => {
+    const made = await post(graded, '/workflows', def('wf_guard_graded', 'block'));
+    expect(made.statusCode, made.body).toBe(400);
+    expect(errorOf(made.body)).toMatchObject({
+      code: 'invalid_request',
+      details: [{ code: 'invalid_request', path: 'body.guards' }],
+    });
+    const plain = def('wf_guard_graded', 'block');
+    Reflect.deleteProperty(plain, 'guards');
+    expect((await post(graded, '/workflows', plain)).statusCode).toBe(201);
+    const edit = await graded.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_guard_graded',
+      headers: JSON_AUTH,
+      payload: JSON.stringify(def('wf_guard_graded', 'record')),
+    });
+    expect(edit.statusCode, edit.body).toBe(400);
+    expect(errorOf(edit.body).code).toBe('invalid_request');
+  });
+
+  it('REQ-499: production refuses a guards block at publish as invalid_guards unless RELAY_AI_INPUT_GUARD is on', async () => {
+    const made = await post(flagOff, '/workflows', def('wf_guard_off', 'block'));
     expect(made.statusCode, made.body).toBe(201);
-    const res = await post(guarded, '/workflows/wf_guard_on/publish');
-    expect(res.statusCode, res.body).toBe(200);
+    const res = await post(flagOff, '/workflows/wf_guard_off/publish');
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body)).toMatchObject({
+      code: 'invalid_guards',
+      details: [{ code: 'invalid_guards', path: 'guards' }],
+    });
+    const on = await post(guarded, '/workflows', def('wf_guard_on', 'block'));
+    expect(on.statusCode, on.body).toBe(201);
+    const published = await post(guarded, '/workflows/wf_guard_on/publish');
+    expect(published.statusCode, published.body).toBe(200);
+  });
+
+  it('REQ-499: the graded document has neither the guards field nor the invalid_guards code; production has both', async () => {
+    const graded_ = (await get(graded, '/docs/json')).body;
+    expect(graded_).not.toContain('"guards"');
+    expect(graded_).not.toContain('invalid_guards');
+    const production = (await get(guarded, '/docs/json')).body;
+    expect(production).toContain('"guards"');
+    expect(production).toContain('invalid_guards');
   });
 
   it('REQ-499: a guarded run needs ai_input_guard, and its trace shows the latest verdict as guard, not as an attempt', async () => {

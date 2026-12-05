@@ -28,6 +28,7 @@ export type StepErrorCode =
   | 'code_error'
   | 'no_route_matched'
   | 'invalid_routing'
+  | 'wait_timed_out'
   | 'ai_input_flagged';
 
 export interface StepError {
@@ -92,6 +93,13 @@ export type StepResult =
   // A duration, not a time: the checkpoint computes resume_at from the database clock (SAD 9f).
   | { readonly kind: 'wait_until'; readonly delayMs: number }
   | { readonly kind: 'wait_approval'; readonly message: string }
+  // Parks until a matching event or the deadline; the checkpoint writes the waitpoint (REQ-284).
+  | {
+      readonly kind: 'wait_event';
+      readonly event: string;
+      readonly key: string;
+      readonly timeoutMs: number;
+    }
   | {
       readonly kind: 'failed';
       readonly error: StepError;

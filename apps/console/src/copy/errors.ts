@@ -144,6 +144,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: "Fix the step's routing cases, publish, then re-run.",
     action: 'workflow',
   },
+  wait_timed_out: {
+    title: 'A wait for an event ran out of time before the event arrived.',
+    safe: 'Steps after the wait did not run.',
+    next: 'Check that the sender posts the event with the same name and key, or set the step to continue on timeout, then re-run.',
+    action: 'step',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',

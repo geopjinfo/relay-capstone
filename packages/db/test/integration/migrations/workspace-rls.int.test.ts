@@ -27,6 +27,7 @@ const TENANT_TABLES = [
   'steps',
   'approvals',
   'jobs',
+  'project_grants',
   'projects',
   'api_keys',
   'workspace_memberships',
@@ -52,6 +53,8 @@ const TENANT_TABLES = [
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
+  // wait_event waitpoints (REQ-284).
+  'waitpoints',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -85,6 +88,11 @@ async function gate(runId: string, approvalId: string, workspace: string): Promi
     `INSERT INTO approvals (id, run_id, node_id, step_seq, message, workspace_id)
      VALUES ($1, $2, 'gate', 1, 'm', $3)`,
     [approvalId, runId, workspace],
+  );
+  await db.pool.query(
+    `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at)
+     VALUES ($1, $2, $3, 'gate', 1, 'customer.reply', 'k', now() + interval '1 hour')`,
+    [approvalId.replace(/^apr_/, 'wpt_'), runId, workspace],
   );
 }
 
@@ -265,6 +273,12 @@ beforeAll(async () => {
     `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
+  );
+  // A project grant in each workspace (REQ-451).
+  await db.pool.query(
+    `INSERT INTO project_grants (workspace_id, project_id, user_id, role, created_by)
+     VALUES ('ws_default', 'prj_home', 'usr_rls_home', 'viewer', 'usr_rls_home'),
+            ('ws_other', 'prj_other', 'usr_rls_other', 'viewer', 'usr_rls_other')`,
   );
   // An audit event and a seal in each workspace (REQ-215).
   await db.pool.query(

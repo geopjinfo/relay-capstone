@@ -68,7 +68,14 @@ export {
   WorkspaceMember,
   WorkspaceMembers,
 } from './members.js';
-export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
+export {
+  GRANT_ROLES,
+  GrantRole,
+  PROJECT_GRANT_ROLES,
+  ProjectGrantRole,
+  WORKSPACE_ROLES,
+  WorkspaceRole,
+} from './roles.js';
 export {
   CREDENTIAL_HEADER,
   DurationMs,
@@ -324,6 +331,10 @@ export {
   Organization,
   Project,
   ProjectCreate,
+  ProjectGrant,
+  ProjectGrantParams,
+  ProjectGrants,
+  ProjectGrantWrite,
   ProjectId,
   ProjectParams,
   ProjectUpdate,
@@ -331,3 +342,17 @@ export {
   WorkflowProjectWrite,
   Workspace,
 } from './hierarchy.js';
+export {
+  CompleteWaitpointRequest,
+  DeliveredWaitpoint,
+  MAX_WAIT_EVENT_DELIVERIES,
+  MAX_WAIT_EVENT_KEY_LENGTH,
+  WAIT_EVENT_NAME_PATTERN,
+  WAIT_EVENT_PAYLOAD_MAX_BYTES,
+  WAITPOINT_STATUSES,
+  WaitEventRequest,
+  WaitEventResponse,
+  Waitpoint,
+  WaitpointParams,
+  WaitpointStatus,
+} from './waitpoints.js';

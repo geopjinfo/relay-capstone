@@ -62,12 +62,30 @@ describe('declared engine features', () => {
   });
 
   it('REQ-497: a worker declares code_step only when its extension catalog lists code', () => {
-    expect(declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: true })).toContain(
-      'code_step',
-    );
     expect(
-      declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: false }),
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: ['code'] }),
+    ).toContain('code_step');
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: [] }),
     ).not.toContain('code_step');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('code_step');
+  });
+
+  it('REQ-284, REQ-623: a worker declares the step feature of each extension node its catalog lists', () => {
+    const all = declaredFeatures({
+      secrets: false,
+      enforceLimits: false,
+      extensionNodeTypes: ['code', 'match_input', 'wait_event'],
+    });
+    expect(all).toEqual(
+      expect.arrayContaining(['code_step', 'match_input_step', 'wait_event_step']),
+    );
+    const codeOnly = declaredFeatures({
+      secrets: false,
+      enforceLimits: false,
+      extensionNodeTypes: ['code'],
+    });
+    expect(codeOnly).not.toContain('wait_event_step');
+    expect(codeOnly).not.toContain('match_input_step');
   });
 });
