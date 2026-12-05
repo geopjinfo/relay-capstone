@@ -84,5 +84,36 @@ export const EXTENSION_CATALOG_FILE: {
       },
       output: '{ received, event, key, payload, received_at }',
     }),
+    Object.freeze({
+      type: 'send_email',
+      description:
+        "Sends one email through the worker's transport (REQ-626), chosen by RELAY_EMAIL_TRANSPORT (resend: Resend's https api). The sender is the worker's RELAY_EMAIL_FROM. Side effect: the step key is the provider's idempotency key.",
+      side_effect: true,
+      requires_approval: false,
+      params: Object.freeze({
+        to: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'one email address',
+        }),
+        subject: Object.freeze({ type: 'string', required: true, templatable: true }),
+        text: Object.freeze({
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'plain-text body',
+        }),
+        reply_to: Object.freeze({ type: 'string', required: false, templatable: true }),
+        credential: Object.freeze({
+          type: 'object',
+          required: false,
+          description: 'the provider api key, as {"$secret": "NAME"}',
+        }),
+      }),
+      output: Object.freeze({ delivered: 'boolean', message_id: 'string', transport: 'string' }),
+      notes:
+        'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours.',
+    }),
   ]),
 });

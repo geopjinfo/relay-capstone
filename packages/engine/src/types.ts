@@ -31,7 +31,10 @@ export type StepErrorCode =
   | 'wait_timed_out'
   | 'connection_disabled'
   | 'connection_unusable'
-  | 'ai_input_flagged';
+  | 'ai_input_flagged'
+  | 'invalid_email'
+  | 'recipient_not_allowed'
+  | 'email_unavailable';
 
 export interface StepError {
   readonly code: StepErrorCode;

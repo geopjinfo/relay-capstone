@@ -492,7 +492,7 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 
 ## Rolling out a feature the worker must support
 
-Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step` and `wait_event_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
+Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
 
 1. **Ship the claim everywhere, feature off.** Deploy the new worker image to every worker with the feature's flag still off on the api. Drain the old workers (`SIGTERM`, then wait for their leases to end). Nothing needs the feature yet, so the new claim changes nothing.
 2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for `connection_refs`: `RELAY_CONNECTIONS=true` as well; for the extension step features: `RELAY_EXT_CATALOG=true` on an upgraded worker image, which lists all three node types) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
@@ -715,6 +715,18 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Pause for maintenance.** `POST /workflows/{id}/schedule/pause`; `.../resume` starts again from now, without catching up what was missed while paused. To stop all: set `RELAY_SCHEDULES=false` and restart the api; on restart with it on, each schedule fires one catch-up run (unless `catch_up: none`).
 - **After an outage.** Expect one run per schedule for its first missed occurrence, then the normal cadence. A run never repeats an occurrence: `SELECT workflow_id, scheduled_for, count(*) FROM runs WHERE scheduled_for IS NOT NULL GROUP BY 1, 2 HAVING count(*) > 1;` is empty by a unique index.
 - **DST.** A daily time in the skipped hour fires at the first instant after it; one in the repeated hour fires once. Step crons (`*/30`) follow real time through both.
+
+## Email
+
+`send_email` steps (REQ-626, D-1202) go out through the worker's transport. They need `RELAY_EXT_CATALOG` on the api and the workers.
+
+- **Set up Resend.** Verify the sender's domain in Resend. Store the api key with `PUT /secrets/{name}` (needs `RELAY_SECRETS`), and give each `send_email` node `"credential": {"$secret": "{name}"}`. On the workers set `RELAY_EMAIL_TRANSPORT=resend` and `RELAY_EMAIL_FROM=Support <support@your-domain>`, then restart them. With the SSRF guard on, `api.resend.com` is public and passes.
+- **Rotate the key.** `PUT` the new key as the next version. Runs pin the version current at their trigger, so revoke the old one only after those runs end.
+- **`email_unavailable`.** That worker has `RELAY_EMAIL_TRANSPORT=none`. Set it on every worker that has the extension catalog; the step won't retry, so re-run the run.
+- **`invalid_request` "Resend needs an api key".** The `send_email` node has no `credential`. Give it `"credential": {"$secret": "NAME"}`, publish, then re-run. The builder's simulator fails the same way.
+- **`invalid_email` or `recipient_not_allowed`.** The rendered `to` or `reply_to` isn't one plain address, or its domain isn't in `RELAY_EMAIL_ALLOWED_DOMAINS`. Fix the input or the list and re-run.
+- **`upstream_http` 401, 403 or 422.** Resend refused the key or the sender (an unverified domain is a 403). Permanent: fix the key or the domain, then re-run. A 429, a 5xx or a 409 `concurrent_idempotent_requests` retries with the same `Idempotency-Key`, so Resend sends it once.
+- **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 
 ## Signed webhooks
 
