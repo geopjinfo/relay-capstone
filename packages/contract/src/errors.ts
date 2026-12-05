@@ -50,6 +50,7 @@ export const API_ERROR_CODES = [
   'webhook_limit_reached',
   'delivery_in_flight',
   'project_not_deletable',
+  'project_move_invalid',
   'feature_disabled',
   'rate_limited',
   'queue_full',
@@ -58,6 +59,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
+  'input_invalid',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -72,6 +74,7 @@ export const API_ERROR_CODES = [
  */
 export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
+  'project_move_invalid',
   'waitpoint_not_pending',
 ];
 

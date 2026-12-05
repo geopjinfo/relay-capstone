@@ -6,6 +6,7 @@ import { codeExecutor, randomSeedFor } from '../../../src/executors/code.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
 import type { CodeRunner, CodeRunRequest } from '../../../src/ports/code-runner.js';
 import { decideRetry, retryPolicy } from '../../../src/retry/retry-policy.js';
+import { lintDefinition } from '../../../src/validate/lint-definition.js';
 import { validateDefinition } from '../../../src/validate/validate-definition.js';
 import { resolveParams } from '../../../src/templates/resolve.js';
 import { readPackJson } from '../../support/pack-data.js';
@@ -93,7 +94,7 @@ describe('code node in the catalog and at publish', () => {
     expect(off.extension).toBeNull();
   });
 
-  it('REQ-497: publish refuses an oversized source, a source the sandbox cannot compile and a bad output_schema', () => {
+  it('REQ-497: publish refuses an oversized source, a source the sandbox cannot compile or that went unchecked, and a bad output_schema', () => {
     const big = definition({ ...codeParams, source: `return 1;${' '.repeat(64 * 1024)}` });
     expect(errorsOf(big, { extension: on.extension })[0]).toEqual([
       'invalid_param_type',
@@ -102,10 +103,23 @@ describe('code node in the catalog and at publish', () => {
     ]);
     const syntax = errorsOf(definition(), {
       extension: on.extension,
-      codeSyntax: (source, language) => `${language} ${String(source.length)} chars`,
+      codeSyntax: (source, language) => ({
+        kind: 'syntax',
+        message: `${language} ${String(source.length)} chars`,
+      }),
     });
     expect(syntax[0]?.[0]).toBe('invalid_param_type');
     expect(syntax[0]?.[2]).toMatch(/^source does not compile: typescript/);
+    // A source the caller couldn't check is refused in the caller's words, never as a compile error.
+    const unchecked = errorsOf(definition(), {
+      extension: on.extension,
+      codeSyntax: () => ({ kind: 'unchecked', message: 'the code check could not run' }),
+    });
+    expect(unchecked[0]).toEqual([
+      'invalid_param_type',
+      'nodes.0.params.source',
+      'the code check could not run',
+    ]);
     const schema = definition({ ...codeParams, output_schema: { type: 'nope' } });
     expect(errorsOf(schema, { extension: on.extension }).map((e) => e[0])).toEqual([
       'invalid_output_schema',
@@ -119,6 +133,45 @@ describe('code node in the catalog and at publish', () => {
     ]);
     const step = planned();
     expect(step.input['source']).toBe(codeParams.source);
+  });
+});
+
+describe('code node in lint', () => {
+  it('REQ-497: lint reads only a code step input, so a template in source or output_schema is just text', () => {
+    // `later` runs after the code step, so reading it there is unresolvable wherever lint looks.
+    const later = '{{nodes.later.output.delivered}}';
+    const parsed = parseDefinition({
+      id: 'wf_code_lint',
+      name: 'Code lint',
+      trigger: { type: 'manual' },
+      entry: 'count',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'count',
+          type: 'code',
+          params: {
+            ...codeParams,
+            source: `return { total: "${later}".length };`,
+            input: { items: later },
+            output_schema: { ...codeParams.output_schema, description: later },
+          },
+          next: 'later',
+        },
+        {
+          id: 'later',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'm' },
+          next: null,
+        },
+      ],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    const def = parsed.definition;
+    const findings = lintDefinition(def, { catalog: on.pack, extension: on.extension });
+    expect(findings.map((f) => [f.code, f.path])).toEqual([
+      ['template_unresolvable', 'nodes.0.params.input'],
+    ]);
   });
 });
 

@@ -126,6 +126,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Open the step to see the reason and stack trace, fix the code or its output schema, then re-run.',
     action: 'step',
   },
+  no_route_matched: {
+    title: 'A routing step found no route for this input, and it has no default route.',
+    safe: 'A routing step sends nothing, so nothing was sent.',
+    next: 'Add a case for this input shape or a default route, publish, then re-run.',
+    action: 'workflow',
+  },
+  invalid_routing: {
+    title: "A routing step's settings no longer pass the publish check.",
+    safe: 'A routing step sends nothing, so nothing was sent.',
+    next: "Fix the step's routing cases, publish, then re-run.",
+    action: 'workflow',
+  },
   wait_timed_out: {
     title: 'A wait for an event ran out of time before the event arrived.',
     safe: 'Steps after the wait did not run.',

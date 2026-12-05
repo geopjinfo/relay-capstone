@@ -163,7 +163,9 @@ it('REQ-448: project management and workflow filters obey workspace and organiza
         before: 'Default workspace',
         after: { name: 'New workspace' },
       });
-      const project = await hierarchy.createProject('Delivery');
+      const created = await hierarchy.createProject('Delivery');
+      if (created.kind !== 'created') throw new Error('expected a project');
+      const { project } = created;
       expect(await hierarchy.renameProject(project.id, 'Updated')).toMatchObject({
         before: 'Delivery',
         after: { name: 'Updated' },
@@ -228,6 +230,9 @@ it('REQ-448: the API can edit hierarchy names but cannot change ownership or def
     { table_name: 'projects', column_name: 'id', privilege_type: 'INSERT' },
     { table_name: 'projects', column_name: 'name', privilege_type: 'INSERT' },
     { table_name: 'projects', column_name: 'name', privilege_type: 'UPDATE' },
+    // REQ-451: nesting; the trigger and the composite key hold the tree's rules.
+    { table_name: 'projects', column_name: 'parent_id', privilege_type: 'INSERT' },
+    { table_name: 'projects', column_name: 'parent_id', privilege_type: 'UPDATE' },
     { table_name: 'projects', column_name: 'workspace_id', privilege_type: 'INSERT' },
     { table_name: 'workspaces', column_name: 'name', privilege_type: 'UPDATE' },
   ]);
@@ -256,9 +261,11 @@ it('REQ-448: a delete racing an uncommitted assignment waits and then reports th
   let assignment: Promise<void> | undefined;
   let deletion: Promise<unknown> | undefined;
   try {
-    const project = await withWorkspace(assigner, 'ws_default', (tx) =>
-      createHierarchyRepository(tx, 'ws_default').createProject('Race'),
-    );
+    const project = await withWorkspace(assigner, 'ws_default', async (tx) => {
+      const created = await createHierarchyRepository(tx, 'ws_default').createProject('Race');
+      if (created.kind !== 'created') throw new Error('expected a project');
+      return created.project;
+    });
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });

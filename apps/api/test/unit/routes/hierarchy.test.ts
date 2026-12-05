@@ -1,5 +1,5 @@
 import { pino } from 'pino';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceRole } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
@@ -16,7 +16,13 @@ import { mintApiKey } from '../../../src/lib/api-key.js';
 const key = mintApiKey('test').key;
 const cookie = `__Host-relay_session=${'s'.repeat(43)}`;
 const name = 'Delivery';
-const project = { id: 'prj_delivery', workspace_id: 'ws_default', name, is_default: false };
+const project = {
+  id: 'prj_delivery',
+  workspace_id: 'ws_default',
+  name,
+  parent_id: null,
+  is_default: false,
+};
 const organization = vi.fn().mockResolvedValue({ id: 'org_default', name: 'Default organization' });
 const workspace = vi
   .fn()
@@ -32,7 +38,12 @@ const assignProject = vi.fn().mockResolvedValue(undefined);
 const append = vi.fn().mockResolvedValue(undefined);
 const transactions = vi.fn<(workspaceId: string) => void>();
 const projects = vi.fn().mockResolvedValue([project]);
-const createProject = vi.fn().mockResolvedValue(project);
+const createProject = vi.fn().mockResolvedValue({ kind: 'created', project });
+const moveProject = vi.fn().mockResolvedValue({
+  kind: 'moved',
+  before: null,
+  after: { ...project, parent_id: 'prj_parent' },
+});
 const list = vi.fn<WorkflowController['list']>().mockResolvedValue({ status: 200, body: [] });
 const listPage = vi.fn<WorkflowController['listPage']>().mockResolvedValue({
   status: 200,
@@ -65,6 +76,7 @@ function build(role: WorkspaceRole, enabled = true) {
       renameOrganization,
       renameWorkspace,
       createProject,
+      moveProject,
       renameProject,
       deleteProject,
       assignProject,
@@ -185,7 +197,7 @@ it('REQ-448: a project write validates the body and requires CSRF even for an ad
   const result = await api.inject({ ...req, headers, payload: { name } });
   expect(result.statusCode).toBe(201);
   expect(result.json()).toEqual(project);
-  expect(createProject).toHaveBeenCalledExactlyOnceWith(name);
+  expect(createProject).toHaveBeenCalledExactlyOnceWith(name, undefined);
 });
 
 it('REQ-448: project filters require sessions and preserve the paged and unpaged workflow replies', async () => {
@@ -356,4 +368,134 @@ it('REQ-448: refused and missing hierarchy writes leave no audit row', async () 
     expect((await api.inject({ ...write, headers })).statusCode).toBe(status);
   }
   expect(append).not.toHaveBeenCalled();
+});
+
+describe('REQ-451: nested projects', () => {
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  const url = `/projects/${project.id}`;
+
+  it('REQ-451: a project is created under a parent and every parent refusal maps to its status', async () => {
+    const api = build('admin');
+    const post = { method: 'POST', url: '/projects', headers } as const;
+    const child = { ...project, parent_id: 'prj_parent' };
+    createProject.mockResolvedValueOnce({ kind: 'created', project: child });
+    const made = await api.inject({ ...post, payload: { name, parent_id: 'prj_parent' } });
+    expect([made.statusCode, made.json()]).toEqual([201, child]);
+    expect(createProject).toHaveBeenLastCalledWith(name, 'prj_parent');
+    expect(append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'project_created',
+        summary: { name, parent_id: 'prj_parent' },
+      }),
+    );
+    for (const [kind, status, code] of [
+      ['missing_parent', 404, 'not_found'],
+      ['cycle', 409, 'project_move_invalid'],
+      ['too_deep', 409, 'project_move_invalid'],
+    ] as const) {
+      createProject.mockResolvedValueOnce({ kind });
+      const res = await api.inject({ ...post, payload: { name, parent_id: 'prj_parent' } });
+      expect([res.statusCode, res.json<{ error: { code: string } }>().error.code]).toEqual([
+        status,
+        code,
+      ]);
+    }
+    expect(append).toHaveBeenCalledOnce();
+  });
+
+  it('REQ-451: a move alone, a rename alone and both at once are each audited on their own', async () => {
+    const api = build('admin');
+    const patch = (payload: object) => api.inject({ method: 'PATCH', url, headers, payload });
+    const moved = await patch({ parent_id: 'prj_parent' });
+    expect(moved.statusCode).toBe(200);
+    expect(moveProject).toHaveBeenLastCalledWith(project.id, 'prj_parent');
+    expect(renameProject).not.toHaveBeenCalled();
+    expect(append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'project_moved',
+        targetId: project.id,
+        summary: { parent_id: { before: null, after: 'prj_parent' } },
+      }),
+    );
+    expect((await patch({ parent_id: null })).statusCode).toBe(200);
+    expect(moveProject).toHaveBeenLastCalledWith(project.id, null);
+    append.mockClear();
+    expect((await patch({ name, parent_id: 'prj_parent' })).statusCode).toBe(200);
+    expect(append.mock.calls).toEqual([
+      [expect.objectContaining({ action: 'project_moved' })],
+      [expect.objectContaining({ action: 'project_renamed' })],
+    ]);
+  });
+
+  it('REQ-451: a move to where the project already is writes no audit row', async () => {
+    const api = build('admin');
+    moveProject.mockResolvedValueOnce({ kind: 'unchanged', project });
+    const res = await api.inject({ method: 'PATCH', url, headers, payload: { parent_id: null } });
+    expect([res.statusCode, res.json()]).toEqual([200, project]);
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('REQ-451: an empty update, a bad parent id and refused moves change nothing', async () => {
+    const api = build('admin');
+    const patch = (payload: object) => api.inject({ method: 'PATCH', url, headers, payload });
+    expect((await patch({})).statusCode).toBe(400);
+    expect((await patch({ parent_id: 'not-a-project' })).statusCode).toBe(400);
+    for (const [kind, status] of [
+      ['missing', 404],
+      ['default', 409],
+      ['missing_parent', 404],
+      ['cycle', 409],
+      ['too_deep', 409],
+    ] as const) {
+      moveProject.mockResolvedValueOnce({ kind });
+      expect((await patch({ name, parent_id: 'prj_parent' })).statusCode).toBe(status);
+    }
+    expect(renameProject).not.toHaveBeenCalled();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('REQ-451: a viewer cannot move a project, and a move needs the CSRF header', async () => {
+    const payload = { parent_id: 'prj_parent' };
+    expect(
+      (await build('viewer').inject({ method: 'PATCH', url, headers, payload })).statusCode,
+    ).toBe(403);
+    await app?.close();
+    expect(
+      (await build('admin').inject({ method: 'PATCH', url, headers: { cookie }, payload }))
+        .statusCode,
+    ).toBe(403);
+    expect(moveProject).not.toHaveBeenCalled();
+  });
+
+  it('REQ-451: a project with nested projects is not deletable', async () => {
+    const api = build('owner');
+    deleteProject.mockResolvedValueOnce({ kind: 'has_children' });
+    const res = await api.inject({ method: 'DELETE', url, headers });
+    expect([res.statusCode, res.json<{ error: { code: string } }>().error.code]).toEqual([
+      409,
+      'project_not_deletable',
+    ]);
+  });
+
+  it('REQ-451: the workflow list takes include_subprojects only with a project', async () => {
+    const api = build('viewer');
+    const base = '/workflows?project_id=prj_delivery&include_subprojects=true';
+    expect((await api.inject({ url: base, headers: { cookie } })).statusCode).toBe(200);
+    expect(list).toHaveBeenLastCalledWith('prj_delivery', true);
+    await api.inject({ url: `${base}&limit=5`, headers: { cookie } });
+    expect(listPage).toHaveBeenLastCalledWith({
+      limit: 5,
+      projectId: 'prj_delivery',
+      withSubprojects: true,
+    });
+    await api.inject({
+      url: '/workflows?project_id=prj_delivery&include_subprojects=false',
+      headers: { cookie },
+    });
+    expect(list).toHaveBeenLastCalledWith('prj_delivery');
+    expect(
+      (await api.inject({ url: '/workflows?include_subprojects=yes', headers: { cookie } }))
+        .statusCode,
+    ).toBe(400);
+  });
 });

@@ -36,6 +36,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_changed: 409,
   workflow_not_published: 409,
   idempotency_key_reused: 422,
+  input_invalid: 422,
   approval_already_decided: 409,
   waitpoint_not_pending: 409,
   run_already_terminal: 409,
@@ -48,6 +49,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   webhook_limit_reached: 409,
   delivery_in_flight: 409,
   project_not_deletable: 409,
+  project_move_invalid: 409,
   feature_disabled: 404,
   rate_limited: 429,
   queue_full: 503,
@@ -102,6 +104,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
+  input_invalid:
+    "Trigger: the body does not match the serving version's usage.input_schema; details name the first field that fails (production profile, REQ-622)",
   idempotency_key_reused:
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:
@@ -132,8 +136,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
+  project_move_invalid:
+    'Create or move of a project under itself, under one of its own projects, or past five levels deep, or a move of the default project out of the root. Retrying does not help (production profile, REQ-451)',
   project_not_deletable:
-    'Delete of the workspace default project, or of a project that still holds workflows; move them out first. Retrying does not help (production profile, REQ-448)',
+    'Delete of the workspace default project, or of a project that still holds workflows or projects; move them out first. Retrying does not help (production profile, REQ-448)',
   delivery_in_flight:
     'Redeliver of a webhook delivery a worker is sending right now; retry once the attempt ends',
   webhook_signature_missing:

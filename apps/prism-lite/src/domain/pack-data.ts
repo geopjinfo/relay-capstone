@@ -192,12 +192,25 @@ async function readJson(dir: string, file: string): Promise<unknown> {
   }
 }
 
-/** Reads and checks the pack in `dir`. */
+/** Reads and checks the pack in `dir`; every unreadable file is reported, in file order. */
 export async function loadPackData(dir: string): Promise<PackData> {
-  const [pricing, keys, config] = await Promise.all([
+  // allSettled, not all: all() rejects with whichever read fails first, which varies run to run.
+  const [pricing, keys, config] = await Promise.allSettled([
     readJson(dir, PACK_FILES.pricing),
     readJson(dir, PACK_FILES.keys),
     readJson(dir, PACK_FILES.config),
   ]);
-  return parsePackData({ pricing, keys, config });
+  if (
+    pricing.status === 'fulfilled' &&
+    keys.status === 'fulfilled' &&
+    config.status === 'fulfilled'
+  ) {
+    return parsePackData({ pricing: pricing.value, keys: keys.value, config: config.value });
+  }
+  const problems = [pricing, keys, config].flatMap((r) => {
+    if (r.status === 'fulfilled') return [];
+    if (r.reason instanceof PackDataError) return r.reason.problems;
+    throw r.reason;
+  });
+  throw new PackDataError(problems);
 }
