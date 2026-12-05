@@ -1,18 +1,13 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent, type JSX } from 'react';
-import { useApi } from '../api/api-context.js';
-import {
-  eraseRun,
-  eraseSubject,
-  getRetention,
-  putRetention,
-  RetentionSettings,
-  SubjectErasureRequest,
-} from '../api/retention.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import {
+  RetentionSettings,
+  SubjectErasureRequest,
+  useRetention,
+  useRetentionWrites,
+} from '../hooks/use-retention.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
 
 type WriteAccess = () => Promise<boolean>;
@@ -24,8 +19,7 @@ function RetentionForm({
   days: number | null;
   verifyWriteAccess: WriteAccess;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
+  const { save: saveRetention } = useRetentionWrites();
   const [draft, setDraft] = useState<{ retainForever: boolean; input: string }>();
   const retainForever = draft?.retainForever ?? days === null;
   const input = draft?.input ?? (days === null ? '' : String(days));
@@ -42,9 +36,7 @@ function RetentionForm({
     setError(undefined);
     try {
       if (await verifyWriteAccess()) {
-        const saved = await putRetention(client, setting.data);
-        await cache.cancelQueries({ queryKey: queryKeys.retention() });
-        cache.setQueryData(queryKeys.retention(), saved);
+        await saveRetention(setting.data);
         setDraft(undefined);
       }
     } catch (cause) {
@@ -112,8 +104,7 @@ function ErasureForm({
   kind: 'run' | 'subject';
   verifyWriteAccess: WriteAccess;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
+  const writes = useRetentionWrites();
   const [target, setTarget] = useState('');
   const [confirmation, setConfirmation] = useState('');
   const [pending, setPending] = useState(false);
@@ -140,27 +131,18 @@ function ErasureForm({
     try {
       if (!(await verifyWriteAccess())) return;
       if (run) {
-        const erased = await eraseRun(client, runId);
+        const erased = await writes.eraseRun(runId);
         setResult({ message: `Run ${erased.run_id} was erased.` });
         setTarget('');
       } else if (subject.success) {
-        const { erased, held, live, more } = await eraseSubject(client, subject.data);
+        const { erased, held, live, more } = await writes.eraseSubject(subject.data);
         setResult({
           message: `Erased: ${String(erased)}. Held: ${String(held)}. Live: ${String(live)}.`,
           batch: { held, live, more },
         });
         if (!more && held === 0 && live === 0) setTarget('');
       }
-      // Subject batches return counts only. Drop cached lists and details that may contain erased data.
-      for (const queryKey of [queryKeys.runs(), queryKeys.approvals()]) {
-        cache.removeQueries({ queryKey, type: 'inactive' });
-        // The operator may have navigated to one of these queries while erasure was pending.
-        void cache.resetQueries({ queryKey, type: 'active' });
-      }
-      void Promise.all([
-        cache.invalidateQueries({ queryKey: queryKeys.allWorkflowStats() }),
-        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-      ]);
+      writes.forgetErased();
     } catch (cause) {
       setError(cause);
     } finally {
@@ -248,11 +230,7 @@ export function DataRetentionPage({
 }: {
   verifyWriteAccess: WriteAccess;
 }): JSX.Element {
-  const { client } = useApi();
-  const retention = useQuery({
-    queryKey: queryKeys.retention(),
-    queryFn: ({ signal }) => getRetention(client, signal),
-  });
+  const retention = useRetention();
 
   return (
     <>

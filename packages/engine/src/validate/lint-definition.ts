@@ -1,3 +1,4 @@
+import { withHttpRequestParams } from '../executors/http-request-params.js';
 import { isNodeType, type Catalog, type ExtensionCatalog } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -49,6 +50,10 @@ export interface LintOptions {
 
 const TEMPLATE = '{{';
 
+function usesResponseFields(node: NodeDef): boolean {
+  return Object.hasOwn(node.params ?? {}, 'response');
+}
+
 function stringsIn(value: unknown): string[] {
   if (typeof value === 'string') return [value];
   if (Array.isArray(value)) return value.flatMap(stringsIn);
@@ -68,8 +73,10 @@ interface Use {
  */
 function usesIn(node: NodeDef, index: number, opts: LintOptions): Use[] {
   const params = node.params ?? {};
-  const spec =
+  const found =
     opts.catalog === undefined ? undefined : stepSpec(opts.catalog, opts.extension, node.type);
+  // An http_request's query is read for references too (REQ-465).
+  const spec = found === undefined ? undefined : withHttpRequestParams(found);
   const names = spec?.templatableParams ?? Object.keys(params);
   return names.flatMap((param) =>
     Object.hasOwn(params, param)
@@ -192,7 +199,13 @@ function lintTemplates(
     }
     const field = ref.field[0];
     if (field === undefined) continue;
-    const known = from.type === 'ai' ? aiFields(from) : (opts.outputFields?.get(from.type) ?? null);
+    const listed =
+      from.type === 'ai' ? aiFields(from) : (opts.outputFields?.get(from.type) ?? null);
+    // A response mapping adds `fields` to an http_request's output (REQ-465).
+    const known =
+      listed !== null && from.type === 'http_request' && usesResponseFields(from)
+        ? [...listed, 'fields']
+        : listed;
     if (known !== null && !known.includes(field)) {
       once(
         'template_unknown_field',

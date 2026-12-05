@@ -1,23 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useRef, useState, type JSX } from 'react';
-import { useApi } from '../api/api-context.js';
-import { changeSchedule, getSchedule } from '../api/endpoints.js';
-import { POLLED, useLive } from '../app/live.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { UndoRefused, useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { Time } from '../components/time.js';
-import { focusRefetch, LIST_POLL_MS, pollInterval } from '../hooks/polling.js';
-import { queryKeys } from '../hooks/query-keys.js';
-import {
-  SETTINGS_CARD,
-  SETTINGS_LABEL,
-  SettingsReadState,
-  usePublishedTriggers,
-} from './settings-controls.js';
+import { usePublishedTriggers } from '../hooks/use-published-triggers.js';
+import { useSchedule, type ScheduleAction } from '../hooks/use-schedules.js';
+import { SETTINGS_CARD, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
 export function SchedulesPage({
   writable,
@@ -85,40 +76,12 @@ function ScheduleDetails({
   writable: boolean;
   verifyWriteAccess: () => Promise<boolean>;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const live = useLive();
-  const queryKey = queryKeys.schedule(id);
-  const schedule = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => getSchedule(client, id, signal),
-    // The scheduler advances fire times even when this page makes no changes.
-    refetchInterval: (query) => pollInterval(LIST_POLL_MS, live, query.state),
-    refetchOnWindowFocus: focusRefetch(live),
-    refetchOnReconnect: focusRefetch(live),
-    meta: POLLED,
-  });
+  const { schedule, change, undo: undoChange, refresh } = useSchedule(id, verifyWriteAccess);
   const [confirm, setConfirm] = useState(false);
   const actionButton = useRef<HTMLButtonElement>(null);
-  const change = useMutation({
-    mutationFn: async (action: 'pause' | 'resume') => {
-      if (!(await verifyWriteAccess())) return false;
-      await changeSchedule(client, id, action);
-      return true;
-    },
-    onSuccess: async (changed) => {
-      if (!changed) return;
-      // A late response must not recreate the schedule entry after sign-out clears the cache.
-      await Promise.all([
-        cache.invalidateQueries({ queryKey }),
-        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-      ]);
-    },
-  });
-
   const undo = useUndoToast(`schedule:${id}`);
   // Pause and resume each offer Undo (REQ-362), which runs without the pause confirm.
-  const act = (next: 'pause' | 'resume'): void => {
+  const act = (next: ScheduleAction): void => {
     undo.withdraw();
     change.mutate(next, {
       onSuccess: (changed) => {
@@ -135,10 +98,10 @@ function ScheduleDetails({
             // The same check the page's own buttons make; the api checks the role either way.
             if (!(await verifyWriteAccess()))
               throw new UndoRefused('Your role no longer allows changing schedules.');
-            await changeSchedule(client, id, back);
+            await undoChange(back);
           },
           done: back === 'pause' ? `Paused ${name} again.` : `Resumed ${name} again.`,
-          refresh: [queryKey, queryKeys.audit()],
+          refresh,
         });
       },
     });

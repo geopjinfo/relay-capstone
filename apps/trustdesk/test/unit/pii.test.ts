@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { findPiiLeaks, maskContext, maskEmail, maskPhone, maskText } from '../../src/domain/pii.js';
-import type { TicketContext } from '../../src/services/ports.js';
+import type { TicketContext } from '../../src/domain/ports.js';
 
 const ctx: TicketContext = {
   ticket: {

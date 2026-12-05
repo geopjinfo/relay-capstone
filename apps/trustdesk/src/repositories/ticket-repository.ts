@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { Customer, Order, Ticket } from '../domain/dataset.js';
-import type { TicketRepository, TicketSummary } from '../services/ports.js';
+import type { TicketRepository, TicketSummary } from '../domain/ports.js';
 
 // Dates leave Postgres as text in the dataset's own formats, and every row is parsed back
 // through the dataset schemas, so a column drift fails loudly here.

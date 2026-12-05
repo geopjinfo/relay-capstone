@@ -1,13 +1,6 @@
 import { isIP } from 'node:net';
-import type { FastifyReply, FastifyRequest } from 'fastify';
-import { RUNTIME_SETTINGS } from '@relay/contract';
-import { isDatabaseFailure } from '@relay/db';
+import { RUNTIME_SETTINGS, type ApiErrorCode } from '@relay/contract';
 import type { RateLimitBuckets, RateLimiter, RateScope } from '@relay/platform';
-import { DatabaseFailureError } from '@relay/engine';
-import { ERROR_STATUS } from '../controllers/error-map.js';
-import { errorBody } from '../controllers/http-result.js';
-import type { ServiceFailure } from '../services/result.js';
-import type { SecurityEventSink } from '../observability/security-events.js';
 
 /** Requests allowed per window, by bucket scope (REQ-260). */
 export type RateLimits = Readonly<Record<RateScope, number>>;
@@ -90,27 +83,6 @@ export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
 }
 
 /**
- * The limiter runs outside a unit of work, so a lost database is mapped here: the request answers
- * 503 database_unavailable, as a failed key lookup does (SAD 9g), not 500.
- */
-export function mapDatabaseFailures(repo: RateLimitBuckets): RateLimitBuckets {
-  const mapped = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
-    try {
-      return await fn();
-    } catch (err) {
-      if (isDatabaseFailure(err)) throw new DatabaseFailureError(what, { cause: err });
-      throw err;
-    }
-  };
-  return {
-    hit: (scope, id, windowSeconds) =>
-      mapped('rate limit check failed', () => repo.hit(scope, id, windowSeconds)),
-    sweep: (olderThan, limit) =>
-      mapped('rate limit sweep failed', () => repo.sweep(olderThan, limit)),
-  };
-}
-
-/**
  * The bucket for a client address. IPv4 is the address. IPv6 is its /64: one subscriber usually
  * holds a whole /64 and can pick any address in it, so a bucket per address would cost nothing
  * to dodge. An IPv4-mapped IPv6 address (`::ffff:192.0.2.1`) is its IPv4 address.
@@ -152,38 +124,8 @@ function expandIpv6(ip: string): number[] | null {
   return groups.every((g) => Number.isInteger(g) && g >= 0 && g <= 0xffff) ? groups : null;
 }
 
-/** The 429 every limited route answers, with the seconds until its window ends. */
-export async function sendRateLimited(
-  reply: FastifyReply,
-  retryAfterSeconds: number,
-): Promise<void> {
-  await reply
-    .code(ERROR_STATUS.rate_limited)
-    .header('retry-after', String(retryAfterSeconds))
-    .header('cache-control', 'no-store')
-    .send(errorBody(RATE_LIMITED));
-}
-
-export const RATE_LIMITED: ServiceFailure = {
+/** The failure a refused request returns, from a service or a route hook. */
+export const RATE_LIMITED = {
   code: 'rate_limited',
   message: 'Too many requests. Try again later.',
-};
-
-/**
- * The per-address limit on `/hooks/{id}`, as an onRequest hook so a refused request costs no body
- * parse. The address is `req.ip`, which believes forwarded headers only from
- * RELAY_TRUSTED_PROXIES. The per-workflow limit is checked later, once the secret is known to
- * be right (the trigger service's `admitWebhook`), so strangers can't use it up.
- */
-export function hookRateLimit(
-  limiter: RateLimiter,
-  events?: SecurityEventSink,
-): (req: FastifyRequest, reply: FastifyReply) => Promise<void> {
-  return async (req, reply) => {
-    const byIp = await limiter.check('hook_ip', addressBucket(req.ip));
-    if (!byIp.allowed) {
-      events?.record(req, 'rate_limited', { reason: 'hook_ip' });
-      return sendRateLimited(reply, byIp.retryAfterSeconds);
-    }
-  };
-}
+} as const satisfies { readonly code: ApiErrorCode; readonly message: string };

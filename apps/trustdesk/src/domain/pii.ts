@@ -1,4 +1,4 @@
-import type { TicketContext } from '../services/ports.js';
+import type { TicketContext } from './ports.js';
 
 // What goes to a model, and what a draft may show a customer: no full email, phone or card
 // number. Masked forms (`d***@example.com`, `***1203`) don't match these patterns again. Every

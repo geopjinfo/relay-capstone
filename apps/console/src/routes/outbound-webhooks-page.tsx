@@ -1,21 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  CreateWebhookRequest,
-  UpdateWebhookRequest,
-  Webhook,
-  WebhookKind,
-} from '@relay/contract';
+import type { Webhook, WebhookKind } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX } from 'react';
-import { useApi } from '../api/api-context.js';
-import {
-  createWebhook,
-  deleteWebhook,
-  listWebhooks,
-  redeliverWebhook,
-  testWebhook,
-  rotateWebhookSecret,
-  updateWebhook,
-} from '../api/endpoints.js';
 import { useAnnounce } from '../app/announcer.js';
 import { confirmLeavingDuringWebhookIssuance, WEBHOOK_SECRET_ISSUANCE } from '../app/settings.js';
 import { Button } from '../components/button.js';
@@ -23,8 +7,13 @@ import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js
 import { ErrorBanner } from '../components/error-banner.js';
 import { useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
-import { queryKeys } from '../hooks/query-keys.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
+import {
+  useWebhooks,
+  useWebhookWrites,
+  type WebhookChange,
+  type WebhookIssue,
+} from '../hooks/use-webhooks.js';
 import {
   isForbidden,
   SETTINGS_CARD,
@@ -44,23 +33,14 @@ const KIND_LABELS = {
   teams: 'Teams channel',
 } as const satisfies Record<WebhookKind, string>;
 
-type WebhookChange =
-  | { kind: 'delete' | 'disable' | 'enable'; id: string }
-  | { kind: 'edit'; id: string; body: UpdateWebhookRequest }
-  | { kind: 'redeliver'; id: string; deliveryId: string }
-  | { kind: 'test'; id: string };
-type Issue = { kind: 'create'; body: CreateWebhookRequest } | { kind: 'rotate'; id: string };
 type Confirmation = {
-  command: Exclude<WebhookChange, { kind: 'edit' | 'test' }> | Extract<Issue, { kind: 'rotate' }>;
+  command:
+    Exclude<WebhookChange, { kind: 'edit' | 'test' }> | Extract<WebhookIssue, { kind: 'rotate' }>;
   copy: ConfirmCopy;
 };
 
 export function OutboundWebhooksPage(): JSX.Element {
-  const { client } = useApi();
-  const webhooks = useQuery({
-    queryKey: queryKeys.webhooks(),
-    queryFn: ({ signal }) => listWebhooks(client, signal),
-  });
+  const webhooks = useWebhooks();
   // Unmount management on access loss so any unclaimed signing secret is discarded as well.
   if (isForbidden(webhooks.error) || webhooks.data === undefined)
     return (
@@ -85,8 +65,6 @@ function WebhookManagement({
   webhooks: Webhook[];
   readError: JSX.Element | false;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
@@ -141,56 +119,21 @@ function WebhookManagement({
     };
   }, [copyState, notice]);
 
-  async function refresh(): Promise<void> {
-    await Promise.all([
-      cache.invalidateQueries({ queryKey: queryKeys.webhooks() }),
-      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-    ]);
-  }
-
-  const issue = useMutation({
-    ...WEBHOOK_SECRET_ISSUANCE,
-    mutationFn: async (command: Issue) => {
-      const startedDuring = visit.current;
-      const issued =
-        command.kind === 'create'
-          ? await createWebhook(client, command.body)
-          : await rotateWebhookSecret(client, command.id);
+  const { issue, change, setEnabled, refreshKeys } = useWebhookWrites({
+    visit: () => visit.current,
+    issued: (command, secret, startedDuring) => {
       // Keep the value out of the mutation result and available only for this visit.
       if (startedDuring !== null && startedDuring === visit.current) {
         if (command.kind === 'create') createButton.current?.form?.reset();
-        credential.current = issued.secret;
+        credential.current = secret;
         setCopyState('ready');
         setNotice(command.kind === 'create' ? 'Webhook created' : 'Signing secret rotated');
       }
     },
-    onSuccess: () => {
-      void refresh();
-    },
-  });
-
-  const change = useMutation({
-    mutationFn: async (command: WebhookChange) => {
-      switch (command.kind) {
-        case 'delete':
-          return deleteWebhook(client, command.id);
-        case 'disable':
-        case 'enable':
-          return updateWebhook(client, command.id, { enabled: command.kind === 'enable' });
-        case 'edit':
-          return updateWebhook(client, command.id, command.body);
-        case 'redeliver':
-          return redeliverWebhook(client, command.id, command.deliveryId);
-        case 'test':
-          return testWebhook(client, command.id);
-      }
-    },
-    onError: async () => {
-      // The row may be stale (a test on an endpoint disabled meanwhile), so re-read it.
+    failed: () => {
       setTested(null);
-      await refresh();
     },
-    onSuccess: async (_, command) => {
+    succeeded: (command) => {
       if (command.kind === 'edit' && editing === command.id) {
         if (editButton.current?.closest('li')?.contains(document.activeElement) === true) {
           editButton.current.focus();
@@ -215,7 +158,6 @@ function WebhookManagement({
         // A state filter can remove the row once the delivery becomes pending.
         deliveriesButton.current?.focus();
       }
-      await refresh();
     },
   });
 
@@ -233,9 +175,9 @@ function WebhookManagement({
           title: command.kind === 'disable' ? 'Webhook disabled' : 'Webhook enabled',
           ...(webhook === undefined ? {} : { description: webhook.url }),
           label: VERBS.undo,
-          undo: () => updateWebhook(client, command.id, { enabled }),
+          undo: () => setEnabled(command.id, enabled),
           done: enabled ? 'Webhook enabled again.' : 'Webhook disabled again.',
-          refresh: [queryKeys.webhooks(), queryKeys.audit()],
+          refresh: refreshKeys,
         });
       },
     });
