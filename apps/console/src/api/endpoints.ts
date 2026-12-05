@@ -6,6 +6,10 @@ import type {
   CreateWebhookRequest,
   DiscoveredWorkflow,
   DiscoveryPage,
+  Project,
+  ProjectCreate,
+  Projects,
+  ProjectUpdate,
   PutSecretRequest,
   Sample,
   SampleCreateRequest,
@@ -83,14 +87,25 @@ export async function getWorkflow(
 
 export const WORKFLOW_PAGE_SIZE = 50;
 
+/** A project to list workflows from (REQ-451), and whether its nested projects count too. */
+export interface WorkflowFolder {
+  projectId: string;
+  nested: boolean;
+}
+
 /** One page of workflows, newest first (REQ-225, REQ-250); `limit` asks for the paged reply. */
 export async function listWorkflowPage(
   client: ApiClient,
   cursor: string | null,
   signal?: AbortSignal,
+  folder?: WorkflowFolder,
 ): Promise<WorkflowPage> {
   const query = new URLSearchParams({ limit: String(WORKFLOW_PAGE_SIZE) });
   if (cursor !== null) query.set('cursor', cursor);
+  if (folder !== undefined) {
+    query.set('project_id', folder.projectId);
+    if (folder.nested) query.set('include_subprojects', 'true');
+  }
   return (
     await client.request<WorkflowPage>(`/workflows?${query.toString()}`, signal ? { signal } : {})
   ).body;
@@ -703,4 +718,32 @@ export async function redeliverWebhook(
     `/webhooks/${seg(id)}/deliveries/${seg(deliveryId)}/redeliver`,
     { method: 'POST' },
   );
+}
+
+// Projects are session-only routes (REQ-448, REQ-451), so these never send a bearer token.
+export async function listProjects(client: ApiClient, signal: AbortSignal): Promise<Project[]> {
+  return (await client.request<Projects>('/projects', { signal, cookieOnly: true })).body.projects;
+}
+
+export async function createProject(client: ApiClient, body: ProjectCreate): Promise<Project> {
+  return (await client.request<Project>('/projects', { method: 'POST', body, cookieOnly: true }))
+    .body;
+}
+
+export async function updateProject(
+  client: ApiClient,
+  id: string,
+  body: ProjectUpdate,
+): Promise<Project> {
+  return (
+    await client.request<Project>(`/projects/${seg(id)}`, {
+      method: 'PATCH',
+      body,
+      cookieOnly: true,
+    })
+  ).body;
+}
+
+export async function deleteProject(client: ApiClient, id: string): Promise<void> {
+  await client.request<undefined>(`/projects/${seg(id)}`, { method: 'DELETE', cookieOnly: true });
 }

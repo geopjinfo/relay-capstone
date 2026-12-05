@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
-import type { WorkflowStatsRow } from '@relay/contract';
+import type { Project, WorkflowStatsRow } from '@relay/contract';
+import { childrenOf, projectPath } from '../app/project-tree.js';
 import { hrefFor } from '../app/router.js';
+import { stringifySearch } from '../app/search.js';
 import { formatRate, runsHref } from '../app/workflow-stats.js';
 import { Button } from '../components/button.js';
 import { Duration } from '../components/duration.js';
@@ -10,6 +12,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
 import { StatusChip } from '../components/status-chip.js';
+import { useProjects } from '../hooks/use-projects.js';
 import { useWorkflowPages, useWorkflowStats } from '../hooks/use-workflow-console.js';
 
 // Under 768 px each row is a card: cells stack, each led by its column name (as the runs list).
@@ -67,14 +70,86 @@ function StatCells(props: {
   );
 }
 
+const folderHref = (project: string | undefined, nested = false): string =>
+  `#/workflows${stringifySearch({ project, nested: nested ? '1' : undefined })}`;
+
+/**
+ * Where the list is in the project tree (REQ-451): a breadcrumb back to every workflow, the
+ * projects inside this one as folders, and a switch to count their workflows too.
+ */
+function ProjectFolders(props: {
+  projects: readonly Project[];
+  current: Project | undefined;
+  nested: boolean;
+}): JSX.Element {
+  const { projects, current, nested } = props;
+  const inside = childrenOf(projects).get(current?.id ?? null) ?? [];
+  const path = current === undefined ? [] : projectPath(projects, current.id);
+  return (
+    <div className="grid gap-2">
+      <nav aria-label="Project path">
+        <ol className="m-0 flex list-none flex-wrap gap-x-2 p-0 text-sm">
+          <li>
+            {current === undefined ? (
+              <span aria-current="page">All workflows</span>
+            ) : (
+              <a href={folderHref(undefined)}>All workflows</a>
+            )}
+          </li>
+          {path.map((project) => (
+            <li key={project.id} className="before:pe-2 before:text-fg-muted before:content-['/']">
+              {project.id === current?.id ? (
+                <span aria-current="page">{project.name}</span>
+              ) : (
+                <a href={folderHref(project.id, nested)}>{project.name}</a>
+              )}
+            </li>
+          ))}
+        </ol>
+      </nav>
+      {inside.length > 0 && (
+        <ul aria-label="Projects here" className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {inside.map((project) => (
+            <li key={project.id}>
+              <a
+                href={folderHref(project.id, nested)}
+                className="inline-flex min-h-8 items-center rounded-control border border-border bg-surface px-2 no-underline"
+              >
+                {project.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {current !== undefined && (
+        <a href={folderHref(current.id, !nested)} className="justify-self-start text-sm">
+          {nested ? 'Show only this project’s workflows' : 'Include nested projects'}
+        </a>
+      )}
+    </div>
+  );
+}
+
 /**
  * The workflows list for a signed-in session (REQ-250): every workflow, newest first in pages of
  * 50, with its last 24 hours of runs from `GET /stats/workflows` (D-410), refreshed every 30 s.
  * Counts link to the runs list filtered the same way. A stats failure leaves the list usable and
- * says so. Projects (folders) come with REQ-451.
+ * says so. Where projects are on (REQ-451), the list can open one project, alone or with its
+ * nested projects, and shows the projects inside it as folders.
  */
-export function WorkflowsExplorer(): JSX.Element {
-  const list = useWorkflowPages();
+export function WorkflowsExplorer(props: {
+  project?: string | undefined;
+  nested: boolean;
+}): JSX.Element {
+  const { known: flagsRead, enabled, projects } = useProjects();
+  // Without projects the address's project is ignored, so the list stays the whole workspace.
+  const folder = enabled && props.project !== undefined ? props.project : undefined;
+  const current = projects.data?.find((p) => p.id === folder);
+  // An address naming a project waits for the flags, so it never shows every workflow first.
+  const list = useWorkflowPages(
+    folder === undefined ? undefined : { projectId: folder, nested: props.nested },
+    flagsRead || props.project === undefined,
+  );
   const stats = useWorkflowStats(null);
   const byId = new Map((stats.data?.workflows ?? []).map((w) => [w.workflow_id, w]));
   // After a failed poll the old numbers stay cached, but the page no longer vouches for them.
@@ -82,6 +157,9 @@ export function WorkflowsExplorer(): JSX.Element {
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
       <h1 id="workflows-title">Workflows</h1>
+      {projects.data !== undefined && (
+        <ProjectFolders projects={projects.data} current={current} nested={props.nested} />
+      )}
       {list.isPending && <Loading />}
       {list.error !== null && <ErrorBanner error={list.error} />}
       {list.isSuccess && list.workflows.length === 0 && (
