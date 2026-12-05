@@ -506,11 +506,9 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
 
   /** Moves a gate's opening back, so its wait has run out without the test waiting. */
   const openedAgo = (approvalId: string, seconds: number) =>
-    h.db
-      .updateTable('approvals')
-      .set({ created_at: sql<Date>`now() - make_interval(secs => ${seconds})` })
-      .where('id', '=', approvalId)
-      .execute();
+    // Raw, since created_at is the row's own and the table types keep it out of updates.
+    sql`UPDATE approvals SET created_at = now() - make_interval(secs => ${seconds})
+        WHERE id = ${approvalId}`.execute(h.db);
   const runRow = (runId: string) =>
     h.db
       .selectFrom('runs')
