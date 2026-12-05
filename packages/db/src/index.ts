@@ -309,8 +309,11 @@ export {
 export {
   createSlackLinkRepository,
   type SlackAccount,
+  type SlackAccountNames,
   type SlackLink,
+  type SlackLinkPreview,
   type SlackLinkRepository,
+  type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
 export {
   createConnectionReader,

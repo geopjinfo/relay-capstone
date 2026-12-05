@@ -1,12 +1,24 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { AuditRepository, SlackAccount, SlackLinkRepository, UnitOfWork } from '@relay/db';
+import type {
+  AuditRepository,
+  SlackAccount,
+  SlackLinkPreview,
+  SlackLinkRepository,
+  UnitOfWork,
+} from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
 
 /** How long a link Slack offers stays usable: long enough to open the console and sign in. */
-export const SLACK_LINK_TTL_MS = 10 * 60_000;
+export const SLACK_LINK_TTL_SECONDS = 600;
+
+/** The Slack names a click carries, as Slack sent them; reduced to plain text before storing. */
+export interface SlackClicker extends SlackAccount {
+  readonly userName: string;
+  readonly teamDomain: string;
+}
 
 export interface SlackLinkView extends SlackAccount {
   readonly linkedAt: Date;
@@ -25,7 +37,13 @@ export interface SlackLinkOffer {
  */
 export interface SlackLinkService {
   /** A fresh code for the account; any earlier unspent one stops working. */
-  offer(account: SlackAccount): Promise<Result<SlackLinkOffer>>;
+  offer(clicker: SlackClicker): Promise<Result<SlackLinkOffer>>;
+  /**
+   * Whose Slack account a code would link, without spending it, so the console can ask the
+   * person to confirm it is theirs: a link someone else sent them would join that person's Slack
+   * account to their Relay account.
+   */
+  preview(code: string): Promise<Result<SlackLinkPreview>>;
   link(
     userId: string,
     code: string,
@@ -48,38 +66,75 @@ export interface SlackLinkRepositories {
 
 export interface SlackLinkServiceDeps {
   readonly uow: UnitOfWork<SlackLinkRepositories>;
-  readonly now?: () => Date;
 }
 
 export const hashSlackLinkCode = (code: string): Buffer =>
   createHash('sha256').update(code, 'utf8').digest();
 
+// Display text only: anything outside the table's character set becomes `_` or `-`, so a name
+// from Slack can't carry markup into the console or fail the insert.
+const plainName = (v: string) => v.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 80) || 'unknown';
+const plainDomain = (v: string) =>
+  v
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '-')
+    .slice(0, 80) || 'unknown';
+
+const invalidCode = () =>
+  fail(
+    'slack_link_invalid',
+    'This link is unknown, already used or expired; press a button in Slack for a new one',
+  );
+
 export function createSlackLinkService(deps: SlackLinkServiceDeps): SlackLinkService {
   const { uow } = deps;
-  const now = deps.now ?? (() => new Date());
   return {
-    offer: (account) =>
+    offer: (clicker) =>
       uow.transaction(async (repos) => {
         const code = randomBytes(32).toString('base64url');
-        const expiresAt = new Date(now().getTime() + SLACK_LINK_TTL_MS);
-        await repos.slackLinks.offerCode(hashSlackLinkCode(code), account, expiresAt);
+        const expiresAt = await repos.slackLinks.offerCode(
+          hashSlackLinkCode(code),
+          {
+            teamId: clicker.teamId,
+            userId: clicker.userId,
+            userName: plainName(clicker.userName),
+            teamDomain: plainDomain(clicker.teamDomain),
+          },
+          SLACK_LINK_TTL_SECONDS,
+        );
         return ok({ code, expiresAt });
+      }),
+
+    preview: (code) =>
+      uow.transaction(async (repos) => {
+        const found = await repos.slackLinks.preview(hashSlackLinkCode(code));
+        return found === null ? invalidCode() : ok(found);
       }),
 
     link: (userId, code, log, source) =>
       uow.transaction(async (repos): Promise<Result<SlackLinkView>> => {
-        const account = await repos.slackLinks.redeem(hashSlackLinkCode(code), userId);
-        if (account === null) {
-          return fail(
-            'slack_link_invalid',
-            'This link is unknown, already used or expired; press a button in Slack for a new one',
-          );
-        }
+        const redeemed = await repos.slackLinks.redeem(hashSlackLinkCode(code), userId);
+        if (redeemed === null) return invalidCode();
+        const { account, previousUserId } = redeemed;
         const links = await repos.slackLinks.linksOf(userId);
         const linked = links.find(
           (l) => l.teamId === account.teamId && l.userId === account.userId,
         );
         if (linked === undefined) throw new Error('a redeemed Slack link was not found');
+        if (previousUserId !== null) {
+          // The account moved: its earlier owner lost the link, and the trail says so.
+          await recordAudit(repos.audit, source, {
+            area: 'auth',
+            action: 'slack_unlinked',
+            targetType: 'user',
+            targetId: previousUserId,
+            summary: {
+              slack_team_id: account.teamId,
+              slack_user_id: account.userId,
+              moved_to: userId,
+            },
+          });
+        }
         await recordAudit(repos.audit, source, {
           area: 'auth',
           action: 'slack_linked',

@@ -88,6 +88,7 @@ export const SUCCESS_STATUS = {
   getConnection: 200,
   setConnectionEnabled: 200,
   checkConnection: 200,
+  previewSlackLink: 200,
   linkSlack: 201,
   listSlackLinks: 200,
   unlinkSlack: 204,

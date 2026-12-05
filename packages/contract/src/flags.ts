@@ -327,7 +327,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_SLACK_APPROVALS',
     description:
-      'Approve and reject from Slack: signed interactions on /integrations/slack/interactions, decided as the linked Relay user; needs sign-in and RELAY_WEBHOOKS (REQ-461)',
+      'Approve and reject from Slack as the linked Relay user; needs sign-in and RELAY_WEBHOOKS (REQ-461)',
     graded: 'forced_off',
     // Off by default: it needs a Slack app's signing secret and the console's public URL.
     defaults: { graded: false, production: false },

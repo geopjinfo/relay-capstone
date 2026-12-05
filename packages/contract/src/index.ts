@@ -226,6 +226,7 @@ export {
   SlackLinkCode,
   SlackLinkList,
   SlackLinkParams,
+  SlackLinkPreview,
   SlackLinkRequest,
 } from './slack.js';
 export {

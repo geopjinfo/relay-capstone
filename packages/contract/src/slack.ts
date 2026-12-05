@@ -19,6 +19,15 @@ export const SlackLink = z.strictObject({
   linked_at: Timestamp,
 });
 
+/** Whose Slack account a code would link: shown for the person to confirm before linking. */
+export const SlackLinkPreview = z.strictObject({
+  slack_team_id: SlackId,
+  slack_user_id: SlackId,
+  slack_user_name: z.string().describe('The Slack username, as plain text; display only'),
+  slack_team_domain: z.string().describe("The Slack workspace's domain; display only"),
+  expires_at: Timestamp,
+});
+
 export const SlackLinkList = z.strictObject({ links: z.array(SlackLink) });
 
 export const SlackLinkParams = z.strictObject({ teamId: SlackId, slackUserId: SlackId });
@@ -26,4 +35,5 @@ export const SlackLinkParams = z.strictObject({ teamId: SlackId, slackUserId: Sl
 export type SlackLinkRequest = z.infer<typeof SlackLinkRequest>;
 export type SlackLink = z.infer<typeof SlackLink>;
 export type SlackLinkList = z.infer<typeof SlackLinkList>;
+export type SlackLinkPreview = z.infer<typeof SlackLinkPreview>;
 export type SlackLinkParams = z.infer<typeof SlackLinkParams>;

@@ -319,9 +319,10 @@ beforeAll(async () => {
      VALUES ('ws_default', 'T1', 'U1', 'usr_rls_home'), ('ws_other', 'T1', 'U1', 'usr_rls_other')`,
   );
   await db.pool.query(
-    `INSERT INTO slack_link_codes (code_hash, workspace_id, slack_team_id, slack_user_id, expires_at)
-     VALUES ($1, 'ws_default', 'T1', 'U2', now() + interval '10 minutes'),
-            ($2, 'ws_other', 'T1', 'U2', now() + interval '10 minutes')`,
+    `INSERT INTO slack_link_codes
+       (code_hash, workspace_id, slack_team_id, slack_user_id, slack_user_name, slack_team_domain, expires_at)
+     VALUES ($1, 'ws_default', 'T1', 'U2', 'u', 't', now() + interval '10 minutes'),
+            ($2, 'ws_other', 'T1', 'U2', 'u', 't', now() + interval '10 minutes')`,
     [Buffer.alloc(32, 7), Buffer.alloc(32, 8)],
   );
   // A project grant in each workspace (REQ-451).

@@ -363,9 +363,11 @@ export interface SlackLinkCodesTable {
   workspace_id: string;
   slack_team_id: string;
   slack_user_id: string;
+  slack_user_name: string;
+  slack_team_domain: string;
   expires_at: Timestamp;
   used_at: Defaulted<Date | null>;
-  created_at: CreatedAt;
+  created_at: Defaulted<Date>;
 }
 
 /** A manual trigger's Idempotency-Key and the run it started (REQ-229). */

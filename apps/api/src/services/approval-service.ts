@@ -343,7 +343,7 @@ export function createApprovalService(deps: {
                   votes,
                   required: policy.requiredApprovals,
                   ...(request.comment === undefined ? {} : { comment: request.comment }),
-                  ...(request.via === undefined ? {} : { decided_via: request.via }),
+                  ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
                 },
               });
               log.info(
@@ -405,7 +405,7 @@ export function createApprovalService(deps: {
           node_id: decided.approval.nodeId,
           ...(request.comment === undefined ? {} : { comment: request.comment }),
           // The source's channel is the api; this says the person pressed a Slack button.
-          ...(request.via === undefined ? {} : { decided_via: request.via }),
+          ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
           after: { run_status: run.status },
         },
       });

@@ -4,6 +4,7 @@ import {
   SlackLink,
   SlackLinkList,
   SlackLinkParams,
+  SlackLinkPreview,
   SlackLinkRequest,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
@@ -28,6 +29,30 @@ const sessionRequired = toErrorResult({
  */
 export function slackLinkRoutes(controller: SlackLinkController): RouteRegistrar {
   return (app) => {
+    // A POST so the code stays out of URLs and access logs; it spends nothing.
+    app.post(
+      '/slack/links/preview',
+      {
+        schema: {
+          tags,
+          description:
+            'Whose Slack account a code would link to you, without using it. Show it and ask ' +
+            'for a confirm: a link someone else sent you would let their Slack account act as you.',
+          body: SlackLinkRequest,
+          response: {
+            200: SlackLinkPreview,
+            ...always,
+            400: ErrorBody,
+            415: ErrorBody,
+            422: ErrorBody,
+          },
+        },
+      },
+      async (req, reply) => {
+        if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
+        return sendResult(reply, await controller.preview(req.body.code));
+      },
+    );
     app.post(
       '/slack/links',
       {
