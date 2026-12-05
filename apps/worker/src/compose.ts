@@ -53,7 +53,7 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
-import { sandboxCodeRunner } from './sandbox-code-runner.js';
+import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 

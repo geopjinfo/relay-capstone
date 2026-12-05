@@ -17,3 +17,8 @@ export {
   STOP_GRACE_MS,
   type RunCodeOptions,
 } from './run-code.js';
+export {
+  sandboxCodeRunner,
+  type SandboxRunOutcome,
+  type SandboxRunRequest,
+} from './code-runner.js';

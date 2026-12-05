@@ -2116,7 +2116,7 @@ Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
-Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, the wiring part makes a `code` node publishable and runnable.
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, a `code` node is publishable, runnable and testable in the simulator.
 
 Part one, the sandbox runtime (D-951, D-952):
 
@@ -2142,3 +2142,8 @@ Part three, wiring in the api and worker (D-956, D-957):
 - With `RELAY_EXT_CATALOG` on, the worker runs a `code` step in the sandbox and hands its output to later nodes; a step that throws fails the run with `code_error` after one attempt, and a seeded step reads the run's `created_at` as its clock.
 - The sandbox labels a failure after its deadline `time_limit` (an out-of-memory error stays `memory_limit`), and a throw from the step's own `toJSON` or `then` `thrown`, never `invalid_output`.
 - Type stripping and the publish compile check run in a sandbox thread, never in the api or worker thread, so a hostile source fails only its own request: a valid TypeScript step still compiles and runs after one. The check compiles without running anything, and one publish checks at most 25 distinct code sources.
+
+Part four, the simulator and the heap cap (D-958, D-959):
+
+- With `RELAY_EXT_CATALOG` on, `POST /sandbox/simulate` runs a `code` step in the same sandbox the worker uses and hands its output to later nodes; a failing step ends the simulation `failed` with `code_error`, and a pinned code step skips the sandbox. With it off, a `code` node is refused with `invalid_node_type`, as publish refuses it.
+- Typed array and ArrayBuffer storage count against a step's memory: the guest's WebAssembly heap is capped (D-959), so a step that hoards buffers ends `memory_limit` and the host process stays bounded, in the worker and the api alike.

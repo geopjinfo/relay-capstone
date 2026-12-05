@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CatalogResponse, ErrorBody, ValidateResponse } from '@relay/contract';
+import { CatalogResponse, ErrorBody, SimulationEvent, ValidateResponse } from '@relay/contract';
 import { MAX_CODE_CHECKS } from '../../../src/services/workflow-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -141,5 +141,107 @@ describe('code step at publish', () => {
     expect(refused.errors.map((e) => [e.code, e.path])).toEqual([
       ['invalid_node_type', 'nodes.0.type'],
     ]);
+  });
+});
+
+describe('code step in the simulator', () => {
+  const simulate = (h: ApiHarness, body: unknown) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/sandbox/simulate',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(body),
+    });
+  const events = (body: string) =>
+    body
+      .trimEnd()
+      .split('\n')
+      .map((l) => SimulationEvent.parse(JSON.parse(l)));
+
+  it('REQ-497: runs TypeScript in the real sandbox and reports a throw as code_error', async () => {
+    const counted = codeWorkflow('return { total: (input.items as number[]).length };');
+    const [count] = counted.nodes;
+    if (count === undefined) throw new Error('no node');
+    const ok = await simulate(withCode, {
+      definition: {
+        ...counted,
+        nodes: [
+          { ...count, next: 'say' },
+          {
+            id: 'say',
+            type: 'notify',
+            params: { channel: 'chat', to: '#ops', message: 'total {{nodes.count.output.total}}' },
+            next: null,
+          },
+        ],
+      },
+      trigger: { body: { items: [1, 2] } },
+    });
+    expect(ok.statusCode).toBe(200);
+    const okEvents = events(ok.body);
+    expect(okEvents[0]).toMatchObject({ type: 'step', status: 'succeeded', output: { total: 2 } });
+    expect(okEvents[1]).toMatchObject({ node_id: 'say', input: { message: 'total 2' } });
+    expect(okEvents.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+
+    const thrown = events(
+      (
+        await simulate(withCode, {
+          definition: codeWorkflow('throw new Error("bad row");'),
+          trigger: { body: { items: [] } },
+        })
+      ).body,
+    );
+    expect(thrown.at(-1)).toMatchObject({
+      type: 'end',
+      status: 'failed',
+      error: { code: 'code_error' },
+    });
+  });
+
+  it(
+    'REQ-497: a step that loops or hoards memory fails inside its limits and the api keeps serving',
+    { timeout: 30_000 },
+    async () => {
+      for (const [source, reason] of [
+        ['while (true) {}', 'time_limit'],
+        ['const keep = []; for (;;) keep.push(new ArrayBuffer(1 << 20));', 'memory_limit'],
+      ] as const) {
+        const end = events(
+          (
+            await simulate(withCode, {
+              definition: codeWorkflow(source, 'javascript'),
+              trigger: { body: { items: [] } },
+            })
+          ).body,
+        ).at(-1);
+        expect(end?.type === 'end' ? end.error?.message : undefined, source).toMatch(
+          new RegExp(`^${reason}:`),
+        );
+        expect(end, source).toMatchObject({
+          type: 'end',
+          status: 'failed',
+          error: { code: 'code_error' },
+        });
+      }
+      // A later simulation on the same api still runs its code step.
+      const after = events(
+        (
+          await simulate(withCode, {
+            definition: codeWorkflow('return { total: 1 };'),
+            trigger: { body: { items: [] } },
+          })
+        ).body,
+      ).at(-1);
+      expect(after).toMatchObject({ type: 'end', status: 'succeeded' });
+    },
+  );
+
+  it('REQ-497: without the extension the simulator refuses a code step', async () => {
+    const res = await simulate(packOnly, {
+      definition: codeWorkflow('return { total: 1 };'),
+      trigger: { body: { items: [] } },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_node_type');
   });
 });

@@ -80,6 +80,55 @@ describe('runCode', () => {
   });
 
   it(
+    'REQ-497: typed array storage counts against the limit, and the host stays bounded',
+    { timeout: SLOW },
+    async () => {
+      // 180 MB of typed arrays: QuickJS's own counter missed this storage before D-959.
+      const big =
+        'return [new Uint8Array(60e6), new Uint8Array(60e6), new Uint8Array(60e6)].length;';
+      expect(errorOf(await run(big)).reason).toBe('memory_limit');
+      const before = process.memoryUsage().rss;
+      let peak = before;
+      const sample = setInterval(() => {
+        peak = Math.max(peak, process.memoryUsage().rss);
+      }, 5);
+      try {
+        const error = errorOf(
+          await run('const keep = []; for (;;) keep.push(new ArrayBuffer(1 << 20));'),
+        );
+        expect(error.reason).toBe('memory_limit');
+      } finally {
+        clearInterval(sample);
+      }
+      // The WASM heap stops at the limit plus headroom; before, this reached about 2 GB.
+      expect(peak - before).toBeLessThan(400 * 1024 * 1024);
+    },
+  );
+
+  it(
+    'REQ-497: many small objects filling the heap are a memory_limit, not a thrown null',
+    { timeout: SLOW },
+    async () => {
+      const error = errorOf(await run('const keep = []; for (;;) keep.push({ a: [1, 2, 3] });'));
+      expect(error).toMatchObject({
+        reason: 'memory_limit',
+        message: 'The step ran out of memory',
+      });
+    },
+  );
+
+  it(
+    'REQ-497: the highest memory limit a caller may set still runs a step',
+    { timeout: SLOW },
+    async () => {
+      expect(await run('return 1;', {}, { limits: { memoryBytes: 1024 * 1024 * 1024 } })).toEqual({
+        ok: true,
+        output: 1,
+      });
+    },
+  );
+
+  it(
     'REQ-497: ends a step stuck in native work within its limit plus the grace',
     { timeout: SLOW },
     async () => {
