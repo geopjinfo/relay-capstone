@@ -113,6 +113,19 @@ describe('connection references', () => {
     expect(issues(def)).toEqual([
       ['invalid_connection_ref', 'nodes.0.params.headers.authorization'],
     ]);
+    // Whichever comes first, the error names the author's own value.
+    const before = call({
+      headers: { authorization: 'Bearer mine', Authorization: { $connection: 'crm' } },
+    });
+    expect(issues(before)).toEqual([
+      ['invalid_connection_ref', 'nodes.0.params.headers.authorization'],
+    ]);
+    const twoRefs = call({
+      headers: { Authorization: { $connection: 'crm' }, AUTHORIZATION: { $connection: 'other' } },
+    });
+    expect(issues(twoRefs)).toEqual([
+      ['invalid_connection_ref', 'nodes.0.params.headers.AUTHORIZATION'],
+    ]);
     // Other headers may differ only in case from each other; only a connection's header is owned.
     expect(
       issues(call({ headers: { Authorization: { $connection: 'crm' }, 'X-A': '1', 'x-a': '2' } })),

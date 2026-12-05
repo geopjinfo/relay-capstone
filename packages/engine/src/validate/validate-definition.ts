@@ -557,17 +557,24 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
   const headers = node.params?.['headers'];
   if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
     const owned = new Set(sites.map((s) => s.header.toLowerCase()));
-    const seen = new Set<string>();
-    for (const name of Object.keys(headers)) {
+    const names = Object.keys(headers);
+    for (const name of names) {
       const lower = name.toLowerCase();
-      if (owned.has(lower) && seen.has(lower)) {
-        issues.error(
-          'invalid_connection_ref',
-          `${base}.params.headers.${name}`,
-          `${name} repeats a header a connection fills, in another case; keep only the reference`,
-        );
-      }
-      seen.add(lower);
+      if (!owned.has(lower)) continue;
+      const spellings = names.filter((n) => n.toLowerCase() === lower);
+      if (spellings.length < 2) continue;
+      // Point at what the author added: a plain value, else every reference after the first.
+      const value: unknown = Reflect.get(headers, name);
+      if (
+        isConnectionRef(value) &&
+        spellings.find((n) => isConnectionRef(Reflect.get(headers, n))) === name
+      )
+        continue;
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.headers.${name}`,
+        `${name} repeats a header a connection fills, in another case; keep only the reference`,
+      );
     }
   }
   for (const { path, value } of connectionKeySites(node.params ?? {})) {

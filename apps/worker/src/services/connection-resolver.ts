@@ -135,6 +135,9 @@ export function createConnectionResolver(deps: {
             );
           opened.set(name, { type: row.type, config: row.config, secrets });
         }
+        const spelled = new Set(sites.map((site) => site.header.toLowerCase()));
+        if (spelled.size < sites.length)
+          return failed('connection_unusable', 'two connections fill the same header');
         const values = new Map<string, string>();
         let signing: RequestSigning | undefined;
         for (const { header, name } of sites) {
@@ -197,6 +200,9 @@ function signingFor(
     (encoding !== 'hex' && encoding !== 'base64')
   )
     return { ok: false, message: `connection ${name} is missing a field its type needs` };
+  // The client sets Content-Type on a JSON body, which would drop the signature.
+  if (want.toLowerCase() === 'content-type')
+    return { ok: false, message: `connection ${name} can't sign into Content-Type` };
   if (header.toLowerCase() !== want.toLowerCase())
     return {
       ok: false,

@@ -140,6 +140,7 @@ function callWith(
   headers: Record<string, unknown>,
   url = 'https://api.example.test/charge',
   check = true,
+  body: unknown = { n: 1 },
 ): WorkflowDefinition {
   seq += 1;
   const def: WorkflowDefinition = {
@@ -152,7 +153,7 @@ function callWith(
       {
         id: 'call',
         type: 'http_request',
-        params: { method: 'POST', url, headers, body: { n: 1 } },
+        params: { method: 'POST', url, headers, body },
         next: null,
       },
     ],
@@ -209,8 +210,9 @@ async function runOnce(
   runId: string,
   cipher = createLocalSecretCipher(KEK),
   via: SideEffectClient = client,
+  handler: RunHandlerContext = ctx(),
 ) {
-  await service(cipher, via).runHandler(await claim(runId), ctx());
+  await service(cipher, via).runHandler(await claim(runId), handler);
   return stepOf(runId);
 }
 
@@ -495,8 +497,10 @@ const close = (server: Server) =>
 const http = new HttpSideEffectClient({ timeoutMs: 5_000, maxResponseBytes: 65_536 });
 
 describe('authenticated http_request (REQ-465)', () => {
-  it('REQ-465: an hmac connection signs the exact bytes the receiver gets, and nothing stored holds the key or the signature', async () => {
+  it('REQ-465: an hmac connection signs the exact bytes the receiver gets, and nothing stored or logged holds the key or the signature', async () => {
     const receiver = await listen(() => ({ status: 200 }));
+    const lines: string[] = [];
+    const captured = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
     try {
       const v = await put('webhook_signer', {
         type: 'hmac',
@@ -505,16 +509,25 @@ describe('authenticated http_request (REQ-465)', () => {
         origins: [receiver.origin],
       });
       const runId = await trigger(
-        callWith({ 'X-Signature': { $connection: 'webhook_signer' } }, `${receiver.origin}/hook`),
+        callWith(
+          { 'X-Signature': { $connection: 'webhook_signer' } },
+          `${receiver.origin}/hook`,
+          true,
+          // Non-ASCII proves the client sends the signed UTF-8 bytes as they are.
+          { name: 'Zoë', b: 1, a: [true, null] },
+        ),
         { webhook_signer: v },
       );
-      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http);
+      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http, {
+        ...ctx(),
+        log: captured,
+      });
       expect(run?.status).toBe('succeeded');
       const [got] = receiver.got;
-      const signature = createHmac('sha256', 'whsec-test-key')
-        .update(got?.body ?? '')
-        .digest('hex');
-      expect(got?.body).toBe('{"n":1}');
+      // The snapshot comes back from jsonb, so key order is Postgres's; the bytes are what count.
+      const raw = got?.body ?? '';
+      expect(JSON.parse(raw)).toEqual({ name: 'Zoë', b: 1, a: [true, null] });
+      const signature = createHmac('sha256', 'whsec-test-key').update(raw, 'utf8').digest('hex');
       expect(got?.headers['x-signature']).toBe(signature);
       const rows = await db.pool.query<{ t: string }>(
         `SELECT concat(s::text, r::text) AS t FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.id = $1`,
@@ -522,6 +535,9 @@ describe('authenticated http_request (REQ-465)', () => {
       );
       expect(rows.rows[0]?.t).not.toContain('whsec-test-key');
       expect(rows.rows[0]?.t).not.toContain(signature);
+      const logged = lines.join('');
+      expect(logged).not.toContain('whsec-test-key');
+      expect(logged).not.toContain(signature);
     } finally {
       await close(receiver.server);
     }
@@ -548,6 +564,44 @@ describe('authenticated http_request (REQ-465)', () => {
     const both = await trigger(
       callWith({ 'X-Sig': { $connection: 'sig512' }, 'X-Sig-2': { $connection: 'sig_other' } }),
       { sig512: one, sig_other: two },
+    );
+    expect((await runOnce(both)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-465: a stored hmac connection that names Content-Type, or two references in one header, fail as connection_unusable', async () => {
+    const v = await put('ct_signer', {
+      type: 'hmac',
+      config: { header: 'Content-Type', algorithm: 'sha256', encoding: 'hex' },
+      secrets: { secret: 's' },
+    });
+    const runId = await trigger(
+      callWith(
+        { 'Content-Type': { $connection: 'ct_signer' } },
+        'https://api.example.test/charge',
+        false,
+      ),
+      { ct_signer: v },
+    );
+    expect((await runOnce(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    const a = await put('first_ref', { type: 'bearer', secrets: { token: 'a' } });
+    const b = await put('second_ref', { type: 'bearer', secrets: { token: 'b' } });
+    const both = await trigger(
+      callWith(
+        {
+          Authorization: { $connection: 'first_ref' },
+          authorization: { $connection: 'second_ref' },
+        },
+        'https://api.example.test/charge',
+        false,
+      ),
+      { first_ref: a, second_ref: b },
     );
     expect((await runOnce(both)).run).toMatchObject({
       status: 'failed',

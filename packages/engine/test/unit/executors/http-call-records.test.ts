@@ -208,7 +208,33 @@ describe('signed http_request (REQ-465)', () => {
 
   it('REQ-465: without a signing key the request is unchanged', async () => {
     const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
-    await httpRequestExecutor({ client }).execute(post(), ctx);
-    expect(client.requests[0]?.rawBody).toBeUndefined();
+    const step = plannedNode({
+      type: 'http_request',
+      params: { method: 'POST', url: `${world}/x`, headers: { A: '1' }, body: { k: 'v' } },
+    });
+    await httpRequestExecutor({ client }).execute(step, ctx);
+    expect(client.requests[0]).toEqual({
+      method: 'POST',
+      url: `${world}/x`,
+      headers: { A: '1' },
+      body: { k: 'v' },
+      ...(step.idempotencyKey === null ? {} : { idempotencyKey: step.idempotencyKey }),
+    });
+  });
+
+  it('REQ-465: a signed POST with no body signs the empty string and sends no body', async () => {
+    const { createHmac } = await import('node:crypto');
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    const step = plannedNode({
+      type: 'http_request',
+      params: { method: 'POST', url: `${world}/x` },
+    });
+    await httpRequestExecutor({ client }).execute(step, { ...ctx, signing });
+    const [sent] = client.requests;
+    expect(sent?.rawBody).toBeUndefined();
+    expect(sent?.body).toBeUndefined();
+    expect(sent?.headers['X-Signature']).toBe(
+      createHmac('sha256', 'sign-key').update('').digest('hex'),
+    );
   });
 });
