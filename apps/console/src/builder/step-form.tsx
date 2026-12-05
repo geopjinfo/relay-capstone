@@ -366,7 +366,9 @@ export function StepForm(props: {
   );
   // The composer takes over an AI step's prompt and schema when the catalog lists both (REQ-321).
   const composed =
-    node.type === 'ai' && [...AI_PARAMS].every((k) => fields.some((f) => f.key === k));
+    node.type === 'ai' &&
+    props.onRename !== undefined &&
+    [...AI_PARAMS].every((k) => fields.some((f) => f.key === k));
   // Its findings show once, under the composer, whichever way each part is drawn.
   const aiField = (key: string): JSX.Element | null => {
     const field = fields.find((f) => f.key === key);

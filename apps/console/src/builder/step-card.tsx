@@ -33,7 +33,6 @@ const keepKeys = (e: { stopPropagation: () => void }): void => {
 const BASE =
   'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm';
 
-/** One card on the canvas: what the node is, and on a run, how its latest step went. */
 // The card is a fixed size, so it shows the first few and counts the rest.
 const SHOWN_ANSWERS = 3;
 
@@ -56,6 +55,7 @@ function AnswerChips(props: { answers: readonly string[] }): JSX.Element {
   );
 }
 
+/** One card on the canvas: what the node is, and on a run, how its latest step went. */
 export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);

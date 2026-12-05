@@ -182,6 +182,11 @@ describe('Ask AI composer', () => {
     expect(key).toHaveAttribute('aria-invalid', 'true');
     await user.clear(key);
     await user.type(key, 'kind{Enter}');
+    expect(document.activeElement).toBe(
+      within(within(form).getByRole('group', { name: 'Answer: kind' })).getByRole('textbox', {
+        name: 'Key',
+      }),
+    );
     await latest((d) => {
       expect(node(d, 'route')?.params?.['left']).toBe('{{nodes.classify.output.kind}}');
       expect(keysOf(node(d, 'classify')?.params?.['output_schema'])).toEqual([
@@ -220,6 +225,36 @@ describe('Ask AI composer', () => {
     await user.tab();
     await latest((d) => {
       expect(node(d, 'route')?.params?.['right']).toBe('money_back');
+    });
+    // The row stays, so focus moves on to its meaning rather than back to the page.
+    expect(within(choices).getByRole('textbox', { name: 'What money_back means' })).toHaveFocus();
+    // The choice and the branch that compares with it come back together.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    const route = await select('route', 'Right');
+    expect(within(route).getByRole('textbox', { name: 'Right' })).toHaveValue('refund_request');
+  });
+
+  it('REQ-321: a bound that leaves the answer invalid says why and keeps the last good schema', async () => {
+    const { user, latest, canvas } = await openBuilder();
+    await user.click(within(canvas).getByRole('button', { name: 'Add a step: classify to route' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(dialog).getByRole('radio', { name: /Ask AI/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    await user.click(within(form).getByRole('button', { name: 'Add an answer' }));
+    const answer = within(form).getByRole('group', { name: 'Answer: answer' });
+    await user.selectOptions(within(answer).getByRole('combobox', { name: 'Kind' }), 'integer');
+    await user.type(within(answer).getByRole('textbox', { name: 'Smallest' }), '-5');
+    await user.type(within(answer).getByRole('textbox', { name: 'Largest' }), '-9');
+    expect(within(answer).getByText('The smallest can’t be over the largest.')).toBeInTheDocument();
+    await latest((d) => {
+      const added = d.nodes.find((n) => n.type === 'ai' && n.id !== 'classify');
+      expect(added?.params?.['output_schema']).toEqual({
+        type: 'object',
+        properties: { answer: { type: 'integer', minimum: -5 } },
+        required: ['answer'],
+        additionalProperties: false,
+      });
     });
   });
 

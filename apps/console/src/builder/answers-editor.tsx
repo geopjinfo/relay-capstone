@@ -1,9 +1,11 @@
-import { useId, type JSX } from 'react';
+import { useId, useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
 import { Commit } from './commit-input.js';
 import {
   answerProblems,
   ANSWER_KEY,
+  COMPOSER_LIMITS,
+  meaningOf,
   composeSchema,
   newAnswer,
   type Answer,
@@ -26,7 +28,7 @@ const KINDS: readonly { readonly kind: AnswerKind; readonly label: string }[] = 
 ];
 
 const optionalNumber = (whole: boolean) => (text: string) =>
-  text.trim() === '' || (whole ? /^\d+$/ : /^-?\d+(\.\d+)?$/).test(text.trim())
+  text.trim() === '' || (whole ? /^-?\d+$/ : /^-?\d+(\.\d+)?$/).test(text.trim())
     ? null
     : whole
       ? 'A whole number, or leave it empty.'
@@ -131,6 +133,7 @@ function AnswerEditor(props: {
           onChange={(e) => {
             const kind = KINDS.find((k) => k.kind === e.target.value)?.kind;
             if (kind !== undefined) onChange(withKind(a, kind));
+            onLeave();
           }}
           className={INPUT}
         >
@@ -159,6 +162,7 @@ function AnswerEditor(props: {
           checked={a.required}
           onChange={(e) => {
             set({ required: e.target.checked });
+            onLeave();
           }}
         />
         Always answered
@@ -173,7 +177,8 @@ function AnswerEditor(props: {
       {a.kind === 'choice' && (
         <ul aria-label={`Choices for ${a.key}`} className="m-0 grid list-none gap-2 p-0">
           {a.options.map((o, i) => (
-            <li key={`${String(i)}:${o}`} className="grid gap-1 border-l-2 pl-2">
+            // By place, not value: a rename keeps the row, and focus with it.
+            <li key={i} className="grid gap-1 border-l-2 pl-2">
               <Commit
                 label={`Choice ${String(i + 1)}`}
                 value={o}
@@ -188,7 +193,8 @@ function AnswerEditor(props: {
                 }
                 onCommit={(text) => {
                   const to = text.trim();
-                  const meaning = a.meanings[o];
+                  if (to === o) return;
+                  const meaning = Object.hasOwn(a.meanings, o) ? a.meanings[o] : undefined;
                   const meanings = dropKey(a.meanings, o);
                   props.onRename(
                     { kind: 'choice', field: a.key, from: o, to },
@@ -202,7 +208,7 @@ function AnswerEditor(props: {
               />
               <Commit
                 label={`What ${o} means`}
-                value={a.meanings[o] ?? ''}
+                value={meaningOf(a, o)}
                 maxLength={500}
                 live
                 onLeave={onLeave}
@@ -220,6 +226,7 @@ function AnswerEditor(props: {
                     options: a.options.filter((x) => x !== o),
                     meanings: dropKey(a.meanings, o),
                   });
+                  onLeave();
                 }}
               >
                 Remove <span className="sr-only">{`choice ${o}`}</span>
@@ -230,8 +237,10 @@ function AnswerEditor(props: {
             <Button
               variant="secondary"
               className={SMALL}
+              disabled={a.options.length >= COMPOSER_LIMITS.options}
               onClick={() => {
                 set({ options: [...a.options, freeChoice(a.options)] });
+                onLeave();
               }}
             >
               Add a choice <span className="sr-only">{`to ${a.key}`}</span>
@@ -262,16 +271,24 @@ export function AnswersEditor(props: {
   onRename: (rename: AnswerRename, schema: Record<string, unknown>) => void;
   onLeave: () => void;
 }): JSX.Element {
-  const { answers, onLeave } = props;
+  const { onLeave } = props;
+  // An edit that leaves an answer invalid stays here with its reason; the schema keeps the last
+  // good answers. Undo or any outside change to the schema replaces the draft.
+  const saved = JSON.stringify(composeSchema(props.answers));
+  const [local, setLocal] = useState({ saved, draft: props.answers });
+  const shown = local.saved === saved ? local : { saved, draft: props.answers };
+  if (shown !== local) setLocal(shown);
+  const answers = shown.draft;
   const problems = answerProblems(answers);
   const write = (next: readonly Answer[]): void => {
+    setLocal({ saved, draft: next });
     if (answerProblems(next).every((p) => p.index < 0)) props.onSchema(composeSchema(next));
   };
   return (
     <>
       {answers.map((a, i) => (
         <AnswerEditor
-          key={`${String(i)}:${a.key}`}
+          key={i}
           answer={a}
           others={answers.filter((_, j) => j !== i).map((x) => x.key)}
           problems={problems.filter((p) => p.index === i).map((p) => p.message)}
