@@ -41,7 +41,8 @@ export type DecidedVia = DecidedViaColumn;
  */
 export interface Decider {
   readonly by: string;
-  readonly via: DecidedVia;
+  /** Null for the system itself, such as an expiry (REQ-287): no token, key or person decided. */
+  readonly via: DecidedVia | null;
   readonly userId?: string;
   readonly role?: WorkspaceRoleColumn;
   readonly comment?: string;
@@ -125,8 +126,13 @@ export interface ApprovalRepository {
   decidePending(id: string, decision: Decision, decider: string | Decider): Promise<DecideOutcome>;
   /** Cancel of a `waiting_approval` run; returns how many rows it closed. */
   closePending(runId: string): Promise<number>;
-  /** The most recent gate this run passed before `stepSeq`, or null (D-021). */
+  /**
+   * The most recent gate this run passed before `stepSeq`, or null (D-021). Only an `approval`
+   * node's row is a gate: a guarded ai step's approval never opens a sensitive step (D-1197).
+   */
   latestGateBefore(runId: string, stepSeq: number): Promise<GateApproval | null>;
+  /** The approval bound to exactly this step, whatever its node type, or null (REQ-499). */
+  atStep(runId: string, stepSeq: number): Promise<GateApproval | null>;
 }
 
 const COLUMNS = [
@@ -144,6 +150,18 @@ const COLUMNS = [
   'decided_role',
   'comment',
 ] as const;
+
+function toGate(
+  row: Pick<Selectable<ApprovalsTable>, 'id' | 'run_id' | 'node_id' | 'step_seq' | 'status'>,
+): GateApproval {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    nodeId: row.node_id,
+    stepSeq: row.step_seq,
+    status: row.status,
+  };
+}
 
 function toApproval(row: Pick<Selectable<ApprovalsTable>, (typeof COLUMNS)[number]>): Approval {
   return {
@@ -388,24 +406,31 @@ export function createApprovalRepository(
     },
 
     async latestGateBefore(runId, stepSeq) {
-      // Served by the UNIQUE (run_id, step_seq) index.
+      // Served by the UNIQUE (run_id, step_seq) index, then the steps primary key per row. The
+      // park checkpoint writes the waiting step and its approval together, so the join always finds it.
+      const row = await db
+        .selectFrom('approvals as a')
+        .innerJoin('steps as s', (join) =>
+          join.onRef('s.run_id', '=', 'a.run_id').onRef('s.step_seq', '=', 'a.step_seq'),
+        )
+        .select(['a.id', 'a.run_id', 'a.node_id', 'a.step_seq', 'a.status'])
+        .where('a.run_id', '=', runId)
+        .where('a.step_seq', '<', stepSeq)
+        .where('s.node_type', '=', 'approval')
+        .orderBy('a.step_seq', 'desc')
+        .limit(1)
+        .executeTakeFirst();
+      return row === undefined ? null : toGate(row);
+    },
+
+    async atStep(runId, stepSeq) {
       const row = await db
         .selectFrom('approvals')
         .select(['id', 'run_id', 'node_id', 'step_seq', 'status'])
         .where('run_id', '=', runId)
-        .where('step_seq', '<', stepSeq)
-        .orderBy('step_seq', 'desc')
-        .limit(1)
+        .where('step_seq', '=', stepSeq)
         .executeTakeFirst();
-      return row === undefined
-        ? null
-        : {
-            id: row.id,
-            runId: row.run_id,
-            nodeId: row.node_id,
-            stepSeq: row.step_seq,
-            status: row.status,
-          };
+      return row === undefined ? null : toGate(row);
     },
   };
 }

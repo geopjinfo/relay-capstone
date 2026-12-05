@@ -274,7 +274,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_AI_INPUT_GUARD',
     description:
-      'Injection guard on AI steps: a workflow may declare guards.ai_input (record or block), and its ai steps check what their templates pulled in with fixed rules (REQ-499)',
+      'Injection guard on AI steps: a workflow may declare guards.ai_input (record, block or require_approval), and its ai steps check what their templates pulled in with fixed rules (REQ-499)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],

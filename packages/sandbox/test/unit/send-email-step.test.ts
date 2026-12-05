@@ -87,14 +87,10 @@ describe('send_email in the simulator (REQ-626)', () => {
     });
   });
 
-  it('REQ-626: a step with no credential fails in the simulator as it would at the provider', async () => {
+  it('REQ-626, REQ-627: a step with no credential simulates with no key, as for an SMTP server with no login', async () => {
     const result = await simulateRequest(catalogs.pack, request('ana@example.com', null), options);
     if (!result.ok) throw new Error(result.refusal.message);
-    expect(result.events.at(-1)).toMatchObject({
-      type: 'end',
-      status: 'failed',
-      error: { code: 'invalid_request' },
-    });
+    expect(result.events[0]).toMatchObject({ status: 'succeeded', sent: [{ headers: {} }] });
   });
 
   it('REQ-626: without the extension the simulator refuses a send_email step, as publish does', async () => {

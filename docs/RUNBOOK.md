@@ -22,7 +22,7 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` and the ledger. The incident steps and the postmortem template are in [PLAYBOOK.md section 15](PLAYBOOK.md#15-incidents-and-postmortems).
 
 ## System health (production)
-`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262).
+`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262). Owners and admins see the same checks in the console under Settings > Admin > System, with a link from each warning or failure to the section that fixes it, the live workers, and the instance: set `RELAY_VERSION` on the api (the image tag or commit) so it shows what is deployed, and check there that the KEK source is the one you meant during a rotation (REQ-433). The panel doesn't know when the last backup ran; see Backup and restore.
 
 | Check | `warn` or `fail` means | Do |
 |---|---|---|
@@ -492,7 +492,7 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 
 ## Rolling out a feature the worker must support
 
-Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
+Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
 
 1. **Ship the claim everywhere, feature off.** Deploy the new worker image to every worker with the feature's flag still off on the api. Drain the old workers (`SIGTERM`, then wait for their leases to end). Nothing needs the feature yet, so the new claim changes nothing.
 2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for `connection_refs`: `RELAY_CONNECTIONS=true` as well; for the extension step features: `RELAY_EXT_CATALOG=true` on an upgraded worker image, which lists all three node types) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
@@ -620,6 +620,24 @@ curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
   --json '{"version":0,"value":250}' "$API_URL/settings/org/hook_ip"
 ```
 
+To see who changed a workspace value and undo it, read its history, then roll back to a version it lists. `version` is the current one, as for a write:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime/hook_ip/history"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" \
+  --json '{"to_version":2,"version":4}' "$API_URL/settings/runtime/hook_ip/rollback"
+```
+
+To put a whole section (`limits` or `security`) back to how it was before a bad change, send that change's `at` as `before`, with the current version of each key in the section. All its keys change in one transaction or none do. Session settings need a signed-in owner or admin, not a key:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" \
+  --json '{"section":"limits","before":"2026-12-05T10:00:00.000000Z","versions":{"hook_ip":4,"hook_workflow":1,"api_key":0}}' \
+  "$API_URL/settings/runtime/rollback"
+```
+
+History comes from the audit trail, so it reaches back as far as audit retention keeps rows, at most 100 versions per key. Organization values have no rollback yet; set the old value again at `/settings/org/{key}`.
+
 ### API keys
 
 ```sh
@@ -723,9 +741,13 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Set up Resend.** Verify the sender's domain in Resend. Store the api key with `PUT /secrets/{name}` (needs `RELAY_SECRETS`), and give each `send_email` node `"credential": {"$secret": "{name}"}`. On the workers set `RELAY_EMAIL_TRANSPORT=resend` and `RELAY_EMAIL_FROM=Support <support@your-domain>`, then restart them. With the SSRF guard on, `api.resend.com` is public and passes.
 - **Rotate the key.** `PUT` the new key as the next version. Runs pin the version current at their trigger, so revoke the old one only after those runs end.
 - **`email_unavailable`.** That worker has `RELAY_EMAIL_TRANSPORT=none`. Set it on every worker that has the extension catalog; the step won't retry, so re-run the run.
-- **`invalid_request` "Resend needs an api key".** The `send_email` node has no `credential`. Give it `"credential": {"$secret": "NAME"}`, publish, then re-run. The builder's simulator fails the same way.
+- **`invalid_request` "Resend needs an api key".** The `send_email` node has no `credential`. Give it `"credential": {"$secret": "NAME"}`, publish, then re-run. (An SMTP server that takes no login needs none.)
 - **`invalid_email` or `recipient_not_allowed`.** The rendered `to` or `reply_to` isn't one plain address, or its domain isn't in `RELAY_EMAIL_ALLOWED_DOMAINS`. Fix the input or the list and re-run.
 - **`upstream_http` 401, 403 or 422.** Resend refused the key or the sender (an unverified domain is a 403). Permanent: fix the key or the domain, then re-run. A 429, a 5xx or a 409 `concurrent_idempotent_requests` retries with the same `Idempotency-Key`, so Resend sends it once.
+- **Set up SMTP.** On the workers set `RELAY_EMAIL_TRANSPORT=smtp`, `RELAY_SMTP_URL=smtp://user@smtp.example.com:587` (no password) and `RELAY_EMAIL_FROM`. Store the password as a secret and give each node `"credential": {"$secret": "{name}"}`. Keep `RELAY_SMTP_REQUIRE_TLS=true` anywhere real.
+- **Try it locally with Mailpit.** `compose.yaml`'s api and worker stay pinned to the graded release and don't pass the extension or email settings (D-1201), so run those two from source against the compose stack. Start the sink with `docker compose --profile email up -d mailpit`, stop the compose api and worker, load `.env`, then start the worker and, once it is up, the api, both with `RELAY_PROFILE=production RELAY_EXT_CATALOG=true`. The worker also needs `RELAY_EMAIL_TRANSPORT=smtp`, `RELAY_SMTP_URL=smtp://localhost:1025` (no user, so no secret is needed), `RELAY_SMTP_REQUIRE_TLS=false` and `RELAY_EMAIL_FROM`. Messages show at http://localhost:8025.
+- **Duplicate email over SMTP.** SMTP has no idempotency key, so a worker killed, or a timeout or dropped connection after DATA, can leave a message the server accepted but the step never recorded; the next attempt sends it again. Both copies carry Message-ID `<{run_id}.{step_seq}@…>`; count copies by Message-ID when checking a drill. Resend doesn't have this gap.
+- **SMTP `upstream_http` 5xx, `upstream_network` or `upstream_timeout`.** A 5yz reply other than 503 is permanent, and the step's message carries the server's own reply. A 535 at AUTH: check the user and the password version. A 550 or 554 at RCPT TO: the recipient or relay permission. A 502 at STARTTLS: the server offers no TLS, so use `smtps://` or a server that does. A certificate the worker can't verify is permanent too. A 4yz reply, a dropped connection or a timeout (the whole-send deadline of three `RELAY_SMTP_TIMEOUT_MS` included) retries with backoff. A drain or a lost lease records nothing; the run is picked up again as it was.
 - **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
 
 ## Signed webhooks
@@ -814,7 +836,7 @@ docker compose exec -T postgres psql -U relay -c \
 
 Set `RELAY_NO_SELF_APPROVAL=true` on the api to stop the person who started a run from deciding its approvals; they get 403 and someone else must decide. Only runs started from a signed-in session record a starter, so a run started with a key, the demo token or a webhook can be decided by anyone allowed. Rows decided before migration 0013 have no `decided_via`.
 
-**Require several approvers (REQ-287).** With `RELAY_APPROVAL_POLICIES=true` on the api (production only), set a gate's policy with `PUT /workflows/<id>/approval-policies/<node_id>` and `{"version": <current or 0>, "required_approvals": 2, "approver_user_ids": ["usr_…", "usr_…"]}`. Runs already started keep the version they started with. Until enough people approve, each approve answers with the approval still `pending`; `GET /approvals/<id>/votes` lists who has voted. A 409 on the policy write means someone else changed it: read `GET /workflows/<id>/approval-policies` and retry. Approvers must sign in: a key or the demo token can't vote. To ask each decider for answers, add `"form_schema"` to the policy (same grammar as `usage.input_schema`, root `{"type": "object"}`); approve and reject then need `{"form": {…}}`, a 422 names the field that fails, and the votes listing shows each decider's answers. Send `"form_schema": null` in a new version to drop the form.
+**Require several approvers (REQ-287).** With `RELAY_APPROVAL_POLICIES=true` on the api (production only), set a gate's policy with `PUT /workflows/<id>/approval-policies/<node_id>` and `{"version": <current or 0>, "required_approvals": 2, "approver_user_ids": ["usr_…", "usr_…"]}`. Runs already started keep the version they started with. Until enough people approve, each approve answers with the approval still `pending`; `GET /approvals/<id>/votes` lists who has voted. A 409 on the policy write means someone else changed it: read `GET /workflows/<id>/approval-policies` and retry. Approvers must sign in: a key or the demo token can't vote. To ask each decider for answers, add `"form_schema"` to the policy (same grammar as `usage.input_schema`, root `{"type": "object"}`); approve and reject then need `{"form": {…}}`, a 422 names the field that fails, and the votes listing shows each decider's answers. Send `"form_schema": null` in a new version to drop the form. To stop gates waiting for good, set `"expires_after_seconds"` (60 to 2,592,000): within about 15 s of the wait running out the api rejects the gate as `approval-expiry` and the run ends `cancelled` with `approval_expired`. Runs already started keep the version they started with, so a new wait reaches new runs only.
 
 **Audit trail (REQ-215).** Every workflow create, edit and publish, manual trigger, cancel, approval decision, API key create and revoke, secret version add and revoke, each workspace key `secrets-rewrap` moves, and every `user-create` and `user-access` change writes one row to `audit_events` in the same transaction as the action. Under `production`, sign-ins and logouts write `area = 'auth'` rows too, and so do refused sign-ins, as the system with the account's user id as target when known and `account_ref` (the same 16-hex ref the `login_failed` log line has) in the summary. Refusals that name no account are sampled at 10 a minute per kind and api process; a row's `unsampled_before` counts the ones skipped before it, so `SELECT occurred_at, outcome, summary FROM audit_events WHERE area = 'auth' AND outcome <> 'success' ORDER BY occurred_at DESC` shows an attack's start and size, and the logs show every attempt. Refusal rows are written just after their answer, so two close attempts' rows can land in either order. A request's row carries its `x-request-id` and, with tracing on, its trace id, so a row leads to the log lines and the trace. To read the latest:
 

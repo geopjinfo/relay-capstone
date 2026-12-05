@@ -737,3 +737,38 @@ describe('step category hues (REQ-510)', () => {
     }
   });
 });
+
+describe('canvas labels (REQ-512)', () => {
+  const canvasCss = readFileSync(join(consoleDir, 'src/builder/canvas.css'), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  const rule = (selector: string): string => {
+    const at = canvasCss.indexOf(`${selector} {`);
+    expect(at, selector).toBeGreaterThanOrEqual(0);
+    return canvasCss.slice(at, canvasCss.indexOf('}', at));
+  };
+  const tokenOf = (body: string, prop: string): string => {
+    const m = new RegExp(`(?:^|[\\s;{])${prop}:\\s*var\\((--[a-z-]+)\\)`).exec(body);
+    expect(m, prop).not.toBeNull();
+    return m?.[1] ?? '';
+  };
+
+  it('REQ-512: edge labels (Approved, Rejected, branch names) sit on the canvas colour at 4.5:1', () => {
+    const fg = tokenOf(rule('.graph-canvas .react-flow__edge-text'), 'fill');
+    const bg = tokenOf(rule('.graph-canvas .react-flow__edge-textbg'), 'fill');
+    for (const theme of ['light', 'dark'] as const)
+      expect(pairRatio(theme, fg, bg), theme).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it.each(['.graph-pill', '.graph-failure'])(
+    'REQ-512: %s text keeps 4.5:1 on its own background',
+    (selector) => {
+      const body = rule(selector);
+      const fg = tokenOf(body, 'color');
+      const bg = tokenOf(body, 'background');
+      for (const theme of ['light', 'dark'] as const)
+        expect(pairRatio(theme, fg, bg), theme).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});

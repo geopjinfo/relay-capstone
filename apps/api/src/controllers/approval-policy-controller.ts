@@ -35,6 +35,7 @@ const toWire = (p: ApprovalPolicyView): ApprovalPolicy => ({
   created_by: p.createdBy,
   created_at: p.createdAt.toISOString(),
   form_schema: p.formSchema === null ? null : { ...p.formSchema },
+  expires_after_seconds: p.expiresAfterSeconds,
 });
 
 export function createApprovalPolicyController(
@@ -56,6 +57,7 @@ export function createApprovalPolicyController(
           requiredApprovals: body.required_approvals,
           approverUserIds: body.approver_user_ids,
           formSchema: body.form_schema,
+          expiresAfterSeconds: body.expires_after_seconds,
         },
         actor,
         source,
