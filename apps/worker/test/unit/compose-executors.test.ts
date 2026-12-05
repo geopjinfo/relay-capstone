@@ -163,4 +163,23 @@ describe('worker executors', () => {
       ],
     ).toBeDefined();
   });
+
+  it('REQ-284: the wait_event executor is registered only when the extension catalog lists it', () => {
+    const config = loadWorkerConfig({
+      DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+      AI_MODEL: 'alpha-small',
+      AI_API_KEY: 'mock-key',
+      MOCK_WORLD_URL: WORLD,
+    });
+    const client: SideEffectClient = { send: () => Promise.reject(new Error('unused')) };
+    const deps = { client, provider: unusedProvider };
+    expect(
+      workerExecutors(config, { ...deps, extensionNodeTypes: ['code'] })['wait_event'],
+    ).toBeUndefined();
+    expect(
+      workerExecutors(config, { ...deps, extensionNodeTypes: ['code', 'wait_event'] })[
+        'wait_event'
+      ],
+    ).toBeDefined();
+  });
 });

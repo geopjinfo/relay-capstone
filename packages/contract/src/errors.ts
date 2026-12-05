@@ -39,6 +39,7 @@ export const API_ERROR_CODES = [
   'workflow_not_published',
   'idempotency_key_reused',
   'approval_already_decided',
+  'waitpoint_not_pending',
   'run_already_terminal',
   'run_not_finished',
   'revision_conflict',
@@ -76,6 +77,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
   'project_move_invalid',
   'project_grant_invalid',
+  'waitpoint_not_pending',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -92,6 +92,7 @@ describe('initial migration', () => {
       '0051_webhook_kinds',
       '0052_project_nesting',
       '0053_project_grants',
+      '0054_waitpoints',
     ]);
   });
 

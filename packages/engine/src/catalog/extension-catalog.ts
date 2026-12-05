@@ -52,5 +52,37 @@ export const EXTENSION_CATALOG_FILE: {
       notes:
         'value is usually "{{trigger.body}}" and must render to a JSON object, or no case matches. routing is {"cases": [{"route": "order", "schema": {...}}], "default": "other"}: 1 to 20 cases, each schema under the usage.input_schema rules (object root, no regex, no references, at most 8 KiB). With no match and no default the step fails with no_route_matched.',
     }),
+    Object.freeze({
+      type: 'wait_event',
+      description:
+        'Pauses the run until an event with this name and key is delivered, or the timeout passes. The run stays running and holds no worker while it waits (REQ-284).',
+      side_effect: false,
+      requires_approval: false,
+      params: {
+        event: {
+          type: 'string',
+          required: true,
+          description: 'The event name to wait for, such as customer.reply',
+        },
+        key: {
+          type: 'string',
+          required: true,
+          templatable: true,
+          description: 'Only an event sent with this key resumes the run, such as the order id',
+        },
+        timeout_seconds: {
+          type: 'number',
+          required: true,
+          description: 'How long to wait, from 1 second to 30 days',
+        },
+        on_timeout: {
+          type: 'string',
+          required: false,
+          enum: ['fail', 'continue'],
+          description: 'fail (the default) ends the run failed; continue outputs received: false',
+        },
+      },
+      output: '{ received, event, key, payload, received_at }',
+    }),
   ]),
 });
