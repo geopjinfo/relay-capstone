@@ -15,7 +15,22 @@ const flags = {
   ],
 };
 
+const masked = {
+  ticket: {
+    ticket_id: 'tkt_9001',
+    status: 'open',
+    subject: 'Damaged',
+    body: 'Mail a***@example.org',
+  },
+  customer: { name: 'Ari', email: 'a***@example.org', phone: '***1234' },
+  order: { order_id: 'ord_1', status: 'shipped' },
+  recent_orders: [{ order_id: 'ord_0', status: 'delivered' }],
+  history: [{ ticket_id: 'tkt_8001', status: 'closed', subject: 'Late' }],
+};
+let context: unknown = masked;
+
 function fixture() {
+  context = masked;
   const upstream = vi.fn<typeof fetch>();
   upstream.mockImplementation(async (url) => {
     switch (new URL(String(url)).pathname) {
@@ -28,6 +43,8 @@ function fixture() {
           tickets: [{ ticket_id: 'tkt_9001', status: 'open', subject: 'unmasked@example.org' }],
           next_after: null,
         });
+      case '/tickets/tkt_9001/context':
+        return Response.json(context);
       default:
         return new Response(null, { status: 404 });
     }
@@ -87,5 +104,25 @@ it('REQ-548: eval reads the current report and handles a missing or invalid file
   readReport.mockResolvedValueOnce('{"passed":11}');
   expect((await handler('GET', path, headers)).body).toEqual({ report: { passed: 11 } });
   readReport.mockResolvedValueOnce('invalid JSON');
+  expect((await handler('GET', path, headers)).status).toBe(503);
+});
+
+it('REQ-548: the bridge returns only the masked context fields the desk shows', async () => {
+  const { handler } = fixture();
+  const path = `${prefix}/tickets/tkt_9001/context`;
+  const headers = { authorization: 'Bearer caller' };
+  context = {
+    ...masked,
+    ticket: { ...masked.ticket, customer_id: 'cus_1', internal_note: 'refund abuse' },
+    customer: { ...masked.customer, customer_id: 'cus_1', address: '1 Main St' },
+    order: { ...masked.order, total_cents: 4999 },
+    recent_orders: [{ ...masked.recent_orders[0], card_last4: '4242' }],
+    history: [{ ...masked.history[0], body: 'raw ari@example.org' }],
+    extra: true,
+  };
+  expect(await handler('GET', path, headers)).toEqual({ status: 200, body: masked });
+  context = { ...masked, customer: { name: 'Ari' } };
+  expect((await handler('GET', path, headers)).status).toBe(503);
+  context = { ...masked, ticket: { ...masked.ticket, ticket_id: 'not-a-ticket' } };
   expect((await handler('GET', path, headers)).status).toBe(503);
 });

@@ -4,9 +4,16 @@ import { flagOn, FlagsResponse } from '@relay/contract';
 
 const PREFIX = '/showcases/support-data';
 const TicketId = z.string().check(z.regex(/^tkt_[1-9]\d*$/));
-const TicketPage = z.object({
-  tickets: z.array(z.object({ ticket_id: TicketId, status: z.string() })),
-  next_after: z.nullable(TicketId),
+const TicketRow = z.object({ ticket_id: TicketId, status: z.string() });
+const TicketPage = z.object({ tickets: z.array(TicketRow), next_after: z.nullable(TicketId) });
+// Only the fields the desk shows: anything else TrustDesk adds to the context stays here.
+const Order = z.object({ order_id: z.string(), status: z.string() });
+const TicketContext = z.object({
+  ticket: z.extend(TicketRow, { subject: z.string(), body: z.string() }),
+  customer: z.object({ name: z.string(), email: z.string(), phone: z.optional(z.string()) }),
+  order: z.nullable(Order),
+  recent_orders: z.array(Order),
+  history: z.array(z.extend(TicketRow, { subject: z.string() })),
 });
 const Report = z.record(z.string(), z.unknown());
 const REPORT_LIMIT = 1_048_576;
@@ -101,7 +108,7 @@ export function createDeskReadHandler(options: Options) {
       const body: unknown = await response.json();
       return {
         status: 200,
-        body: read.kind === 'tickets' ? TicketPage.parse(body) : body,
+        body: read.kind === 'tickets' ? TicketPage.parse(body) : TicketContext.parse(body),
       };
     } catch {
       return unavailable();
