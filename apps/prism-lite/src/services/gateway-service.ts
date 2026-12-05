@@ -51,7 +51,16 @@ export interface GatewayConfig {
   readonly holdGraceMs: number;
   /** PRISM_CACHE_TTL_SECONDS in ms; 0 (the default) turns the exact-match cache off (REQ-280). */
   readonly cacheTtlMs?: number;
+  /** Full-jitter backoff before a showcase key's retry n waits up to min(cap, base * 2^n) (REQ-522). */
+  readonly retryBaseMs?: number;
+  /** The longest wait between retries, however many came before. */
+  readonly retryCapMs?: number;
 }
+
+const DEFAULT_RETRY_BASE_MS = 200;
+const DEFAULT_RETRY_CAP_MS = 2_000;
+// Worth trying the same target again; a rejected request would be refused again.
+const RETRYABLE: ReadonlySet<UpstreamFailure> = new Set(['rate_limited', 'unavailable', 'timeout']);
 
 export interface GatewayDeps {
   readonly keys: KeyStore;
@@ -66,6 +75,10 @@ export interface GatewayDeps {
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
+  /** Uniform in [0, 1), for backoff jitter; Math.random when absent. */
+  readonly random?: () => number;
+  /** A timer; tests pass one that only moves the fake clock. */
+  readonly sleep?: (ms: number) => Promise<void>;
 }
 
 type MutableRow = { -readonly [K in keyof RequestRow]: RequestRow[K] };
@@ -119,6 +132,16 @@ function errorReply(err: PrismError): ChatReply {
 }
 
 export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
+  const retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
+  const retryCapMs = config.retryCapMs ?? DEFAULT_RETRY_CAP_MS;
+  const random = deps.random ?? Math.random;
+  const sleep =
+    deps.sleep ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      }));
+
   async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
     const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
     // A missing, unknown and disabled key look the same to the caller.
@@ -322,9 +345,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         };
       }
     }
-    // The caller's deadline, never longer than one full pass, so a huge header can't keep a
-    // hold alive past what the attempts could use.
-    const fullPassMs = config.attemptTimeoutMs * chain.length;
+    // Relay keys stay one pass whatever the row says: Relay owns their retries (REQ-128).
+    const retries = key.policy.origin === 'showcase' ? key.policy.maxRetries : 0;
+    // The caller's deadline, never longer than one full pass with its retries and waits, so a
+    // huge header can't keep a hold alive past what the attempts could use.
+    const fullPassMs =
+      chain.length * ((1 + retries) * config.attemptTimeoutMs + retries * retryCapMs);
     const budgetMs = Math.min(req.deadlineMs ?? fullPassMs, fullPassMs);
     // Nothing would be started, so don't spend a rate slot or a hold on it (REQ-128).
     if (budgetMs < config.minAttemptMs) {
@@ -357,55 +383,81 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     try {
       const body = { ...req.body, max_tokens: maxTokens };
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
-      for (const [i, target] of chain.entries()) {
-        const left = budgetMs - (deps.now() - started);
-        // Whole milliseconds: the clock is fractional, and timers want integers.
-        const timeoutMs = Math.floor(Math.min(config.attemptTimeoutMs, left));
-        // An attempt that can't fit the caller's deadline isn't started (REQ-128).
-        if (timeoutMs < config.minAttemptMs) break;
-        const result = await deps.upstream.call({ target, body, timeoutMs });
-        if (result.kind === 'ok') {
-          const usage = result.usage;
-          // No usable usage from the provider: charge the whole hold rather than nothing.
-          charged =
-            usage === undefined
-              ? hold
-              : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
+      let attempt = 0;
+      chain: for (const [i, target] of chain.entries()) {
+        for (let tryNo = 0; tryNo <= retries; tryNo += 1) {
+          let backoffMs = 0;
+          if (tryNo > 0) {
+            backoffMs = Math.floor(random() * Math.min(retryCapMs, retryBaseMs * 2 ** (tryNo - 1)));
+            // A wait that leaves no room for the retry goes to the next target instead.
+            if (budgetMs - (deps.now() - started) - backoffMs < config.minAttemptMs) break;
+            await sleep(backoffMs);
+          }
+          const left = budgetMs - (deps.now() - started);
+          // Whole milliseconds: the clock is fractional, and timers want integers.
+          const timeoutMs = Math.floor(Math.min(config.attemptTimeoutMs, left));
+          // An attempt that can't fit the caller's deadline isn't started (REQ-128).
+          if (timeoutMs < config.minAttemptMs) break chain;
+          attempt += 1;
+          const callStarted = deps.now();
+          const result = await deps.upstream.call({ target, body, timeoutMs });
+          deps.log.info(
+            {
+              request_id: reservationId,
+              attempt,
+              target_attempt: tryNo + 1,
+              provider: target.provider,
+              model: target.model,
+              outcome: result.kind === 'ok' ? 'ok' : result.failure,
+              upstream_status: result.kind === 'ok' ? 200 : result.status,
+              latency_ms: Math.max(0, Math.round(deps.now() - callStarted)),
+              backoff_ms: backoffMs,
+            },
+            'upstream attempt',
+          );
+          if (result.kind === 'ok') {
+            const usage = result.usage;
+            // No usable usage from the provider: charge the whole hold rather than nothing.
+            charged =
+              usage === undefined
+                ? hold
+                : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
+            row.provider = target.provider;
+            row.model = target.model;
+            row.promptTokens = usage?.prompt ?? null;
+            row.completionTokens = usage?.completion ?? null;
+            row.costMicros = charged;
+            row.fallback = i > 0;
+            if (cacheHash !== undefined) {
+              await store(
+                {
+                  entryHash: cacheHash,
+                  keyId: key.id,
+                  provider: target.provider,
+                  model: target.model,
+                  body: result.body,
+                  promptTokens: usage?.prompt ?? null,
+                  completionTokens: usage?.completion ?? null,
+                },
+                ttlMs,
+              );
+            }
+            return {
+              status: 200,
+              headers: prismHeaders(target, i > 0, charged, 'miss'),
+              body: result.body,
+            };
+          }
           row.provider = target.provider;
           row.model = target.model;
-          row.promptTokens = usage?.prompt ?? null;
-          row.completionTokens = usage?.completion ?? null;
-          row.costMicros = charged;
           row.fallback = i > 0;
-          if (cacheHash !== undefined) {
-            await store(
-              {
-                entryHash: cacheHash,
-                keyId: key.id,
-                provider: target.provider,
-                model: target.model,
-                body: result.body,
-                promptTokens: usage?.prompt ?? null,
-                completionTokens: usage?.completion ?? null,
-              },
-              ttlMs,
-            );
-          }
-          return {
-            status: 200,
-            headers: prismHeaders(target, i > 0, charged, 'miss'),
-            body: result.body,
-          };
+          last = new PrismError(
+            FAILURE_CODE[result.failure],
+            `${target.provider}: ${result.message}`,
+          );
+          // A 4xx from upstream is the request's fault; the next target would refuse it too.
+          if (!RETRYABLE.has(result.failure)) break chain;
         }
-        row.provider = target.provider;
-        row.model = target.model;
-        row.fallback = i > 0;
-        last = new PrismError(
-          FAILURE_CODE[result.failure],
-          `${target.provider}: ${result.message}`,
-        );
-        // A 4xx from upstream is the request's fault; the next target would refuse it too.
-        if (result.failure === 'rejected') break;
       }
       throw last;
     } finally {
