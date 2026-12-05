@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-01 -->
+<!-- doc: vetted 2026-12-05 -->
 <p align="center">
   <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
 </p>
