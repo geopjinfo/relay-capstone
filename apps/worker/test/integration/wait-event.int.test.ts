@@ -11,6 +11,7 @@ import {
 } from '@relay/db';
 import {
   conditionExecutor,
+  extensionStepFeatures,
   loadCatalogs,
   retryPolicy,
   validateDefinition,
@@ -36,6 +37,8 @@ let db: TestDatabase;
 let pool: { end(): Promise<void> };
 let uow: UnitOfWork<Repositories>;
 let leases: LeaseService;
+// Built before this extension node existed: declares no extension step feature (D-1193).
+let plain: LeaseService;
 let seq = 0;
 
 const ctx = (): RunHandlerContext => ({
@@ -73,7 +76,18 @@ beforeAll(async () => {
   uow = createUnitOfWork(createDb(p), createRepositories);
   leases = createLeaseService(
     uow,
-    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+    {
+      owner: 'w1',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: extensionStepFeatures(catalogs.extension?.nodeTypes ?? []),
+    },
+    { log },
+  );
+  plain = createLeaseService(
+    uow,
+    { owner: 'w0', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
     { log },
   );
 });
@@ -201,6 +215,17 @@ async function state(runId: string) {
 }
 
 describe('wait_event step in the worker', () => {
+  it('REQ-284: only a worker declaring wait_event_step claims a run that holds a wait_event step', async () => {
+    const runId = await start(definition([waitNode({}, null)]), { order_id: 'ord_features' });
+    const required = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(required.rows[0]?.required_features).toEqual(['wait_event_step']);
+    expect(await plain.claim()).toBeNull();
+    expect((await leases.claim())?.runId).toBe(runId);
+  });
+
   it('REQ-284: parks with a pending waitpoint bound to its step, the run stays running and the job is due at the deadline', async () => {
     const runId = await start(definition([waitNode({}, 'check'), checkPhoto]), {
       order_id: 'ord_1',
