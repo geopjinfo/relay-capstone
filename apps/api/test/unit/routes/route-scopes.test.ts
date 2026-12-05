@@ -76,6 +76,7 @@ async function platformRoutesFor(
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.slack === null ? {} : { slack: config.slack }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.

@@ -2468,7 +2468,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
-Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 and D-1331. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
 
 Part one (link and identity):
 
@@ -2479,7 +2479,16 @@ Part one (link and identity):
 - A decision from Slack is recorded as the linked person with `decided_via: slack`, their user id and the role they hold on the workflow, like a signed-in decision. The production approval answers may show `decided_via: slack`; the graded document is unchanged.
 - Deleting a Relay user removes their links. Removing a membership leaves the link, and the decision refuses a non-member.
 
-Part two (interactions) and part three (the message and the console link page) follow on this branch's successors.
+Part two (interactions, D-1332):
+
+- `POST /integrations/slack/interactions` is public, like `/hooks`: Slack's signature is the credential. A request without `X-Slack-Request-Timestamp` and `X-Slack-Signature` is 401 `webhook_signature_missing`; a signature that doesn't match the exact body under the signing secret, or a timestamp more than 5 minutes off, is 403 `webhook_signature_invalid`. The missing headers are refused before the body is read, and a bad signature before the body is parsed. A signed body that isn't a form with a JSON `payload` is 400.
+- Every signed press answers 200 with no body. The answer to the person goes to the press's `response_url`, which must be on `https://hooks.slack.com`; a press with another `response_url`, an unusable button value, or a payload other than an Approve or Reject press is logged and dropped.
+- The button value names the run and the node (`{"r","n"}`), never an approval id; the press decides the run's pending approval at that node.
+- A Slack user with no link gets a private reply with a one-time link code and the console's link address. A linked person who is no longer a member, still has to enrol TOTP, or whose role doesn't allow `approvals:decide` on the workflow gets a private refusal and nothing is decided.
+- Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
+- A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
+
+Part three (the message and the console link page) follows on this branch's successor.
 
 ## v2 G12 developer experience
 

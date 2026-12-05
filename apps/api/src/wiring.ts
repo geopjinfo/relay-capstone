@@ -15,6 +15,7 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createApprovalPolicyRepository,
+  createApprovalRepository,
   createSecretRepository,
   createConnectionRepository,
   createSlackLinkRepository,
@@ -60,6 +61,7 @@ import {
   STATS_MAX_WINDOW_DAYS,
   type ApiKeyEnv,
   type FlagsResponse,
+  type WorkspaceRole,
 } from '@relay/contract';
 import {
   DatabaseFailureError,
@@ -116,8 +118,11 @@ import { createConnectionController } from './controllers/connection-controller.
 import { secretRoutes } from './routes/secret-routes.js';
 import { connectionRoutes } from './routes/connection-routes.js';
 import { createSlackLinkService } from './services/slack-link-service.js';
+import { createSlackInteractionController } from './controllers/slack-interaction-controller.js';
 import { createSlackLinkController } from './controllers/slack-link-controller.js';
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
+import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
+import { createSlackInteractionService } from './services/slack-interaction-service.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -136,10 +141,10 @@ import {
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
-import { roleAllows } from './lib/permissions.js';
+import { roleAllows, type AccessResolver } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
-import { createApprovalService } from './services/approval-service.js';
+import { createApprovalService, type ApprovalService } from './services/approval-service.js';
 import { createApprovalPolicyService } from './services/approval-policy-service.js';
 import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
@@ -252,6 +257,12 @@ export interface Wiring {
    * allowlist, so a check reaches only public addresses; tests pass their own.
    */
   readonly connectionProbe?: ConnectionProbe;
+  /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
+  readonly slack?: {
+    readonly signingSecret: string;
+    readonly publicUrl: string;
+    readonly respond?: SlackResponder;
+  };
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -1113,6 +1124,17 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
+  const slack = slackRoutesFor(w, hooks, {
+    on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
+    approvals: approvalService,
+    access,
+    ...(sessions.requiresTotpEnrolment === undefined
+      ? {}
+      : {
+          mustEnrolTotp: (userId: string, role: WorkspaceRole) =>
+            sessions.requiresTotpEnrolment?.(userId, role) ?? Promise.resolve(false),
+        }),
+  });
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
@@ -1135,6 +1157,7 @@ export function wireApi(w: Wiring): WiredApi {
       }),
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
+      ...slack.open,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1298,7 +1321,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...keyRoutes,
       ...secretsRoutes,
       ...connectionsRoutes,
-      ...slackLinkRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_SLACK_APPROVALS')),
+      ...slack.platform,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
@@ -1306,18 +1329,84 @@ export function wireApi(w: Wiring): WiredApi {
   };
 }
 
-/** A signed-in user's Slack links (REQ-461), only with RELAY_SLACK_APPROVALS on. */
-function slackLinkRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
-  if (!on) return [];
-  const uow = createUnitOfWork(
-    w.db,
-    (ex) => ({
-      slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
-      audit: createAuditRepository(ex, DEFAULT_SCOPE),
-    }),
-    hooks,
-  );
-  return [slackLinkRoutes(createSlackLinkController(createSlackLinkService({ uow })))];
+const SLACK_REPLY_TIMEOUT_MS = 5_000;
+
+/**
+ * Posts a reply to a Slack press's `response_url` through the SSRF guard (REQ-461). The route has
+ * already held the URL to https://hooks.slack.com.
+ */
+export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']): SlackResponder {
+  return async (url, reply) => {
+    const json =
+      reply.kind === 'private'
+        ? { response_type: 'ephemeral', replace_original: false, text: reply.text }
+        : { replace_original: true, text: reply.text };
+    const res = await exchange(
+      { method: 'POST', url, headers: {}, json },
+      {
+        timeoutMs: SLACK_REPLY_TIMEOUT_MS,
+        maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
+        signal: new AbortController().signal,
+        dispatcher,
+      },
+    );
+    if (res.status >= 300) throw new Error(`Slack answered ${String(res.status)} to a reply`);
+  };
+}
+
+/**
+ * Slack approvals (REQ-461), only with RELAY_SLACK_APPROVALS on: a signed-in user's links, and
+ * the public interactions endpoint Slack signs.
+ */
+function slackRoutesFor(
+  w: Wiring,
+  hooks: UnitOfWorkHooks,
+  deps: {
+    readonly on: boolean;
+    readonly approvals: ApprovalService;
+    readonly access: AccessResolver;
+    readonly mustEnrolTotp?: (userId: string, role: WorkspaceRole) => Promise<boolean>;
+  },
+): { readonly platform: RouteRegistrar[]; readonly open: RouteRegistrar[] } {
+  if (!deps.on) return { platform: [], open: [] };
+  if (w.slack === undefined) {
+    throw new Error('RELAY_SLACK_APPROVALS is on but the api was wired without its Slack settings');
+  }
+  const links = createSlackLinkService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
+  const service = createSlackInteractionService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+        approvals: createApprovalRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+    links,
+    approvals: deps.approvals,
+    access: deps.access,
+    publicUrl: w.slack.publicUrl,
+    ...(deps.mustEnrolTotp === undefined ? {} : { mustEnrolTotp: deps.mustEnrolTotp }),
+  });
+  return {
+    platform: [slackLinkRoutes(createSlackLinkController(links))],
+    open: [
+      slackInteractionRoutes({
+        controller: createSlackInteractionController(service),
+        signingSecret: w.slack.signingSecret,
+        respond: w.slack.respond ?? createSlackResponder(createSsrfGuardedAgent({ allow: [] })),
+      }),
+    ],
+  };
 }
 
 /**
