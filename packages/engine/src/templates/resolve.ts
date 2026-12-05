@@ -1,4 +1,5 @@
 import type { NodeSpec } from '../catalog/catalog.js';
+import type { ValueRedactor } from './redaction.js';
 
 export interface TemplateScope {
   readonly trigger: { readonly body: unknown };
@@ -102,6 +103,8 @@ export function renderTemplate(
   scope: TemplateScope,
   param = '',
   encode?: ValueEncoder,
+  /** Masks a looked-up value before it renders, so the rendered text never holds it (REQ-571). */
+  redact?: ValueRedactor,
 ): ResolveResult<string> {
   let out = '';
   let last = 0;
@@ -112,7 +115,7 @@ export function renderTemplate(
     const hit = lookup(scope, path);
     if (!hit.found)
       return fail(`template {{${path}}} did not resolve: no value at ${hit.at}`, param);
-    const text = toText(hit.value);
+    const text = toText(redact === undefined ? hit.value : redact(path, hit.value));
     if (text === undefined)
       return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
     out += template.slice(last, match.index);
@@ -157,16 +160,18 @@ function resolveDeep(
   scope: TemplateScope,
   param: string,
   typed = false,
+  redact?: ValueRedactor,
 ): ResolveResult<unknown> {
   if (typeof value === 'string') {
     return (
-      (typed ? resolveWhole(value, scope, param) : null) ?? renderTemplate(value, scope, param)
+      (typed ? resolveWhole(value, scope, param) : null) ??
+      renderTemplate(value, scope, param, undefined, redact)
     );
   }
   if (Array.isArray(value)) {
     const items: unknown[] = [];
     for (const item of value) {
-      const r = resolveDeep(item, scope, param, typed);
+      const r = resolveDeep(item, scope, param, typed, redact);
       if (!r.ok) return r;
       items.push(r.value);
     }
@@ -175,7 +180,7 @@ function resolveDeep(
   if (typeof value === 'object' && value !== null) {
     const entries: [string, unknown][] = [];
     for (const [key, item] of Object.entries(value)) {
-      const r = resolveDeep(item, scope, param, typed);
+      const r = resolveDeep(item, scope, param, typed, redact);
       if (!r.ok) return r;
       entries.push([key, r.value]);
     }
@@ -197,6 +202,8 @@ export function resolveParams(
   encoders: Readonly<Partial<Record<string, ValueEncoder>>> = {},
   /** Params whose whole-string templates keep the looked-up value's type (D-955). */
   typedParams: readonly string[] = [],
+  /** Per param, the masking its looked-up values go through (REQ-571). */
+  redactors: Readonly<Partial<Record<string, ValueRedactor>>> = {},
 ): ResolveResult<Record<string, unknown>> {
   const templatable = new Set(spec.templatableParams);
   const entries: [string, unknown][] = [];
@@ -206,10 +213,11 @@ export function resolveParams(
       continue;
     }
     const encode = Object.hasOwn(encoders, name) ? encoders[name] : undefined;
+    const redact = Object.hasOwn(redactors, name) ? redactors[name] : undefined;
     const r =
       encode !== undefined && typeof value === 'string'
-        ? renderTemplate(value, scope, name, encode)
-        : resolveDeep(value, scope, name, typedParams.includes(name));
+        ? renderTemplate(value, scope, name, encode, redact)
+        : resolveDeep(value, scope, name, typedParams.includes(name), redact);
     if (!r.ok) return r;
     entries.push([name, r.value]);
   }

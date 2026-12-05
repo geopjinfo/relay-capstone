@@ -48,6 +48,7 @@ import {
 } from '@relay/contract';
 import {
   DatabaseFailureError,
+  DEFAULT_REDACTION,
   type Catalog,
   type ExtensionCatalog,
   type SecretCipher,
@@ -464,6 +465,8 @@ export function wireApi(w: Wiring): WiredApi {
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     enforceLimits,
+    // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
+    ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
     // Only production serves validate, so graded's start-up never derives the builder catalog.
     ...(flags.profile !== 'production' || w.catalogFiles === undefined
       ? {}

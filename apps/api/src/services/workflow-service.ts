@@ -201,7 +201,14 @@ export async function updateDefinitionIn(
   if (stored === null) return notFound(id);
   const restored = restoreRedacted(definition, stored.definition);
   if (!restored.ok) return placeholder(restored.path, restored.reason);
-  const res = await repos.workflows.update(id, restored.definition, {
+  // An edit that leaves the block out keeps the stored masking, so a client that doesn't know the
+  // field can't silently turn it off; sending `{}` is how it is cleared (REQ-571).
+  const kept = stored.definition.redaction;
+  const next =
+    restored.definition.redaction === undefined && kept !== undefined
+      ? { ...restored.definition, redaction: kept }
+      : restored.definition;
+  const res = await repos.workflows.update(id, next, {
     keepPublished: opts.liveEdit,
   });
   if (res.kind === 'not_found') return notFound(id);
@@ -243,6 +250,11 @@ export function createWorkflowService(deps: {
   readonly priority?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
+  /**
+   * Masking a new workflow gets when its definition has no `redaction` block of its own; production
+   * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
+   */
+  readonly defaultRedaction?: { readonly patterns: readonly string[] } | undefined;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
@@ -514,7 +526,12 @@ export function createWorkflowService(deps: {
         }
         const restored = restoreRedacted(definition, null);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
-        const res = await repos.workflows.create(restored.definition);
+        const fresh = deps.defaultRedaction;
+        const res = await repos.workflows.create(
+          fresh === undefined || restored.definition.redaction !== undefined
+            ? restored.definition
+            : { ...restored.definition, redaction: { patterns: [...fresh.patterns] } },
+        );
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
         }

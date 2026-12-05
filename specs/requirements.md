@@ -1452,6 +1452,13 @@ Depends on REQ-237. Decision D-1140.
 - It names the Simple-view mitigations for a technical-looking brand: no mono labels, ids, JSON, codes or dotted grid in the Simple view, plain status words, a friendlier illustration set and teaching empty states.
 - It supersedes the brand study's recommendation of direction A and section 5 of the motion study.
 
+### REQ-571 Redaction rules for AI step inputs (v2 Should, G6)
+- A definition may carry an optional `redaction` block: `paths`, a list of template paths under `trigger.body` or `nodes.<id>.output` (`*` matches any one key or index), and `patterns`, any of `email`, `phone` and `card`. It is part of the definition, so each run masks with the snapshot it started on.
+- When an `ai` step's prompt is rendered, a value at or under a listed path becomes `[masked]`, a listed path inside a referenced object is masked in place and the rest of the object keeps its shape, then the patterns replace matches inside every looked-up string with `[email]`, `[phone]` or `[card]`. The prompt's own text is never changed. Object keys are scanned like values; numbers are not (list their path). A card is masked only when 13 to 19 digits pass the Luhn check. A phone needs 10 to 15 digits, either `+` followed by digits or groups of at most four split by spaces, dashes or brackets, so ISO dates and timestamps, IP addresses, decimals and bare or five-digit-grouped ids stay. Each pattern runs in time linear in the text, whatever the payload.
+- The masked prompt is what the step stores, what the provider receives on the first call and the repair, and what the trace shows. Other step types are not masked.
+- Publish refuses a path that is not a path lookup, is outside `trigger.body` or a node output, names a node the workflow doesn't have (a `*` node id is refused too), more than 100 paths, and a pattern that isn't one of the three, as `invalid_redaction` (422). Any other key in the block is a 400.
+- Under the production profile a workflow created without a `redaction` key, through `POST /workflows` or the first-run setup wizard, gets `{"patterns": ["email", "phone", "card"]}`; a block sent explicitly, even `{}`, is kept. An edit (`PUT` or a builder save) that leaves the key out keeps the stored block; `{}` clears it. Graded is unchanged: the seeds carry no block, so their prompts render as in v1.
+
 ### REQ-280 Prism-lite exact-match cache, gateway side (v2 Should, G6)
 - `PRISM_CACHE_TTL_SECONDS` (0 to 2592000, default 0) turns the cache on; 0 keeps every call a miss, as before.
 - A call takes part only when it sends `x-prism-cache: allow` and its body has `temperature: 0`. Any other call is never read from or written to the cache.
