@@ -7,7 +7,7 @@ import { POLLED, useLive } from '../app/live.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { useUndoToast } from '../components/undo-toast.js';
+import { UndoRefused, useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { Time } from '../components/time.js';
 import { focusRefetch, LIST_POLL_MS, pollInterval } from '../hooks/polling.js';
@@ -116,7 +116,7 @@ function ScheduleDetails({
     },
   });
 
-  const undo = useUndoToast();
+  const undo = useUndoToast(`schedule:${id}`);
   // Pause and resume each offer Undo (REQ-362), which runs without the pause confirm.
   const act = (next: 'pause' | 'resume'): void => {
     undo.withdraw();
@@ -133,7 +133,8 @@ function ScheduleDetails({
           label: VERBS.undo,
           undo: async () => {
             // The same check the page's own buttons make; the api checks the role either way.
-            if (!(await verifyWriteAccess())) throw new Error('write access ended');
+            if (!(await verifyWriteAccess()))
+              throw new UndoRefused('Your role no longer allows changing schedules.');
             await changeSchedule(client, id, back);
           },
           done: back === 'pause' ? `Paused ${name} again.` : `Resumed ${name} again.`,

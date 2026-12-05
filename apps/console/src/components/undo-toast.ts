@@ -1,5 +1,5 @@
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { useCallback, useRef } from 'react';
+import { useCallback } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import type { VERBS } from '../copy/copy.js';
 import { useCloseToast, useToast } from './toaster.js';
@@ -17,29 +17,46 @@ export interface UndoOffer {
   readonly refresh: readonly QueryKey[];
 }
 
+/** A reverse call the console stopped itself, with the reason to show. */
+export class UndoRefused extends Error {}
+
 function failure(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'The console hit an error it didn’t expect.';
+  if (error instanceof ApiError || error instanceof UndoRefused) return error.message;
+  return 'The console hit an error it didn’t expect.';
+}
+
+// The open offer per target lives outside any page, so a page that was left and opened again
+// still withdraws the offer it made before. `ended` counts credential ends: a reverse call that
+// answers after one says nothing, so no toast reaches the next person at the browser.
+const open = new Map<string, string>();
+let ended = 0;
+
+/** Forgets every offer when the token goes or a session ends; the toasts close separately. */
+export function endUndoOffers(): void {
+  ended += 1;
+  open.clear();
 }
 
 /**
- * Offers an Undo toast for one target at a time. The reverse call runs from the toast and reports
- * through toasts, which outlive the page, so pressing Undo after leaving still says what happened.
- * `withdraw` closes the open offer, which a page calls as soon as another change to the same
- * target starts, so an older toast can't put back a state that no longer came just before.
+ * Offers an Undo toast for one target (a workflow, a schedule, the webhook list) at a time. The
+ * reverse call runs from the toast and reports through toasts, which outlive the page, so pressing
+ * Undo after leaving still says what happened. `withdraw` closes the target's open offer; a page
+ * calls it as soon as another change to that target starts, so an older toast can't put back a
+ * state that no longer came just before.
  */
-export function useUndoToast(): {
+export function useUndoToast(target: string): {
   offer: (offer: UndoOffer) => void;
   withdraw: () => void;
 } {
   const toast = useToast();
   const close = useCloseToast();
   const queryClient = useQueryClient();
-  const open = useRef<string | null>(null);
 
   const withdraw = useCallback(() => {
-    if (open.current !== null) close(open.current);
-    open.current = null;
-  }, [close]);
+    const id = open.get(target);
+    if (id !== undefined) close(id);
+    open.delete(target);
+  }, [close, target]);
 
   const offer = useCallback(
     (o: UndoOffer) => {
@@ -50,30 +67,33 @@ export function useUndoToast(): {
         action: {
           label: o.label,
           onAction: () => {
-            if (open.current === id) open.current = null;
-            const refresh = (): void => {
+            if (open.get(target) === id) open.delete(target);
+            const started = ended;
+            const settle = (result: () => void): void => {
+              if (started !== ended) return;
               for (const queryKey of o.refresh) void queryClient.invalidateQueries({ queryKey });
+              result();
             };
             o.undo().then(
               () => {
-                refresh();
-                toast({ title: o.done, tone: 'success' });
+                settle(() => toast({ title: o.done, tone: 'success' }));
               },
               (error: unknown) => {
-                refresh();
-                toast({
-                  title: `Couldn’t undo: ${o.title}`,
-                  description: failure(error),
-                  tone: 'error',
-                });
+                settle(() =>
+                  toast({
+                    title: `Couldn’t undo: ${o.title}`,
+                    description: failure(error),
+                    tone: 'error',
+                  }),
+                );
               },
             );
           },
         },
       });
-      open.current = id;
+      open.set(target, id);
     },
-    [toast, withdraw, queryClient],
+    [toast, withdraw, queryClient, target],
   );
 
   return { offer, withdraw };

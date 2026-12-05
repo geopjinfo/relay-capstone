@@ -190,7 +190,7 @@ function WebhookManagement({
     },
   });
 
-  const undo = useUndoToast();
+  const undo = useUndoToast('webhooks');
   // Disable and enable each offer Undo (REQ-362). Enabling a webhook the api turned off after
   // failures offers none: a plain disable would lose that reason.
   const toggle = (command: { kind: 'disable' | 'enable'; id: string }): void => {
@@ -436,6 +436,7 @@ function WebhookManagement({
                   setEditing(null);
                 }}
                 onSave={(body) => {
+                  undo.withdraw();
                   change.mutate({ kind: 'edit', id: webhook.id, body });
                 }}
               />
@@ -468,6 +469,8 @@ function WebhookManagement({
           if (confirm === null) return;
           const { command } = confirm;
           setConfirm(null);
+          // Any change to the list withdraws an open Undo, which could now act on a stale row.
+          undo.withdraw();
           if (command.kind === 'rotate') issue.mutate(command);
           else if (command.kind === 'disable') toggle({ kind: 'disable', id: command.id });
           else change.mutate(command);

@@ -1248,6 +1248,9 @@ it.each([
     await user.click(toasts().getByRole('button', { name: 'Undo' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(await screen.findByText(after, { exact: true })).toBeInTheDocument();
+    expect(
+      await toasts().findByText(paused ? /^Paused .* again\.$/ : /^Resumed .* again\.$/),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
     });
@@ -1356,4 +1359,82 @@ it('REQ-362: signing out closes an open Undo, so the next person can’t press i
     expect(toasts().queryByText('Webhook disabled')).toBeNull();
   });
   expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
+});
+
+it('REQ-362: deleting a webhook withdraws its open Undo', async () => {
+  const user = userEvent.setup();
+  let webhooks: Webhook[] = [WEBHOOK];
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks }),
+      'PATCH /webhooks/whk_1': () => {
+        webhooks = [{ ...WEBHOOK, enabled: false, disabled_reason: 'manual' }];
+        return json(200, webhooks[0]);
+      },
+      'DELETE /webhooks/whk_1': () => {
+        webhooks = [];
+        return new Response(null, { status: 204 });
+      },
+    },
+  });
+  await confirmAction(
+    user,
+    await screen.findByRole('button', { name: 'Disable webhook' }),
+    'Disable',
+  );
+  await toasts().findByRole('button', { name: 'Undo' });
+  await confirmAction(
+    user,
+    await screen.findByRole('button', { name: 'Delete webhook' }),
+    'Delete',
+  );
+  await waitFor(() => {
+    expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+  });
+});
+
+it('REQ-362: an Undo that answers after sign-out says nothing to the next person', async () => {
+  const user = userEvent.setup();
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((r) => {
+    release = r;
+  });
+  let schedule: Schedule = SCHEDULE;
+  let signedIn = true;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/schedules',
+    routes: {
+      'GET /catalog/workflows?limit=50': () =>
+        json(200, { workflows: [PUBLISHED], next_cursor: null }),
+      'GET /workflows/nightly/schedule': () => json(200, schedule),
+      'POST /workflows/nightly/schedule/pause': () => {
+        schedule = { ...SCHEDULE, paused: true };
+        return json(200, schedule);
+      },
+      'POST /workflows/nightly/schedule/resume': async () => {
+        await held;
+        schedule = SCHEDULE;
+        return json(200, schedule);
+      },
+      'GET /auth/session': () =>
+        signedIn ? json(200, TEST_SESSION) : apiError(401, 'unauthorized', 'No active session'),
+      'POST /auth/logout': () => {
+        signedIn = false;
+        return new Response(null, { status: 204 });
+      },
+    },
+  });
+  await confirmAction(user, await screen.findByRole('button', { name: 'Pause schedule' }), 'Pause');
+  await user.click(await toasts().findByRole('button', { name: 'Undo' }));
+  await waitFor(() => {
+    expect(calls.some((c) => c.path.endsWith('/resume'))).toBe(true);
+  });
+  screen.getByRole('button', { name: 'Ops' }).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
+  release();
+  await new Promise((r) => setTimeout(r, 100));
+  expect(screen.getByRole('region', { name: 'Notifications' })).toHaveTextContent('');
 });

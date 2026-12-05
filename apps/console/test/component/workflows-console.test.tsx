@@ -663,4 +663,37 @@ describe('undo after a version change (signed in)', () => {
       expect(toasts().getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
     });
   });
+
+  it('REQ-362: the older offer is withdrawn even after the page was left and opened again', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        extra: {
+          [`POST /workflows/${WF}/publish`]: () => json(200, workflowFor(WF)),
+          [`POST /workflows/${WF}/versions/1/rollback`]: () => json(200, workflowFor(WF)),
+          'GET /workflows': () => json(200, []),
+        },
+      }),
+    });
+    await publish(user);
+    await toasts().findByRole('button', { name: 'Roll back' });
+    window.location.hash = '#/workflows';
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Versions' })).toBeNull();
+    });
+    window.location.hash = `#/workflows/${WF}`;
+    await user.click(await screen.findByRole('button', { name: 'Roll back to version 1' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Roll back to version 1',
+      }),
+    );
+    await toasts().findByText(`${name} rolled back to version 1`);
+    await waitFor(() => {
+      expect(toasts().queryAllByRole('button', { name: 'Roll back' })).toEqual([]);
+    });
+    expect(toasts().getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+  });
 });

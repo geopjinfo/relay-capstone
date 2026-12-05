@@ -4,6 +4,7 @@ import { RouterProvider } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
 import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
+import { endUndoOffers } from '../components/undo-toast.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
 import { applyStoredPreferences } from './settings.js';
@@ -47,12 +48,16 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
   const onCredentialEnd = useCallback(
     (onEnd: () => void) => {
       let was = sessions.get().status;
+      const end = (): void => {
+        endUndoOffers();
+        onEnd();
+      };
       const offToken = services.tokens.subscribe(() => {
-        if (services.tokens.get() === null) onEnd();
+        if (services.tokens.get() === null) end();
       });
       const offSession = sessions.subscribe(() => {
         const now = sessions.get().status;
-        if (was === 'signed_in' && now !== 'signed_in') onEnd();
+        if (was === 'signed_in' && now !== 'signed_in') end();
         was = now;
       });
       return () => {

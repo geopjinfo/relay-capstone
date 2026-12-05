@@ -272,7 +272,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
     });
   };
   const { client } = useApi();
-  const undo = useUndoToast();
+  const undo = useUndoToast(`workflow:${workflow.id}`);
   const confirm = (): void => {
     if (pending === null) return;
     const sent = pending.action;
