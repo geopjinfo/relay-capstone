@@ -2265,8 +2265,9 @@ Part four, the simulator and the heap cap (D-958, D-959):
 - With `RELAY_EXT_CATALOG` on, `POST /sandbox/simulate` runs a `code` step in the same sandbox the worker uses and hands its output to later nodes; a failing step ends the simulation `failed` with `code_error`, and a pinned code step skips the sandbox. With it off, a `code` node is refused with `invalid_node_type`, as publish refuses it.
 - Typed array and ArrayBuffer storage count against a step's memory: the guest's WebAssembly heap is capped (D-959), so a step that hoards buffers ends `memory_limit` and the host process stays bounded, in the worker and the api alike.
 
-Follow-ups (D-1220, D-1221):
+Follow-ups (D-1220, D-1221, D-1222):
 
 - Lint reads a `code` step's templates from `input` only: a `{{...}}` inside `source` or `output_schema` is program text and raises no finding. `POST /workflows/validate` lints with the extension catalog.
 - A source publish didn't compile is refused in words that say so, never with the "source does not compile:" prefix: past the 25 distinct sources a publish compiles, and when the pre-publish read of the workflow fails (logged as a warning). Both still fail closed.
+- A run whose snapshot holds a `code` node needs the engine feature `code_step` (D-1222). A worker declares it only when its extension catalog lists `code`, so a worker without the extension never claims such a run. Recovery's worker check requires it, so a recovery with no live worker declaring it is refused as `worker_step_ceiling_unverified`. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it. Runs without a code node, graded runs included, need nothing new.
 - With `RELAY_EXT_CATALOG` on, a run holding `code` steps can be recovered (REQ-581): a succeeded code step is carried like any other, and a failed one can be the restart boundary with no gate, since it has no side effect and needs no approval. Without the extension a code step stays an `invalid_boundary`.

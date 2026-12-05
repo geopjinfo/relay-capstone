@@ -93,6 +93,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
+  /** The extension catalog lists `code`, so this worker can run code steps (D-1222). */
+  readonly codeSteps?: boolean;
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
@@ -102,6 +104,7 @@ export function declaredFeatures(on: {
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
+    ...(on.codeSteps === true ? (['code_step'] as const) : []),
   ];
 }
 
@@ -242,6 +245,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     enforceLimits: config.enforceLimits,
+    codeSteps: catalogs.extension?.nodeTypes.includes('code') === true,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

@@ -111,4 +111,20 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(p.asked).toEqual([['failure_routing', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'failure_routing', flag: 'RELAY_FAILURE_ROUTING' }]);
   });
+
+  it('REQ-497: RELAY_EXT_CATALOG on checks for workers lacking code_step', async () => {
+    const p = presence([{ owner: 'worker-plain', workerVersion: 'claim-features/2' }]);
+    const extOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_EXT_CATALOG',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'extension catalog',
+      },
+    ];
+    const refusals = await featureRefusals(extOn, p);
+    expect(p.asked).toEqual([['code_step', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'code_step', flag: 'RELAY_EXT_CATALOG' }]);
+  });
 });
