@@ -347,3 +347,25 @@ it('REQ-548: an approval poll from before the decision does not bring the button
     view.calls.filter(({ method, path }) => method === 'POST' && path.startsWith('/approvals/')),
   ).toHaveLength(1);
 });
+
+it('REQ-548: a decision answer arriving after the credential ends is not kept', async () => {
+  const decided = later();
+  const view = renderConsole({
+    hash,
+    routes: {
+      ...routes,
+      ...waiting,
+      'GET /approvals/apr_desk': () => json(200, { status: 'pending', run_id: 'run_desk' }),
+      'POST /approvals/apr_desk/approve': () => decided.promise,
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  act(() => {
+    view.tokens.clear();
+  });
+  decided.resolve(json(200, { status: 'approved' }));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(view.queryClient.getQueryCache().findAll({ queryKey: ['support-desk'] })).toEqual([]);
+});
