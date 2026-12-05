@@ -192,26 +192,25 @@ describe('REQ-451: project nesting', () => {
     }
   });
 
-  it('REQ-451: a parent change at REPEATABLE READ is refused, since its walk would read a stale tree', async () => {
-    const [a, b] = await chain('Isolation', 2);
-    const client = await db.pool.connect();
-    try {
-      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
-      await expect(
-        client.query('UPDATE projects SET parent_id = NULL WHERE id = $1', [b]),
-      ).resolves.toMatchObject({ rowCount: 1 });
-      await expect(
-        client.query('UPDATE projects SET parent_id = $1 WHERE id = $2', [a, b]),
-      ).rejects.toMatchObject({ code: '23514', constraint: 'projects_parent_isolation' });
-      await client.query('ROLLBACK');
-      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
-      await client.query('UPDATE projects SET parent_id = NULL WHERE id = $1', [b]);
-      await client.query('UPDATE projects SET parent_id = $1 WHERE id = $2', [a, b]);
-      await client.query('ROLLBACK');
-    } finally {
-      client.release();
-    }
-  });
+  it.each(['REPEATABLE READ', 'SERIALIZABLE'])(
+    'REQ-451: a parent change at %s is refused, since its walk would read a stale tree',
+    async (level) => {
+      const [a, b] = await chain(`Isolation ${level}`, 2);
+      const client = await db.pool.connect();
+      try {
+        await client.query(`BEGIN ISOLATION LEVEL ${level}`);
+        await expect(
+          client.query('UPDATE projects SET parent_id = NULL WHERE id = $1', [b]),
+        ).resolves.toMatchObject({ rowCount: 1 });
+        await expect(
+          client.query('UPDATE projects SET parent_id = $1 WHERE id = $2', [a, b]),
+        ).rejects.toMatchObject({ code: '23514', constraint: 'projects_parent_isolation' });
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    },
+  );
 
   it('REQ-451: the workflow list takes a project with or without its nested projects', async () => {
     const [top, sub] = await chain('List', 2);

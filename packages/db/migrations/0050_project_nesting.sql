@@ -24,10 +24,11 @@ BEGIN
       IF NEW.parent_id IS NULL THEN
         RETURN NEW;
       END IF;
-      -- At REPEATABLE READ the walk below reads the snapshot taken before the lock, so it could
-      -- miss a move just committed and close a loop. SERIALIZABLE aborts such a pair itself.
-      IF current_setting('transaction_isolation') = 'repeatable read' THEN
-        RAISE EXCEPTION 'change a project''s parent at READ COMMITTED or SERIALIZABLE'
+      -- Above READ COMMITTED the walk below reads the snapshot taken before the lock, so it could
+      -- miss a move just committed and close a loop; SERIALIZABLE doesn't see a READ COMMITTED
+      -- writer's conflict either. Only READ COMMITTED gives the walk a fresh snapshot.
+      IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'change a project''s parent at READ COMMITTED'
           USING ERRCODE = 'check_violation', CONSTRAINT = 'projects_parent_isolation';
       END IF;
       -- One parent change at a time per workspace: two moves checked side by side could each
