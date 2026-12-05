@@ -2381,6 +2381,23 @@ Depends on REQ-210. Decisions D-900, D-901.
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
 
+### REQ-493 OpenAPI importer (v2 Must, G10, size L)
+
+Depends on REQ-207, REQ-311 and REQ-460. Decisions D-1290 and D-1291. Built in parts: part one, below, is the importer itself, a pure package that turns spec text into typed operations. Part two stores an import as a workspace integration, fetches a spec by URL through the SSRF guard and adds the api; REQ-494 picks operations in the builder and maps auth to connections; REQ-496 adds the public-spec corpus.
+
+Part one (`packages/openapi-import`, `importOpenApi(text)`):
+
+- Reads OpenAPI 3.0.x and 3.1.x, as JSON (text starting with `{`) or as one YAML 1.2 document with the core schema and no merge keys. Swagger 2.0, any other version, a non-object, a stream of several YAML documents and text that isn't valid JSON or YAML are refused (`unsupported_version`, `invalid_document`).
+- Refused as a whole, with nothing imported: text over 5 MB, or a YAML document that expands past 5 MB once aliases are read (`too_large`); more than 100 YAML aliases, which stops a "billion laughs" document (`invalid_document`); nesting deeper than 128 levels, which includes a self-referencing alias (`too_deep`); a number JSON can't hold such as `.inf` (`invalid_document`); any `$ref` or `$dynamicRef` that doesn't start with `#`, so remote and file references are never fetched (`remote_ref`); more than 2,000 operations (`too_many_operations`) or none (`no_operations`); more than 10,000 component schemas (`too_many_schemas`); an enum over 1,000 values (`enum_too_large`); a schema nested more than 64 subschemas deep (`schema_too_deep`).
+- Each operation under `paths` (get, put, post, delete, options, head, patch, trace) becomes a step with an `id` (the operationId with anything outside `[A-Za-z0-9_]` turned into `_`, else `<method>_<path>`, made unique), a `name` (the summary, else the operationId, else `GET /path`), the method and path, a `params_schema` and an `output_schema`.
+- `params_schema` is a closed object with `path`, `query` and `header` groups and a `body`, each present only when the operation takes it. Path-level parameters apply unless the operation lists one with the same name and location. Path parameters are always required; a group or body is required when any member or the request body is. Header names are lowercased; `Accept`, `Content-Type` and `Authorization` header parameters are ignored, as OpenAPI says; cookie parameters are dropped with a warning. The body is the first JSON media type (`application/json` or `application/*+json`); an operation whose required body has no JSON type is skipped, an optional one is dropped with a warning.
+- `output_schema` is the schema of the first JSON 2xx response (`200` before `201` before `2XX`), else `{}`.
+- Schemas come out as JSON Schema 2020-12: 3.0 `nullable` adds `null` to the type (and enum), or wraps the schema in `anyOf` with `{type: null}` when it has no single type; 3.0 boolean `exclusiveMinimum`/`exclusiveMaximum` take the bound's value; 3.0 `$ref` siblings are ignored, 3.1 siblings kept. `discriminator`, `xml`, `externalDocs`, `example`, `x-*` are dropped silently; `pattern`, `patternProperties`, formats Relay doesn't check and other keywords outside the kept subset are dropped with a warning, so a spec's regex never runs on step input.
+- `#/components/schemas/<name>` references stay references, to a shared `defs` map, so cyclic schemas stay finite. Each operation lists the defs it reaches, and `standaloneSchema` attaches them for Ajv. Only defs some imported operation reaches are returned.
+- An operation that can't be typed is skipped with a reason while the rest import: a local reference to anything but a whole component (`unsupported_ref`), a reference to a component that isn't there (`missing_ref`), a schema the 2020-12 meta-schema refuses (`invalid_schema`), a required non-JSON body (`unsupported_body`) or a parameter without a name or with an unknown location (`invalid_operation`). Parameter, request body and response references follow at most 8 hops.
+- A `__proto__` property name stays a plain key in every output object; nothing a spec says can set a prototype.
+- The package does no I/O: lint bans HTTP clients, the database and node I/O modules in it.
+
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
 
