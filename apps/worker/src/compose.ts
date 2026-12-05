@@ -51,6 +51,7 @@ import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
+import { withOrderActionCredential } from './services/order-action-credential.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
@@ -181,7 +182,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const executors = {
     http_request: httpRequestExecutor({ client }),
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    order_action: orderActionExecutor({
+      client: withOrderActionCredential(client, {
+        token: config.mockWorld.orderActionToken,
+        baseUrl: config.mockWorld.baseUrl,
+      }),
+      mockWorldUrl: config.mockWorld.baseUrl,
+    }),
     condition: conditionExecutor,
     delay: delayExecutor,
     approval: approvalExecutor,
