@@ -37,8 +37,10 @@ import {
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
-import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.js';
+import { nextProblem, type Fix } from './fixes.js';
+import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
+import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
@@ -211,6 +213,23 @@ export function BuilderEditor(props: {
     setHistory((h) => record(h, result.definition));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
+  };
+  // Bumped to send focus to the Issues heading after a fix there that selects no step.
+  const [issuesFocus, setIssuesFocus] = useState(0);
+  // One fix is one history entry, so one Undo takes it back (REQ-516).
+  const applyFix = (fix: Fix, from: 'step' | 'panel'): void => {
+    const result = fix.apply(definition);
+    if (!result.ok) {
+      // The button stays, and so does focus, beside the status saying why.
+      setStatus(result.message);
+      return;
+    }
+    if (result.added !== undefined) forget(result.added);
+    apply(result, result.said ?? fix.said, result.select);
+    // The fix's button goes with its finding: focus moves to the step it touched, or back to
+    // the list it was in, never to the page.
+    if (result.select !== undefined || from === 'step') toHeading();
+    else setIssuesFocus((n) => n + 1);
   };
   const step = (move: typeof undo, verb: string): void => {
     const next = move(history);
@@ -494,6 +513,15 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            <StepIssues
+              nodeId={only.id}
+              issues={checks.issues}
+              definition={definition}
+              catalog={catalog.data?.nodes ?? []}
+              onFix={(fix) => {
+                applyFix(fix, 'step');
+              }}
+            />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}
@@ -557,15 +585,20 @@ export function BuilderEditor(props: {
           toHeading();
         }}
         onShowPath={setShownPath}
-        onAddApproval={(issue) => {
-          const result = addApprovalBefore(definition, issue);
-          if (result.id !== undefined) forget([result.id]);
-          apply(
-            result,
-            `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
-            result.id === undefined ? undefined : [result.id],
-          );
-          // The fix's button goes once the approval is in.
+        catalog={catalog.data?.nodes ?? []}
+        focusHeading={issuesFocus}
+        onFix={(fix) => {
+          applyFix(fix, 'panel');
+        }}
+        onNextProblem={() => {
+          const next = nextProblem(definition, checks.issues, only?.id ?? null);
+          if (next === null) {
+            setStatus('No step has a problem.');
+            return;
+          }
+          setSelected(new Set([next]));
+          const c = counts.get(next);
+          setStatus(c === undefined ? `Step ${next}.` : `Step ${next}: ${countLabel(c)}.`);
           toHeading();
         }}
       />
