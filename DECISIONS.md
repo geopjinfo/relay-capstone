@@ -3121,3 +3121,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** an injection hidden inside a span that redaction would mask still reaches the run's records and the author's intent, so it should count; checking the masked prompt would let `[masked]` hide it from `block`. The verdict stores rule ids only, so checking raw text puts no unmasked data anywhere new.
 - **Trade-off:** a step can be blocked for text the model would never have seen, because redaction would have masked it. That is the safer failure: a person re-runs with clean input.
 
+## D-1245 An approval's missing values are added as labelled lines at the end of its message
+- **Date:** 2026-12-05
+- **Decision:** "Add to message" in an approval's settings, and the `approval_context_missing` fix, add one line per value at the end of the message: `<last field name>: {{path}}`, `input: {{trigger.body}}` for the whole input, or `<step> output: {{nodes.<step>.output}}` for a whole step output. Trailing blank space is trimmed before the lines go on; nothing else in the message changes. An approval whose id is repeated, or whose message isn't plain text, gets no fix. Each click, and each fix, is one undo step.
+- **Why:** an author's own wording stays as written, and the approver still sees each value with a word that says what it is. Rewriting the sentence for them would mean guessing at prose.
+- **Trade-off:** the added lines read as a list under the author's text, not inside it. Authors who want a sentence can move the reference with the data picker's chips.
+
+## D-1246 The console works out an approval's guarded steps by lint's own rule
+- **Date:** 2026-12-05
+- **Decision:** `apps/console/src/builder/approval-context.ts` finds the nearest approvals before a sensitive step with publish lint's `nearestGates` rule (first node owns an id, every edge key counts, only approvals a run can reach). It then compares the step's templatable references with the paths each approval's message shows. `test/unit/console/approval-context-parity.test.ts` holds it to `lintDefinition`'s `approval_context_missing` on 1,500 random flows.
+- **Why:** a lint finding names its approval only in message text, and the settings panel has to answer before a check comes back. The console may not import `@relay/engine` (D-981), so the rule lives in both places, and the parity test fails the build if they drift.
+- **Trade-off:** the console treats any catalog type with `requires_approval` as sensitive, extension types included, where lint looks only at pack types. The panel can suggest a value lint wouldn't flag on an extension step, which is harmless advice.
+
