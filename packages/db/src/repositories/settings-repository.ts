@@ -10,6 +10,8 @@ export type StoredSetting = Pick<
 
 export interface SettingsRepository {
   list(): Promise<StoredSetting[]>;
+  /** Serialize changes to either session limit, including when neither row exists yet. */
+  lockSessionPolicy(): Promise<void>;
   put(
     key: string,
     version: number,
@@ -29,6 +31,11 @@ export function createSettingsRepository(
       .where('workspace_id', '=', scope.workspaceId);
   return {
     list: () => read().execute(),
+    async lockSessionPolicy() {
+      await sql`select pg_advisory_xact_lock(hashtext('relay.session_policy'), hashtext(${scope.workspaceId}))`.execute(
+        db,
+      );
+    },
     async put(key, version, value, actor) {
       const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };
       if (version === 0) {

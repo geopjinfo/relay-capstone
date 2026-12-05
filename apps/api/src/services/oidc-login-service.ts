@@ -28,7 +28,7 @@ import { openSession, type SessionLifetimes, type SignedIn } from './login-servi
 /**
  * Why a sign-in through the provider didn't finish. The console shows one line for each; the
  * detail goes to the log only.
- *  - `unavailable`: the provider's metadata or keys couldn't be fetched.
+ *  - `unavailable`: the settings lookup failed or the provider's metadata or keys couldn't be fetched.
  *  - `failed`: no flow cookie, a state, nonce or signature check failed, or the code was refused.
  *  - `no_account`: the account proved itself but no enabled Relay user matches it.
  *  - `mfa_required`: the provider didn't show a second factor and RELAY_OIDC_MFA is `amr`.
@@ -120,9 +120,14 @@ export function createOidcLoginService(deps: {
   };
   return {
     async start() {
+      let lifetimes: SessionLifetimes;
       try {
-        const { absoluteSeconds } = await lifetimesFor();
-        const { url, flow } = await deps.provider.begin(absoluteSeconds);
+        lifetimes = await lifetimesFor();
+      } catch {
+        return { ok: false, reason: 'unavailable', detail: 'session settings lookup failed' };
+      }
+      try {
+        const { url, flow } = await deps.provider.begin(lifetimes.absoluteSeconds);
         return { ok: true, url, flow };
       } catch (err) {
         if (err instanceof OidcUnavailableError) {

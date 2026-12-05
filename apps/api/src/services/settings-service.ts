@@ -9,6 +9,7 @@ import {
 } from '@relay/contract';
 import type { AuditRepository, SettingsRepository, StoredSetting, UnitOfWork } from '@relay/db';
 import type { Cache } from '@relay/platform';
+import { sessionLimitIssue } from '../config.js';
 import { auditSourceOf, type AuthTrail } from '../lib/audit-source.js';
 import { can, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
@@ -30,6 +31,9 @@ export function createSettingsService(deps: {
   readonly uow: UnitOfWork<{
     settings: SettingsRepository;
     audit: Pick<AuditRepository, 'append'>;
+    sessions: {
+      deleteExpiredForPolicy(idleSeconds: number, absoluteSeconds: number): Promise<void>;
+    };
   }>;
 }) {
   const { profile, workspaceId, cache, env, uow } = deps;
@@ -86,6 +90,23 @@ export function createSettingsService(deps: {
     };
   }
 
+  function sessionLimits(
+    rows: StoredSetting[],
+    proposed?: { key: RuntimeSettingKey; value: number },
+  ) {
+    const limit = (key: RuntimeSettingKey) =>
+      proposed?.key === key
+        ? (env.overrides[key] ?? proposed.value)
+        : effective(
+            key,
+            rows.find((row) => row.key === key),
+          ).value;
+    return {
+      idleSeconds: limit('session_idle_minutes') * 60,
+      absoluteSeconds: limit('session_absolute_hours') * 3_600,
+    };
+  }
+
   function allows(actor: Actor | undefined): actor is Extract<Actor, { kind: 'session' }> {
     return (
       actor !== undefined &&
@@ -96,6 +117,7 @@ export function createSettingsService(deps: {
 
   return {
     allows,
+    sessionLimits: async () => sessionLimits(await cachedRows()),
     async runtime(key: RuntimeSettingKey) {
       return effective(
         key,
@@ -144,7 +166,28 @@ export function createSettingsService(deps: {
       const value = def.schema.safeParse(parsed.data.value);
       if (!value.success) return fail('invalid_request', 'Value is outside the allowed range');
       const source = auditSourceOf(actor, trail.requestId, trail.traceId);
-      const result = await uow.transaction(async ({ settings, audit }) => {
+      const result = await uow.transaction(async ({ settings, audit, sessions }) => {
+        let expiryPolicy: { idleSeconds: number; absoluteSeconds: number } | undefined;
+        if (key === 'session_idle_minutes' || key === 'session_absolute_hours') {
+          await settings.lockSessionPolicy();
+          const rows = await settings.list();
+          if ((rows.find((row) => row.key === key)?.version ?? 0) !== version) {
+            return fail('revision_conflict', 'Setting changed. Read its latest version and retry.');
+          }
+          const next = sessionLimits(rows, { key, value: value.data });
+          const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
+          if (issue !== undefined) return fail('invalid_request', issue.message);
+          const previous = sessionLimits(rows);
+          if (
+            previous.idleSeconds !== next.idleSeconds ||
+            previous.absoluteSeconds !== next.absoluteSeconds
+          ) {
+            expiryPolicy = {
+              idleSeconds: Math.min(previous.idleSeconds, next.idleSeconds),
+              absoluteSeconds: Math.min(previous.absoluteSeconds, next.absoluteSeconds),
+            };
+          }
+        }
         const changed = await settings.put(key, version, value.data, actor.userId);
         if (changed === undefined)
           return fail('revision_conflict', 'Setting changed. Read its latest version and retry.');
@@ -159,6 +202,14 @@ export function createSettingsService(deps: {
             version: changed.after.version,
           },
         });
+        if (expiryPolicy !== undefined) {
+          // Use the database clock as late as possible. Sessions may have expired under the
+          // previous limits without anyone trying to use them before the change.
+          await sessions.deleteExpiredForPolicy(
+            expiryPolicy.idleSeconds,
+            expiryPolicy.absoluteSeconds,
+          );
+        }
         return ok(effective(key, changed.after));
       });
       if (result.ok) {

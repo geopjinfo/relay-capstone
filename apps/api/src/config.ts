@@ -306,9 +306,12 @@ const SESSION_LIMIT_ISSUE = {
 };
 
 export function validateSessionLimits(idleSeconds: number, absoluteSeconds: number): void {
-  if (idleSeconds > absoluteSeconds) {
-    throw new ConfigError([SESSION_LIMIT_ISSUE.path], SESSION_LIMIT_ISSUE.message);
-  }
+  const issue = sessionLimitIssue(idleSeconds, absoluteSeconds);
+  if (issue !== undefined) throw new ConfigError([issue.path], issue.message);
+}
+
+export function sessionLimitIssue(idleSeconds: number, absoluteSeconds: number) {
+  return idleSeconds > absoluteSeconds ? SESSION_LIMIT_ISSUE : undefined;
 }
 
 /** The api's secrets that may come from a file as `<NAME>_FILE` (REQ-276, D-409). */

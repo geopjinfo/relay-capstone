@@ -140,3 +140,28 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
     },
   };
 }
+
+/** Run in the settings transaction so a policy increase cannot restore an ended session. */
+export async function deleteExpiredSessionsForPolicy(
+  db: Kysely<Database>,
+  idleSeconds: number,
+  absoluteSeconds: number,
+): Promise<void> {
+  await db
+    .deleteFrom('sessions')
+    .where((eb) =>
+      eb.or([
+        eb(
+          'last_seen_at',
+          '<=',
+          sql<Date>`statement_timestamp() - make_interval(secs => ${idleSeconds})`,
+        ),
+        eb(
+          'created_at',
+          '<=',
+          sql<Date>`statement_timestamp() - make_interval(secs => ${absoluteSeconds})`,
+        ),
+      ]),
+    )
+    .execute();
+}

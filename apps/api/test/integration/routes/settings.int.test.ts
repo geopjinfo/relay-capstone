@@ -180,3 +180,65 @@ it('REQ-436: startup validates the idle override against the stored absolute lim
     await restarted.close();
   }
 });
+
+async function currentVersion(key: string, headers: Record<string, string>) {
+  const response = await h.app.inject({ url: `${base}/${key}`, headers });
+  const setting = Setting.parse(response.json());
+  if (setting.scope !== 'workspace') throw new Error('Expected a workspace setting');
+  return setting.version;
+}
+
+it('REQ-436: concurrent writes serialize across session limit keys', async () => {
+  const { headers } = await signIn('owner', '-concurrent');
+  const idleKey = 'session_idle_minutes';
+  const absoluteKey = 'session_absolute_hours';
+  expect((await put(idleKey, await currentVersion(idleKey, headers), 30, headers)).statusCode).toBe(
+    200,
+  );
+  expect(
+    (await put(absoluteKey, await currentVersion(absoluteKey, headers), 12, headers)).statusCode,
+  ).toBe(200);
+  const [idleVersion, absoluteVersion] = await Promise.all([
+    currentVersion(idleKey, headers),
+    currentVersion(absoluteKey, headers),
+  ]);
+  const writes = await Promise.all([
+    put(idleKey, idleVersion, 90, headers),
+    put(absoluteKey, absoluteVersion, 1, headers),
+  ]);
+  expect(writes.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+  const listed = await h.app.inject({ url: base, headers });
+  const settings = SettingsList.parse(listed.json());
+  const idle = settings.find((setting) => setting.key === idleKey);
+  const absolute = settings.find((setting) => setting.key === absoluteKey);
+  if (idle?.scope !== 'workspace' || absolute?.scope !== 'workspace') {
+    throw new Error('Expected both workspace session limits');
+  }
+  expect(idle.value).toBeLessThanOrEqual(absolute.value * 60);
+  const restarted = await startApi({
+    database: h.tdb,
+    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' },
+  });
+  try {
+    const session = await restarted.app.inject({ url: '/auth/session', headers });
+    expect(session.statusCode).toBe(200);
+    expect(SessionView.parse(session.json()).idle_timeout_seconds).toBe(idle.value * 60);
+  } finally {
+    await restarted.close();
+  }
+});
+
+it('REQ-436: raising the absolute limit cannot revive a session that expired while it was lower', async () => {
+  const { headers } = await signIn('owner', '-raise');
+  const key = 'session_absolute_hours';
+  const change = async (hours: number) =>
+    put(key, await currentVersion(key, headers), hours, headers);
+  expect((await change(12)).statusCode).toBe(200);
+  const viewer = await signIn('viewer', '-expired-before-raise');
+  expect((await change(2)).statusCode).toBe(200);
+  await sql`UPDATE sessions SET created_at = now() - interval '3 hours'
+    WHERE user_id = ${viewer.id}`.execute(h.db);
+  expect((await change(4)).statusCode).toBe(200);
+  const response = await h.app.inject({ url: '/auth/session', headers: viewer.headers });
+  expect(response.statusCode).toBe(401);
+});

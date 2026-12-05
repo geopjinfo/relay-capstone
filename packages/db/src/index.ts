@@ -161,6 +161,7 @@ export {
 export {
   type ActiveSession,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   type NewSession,
   type SessionMethod,
   type SessionRecord,

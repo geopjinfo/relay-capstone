@@ -1,6 +1,6 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
-import type { RelayProfile } from '@relay/contract';
+import type { RelayProfile, RuntimeSettingKey } from '@relay/contract';
 import type { SettingsRepository, StoredSetting } from '@relay/db';
 import { createMemoryCache } from '../../../src/adapters/memory-cache.js';
 import type { Actor } from '../../../src/lib/permissions.js';
@@ -21,7 +21,8 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
   const rows = new Map<string, StoredSetting>();
   const list = vi.fn(() => Promise.resolve([...rows.values()]));
   const append = vi.fn(async () => {});
-  const settings: SettingsRepository = {
+  const deleteExpiredForPolicy = vi.fn(async () => {});
+  const settings: Pick<SettingsRepository, 'list' | 'put'> = {
     list,
     put(key, version, value, actor) {
       const before = rows.get(key);
@@ -32,19 +33,46 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     },
   };
   let time = 0;
+  let lockHeld = Promise.resolve();
   const service = createSettingsService({
     profile,
     workspaceId: 'home',
     env: { overrides, profileFromEnv: true },
     windowSeconds: 60,
     cache: createMemoryCache({ now: () => time }),
-    uow: { transaction: (fn) => fn({ settings, audit: { append } }) },
+    uow: {
+      async transaction(fn) {
+        let releaseLock = () => {};
+        const lock = new Promise<void>((resolve) => {
+          releaseLock = resolve;
+        });
+        try {
+          return await fn({
+            settings: {
+              ...settings,
+              async lockSessionPolicy() {
+                const previous = lockHeld;
+                lockHeld = lock;
+                await previous;
+              },
+            },
+            audit: { append },
+            sessions: { deleteExpiredForPolicy },
+          });
+        } finally {
+          releaseLock();
+        }
+      },
+    },
   });
   return {
     service,
     rows,
     append,
     list,
+    deleteExpiredForPolicy,
+    putLimit: (key: RuntimeSettingKey, version: number, value: number) =>
+      service.put(key, { version, value }, admin, log, trail),
     advance(ms: number) {
       time += ms;
     },
@@ -54,6 +82,68 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
 }
 
 describe('runtime settings', () => {
+  it('REQ-436: validates both effective limits against defaults, stored values and overrides', async () => {
+    const f = fixture('production', { session_idle_minutes: 90 });
+    await expect(f.putLimit('session_absolute_hours', 0, 1)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(f.rows.size).toBe(0);
+    expect(f.append).not.toHaveBeenCalled();
+    await expect(f.putLimit('session_absolute_hours', 0, 2)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('session_idle_minutes', 0, 180)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 90, source: 'env' },
+    });
+
+    const defaults = fixture();
+    await expect(defaults.putLimit('session_idle_minutes', 0, 721)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    await defaults.putLimit('session_absolute_hours', 0, 1);
+    await expect(defaults.putLimit('session_idle_minutes', 0, 61)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    await expect(defaults.putLimit('session_idle_minutes', 0, 60)).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('REQ-436: concurrent edits of the two limits cannot both commit an invalid pair', async () => {
+    const f = fixture();
+    await f.service.runtime('session_idle_minutes');
+    const results = await Promise.all([
+      f.putLimit('session_idle_minutes', 0, 90),
+      f.putLimit('session_absolute_hours', 0, 1),
+    ]);
+    expect(results.map((result) => (result.ok ? 'ok' : result.error.code)).sort()).toEqual([
+      'invalid_request',
+      'ok',
+    ]);
+    expect(f.rows.size).toBe(1);
+    expect(f.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-436: expires sessions against the stricter limits before a policy change commits', async () => {
+    const f = fixture();
+    await f.putLimit('session_absolute_hours', 0, 1);
+    await f.putLimit('session_absolute_hours', 1, 12);
+    await f.putLimit('session_idle_minutes', 0, 5);
+    await f.putLimit('session_idle_minutes', 1, 30);
+    expect(f.deleteExpiredForPolicy.mock.calls).toEqual([
+      [1_800, 3_600],
+      [1_800, 3_600],
+      [300, 43_200],
+      [300, 43_200],
+    ]);
+    expect(f.deleteExpiredForPolicy.mock.invocationCallOrder).toHaveLength(4);
+    for (const [index, order] of f.deleteExpiredForPolicy.mock.invocationCallOrder.entries()) {
+      expect(order).toBeGreaterThan(f.append.mock.invocationCallOrder[index] ?? Infinity);
+    }
+  });
+
   it('REQ-430: resolves env, stored values and defaults and shows boot settings as read-only', async () => {
     const f = fixture('production', { api_key: 42 });
     await expect(f.put(0, 20)).resolves.toMatchObject({

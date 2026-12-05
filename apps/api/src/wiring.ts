@@ -26,6 +26,7 @@ import {
   toWorkflowPageKey,
   type Database,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
@@ -445,6 +446,11 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        // The served workspace supplies the policy for the API's shared session table.
+        sessions: {
+          deleteExpiredForPolicy: (idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, idle, absolute),
+        },
       }),
       hooks,
     ),
@@ -607,13 +613,7 @@ export function wireApi(w: Wiring): WiredApi {
   const production = flags.profile === 'production';
   const requireTotpForAdmins = async () =>
     (await settings.runtime('require_totp_for_admins')).value === 1;
-  const lifetimesFor = async (): Promise<SessionLifetimes> => {
-    const [idle, absolute] = await Promise.all([
-      settings.runtime('session_idle_minutes'),
-      settings.runtime('session_absolute_hours'),
-    ]);
-    return { idleSeconds: idle.value * 60, absoluteSeconds: absolute.value * 3_600 };
-  };
+  const lifetimesFor = settings.sessionLimits;
   const sessionPolicy = production ? { lifetimesFor } : {};
   const loginUow = createUnitOfWork(
     w.db,

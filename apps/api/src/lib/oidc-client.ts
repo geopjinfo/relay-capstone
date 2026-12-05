@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import * as oidc from 'openid-client';
 import type { OidcFlow } from './oidc-flow.js';
 
@@ -74,6 +75,13 @@ export class OidcRejectedError extends Error {
 
 const SCOPE = 'openid email profile';
 
+// The signed ID token echoes this nonce, binding the requested age to the authorization flow.
+function authorizationNonce(clientSecret: string, flow: OidcFlow): string {
+  return createHmac('sha256', clientSecret)
+    .update(`relay-oidc-nonce.${flow.nonceSeed}.${flow.state}.${String(flow.maxAgeSeconds)}`)
+    .digest('base64url');
+}
+
 /**
  * A failure to reach the provider, not a refusal by it: a network error, a timeout, or a 5xx
  * from the token or keys endpoint. An OAuth error answer (`invalid_grant` and the like) is a
@@ -119,8 +127,9 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
       const cfg = await config();
       const flow: OidcFlow = {
         state: oidc.randomState(),
-        nonce: oidc.randomNonce(),
+        nonceSeed: oidc.randomNonce(),
         codeVerifier: oidc.randomPKCECodeVerifier(),
+        maxAgeSeconds: s.maxAgeSeconds ?? absoluteSessionSeconds,
       };
       const url = oidc.buildAuthorizationUrl(cfg, {
         redirect_uri: s.redirectUrl.href,
@@ -129,9 +138,9 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         code_challenge: await oidc.calculatePKCECodeChallenge(flow.codeVerifier),
         code_challenge_method: 'S256',
         state: flow.state,
-        nonce: flow.nonce,
+        nonce: authorizationNonce(s.clientSecret, flow),
         // The provider must have seen the person within this long, or ask again (ASVS 7.6.1).
-        max_age: String(s.maxAgeSeconds ?? absoluteSessionSeconds),
+        max_age: String(flow.maxAgeSeconds),
       });
       return { url, flow };
     },
@@ -147,10 +156,10 @@ export function createOidcProvider(s: OidcSettings): OidcProvider {
         const tokens = await oidc.authorizationCodeGrant(cfg, current, {
           pkceCodeVerifier: flow.codeVerifier,
           expectedState: flow.state,
-          expectedNonce: flow.nonce,
+          expectedNonce: authorizationNonce(s.clientSecret, flow),
           idTokenExpected: true,
           // Requires auth_time in the ID token, no older than max_age.
-          maxAge: s.maxAgeSeconds ?? absoluteSessionSeconds,
+          maxAge: Math.min(flow.maxAgeSeconds, s.maxAgeSeconds ?? absoluteSessionSeconds),
         });
         claims = tokens.claims();
       } catch (err) {

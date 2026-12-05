@@ -10,14 +10,14 @@ import {
   type WorkspaceRole,
 } from '@relay/db';
 import { createArgon2Hasher } from '../../../src/lib/password.js';
-import { flowCookie } from '../../../src/lib/oidc-flow.js';
+import { flowCookie, flowFrom } from '../../../src/lib/oidc-flow.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { startApi, type ApiHarness } from '../../support/api-harness.js';
 import { startMockIdp, type MockAccount, type MockIdp } from '../../support/mock-oidc.js';
 
 const REDIRECT = 'http://localhost:8080/auth/oidc/callback';
 const FLOW_SET =
-  /^__Host-relay_oidc=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}\.[0-9]{10}; Path=\/; Max-Age=600; Secure; HttpOnly; SameSite=Lax$/;
+  /^__Host-relay_oidc=[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}\.[A-Za-z0-9_-]{43}\.[1-9][0-9]{0,6}\.[0-9]{10}; Path=\/; Max-Age=600; Secure; HttpOnly; SameSite=Lax$/;
 const FLOW_CLEARED = '__Host-relay_oidc=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Lax';
 
 const oidcEnv = (idp: MockIdp): Record<string, string> => ({
@@ -125,11 +125,11 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     // REQ-276: the provider must have seen the person within the session's lifetime.
     expect(params['max_age']).toBe(String(12 * 3_600));
     const [flow] = setCookies(res.headers['set-cookie']);
-    const [state, nonce] = pairOf(flow).split('=')[1]?.split('.') ?? [];
+    const [state, nonceSeed, verifier] = pairOf(flow).split('=')[1]?.split('.') ?? [];
     expect(url.searchParams.get('state')).toBe(state);
-    expect(url.searchParams.get('nonce')).toBe(nonce);
-    // The verifier stays in the cookie; only its hash goes to the provider.
-    expect(url.href).not.toContain(pairOf(flow).split('.')[2]);
+    expect(url.searchParams.get('nonce')).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(url.href).not.toContain(nonceSeed);
+    expect(url.href).not.toContain(verifier);
     // Local login is off, so its route isn't there; the session routes are.
     expect((await h.app.inject({ method: 'POST', url: '/auth/login' })).statusCode).toBe(404);
     const methods = await h.app.inject({ method: 'GET', url: '/auth/methods' });
@@ -307,13 +307,9 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     expectRefused(await signIn(account, { expired: true }), 'sso_failed');
     // A flow cookie older than ten minutes, even with a good code.
     const old = await start();
-    const [state, nonce, verifier] = old.flow.split('=')[1]?.split('.') ?? [];
-    const stale = pairOf(
-      flowCookie(
-        { state: state ?? '', nonce: nonce ?? '', codeVerifier: verifier ?? '' },
-        Date.now() - 11 * 60_000,
-      ),
-    );
+    const flow = flowFrom(old.flow, Date.now());
+    if (flow === null) throw new Error('Expected a fresh flow cookie');
+    const stale = pairOf(flowCookie(flow, Date.now() - 11 * 60_000));
     expectRefused(await callback(idp.authorize(old.location, account), stale), 'sso_failed');
     // A code is good once: the first callback signs in, its replay is refused.
     const ok = await start();
@@ -411,6 +407,28 @@ describe('OIDC sign-in (production profile, RELAY_OIDC_LOGIN on, local login off
     const before = idp.tokenCalls();
     expectRefused(await callback(`code=${'a'.repeat(5_000)}&state=x`, s.flow), 'sso_failed');
     expect(idp.tokenCalls()).toBe(before);
+  });
+
+  it('REQ-436: an OIDC callback rejects an auth_time older than the max_age sent by another replica', async () => {
+    const user = await ssoUser('viewer');
+    const account = { sub: user.id, email: user.email, email_verified: true };
+    const replica = await startApi({
+      database: h.tdb,
+      env: { ...oidcEnv(idp), RELAY_SESSION_ABSOLUTE_HOURS: '1' },
+    });
+    try {
+      const authorize = async (authAgeSeconds: number) => {
+        const response = await replica.app.inject({ url: '/auth/oidc/start' });
+        const location = String(response.headers.location);
+        expect(new URL(location).searchParams.get('max_age')).toBe('3600');
+        const flow = pairOf(setCookies(response.headers['set-cookie'])[0]);
+        return callback(idp.authorize(location, { ...account, authAgeSeconds }), flow);
+      };
+      expectRefused(await authorize(2 * 3_600), 'sso_failed');
+      expect((await authorize(1_800)).headers.location).toBe('/console/');
+    } finally {
+      await replica.close();
+    }
   });
 
   it('REQ-436: requires Relay TOTP enrolment for privileged OIDC users and their existing sessions', async () => {
