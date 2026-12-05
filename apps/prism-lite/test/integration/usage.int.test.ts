@@ -252,6 +252,29 @@ describe('GET /admin/usage', () => {
     });
   });
 
+  it('REQ-530: lists at most 500 groups, costliest first, and says the list was cut', async () => {
+    await db.pool.query(
+      `INSERT INTO prism.requests (id, model, status, cost_micros, latency_ms, created_at)
+       SELECT 'many-' || n, 'm-' || n, 200, n, 1, '2021-06-01T00:00:00Z'
+       FROM generate_series(1, 501) AS n`,
+    );
+    try {
+      const { body } = await usage(
+        'from=2021-06-01T00:00:00Z&to=2021-06-02T00:00:00Z&group_by=model',
+      );
+      expect(body).toMatchObject({
+        truncated: true,
+        totals: { requests: 501, cost_micros: '125751' },
+      });
+      const list = groups(body);
+      expect(list).toHaveLength(500);
+      expect(list[0]).toEqual(['m-501', 1]);
+      expect(list.at(-1)).toEqual(['m-2', 1]);
+    } finally {
+      await db.pool.query("DELETE FROM prism.requests WHERE id LIKE 'many-%'");
+    }
+  });
+
   it.each([
     ['no window', 'group_by=key'],
     ['no to', 'from=2026-12-02T00:00:00Z&group_by=key'],

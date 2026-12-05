@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Prism usage summary (REQ-530 part two, D-1173): `GET /admin/usage?from&to&group_by=key|model|provider` on the admin token sums the request log over a window of up to 92 days: calls, errors, fallbacks, cache hits and hit rate, tokens, cost and settled charges, per group and in total.
 - Request log columns in search (REQ-530 part one, D-1172): the gateway's `GET /admin/requests` and Relay's `GET /ai/requests` now show each call's `cache`, `route_reason`, `attempts`, `charged_micros` and `charge_status`, null on calls logged before they were kept. The api accepts gateway rows with or without them, so the two upgrade in either order.
 - Prism-lite request log reconciliation (REQ-529, D-1170, D-1171): each logged call now records `cache` (hit, miss or bypass), `route_reason`, `attempts`, and `charged_micros` with `charge_status` beside the true `cost_micros`, so the log's settled charges add up to the key's spend even after a late settle or a provider that reports more than the hold. Error bodies add an OpenAI-style `type`. Prism migration `0011_request_reconcile`.
 - Production owners can name their workspace, check sign-in, invite teammates and start with a showcase or blank workflow in a resumable first-run wizard. Enable it with `RELAY_SETUP_WIZARD` (REQ-431, D-930).

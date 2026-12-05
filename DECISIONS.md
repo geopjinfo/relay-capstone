@@ -2684,3 +2684,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** Relay's api parses the gateway's request rows with REQ-529's five columns defaulting to null when absent, and serves them as null. Every other field is still checked strictly, and a value outside the listed ones still fails the page.
 - **Why:** D-1171 kept the columns out of the search because a strict api would refuse rows that carry them. Accepting them whether present or not lets the api and the gateway upgrade in either order, which they do as separate deployments.
 - **Trade-off:** an older gateway's rows look the same as rows logged before the migration: both show null for "not recorded".
+
+## D-1173 The usage summary is one GROUPING SETS statement over a bounded window
+- **Date:** 2026-12-05
+- **Decision:** `GET /admin/usage` sums `prism.requests` with `GROUP BY GROUPING SETS ((col), ())`, where `col` comes from a fixed map (`key_id`, `model`, `provider`), never from the request. The window is required and at most 92 days, and reads the `requests_retention (created_at, id)` index. The grand total row sorts first; at most 500 groups follow, costliest first. The hit rate uses only rows that recorded a cache outcome, while `cache_hits` also counts older hits.
+- **Why:** two queries (groups, then totals) could disagree under concurrent writes, since each reads its own snapshot under READ COMMITTED. One statement can't. A required, capped window keeps one report from summing the whole retained log.
+- **Trade-off:** a quarter of a busy log is still a range scan with aggregation on the gateway's database; a rollup table would be cheaper to read, but it isn't needed at showcase volume. Older rows have no cache outcome, so the rate leaves them out instead of guessing.
