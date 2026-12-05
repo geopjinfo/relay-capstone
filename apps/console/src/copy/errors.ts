@@ -150,6 +150,24 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Check that the sender posts the event with the same name and key, or set the step to continue on timeout, then re-run.',
     action: 'step',
   },
+  invalid_email: {
+    title: "An email step's address, subject or text didn't pass its checks.",
+    safe: 'Nothing was sent.',
+    next: 'Make the recipient one plain address and the subject non-empty, then re-run.',
+    action: 'workflow',
+  },
+  recipient_not_allowed: {
+    title: "An email step's recipient is outside the domains this Relay may email.",
+    safe: 'Nothing was sent.',
+    next: 'Send to an allowed domain, or ask an operator to add it, then re-run.',
+    action: 'workflow',
+  },
+  email_unavailable: {
+    title: 'The worker that ran this email step has no email transport set up.',
+    safe: 'Nothing was sent.',
+    next: 'Ask an operator to set up email on every worker, then re-run.',
+    action: 'none',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',

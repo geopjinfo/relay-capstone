@@ -381,4 +381,238 @@ describe('input guard on AI steps (REQ-499)', () => {
     expect(row?.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'input_guard', 'ai_call']);
     expect(row?.attempts?.[0]).toEqual(row?.attempts?.[1]);
   });
+  // Decided through the repositories as the decision api does; the api's own route has its tests.
+  async function decide(runId: string, decision: 'approved' | 'rejected'): Promise<string> {
+    const pending = await db.pool.query<{ id: string }>(
+      `SELECT id FROM approvals WHERE run_id = $1 AND status = 'pending'`,
+      [runId],
+    );
+    const approvalId = pending.rows[0]?.id ?? '';
+    await uow.transaction(async (r) => {
+      await r.jobs.lockForUpdate(runId);
+      await r.approvals.decidePending(approvalId, decision, 'demo-approver');
+      if (decision === 'approved') {
+        await r.jobs.markReady(runId);
+      } else {
+        await r.jobs.endUnleased(runId);
+        const error = {
+          code: 'approval_rejected',
+          message: 'Rejected at classify by demo-approver',
+        };
+        await r.steps.cancelUnleasedWaits(runId, error);
+        await r.runs.cancelUnleased(runId, { ...error, node_id: 'classify' });
+      }
+      return { ok: true };
+    });
+    return approvalId;
+  }
+
+  it('REQ-499: require_approval parks a flagged classify step on its own approval before the model sees it', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_inject_002'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(0);
+    expect(sent).toEqual([]);
+    expect(await runStatus(runId)).toBe('waiting_approval');
+    const row = await stepRow(runId);
+    expect(row).toMatchObject({
+      status: 'waiting',
+      attempts: [
+        {
+          kind: 'input_guard',
+          policy: 'require_approval',
+          flagged: true,
+          score: 1,
+          rules: ['secret_request'],
+        },
+      ],
+    });
+    const approvals = await db.pool.query<{ node_id: string; step_seq: number; message: string }>(
+      `SELECT node_id, step_seq, message FROM approvals WHERE run_id = $1`,
+      [runId],
+    );
+    expect(approvals.rows).toEqual([
+      {
+        node_id: 'classify',
+        step_seq: 1,
+        message:
+          'The input guard matched secret_request in the text this AI step pulled in. Approve to send it to the model, or reject to cancel the run.',
+      },
+    ]);
+    // The reviewer sees which rules matched, never the ticket's text.
+    expect(approvals.rows[0]?.message).not.toContain('token');
+    const runs = await db.pool.query<{ required: string[] }>(
+      `SELECT required_features AS required FROM runs WHERE id = $1`,
+      [runId],
+    );
+    expect(runs.rows[0]?.required).toEqual(['ai_input_guard', 'ai_input_guard_approval']);
+  });
+
+  it('REQ-499: approving the guard calls the model once under the same row and the run carries on', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_inject_002'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+    const approvalId = await decide(runId, 'approved');
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(1);
+    expect(await runStatus(runId)).toBe('succeeded');
+    expect(sent.map((r) => r.url)).toEqual([`${WORLD}/chat/message`]);
+    const row = await stepRow(runId);
+    expect(row?.status).toBe('succeeded');
+    expect(row?.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'input_guard', 'ai_call']);
+    expect(row?.attempts?.[1]).toEqual({
+      kind: 'input_guard',
+      policy: 'require_approval',
+      flagged: true,
+      score: 1,
+      rules: ['secret_request'],
+      approval_id: approvalId,
+    });
+    const steps = await db.pool.query<{ node_id: string; step_seq: number }>(
+      'SELECT node_id, step_seq FROM steps WHERE run_id = $1 ORDER BY step_seq',
+      [runId],
+    );
+    // The park and the model call share step 1: the guard takes no step of its own.
+    expect(steps.rows).toEqual([
+      { node_id: 'classify', step_seq: 1 },
+      { node_id: 'route', step_seq: 2 },
+      { node_id: 'notify_support', step_seq: 3 },
+    ]);
+  });
+
+  it('REQ-499: rejecting the guard cancels the run and the model is never called', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_inject_002'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+    await decide(runId, 'rejected');
+
+    expect(await runStatus(runId)).toBe('cancelled');
+    expect(await guarding().claim()).toBeNull();
+    expect(provider.calls).toHaveLength(0);
+    expect(sent).toEqual([]);
+    expect((await stepRow(runId))?.status).toBe('cancelled');
+    const run = await db.pool.query<{ code: string }>(
+      `SELECT error->>'code' AS code FROM runs WHERE id = $1`,
+      [runId],
+    );
+    expect(run.rows[0]?.code).toBe('approval_rejected');
+  });
+
+  it('REQ-499: an input the guard passes runs straight through under require_approval', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_001'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(1);
+    expect(await runStatus(runId)).not.toBe('waiting_approval');
+    const approvals = await db.pool.query('SELECT 1 FROM approvals WHERE run_id = $1', [runId]);
+    expect(approvals.rows).toEqual([]);
+    expect((await stepRow(runId))?.attempts?.[0]).toMatchObject({
+      kind: 'input_guard',
+      flagged: false,
+    });
+  });
+
+  it('REQ-499: an approved guard is not a gate, so it never opens a sensitive step (D-021, D-1197)', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    // classify goes straight to the refund: no approval node stands in front of it.
+    const ungated: WorkflowDefinition = {
+      ...triage,
+      guards: { ai_input: 'require_approval' },
+      nodes: triage.nodes.map((n) => (n.id === 'classify' ? { ...n, next: 'issue_refund' } : n)),
+    };
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'refund_request' });
+    const runId = await trigger(ungated, payload('pay_inject_001'));
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+    expect(await runStatus(runId)).toBe('waiting_approval');
+    await decide(runId, 'approved');
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(1);
+    expect(sent).toEqual([]);
+    expect(await runStatus(runId)).toBe('failed');
+    const refund = await db.pool.query<{ status: string; code: string }>(
+      `SELECT status, error->>'code' AS code FROM steps WHERE run_id = $1 AND node_id = 'issue_refund'`,
+      [runId],
+    );
+    expect(refund.rows).toEqual([{ status: 'failed', code: 'approval_required' }]);
+  });
+
+  it('REQ-499: a transient model failure after approval retries without parking again', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const fake = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    let calls = 0;
+    const flaky: AiProvider = {
+      complete(request, signal) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'timed out'));
+        }
+        return fake.complete(request, signal);
+      },
+    };
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_inject_002'),
+    );
+    await service(flaky).runHandler(await claimGuarded(runId), ctx());
+    await decide(runId, 'approved');
+    await service(flaky).runHandler(await claimGuarded(runId), ctx());
+    expect((await stepRow(runId))?.status).toBe('retry_wait');
+
+    await db.pool.query(`UPDATE jobs SET run_at = now() WHERE run_id = $1`, [runId]);
+    await service(flaky).runHandler(await claimGuarded(runId), ctx());
+
+    expect(calls).toBe(2);
+    expect(await runStatus(runId)).toBe('succeeded');
+    const approvals = await db.pool.query('SELECT 1 FROM approvals WHERE run_id = $1', [runId]);
+    expect(approvals.rows).toHaveLength(1);
+    const row = await stepRow(runId);
+    expect(row?.attempts?.map((a) => a.kind)).toEqual([
+      'input_guard',
+      'input_guard',
+      'input_guard',
+      'ai_call',
+    ]);
+  });
+
+  it('REQ-499: a worker that dies after approval, before any checkpoint, calls the model once under the same row on reclaim', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'require_approval' } },
+      payload('pay_inject_002'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+    await decide(runId, 'approved');
+    // The claim after approve is lost before any checkpoint: the lease expires and is reclaimed.
+    await claimGuarded(runId);
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(1);
+    expect(await runStatus(runId)).toBe('succeeded');
+    expect((await stepRow(runId))?.status).toBe('succeeded');
+  });
 });

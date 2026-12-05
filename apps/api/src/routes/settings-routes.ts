@@ -1,13 +1,19 @@
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   CSRF_HEADER,
   ErrorBody,
   OrgSettingParams,
+  RuntimeSettingParams,
   Setting,
+  SettingHistory,
+  SettingRollback,
+  SettingsRollback,
   SettingParams,
   SettingsList,
   SettingWrite,
   WorkspaceSetting,
+  WorkspaceSettingsList,
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import { toErrorResult } from '../controllers/http-result.js';
@@ -25,6 +31,16 @@ const writeDenied = toErrorResult({
   code: 'forbidden',
   message: 'This setting cannot be changed by this request',
 });
+
+// Refuse anonymous and demo-token writes before the body is read, as the PUT does.
+function writersOnly(req: FastifyRequest, reply: FastifyReply, done: () => void) {
+  const actor = actorOf(req);
+  if (actor === undefined || actor.kind === 'demo_token') {
+    sendResult(reply, writeDenied);
+    return;
+  }
+  done();
+}
 
 export function settingsRoutes(
   controller: ReturnType<typeof createSettingsController>,
@@ -59,14 +75,7 @@ export function settingsRoutes(
       '/settings/runtime/:key',
       {
         bodyLimit: 1_024,
-        onRequest(req, reply, done) {
-          const actor = actorOf(req);
-          if (actor === undefined || actor.kind === 'demo_token') {
-            sendResult(reply, writeDenied);
-            return;
-          }
-          done();
-        },
+        onRequest: writersOnly,
         schema: {
           tags,
           description:
@@ -88,6 +97,83 @@ export function settingsRoutes(
             req.log,
             auditSourceFor(req),
           ),
+        ),
+    );
+    app.get(
+      '/settings/runtime/:key/history',
+      {
+        schema: {
+          tags,
+          description:
+            "List a runtime setting's workspace versions, newest first, at most 100, from the audit trail. " +
+            'Requires an admin session or an API key with settings:manage.',
+          params: RuntimeSettingParams,
+          response: { 200: SettingHistory, ...errors },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.history(req.params.key, actorOf(req))),
+    );
+    app.post(
+      '/settings/runtime/:key/rollback',
+      {
+        bodyLimit: 1_024,
+        onRequest: writersOnly,
+        schema: {
+          tags,
+          description:
+            'Set the workspace value back to what to_version set, at the observed version; audited as a change. ' +
+            'Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1.',
+          params: RuntimeSettingParams,
+          headers: csrfHeaders,
+          body: SettingRollback,
+          response: {
+            200: WorkspaceSetting,
+            404: ErrorBody,
+            409: ErrorBody,
+            413: ErrorBody,
+            ...errors,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.rollback(
+            req.params.key,
+            req.body,
+            actorOf(req),
+            req.log,
+            auditSourceFor(req),
+          ),
+        ),
+    );
+    app.post(
+      '/settings/runtime/rollback',
+      {
+        bodyLimit: 1_024,
+        onRequest: writersOnly,
+        schema: {
+          tags,
+          description:
+            'Put every runtime setting back to the workspace value it had just before `before`, in one transaction, ' +
+            'with the observed version of each. Requires an admin session or an API key with settings:manage. ' +
+            'Cookie sessions require x-relay-csrf: 1.',
+          headers: csrfHeaders,
+          body: SettingsRollback,
+          response: {
+            200: WorkspaceSettingsList,
+            409: ErrorBody,
+            413: ErrorBody,
+            422: ErrorBody,
+            ...errors,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.rollbackSection(req.body, actorOf(req), req.log, auditSourceFor(req)),
         ),
     );
     app.put(

@@ -5,11 +5,24 @@ import { WorkspaceRole } from './roles.js';
 /** The most approvals a gate can need, and the most named approvers (REQ-287). */
 export const MAX_REQUIRED_APPROVALS = 10;
 export const MAX_POLICY_APPROVERS = 50;
+/** How long a gate can be set to wait before it expires: one minute to thirty days. */
+export const MIN_APPROVAL_EXPIRY_SECONDS = 60;
+export const MAX_APPROVAL_EXPIRY_SECONDS = 2_592_000;
 
 const UserId = z.string().min(1).max(100);
 
 /** A JSON object; the service checks a form schema against the input_schema grammar. */
 const JsonObject = z.record(z.string(), z.unknown());
+
+const ExpiresAfter = z
+  .int()
+  .min(MIN_APPROVAL_EXPIRY_SECONDS)
+  .max(MAX_APPROVAL_EXPIRY_SECONDS)
+  .nullable()
+  .describe(
+    'Seconds a gate waits after it opens; past that the system rejects it and the run ends ' +
+      'cancelled with reason approval_expired. Null waits for good.',
+  );
 
 const FORM_SCHEMA_NOTE =
   'The form each approve or reject must fill in, in the same grammar as usage.input_schema ' +
@@ -29,6 +42,7 @@ export const PutApprovalPolicyRequest = z
       .refine((ids) => new Set(ids).size === ids.length, 'approver_user_ids must be unique')
       .default([]),
     form_schema: JsonObject.nullable().default(null).describe(FORM_SCHEMA_NOTE),
+    expires_after_seconds: ExpiresAfter.default(null),
   })
   .refine(
     (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
@@ -48,6 +62,7 @@ export const ApprovalPolicy = z.strictObject({
   created_by: z.string(),
   created_at: Timestamp,
   form_schema: JsonObject.nullable().describe(FORM_SCHEMA_NOTE),
+  expires_after_seconds: ExpiresAfter,
 });
 export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
 

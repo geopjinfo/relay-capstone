@@ -130,6 +130,14 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  if (data.kind === 'stop') {
+    return (
+      <div className="graph-pill graph-stop flex h-full w-full items-center justify-center rounded-full border border-dashed text-xs">
+        <Handle type="target" position={Position.Top} isConnectable={false} />
+        Run stops
+      </div>
+    );
+  }
   if (data.kind === 'collapsed') {
     const condition = data.of ?? '';
     const branch = data.branch ?? 'Yes';

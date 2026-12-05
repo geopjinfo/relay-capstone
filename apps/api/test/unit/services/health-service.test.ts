@@ -191,3 +191,48 @@ describe('System health (REQ-375)', () => {
     expect(failing.value.status).toBe('fail');
   });
 });
+
+describe('System health instance (REQ-433)', () => {
+  it('REQ-433: the answer names the version, profile, start, uptime and KEK source', async () => {
+    const svc = createHealthService({
+      uow: {
+        transaction: (fn) =>
+          fn({
+            health: {
+              snapshot: () => Promise.resolve(snapshot()),
+              retentionBacklog: () => Promise.resolve(0),
+            },
+            retention: { runRetentionDays: () => Promise.resolve(null) },
+          }),
+      },
+      knownMigrations: ['0001_init', '0002_next'],
+      retention: null,
+      freshSeconds: 60,
+      instance: {
+        version: 'v2.1.0',
+        profile: 'production',
+        secretsKek: 'file',
+        previousKeks: 1,
+        uptimeSeconds: () => 90.5,
+      },
+      now: () => T0,
+    });
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.instance).toEqual({
+      version: 'v2.1.0',
+      profile: 'production',
+      started_at: '2026-12-05T11:58:29.500Z',
+      uptime_seconds: 90,
+      secrets_kek: 'file',
+      previous_keks: 1,
+    });
+  });
+
+  it('REQ-433: without instance facts the answer has no instance block', async () => {
+    const { svc } = service({});
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value).not.toHaveProperty('instance');
+  });
+});

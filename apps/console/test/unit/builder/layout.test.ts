@@ -148,3 +148,26 @@ function yesIsLeft(graph: Graph, laid: Graph, cond: string): boolean {
   };
   return centre('Yes') < centre('No');
 }
+
+describe('Run stops pill layout (REQ-512)', () => {
+  it('REQ-512: the pill sits below its approval, clear of every card', () => {
+    const graph = layoutGraph(buildGraph(workflowFor('wf_support_triage').definition));
+    const pill = graph.nodes.find((n) => n.data.kind === 'stop');
+    const gate = graph.nodes.find((n) => n.id === 'refund_gate');
+    if (pill === undefined || gate === undefined) throw new Error('missing card');
+    expect(pill.width).toBe(sizeOf('stop').width);
+    expect(pill.position.y).toBeGreaterThan(gate.position.y);
+    const box = (n: (typeof graph.nodes)[number]) => ({
+      l: n.position.x,
+      r: n.position.x + (n.width ?? CARD.width),
+      t: n.position.y,
+      b: n.position.y + (n.height ?? CARD.height),
+    });
+    const p = box(pill);
+    for (const other of graph.nodes) {
+      if (other === pill) continue;
+      const o = box(other);
+      expect(p.l < o.r && p.r > o.l && p.t < o.b && p.b > o.t, other.id).toBe(false);
+    }
+  });
+});

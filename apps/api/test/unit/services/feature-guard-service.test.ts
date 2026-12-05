@@ -112,7 +112,7 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(refusals).toMatchObject([{ feature: 'failure_routing', flag: 'RELAY_FAILURE_ROUTING' }]);
   });
 
-  it('REQ-497, REQ-284, REQ-623: RELAY_EXT_CATALOG on checks for workers lacking any extension step feature', async () => {
+  it('REQ-497, REQ-284, REQ-623, REQ-626: RELAY_EXT_CATALOG on checks for workers lacking any extension step feature', async () => {
     const p = presence([{ owner: 'worker-plain', workerVersion: 'claim-features/2' }]);
     const extOn: ResolvedFlag[] = [
       {
@@ -128,11 +128,13 @@ describe('feature guard for limits (REQ-234)', () => {
       ['code_step', PRESENCE_FRESH_SECONDS],
       ['match_input_step', PRESENCE_FRESH_SECONDS],
       ['wait_event_step', PRESENCE_FRESH_SECONDS],
+      ['send_email_step', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'code_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'match_input_step', flag: 'RELAY_EXT_CATALOG' },
       { feature: 'wait_event_step', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'send_email_step', flag: 'RELAY_EXT_CATALOG' },
     ]);
   });
 
@@ -164,7 +166,13 @@ describe('feature guard for limits (REQ-234)', () => {
       },
     ];
     const refusals = await featureRefusals(guardOn, p);
-    expect(p.asked).toEqual([['ai_input_guard', PRESENCE_FRESH_SECONDS]]);
-    expect(refusals).toMatchObject([{ feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' }]);
+    expect(p.asked).toEqual([
+      ['ai_input_guard', PRESENCE_FRESH_SECONDS],
+      ['ai_input_guard_approval', PRESENCE_FRESH_SECONDS],
+    ]);
+    expect(refusals).toMatchObject([
+      { feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' },
+      { feature: 'ai_input_guard_approval', flag: 'RELAY_AI_INPUT_GUARD' },
+    ]);
   });
 });

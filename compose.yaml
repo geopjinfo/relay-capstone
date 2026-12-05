@@ -163,6 +163,14 @@ services:
     # Above WORKER_DRAIN_MS (30 s), so `docker compose stop worker` lets the drain finish (13.1.4).
     stop_grace_period: 40s
 
+  # Dev only (REQ-627): an SMTP sink with a web inbox on http://localhost:8025, for a worker run
+  # from source with RELAY_SMTP_URL=smtp://localhost:1025. Start it with `--profile email`.
+  mailpit:
+    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    profiles: ["email"]
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+    logging: *logging
+
   # Add-on: a second mock provider, so Prism-lite has somewhere to fail over to (addons.md §3).
   mock-llm-beta:
     image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b

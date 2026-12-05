@@ -1,7 +1,19 @@
-import { AiRequestList, AiRequestListQuery, ErrorBody } from '@relay/contract';
+import {
+  AiCapture,
+  AiCaptureChange,
+  AiCaptureUpdate,
+  AiRequestContent,
+  AiRequestIdParams,
+  AiRequestList,
+  AiRequestListQuery,
+  ErrorBody,
+} from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { AiRequestController } from '../controllers/ai-request-controller.js';
+import { auditSourceFor } from './audit-source.js';
 import { sendResult } from './send-result.js';
+
+const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 
 /**
  * The AI gateway's request log through the api (REQ-419, ADR-0006): production with
@@ -28,6 +40,52 @@ export function aiRequestRoutes(controller: AiRequestController): RouteRegistrar
         },
       },
       async (req, reply) => sendResult(reply, await controller.list(req.query)),
+    );
+    app.get(
+      '/ai/capture',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            'Whether the AI gateway stores prompt and answer text, and for how long. Owners and admins only.',
+          response: { 200: AiCapture, ...always },
+        },
+      },
+      async (_req, reply) => sendResult(reply, await controller.capture()),
+    );
+    app.put(
+      '/ai/capture',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            'Turns prompt capture on or off or changes its retention. Owners and admins only; each change is an audit event.',
+          body: AiCaptureUpdate,
+          response: {
+            200: AiCaptureChange,
+            400: ErrorBody,
+            413: ErrorBody,
+            415: ErrorBody,
+            ...always,
+          },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.setCapture(req.body, auditSourceFor(req))),
+    );
+    app.get(
+      '/ai/requests/:requestId/content',
+      {
+        schema: {
+          tags: ['ai'],
+          description:
+            "One call's stored prompt and answer, with secret references masked. Owners and admins only; each read is an audit event.",
+          params: AiRequestIdParams,
+          response: { 200: AiRequestContent, 400: ErrorBody, 404: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.content(req.params.requestId, auditSourceFor(req))),
     );
   };
 }

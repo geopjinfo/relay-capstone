@@ -280,6 +280,14 @@ function guarded(inner: NodeExecutor): NodeExecutor {
           attempts: [guard],
         };
       }
+      // Parks before the model sees it; an approved row at this step_seq comes back as approval_id.
+      if (guard.flagged && guard.policy === 'require_approval' && guard.approval_id === undefined) {
+        return {
+          kind: 'wait_approval',
+          message: `The input guard matched ${guard.rules.join(', ')} in the text this AI step pulled in. Approve to send it to the model, or reject to cancel the run.`,
+          attempts: [guard],
+        };
+      }
       return withGuard(await inner.execute(step, ctx), guard);
     },
   };

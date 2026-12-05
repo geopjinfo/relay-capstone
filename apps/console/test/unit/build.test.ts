@@ -232,6 +232,16 @@ describe('console build', () => {
     expect(loaded.filter((f) => f.startsWith('confirm-dialog-'))).toEqual([]);
   });
 
+  it('REQ-244: the user menu and its positioning code are lazy chunks the first load never fetches', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/(?:src|href)="\/console\/assets\/([^"]+)"/g)].map(
+      ([, file]) => file ?? '',
+    );
+    const assets = readdirSync(join(outDir, 'assets'));
+    expect(assets.some((f) => /^user-menu-.+\.js$/.test(f))).toBe(true);
+    expect(loaded.filter((f) => /^(user-menu|usePositioner)-/.test(f))).toEqual([]);
+  });
+
   it('REQ-083: the bundle needs no eval and injects no style tag', () => {
     const js = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.js'))

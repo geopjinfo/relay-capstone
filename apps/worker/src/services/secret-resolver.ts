@@ -1,11 +1,13 @@
 import type { RunState, SecretReader, UnitOfWork } from '@relay/db';
 import {
+  FIXED_DESTINATION_TYPES,
   literalOrigin,
   materializeSecrets,
   nodeSecretRefs,
   SecretIntegrityError,
   SecretsUnavailableError,
   type PlannedStep,
+  type RequestSigning,
   type SecretCipher,
   type StepResult,
 } from '@relay/engine';
@@ -13,7 +15,12 @@ import {
 type Failed = Extract<StepResult, { kind: 'failed' }>;
 
 export type Materialized =
-  | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
+  | {
+      readonly ok: true;
+      readonly input: Readonly<Record<string, unknown>>;
+      /** An hmac connection's key for this call only (REQ-465); the executor signs with it. */
+      readonly signing?: RequestSigning;
+    }
   | { readonly ok: false; readonly result: Failed };
 
 /** Puts secret values into a step's input just before it runs (REQ-223 part two, D-311). */
@@ -47,12 +54,14 @@ export function createSecretResolver(deps: {
       const sites = nodeSecretRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
       // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
+      // A type whose destination is the worker's own config (send_email) has no url to check.
       const published = literalOrigin(planned.node.params?.['url']);
       const sending = planned.input['url'];
       if (
-        published === null ||
-        typeof sending !== 'string' ||
-        URL.parse(sending)?.origin !== published
+        !FIXED_DESTINATION_TYPES.has(planned.node.type) &&
+        (published === null ||
+          typeof sending !== 'string' ||
+          URL.parse(sending)?.origin !== published)
       ) {
         return {
           ok: false,

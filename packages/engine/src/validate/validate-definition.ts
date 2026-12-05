@@ -21,6 +21,7 @@ import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../sche
 import { redactionIssues } from '../templates/redaction.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
+  FIXED_DESTINATION_TYPES,
   isSecretRef,
   literalOrigin,
   nodeSecretRefs,
@@ -520,7 +521,11 @@ function checkTemplates(
 // as written.
 function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   // A secret goes only to the host the author wrote: no template may reach the URL's origin.
-  if (nodeSecretRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+  if (
+    nodeSecretRefs(node).length > 0 &&
+    !FIXED_DESTINATION_TYPES.has(node.type) &&
+    literalOrigin(node.params?.['url']) === null
+  ) {
     issues.error(
       'invalid_secret_ref',
       `${base}.params.url`,
@@ -558,6 +563,32 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       `${base}.params.url`,
       'a node that uses a connection needs a literal http(s) scheme and host in url, with any template only after the path starts',
     );
+  }
+  // The client sends header names lower-cased, last one winning, so a second spelling of a
+  // connection's header could replace the credential with a value the author chose (REQ-465).
+  const sites = nodeConnectionRefs(node);
+  const headers = node.params?.['headers'];
+  if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
+    const owned = new Set(sites.map((s) => s.header.toLowerCase()));
+    const names = Object.keys(headers);
+    for (const name of names) {
+      const lower = name.toLowerCase();
+      if (!owned.has(lower)) continue;
+      const spellings = names.filter((n) => n.toLowerCase() === lower);
+      if (spellings.length < 2) continue;
+      // Point at what the author added: a plain value, else every reference after the first.
+      const value: unknown = Reflect.get(headers, name);
+      if (
+        isConnectionRef(value) &&
+        spellings.find((n) => isConnectionRef(Reflect.get(headers, n))) === name
+      )
+        continue;
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.headers.${name}`,
+        `${name} repeats a header a connection fills, in another case; keep only the reference`,
+      );
+    }
   }
   for (const { path, value } of connectionKeySites(node.params ?? {})) {
     const at = `${base}.params.${path.join('.')}`;
@@ -862,6 +893,23 @@ export function validateDefinition(
             issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
           }
         }
+      }
+      // REQ-626: a credential is only ever a secret reference, so a key never sits in a
+      // definition, and with the store off there is nothing it could be. A non-object is
+      // checkParams' to report, and a malformed `$secret` object checkSecretRefs'.
+      const credential = node.params?.['credential'];
+      if (
+        spec.type === 'send_email' &&
+        isJsonObject(credential) &&
+        (options.secrets !== true || !(SECRET_REF_KEY in credential))
+      ) {
+        issues.error(
+          'invalid_secret_ref',
+          `${base}.params.credential`,
+          options.secrets === true
+            ? `credential is a secret reference, {"${SECRET_REF_KEY}": "NAME"}`
+            : 'credential is a secret reference, which needs RELAY_SECRETS',
+        );
       }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);

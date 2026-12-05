@@ -494,6 +494,9 @@ export function BuilderEditor(props: {
                 heightClass="h-[70vh]"
                 selected={selected}
                 onSelectionChange={onSelectionChange}
+                {...(definition.on_failure === undefined
+                  ? {}
+                  : { onFailure: definition.on_failure.workflow_id })}
               />
             </IdempotencyContext.Provider>
           </div>
