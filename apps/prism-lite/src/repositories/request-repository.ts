@@ -7,6 +7,8 @@ import type {
   RequestLog,
   RequestSearch,
   StoredRequest,
+  UsageGroupBy,
+  UsageSums,
 } from '../services/ports.js';
 
 const INSERT = `
@@ -24,6 +26,69 @@ SELECT id, key_id, alias, provider, model, status, error_code, prompt_tokens, co
   cache_hit, cache, route_reason, attempts, charged_micros::text AS charged_micros, charge_status,
   to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
 FROM prism.requests`;
+
+/** The most groups one usage report lists; keys, models and providers are few in practice. */
+export const USAGE_GROUP_LIMIT = 500;
+
+// A fixed column per grouping, never text from the request.
+const GROUP_COLUMN: Record<UsageGroupBy, string> = {
+  key: 'key_id',
+  model: 'model',
+  provider: 'provider',
+};
+
+const SUMS = `
+  count(*)::int AS requests,
+  count(*) FILTER (WHERE status >= 400)::int AS errors,
+  count(*) FILTER (WHERE fallback)::int AS fallbacks,
+  count(*) FILTER (WHERE cache_hit)::int AS cache_hits,
+  count(*) FILTER (WHERE cache IN ('hit', 'miss'))::int AS cache_lookups,
+  count(*) FILTER (WHERE cache = 'hit')::int AS cache_lookup_hits,
+  coalesce(sum(prompt_tokens), 0)::text AS prompt_tokens,
+  coalesce(sum(completion_tokens), 0)::text AS completion_tokens,
+  coalesce(sum(cost_micros), 0)::text AS cost_micros,
+  coalesce(sum(charged_micros) FILTER (WHERE charge_status = 'settled'), 0)::text AS charged_micros`;
+
+// The window reads requests_retention (created_at, id); the controller caps it at 92 days.
+const WINDOW = `FROM prism.requests WHERE created_at >= $1::timestamptz AND created_at < $2::timestamptz`;
+
+// One statement, so the totals and the groups come from the same snapshot. The grand total row
+// (GROUPING = 1) sorts first, and an empty window still yields it with zero counts.
+const usageSql = (groupBy: UsageGroupBy): string => {
+  const col = GROUP_COLUMN[groupBy];
+  return `
+SELECT ${col} AS grp, GROUPING(${col}) AS is_total, ${SUMS}
+${WINDOW}
+GROUP BY GROUPING SETS ((${col}), ())
+ORDER BY GROUPING(${col}) DESC, sum(cost_micros) DESC NULLS LAST, 1 NULLS LAST
+LIMIT $3`;
+};
+
+interface SumsRow {
+  requests: number;
+  errors: number;
+  fallbacks: number;
+  cache_hits: number;
+  cache_lookups: number;
+  cache_lookup_hits: number;
+  prompt_tokens: string;
+  completion_tokens: string;
+  cost_micros: string;
+  charged_micros: string;
+}
+
+const toSums = (r: SumsRow): UsageSums => ({
+  requests: r.requests,
+  errors: r.errors,
+  fallbacks: r.fallbacks,
+  cacheHits: r.cache_hits,
+  cacheLookups: r.cache_lookups,
+  cacheLookupHits: r.cache_lookup_hits,
+  promptTokens: r.prompt_tokens,
+  completionTokens: r.completion_tokens,
+  costMicros: r.cost_micros,
+  chargedMicros: r.charged_micros,
+});
 
 interface Row {
   id: string;
@@ -153,6 +218,25 @@ export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFind
         // A well-formed time Postgres can't hold (year 0, 30 February) is the caller's error.
         if (isBadTime(err))
           throw new PrismError('invalid_request', 'a time filter is not a real time');
+        throw err;
+      }
+    },
+    async usage(q) {
+      try {
+        const res = await pool.query<SumsRow & { grp: string | null; is_total: number }>(
+          usageSql(q.groupBy),
+          // The total row, the groups, and one more to tell a cut list.
+          [q.from, q.to, USAGE_GROUP_LIMIT + 2],
+        );
+        const [total, ...grouped] = res.rows;
+        if (total?.is_total !== 1) throw new Error('usage query returned no total row');
+        return {
+          groups: grouped.slice(0, USAGE_GROUP_LIMIT).map((r) => ({ group: r.grp, ...toSums(r) })),
+          totals: toSums(total),
+          truncated: grouped.length > USAGE_GROUP_LIMIT,
+        };
+      } catch (err) {
+        if (isBadTime(err)) throw new PrismError('invalid_request', 'a time is not a real time');
         throw err;
       }
     },
