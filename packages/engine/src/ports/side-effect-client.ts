@@ -11,6 +11,10 @@ export interface OutboundRequest {
    * receiver checks the signature over what it got. Omitted on GET.
    */
   readonly rawBody?: string;
+  /** This call's own timeout, which can only shorten the client's (REQ-465). */
+  readonly timeoutMs?: number;
+  /** This call's own response cap, which can only lower the client's (REQ-465). */
+  readonly maxResponseBytes?: number;
   /**
    * Sent as the Idempotency-Key header; set only for side effects (D-004). `headers` never
    * carries one: the executor drops any the definition sets, so this value is the only key.

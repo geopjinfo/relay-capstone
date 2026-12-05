@@ -49,13 +49,21 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).toEqual([
       'priority_credit',
       'failure_routing',
+      'http_request_params',
     ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
       'enforced_limits',
       'priority_credit',
       'failure_routing',
+      'http_request_params',
     ]);
+  });
+
+  it('REQ-465: every worker declares http_request_params, since it reads query, response and caps', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).toContain(
+      'http_request_params',
+    );
   });
 
   it('REQ-238: every worker declares failure_routing', () => {

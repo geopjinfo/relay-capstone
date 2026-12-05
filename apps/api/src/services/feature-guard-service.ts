@@ -17,6 +17,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   match_input_step: 'RELAY_EXT_CATALOG',
   wait_event_step: 'RELAY_EXT_CATALOG',
   connection_refs: 'RELAY_CONNECTIONS',
+  http_request_params: 'RELAY_CONNECTIONS',
 };
 
 export interface FeatureRefusal {

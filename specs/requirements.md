@@ -2338,13 +2338,15 @@ Part three:
 - Every check that gets past the refusals writes one audit row, `connection_checked`, with the version, the origin, the outcome, the response status and the error code; never the credential, the url's path or the body. A refused check sends nothing and writes no row. A check url with user info is a 400.
 - `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
 
-### REQ-465 Authenticated HTTP step, part one (v2 Must, G10, size M)
+### REQ-465 Authenticated HTTP step (v2 Must, G10, size M)
 
-Depends on REQ-207, REQ-268 and REQ-460. Decision D-1277. Part two adds `query`, response fields mapped into the output, and a per-step timeout and size cap; OAuth2 connections are REQ-466.
+Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and header guards) and D-1278 (part two: request and response params). OAuth2 connections are REQ-466.
 
 - An `hmac` connection referenced in the header its config names signs the request: the header carries the HMAC (`sha256` or `sha512`, `hex` or `base64`, no prefix) of the UTF-8 body under the UTF-8 secret, and the body sent is exactly the bytes signed. A GET signs the empty string and sends no body. In any other header it fails `connection_unusable`, as does a step that names two `hmac` connections. Neither the key nor the signature is stored, logged or traced.
 - A step can't override a connection's header: publish refuses, as `invalid_connection_ref`, a second spelling of a header a connection fills (`Authorization` and `authorization`), and the worker drops such a lookalike from a snapshot publish never checked. A signature replaces any header of its name.
 - The credential goes only to the connection's allowed origins: an editor who points an admin's connection at a host they control gets `destination_blocked` before the credential opens and the host receives nothing; a template in the path is URL-encoded, so it can't move the request to another host; a redirect is never followed, so the credential reaches no other origin.
+- With `RELAY_CONNECTIONS` on, publish accepts four more `http_request` params; with it off (and always under graded) they stay `unknown_param`, as in v1. `query` maps up to 50 names to strings, numbers, booleans or templates for one; the worker appends them to the URL after any query it has, encoded. `response` maps 1 to 50 field names (`^[a-z][a-z0-9_]{0,63}$`) to RFC 6901 JSON Pointers into the response body, and the step's output gains `fields` with each value, or null where the pointer finds nothing. `timeout_ms` (100 to 120000) and `max_response_bytes` (1 to 10 MiB) can only shorten the worker's `HTTP_TIMEOUT_MS` and lower its `UPSTREAM_MAX_RESPONSE_BYTES`. Bad values are `invalid_param_type`.
+- A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 
 ## v2 G12 developer experience

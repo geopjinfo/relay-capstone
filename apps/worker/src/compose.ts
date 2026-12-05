@@ -111,6 +111,8 @@ export function declaredFeatures(on: {
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
+    // Every worker from REQ-465 on reads http_request's query, response and caps.
+    'http_request_params',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),

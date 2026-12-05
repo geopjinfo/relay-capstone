@@ -3,6 +3,7 @@ import type { OutboundRequest, SideEffectClient } from '../ports/side-effect-cli
 import type { StepResult } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { signBody } from '../secrets/connection-header.js';
+import { atPointer, withQuery } from './http-request-params.js';
 import { sendFailure, sentRecord } from './http-call.js';
 
 const METHODS = new Set<string>(['GET', 'POST', 'PUT', 'DELETE']);
@@ -80,18 +81,27 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
         );
         payload = body === undefined ? {} : { rawBody: raw };
       }
+      const timeoutMs = step.input['timeout_ms'];
+      const maxResponseBytes = step.input['max_response_bytes'];
       const request: OutboundRequest = {
         method,
-        url,
+        url: withQuery(url, step.input['query']),
         headers,
         ...payload,
+        ...(typeof timeoutMs === 'number' ? { timeoutMs } : {}),
+        ...(typeof maxResponseBytes === 'number' ? { maxResponseBytes } : {}),
         ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
       };
       try {
         const response = await deps.client.send(request, ctx.signal);
+        const fields = mapFields(step.input['response'], response.body);
         return {
           kind: 'succeeded',
-          output: { status: response.status, body: response.body },
+          output: {
+            status: response.status,
+            body: response.body,
+            ...(fields === undefined ? {} : { fields }),
+          },
           next: nextOf(step),
           attempts: [sentRecord(response)],
         };
@@ -100,4 +110,16 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
       }
     },
   };
+}
+
+/** Each mapped field's value in the body, or null where its pointer finds nothing (REQ-465). */
+function mapFields(response: unknown, body: unknown): Record<string, unknown> | undefined {
+  if (typeof response !== 'object' || response === null || Array.isArray(response))
+    return undefined;
+  return Object.fromEntries(
+    Object.entries(response).map(([field, pointer]) => [
+      field,
+      typeof pointer === 'string' ? (atPointer(body, pointer) ?? null) : null,
+    ]),
+  );
 }

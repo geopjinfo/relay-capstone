@@ -1,3 +1,7 @@
+import {
+  httpRequestParamProblems,
+  withHttpRequestParams,
+} from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
@@ -779,6 +783,11 @@ export interface ValidateOptions {
   readonly secrets?: boolean;
   /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
   readonly connections?: boolean;
+  /**
+   * RELAY_CONNECTIONS: `http_request` may set `query`, `response`, `timeout_ms` and
+   * `max_response_bytes` (REQ-465 part two). Off, they stay unknown params, as in v1.
+   */
+  readonly httpRequestParams?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_WORKFLOW_USAGE: a definition may carry a `usage` block (REQ-620). */
@@ -854,9 +863,16 @@ export function validateDefinition(
     }
     seenIds.add(node.id);
 
-    const spec = stepSpec(catalog, options.extension, node.type);
+    const found = stepSpec(catalog, options.extension, node.type);
+    const spec =
+      found !== undefined && options.httpRequestParams === true
+        ? withHttpRequestParams(found)
+        : found;
     if (spec !== undefined) {
       checkParams(node, spec, base, issues, options);
+      if (spec !== found)
+        for (const problem of httpRequestParamProblems(node.params ?? {}))
+          issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
       const routing = node.params?.['routing'];
       // checkParams already reported a missing or non-object routing; this checks its insides.
       if (spec.type === 'match_input' && isJsonObject(routing)) {
