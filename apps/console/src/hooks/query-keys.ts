@@ -1,4 +1,4 @@
-import type { RunStatus } from '@relay/contract';
+import type { RunStatus, WorkflowDefinition } from '@relay/contract';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -11,6 +11,8 @@ export const queryKeys = {
   catalog: () => ['catalog'] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
+  /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
+  validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,

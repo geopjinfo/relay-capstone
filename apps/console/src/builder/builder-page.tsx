@@ -6,12 +6,12 @@ import { Loading } from '../components/loading.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { useWorkflow } from '../hooks/use-workflows.js';
 import { BuilderEditor } from './builder-editor.js';
-import { CategoryContext, CategoryLegend } from './categories.js';
+import { CategoryContext } from './categories.js';
 
 /**
  * The builder (REQ-315, REQ-316): the workflow's current definition on the canvas, cards movable
  * and tidied, and the definition edited in place. Keeping positions and drafts is REQ-313/314.
- * Cards show their step's category from the catalog (REQ-510).
+ * Cards and the Steps list show their step's category from the catalog (REQ-510, REQ-317).
  */
 export function BuilderPage(props: { workflowId: string }): JSX.Element {
   const { workflowId } = props;
@@ -35,16 +35,13 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
       {workflow.isError && <ErrorBanner error={workflow.error} />}
       {workflow.data !== undefined && (
         // The first read seeds the edits; a background refetch must not throw them away.
-        <>
-          <CategoryContext value={categoryOf}>
-            <BuilderEditor
-              key={workflowId}
-              workflowId={workflowId}
-              definition={workflow.data.definition}
-            />
-          </CategoryContext>
-          <CategoryLegend />
-        </>
+        <CategoryContext value={categoryOf}>
+          <BuilderEditor
+            key={workflowId}
+            workflowId={workflowId}
+            definition={workflow.data.definition}
+          />
+        </CategoryContext>
       )}
     </section>
   );
