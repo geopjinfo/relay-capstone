@@ -14,9 +14,11 @@ import {
   type ImportRefusalCode,
   type SkipReason,
 } from './problems.js';
+import { cycles, recursionProblem, refSites, schemaNodes } from './recursion.js';
 import {
   decodePointerToken,
   normalizeSchema,
+  type Converted,
   type SchemaContext,
   type SpecVersion,
 } from './schema.js';
@@ -95,8 +97,76 @@ export function importOpenApi(text: string): ImportResult {
 interface Def {
   readonly schema: Json;
   readonly refs: ReadonlySet<string>;
+  /** Subschemas a validator may visit for one value, refs expanded and recursion counted once. */
+  readonly cost: number;
   readonly problem?: SchemaProblem;
 }
+
+interface DefContext {
+  readonly version: SpecVersion;
+  readonly defName: (component: string) => string | undefined;
+  readonly warn: (message: string) => void;
+  readonly validSchema: (schema: Json) => string | undefined;
+}
+
+/** Normalizes components.schemas, refuses recursion a validator could repeat, and prices each def. */
+function buildDefs(
+  schemas: Readonly<Record<string, unknown>>,
+  names: ReadonlyMap<string, string>,
+  ctx: DefContext,
+): Map<string, Def> {
+  const normalized = new Map<string, { schema: Json; problem?: SchemaProblem }>();
+  for (const [component, raw] of Object.entries(schemas)) {
+    const safe = names.get(component);
+    if (safe === undefined) continue;
+    try {
+      const refs = new Set<string>();
+      normalized.set(safe, { schema: normalizeSchema(raw, { ...ctx, refs }) });
+    } catch (err) {
+      if (!(err instanceof SchemaProblem)) throw err;
+      normalized.set(safe, { schema: false, problem: err });
+    }
+  }
+  const graph = new Map(
+    [...normalized].map(([n, d]): [string, string[]] => [n, refSites(d.schema)]),
+  );
+  const defs = new Map<string, Def>();
+  // Components come out after every component they reach, so each cost below is already known.
+  for (const component of cycles(graph)) {
+    const members = new Set(component);
+    const cyclic =
+      component.length > 1 || component.some((n) => graph.get(n)?.includes(n) === true);
+    const loop = cyclic
+      ? recursionProblem(component, (n) => normalized.get(n)?.schema ?? false)
+      : undefined;
+    for (const name of component) {
+      const entry = normalized.get(name);
+      if (entry === undefined) continue;
+      const sites = graph.get(name) ?? [];
+      const cost = sites.reduce(
+        (sum, n) => Math.min(sum + (members.has(n) ? 1 : (defs.get(n)?.cost ?? 0)), CAP),
+        schemaNodes(entry.schema),
+      );
+      const invalid = entry.problem === undefined ? ctx.validSchema(entry.schema) : undefined;
+      const problem =
+        entry.problem ??
+        (loop === undefined ? undefined : new SchemaProblem('schema_too_complex', loop)) ??
+        (invalid === undefined
+          ? undefined
+          : new SchemaProblem('invalid_schema', `${name}: ${invalid}`));
+      defs.set(name, {
+        schema: entry.schema,
+        refs: new Set(sites),
+        cost,
+        ...(problem === undefined ? {} : { problem }),
+      });
+    }
+  }
+  return defs;
+}
+
+// Costs stop growing here, well past any limit, so a long chain of doubling defs can't overflow.
+const CAP = Number.MAX_SAFE_INTEGER / 4;
 
 function importDocument(doc: JsonObject): ImportedSpec {
   const { version, label: openapi } = specVersion(doc['openapi']);
@@ -115,31 +185,13 @@ function importDocument(doc: JsonObject): ImportedSpec {
     return ajv.validateSchema(schema) === true ? undefined : ajv.errorsText(ajv.errors);
   };
 
-  const defs = new Map<string, Def>();
-  for (const [component, raw] of Object.entries(schemas)) {
-    const safe = names.get(component);
-    if (safe === undefined) continue;
-    const refs = new Set<string>();
-    try {
-      const schema = normalizeSchema(raw, { version, defName, refs, warn });
-      const invalid = validSchema(schema);
-      defs.set(safe, {
-        schema,
-        refs,
-        ...(invalid === undefined
-          ? {}
-          : { problem: new SchemaProblem('invalid_schema', `${safe}: ${invalid}`) }),
-      });
-    } catch (err) {
-      if (!(err instanceof SchemaProblem)) throw err;
-      defs.set(safe, { schema: false, refs, problem: err });
-    }
-  }
+  const defs = buildDefs(schemas, names, { version, defName, warn, validSchema });
 
   const paths = isObject(doc['paths']) ? doc['paths'] : {};
-  const candidates = collectOperations(paths);
-  if (candidates.length === 0)
+  const { candidates, skipped } = collectOperations(paths);
+  if (candidates.length + skipped.length === 0) {
     throw new ImportRefusal('no_operations', 'the spec has no operations');
+  }
   if (candidates.length > LIMITS.maxOperations) {
     throw new ImportRefusal(
       'too_many_operations',
@@ -148,23 +200,65 @@ function importDocument(doc: JsonObject): ImportedSpec {
   }
 
   const operations: ImportedOperation[] = [];
-  const skipped: SkippedOperation[] = [];
   const ids = new Set<string>();
+  const cache = new Map<object, Converted>();
+  // Validity and cost per schema object, so a component shared by many operations is checked once.
+  const checks = new WeakMap<object, { invalid: string | undefined; cost: number }>();
+  const check = (schema: Json): { invalid: string | undefined; cost: number } => {
+    const key = typeof schema === 'object' && schema !== null ? schema : undefined;
+    const known = key === undefined ? undefined : checks.get(key);
+    if (known !== undefined) return known;
+    const result = {
+      invalid: validSchema(schema),
+      cost: Math.min(
+        schemaNodes(schema) + refSites(schema).reduce((t, n) => t + (defs.get(n)?.cost ?? 0), 0),
+        CAP,
+      ),
+    };
+    if (key !== undefined) checks.set(key, result);
+    return result;
+  };
+  // Each operation gets its own copy of an inline schema it shares through components.responses
+  // and the like, so the total is capped, not just the input.
+  let budget = LIMITS.maxOutputBytes;
+  const sizes = new WeakMap<object, number>();
+  const spend = (value: Json): void => {
+    budget -= outputBytes(value, sizes);
+    if (budget < 0) {
+      throw new ImportRefusal(
+        'output_too_large',
+        `the imported steps come to over ${String(LIMITS.maxOutputBytes)} bytes`,
+      );
+    }
+  };
   for (const c of candidates) {
     const label = `${c.method.toUpperCase()} ${c.path}`;
-    const refs = new Set<string>();
-    const ctx: SchemaContext = { version, defName, refs, warn };
+    const ctx: SchemaContext = { version, defName, refs: new Set(), warn, cache };
     try {
       const params = paramsSchema(doc, c, ctx);
       const output = outputSchema(doc, c.operation, ctx);
-      const reached = closure(refs, defs);
+      spend(params);
+      spend(output);
+      const reached = closure(new Set(ctx.refs), defs);
       for (const n of reached) {
         const problem = defs.get(n)?.problem;
         if (problem !== undefined) throw problem;
       }
-      for (const s of [params, output]) {
-        const invalid = validSchema(s);
-        if (invalid !== undefined) throw new SchemaProblem('invalid_schema', invalid);
+      // The params wrapper is built here and always valid; its pieces may be shared objects.
+      const pieces = [...paramPieces(params), output];
+      let cost = 4;
+      for (const piece of pieces) {
+        const checked = check(piece);
+        if (checked.invalid !== undefined) {
+          throw new SchemaProblem('invalid_schema', checked.invalid);
+        }
+        cost += checked.cost;
+      }
+      if (cost > LIMITS.maxSchemaCost) {
+        throw new SchemaProblem(
+          'schema_too_complex',
+          `its schemas expand to over ${String(LIMITS.maxSchemaCost)} subschemas`,
+        );
       }
       const description = text(c.operation['description'], LIMITS.maxDescriptionLength);
       operations.push({
@@ -185,6 +279,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
       skipped.push({ operation: label, reason: err.code, message: err.message });
     }
   }
+  for (const n of new Set(operations.flatMap((o) => o.defs))) spend(defs.get(n)?.schema ?? false);
 
   // Only defs some operation reaches are returned: a broken, unused one costs nothing.
   const used = new Set(operations.flatMap((o) => o.defs));
@@ -249,10 +344,26 @@ interface Candidate {
   readonly shared: readonly unknown[];
 }
 
-function collectOperations(paths: Readonly<Record<string, unknown>>): Candidate[] {
+function collectOperations(paths: Readonly<Record<string, unknown>>): {
+  candidates: Candidate[];
+  skipped: SkippedOperation[];
+} {
   const out: Candidate[] = [];
+  const skipped: SkippedOperation[] = [];
   for (const [path, item] of Object.entries(paths)) {
     if (!isObject(item) || !path.startsWith('/')) continue;
+    const ref = item['$ref'];
+    if (ref !== undefined) {
+      if (typeof ref === 'string' && !ref.startsWith('#')) {
+        throw new ImportRefusal('remote_ref', `the spec has a non-local $ref: ${clip(ref)}`);
+      }
+      skipped.push({
+        operation: path,
+        reason: 'unsupported_ref',
+        message: 'path items given by reference are not supported',
+      });
+      continue;
+    }
     const listed = item['parameters'];
     const shared: readonly unknown[] = Array.isArray(listed) ? listed : [];
     for (const method of HTTP_METHODS) {
@@ -260,7 +371,7 @@ function collectOperations(paths: Readonly<Record<string, unknown>>): Candidate[
       if (isObject(operation)) out.push({ method, path, operation, shared });
     }
   }
-  return out;
+  return { candidates: out, skipped };
 }
 
 type ComponentKind = 'parameters' | 'requestBodies' | 'responses';
@@ -278,6 +389,9 @@ function resolve(
     const ref = current['$ref'];
     if (ref === undefined) return current;
     const prefix = `#/components/${kind}/`;
+    if (typeof ref === 'string' && !ref.startsWith('#')) {
+      throw new ImportRefusal('remote_ref', `the spec has a non-local $ref: ${clip(ref)}`);
+    }
     if (
       typeof ref !== 'string' ||
       !ref.startsWith(prefix) ||
@@ -441,7 +555,47 @@ function text(value: unknown, max: number): string | undefined {
 function servers(value: Json | undefined): string[] {
   if (!Array.isArray(value)) return [];
   return value
-    .map((s) => (isObject(s) && typeof s['url'] === 'string' ? s['url'] : undefined))
-    .filter((url): url is string => url !== undefined)
+    .map((s) => (isObject(s) && typeof s['url'] === 'string' ? s['url'].trim() : undefined))
+    .filter((url): url is string => url !== undefined && url !== '' && url.length <= 2048)
     .slice(0, 20);
+}
+
+/**
+ * Compact JSON size, remembered per object: operations that share a converted component share
+ * its object, so counting it again costs nothing while it still counts toward the cap.
+ */
+function outputBytes(value: Json, sizes: WeakMap<object, number>): number {
+  if (value === null || typeof value !== 'object') return Buffer.byteLength(JSON.stringify(value));
+  const known = sizes.get(value);
+  if (known !== undefined) return known;
+  let total = 2;
+  if (isJsonArray(value)) {
+    total += Math.max(value.length - 1, 0);
+    for (const item of value) total += outputBytes(item, sizes);
+  } else {
+    const entries = Object.entries(value);
+    total += Math.max(entries.length - 1, 0);
+    for (const [key, item] of entries) {
+      total += Buffer.byteLength(JSON.stringify(key)) + 1 + outputBytes(item, sizes);
+    }
+  }
+  sizes.set(value, total);
+  return total;
+}
+
+function isJsonArray(value: Json): value is readonly Json[] {
+  return Array.isArray(value);
+}
+
+/** The parameter and body schemas inside a params wrapper that paramsSchema built. */
+function paramPieces(params: JsonObject): Json[] {
+  const groups = params['properties'];
+  if (!isJsonObject(groups)) return [];
+  const out: Json[] = [];
+  for (const [name, group] of Object.entries(groups)) {
+    const members = isJsonObject(group) ? group['properties'] : undefined;
+    if (name === 'body' || !isJsonObject(members)) out.push(group);
+    else for (const member of Object.values(members)) out.push(member);
+  }
+  return out;
 }

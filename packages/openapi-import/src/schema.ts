@@ -4,6 +4,9 @@ import { ImportRefusal, SchemaProblem } from './problems.js';
 
 export type SpecVersion = '3.0' | '3.1';
 
+export type Converted =
+  { readonly schema: Json; readonly refs: readonly string[] } | { readonly problem: SchemaProblem };
+
 export interface SchemaContext {
   readonly version: SpecVersion;
   /** The `$defs` name a components.schemas entry was given, or undefined when there is none. */
@@ -11,6 +14,11 @@ export interface SchemaContext {
   /** Every `$defs` name this schema refers to directly. */
   readonly refs: Set<string>;
   readonly warn: (message: string) => void;
+  /**
+   * Results by the schema object they came from. A response or body component shared by many
+   * operations is converted once, and every operation gets the same object back.
+   */
+  readonly cache?: Map<object, Converted>;
 }
 
 // JSON Schema 2020-12 keywords kept as they are. Anything else is dropped, so Ajv's strict mode
@@ -22,7 +30,6 @@ const KEPT = new Set([
   'required',
   'minItems',
   'maxItems',
-  'uniqueItems',
   'minContains',
   'maxContains',
   'minLength',
@@ -90,6 +97,24 @@ const FORMATS = new Set([
  * `pattern`/`patternProperties` are dropped: a spec's regex would run on every step input.
  */
 export function normalizeSchema(node: unknown, ctx: SchemaContext, depth = 0): Json {
+  if (depth === 0 && ctx.cache !== undefined && isObject(node)) {
+    let hit = ctx.cache.get(node);
+    if (hit === undefined) {
+      const refs = new Set<string>();
+      const fresh = { version: ctx.version, defName: ctx.defName, refs, warn: ctx.warn };
+      try {
+        hit = { schema: normalizeSchema(node, fresh), refs: [...refs] };
+      } catch (err) {
+        // Remembered too, or a broken shared component is converted again by every operation.
+        if (!(err instanceof SchemaProblem)) throw err;
+        hit = { problem: err };
+      }
+      ctx.cache.set(node, hit);
+    }
+    if ('problem' in hit) throw hit.problem;
+    for (const r of hit.refs) ctx.refs.add(r);
+    return hit.schema;
+  }
   if (typeof node === 'boolean') return node;
   if (!isObject(node)) {
     throw new SchemaProblem('invalid_schema', `a schema must be an object, got ${clip(node)}`);
@@ -104,11 +129,18 @@ export function normalizeSchema(node: unknown, ctx: SchemaContext, depth = 0): J
   if (ref !== undefined) {
     const target: [string, Json] = ['$ref', `#/$defs/${refTarget(ref, ctx)}`];
     // 3.0 ignores a reference's siblings; 3.1 applies them alongside it.
-    if (ctx.version === '3.0') return { $ref: target[1] };
+    if (ctx.version === '3.0') {
+      if (node['nullable'] === true)
+        ctx.warn('ignored "nullable" beside a $ref, as OpenAPI 3.0 says');
+      return { $ref: target[1] };
+    }
     return Object.fromEntries<Json>([target, ...keywords(node, ctx, depth)]);
   }
   const out = Object.fromEntries<Json>(keywords(node, ctx, depth));
-  if (ctx.version === '3.0' && node['nullable'] === true) return nullable(out);
+  if (node['nullable'] === true) {
+    if (ctx.version === '3.0') return nullable(out);
+    ctx.warn('dropped "nullable": OpenAPI 3.1 spells it as a "null" type');
+  }
   return out;
 }
 
@@ -122,6 +154,11 @@ function keywords(
     if (key === '$ref' || key.startsWith('x-') || OPENAPI_ONLY.has(key)) continue;
     if (key === 'pattern' || key === 'patternProperties') {
       ctx.warn(`dropped "${key}": regular expressions from a spec are not run`);
+    } else if (key === 'uniqueItems') {
+      // Ajv compares object items pairwise, so a long array costs n² deep compares.
+      if (value === true) ctx.warn('dropped "uniqueItems": it is not checked');
+    } else if (orphan(node, key)) {
+      ctx.warn(`dropped "${key}": it means nothing on its own`);
     } else if (key === 'format') {
       if (typeof value === 'string' && FORMATS.has(value)) out.push([key, value]);
       else ctx.warn(`dropped format ${clip(value, 40)}: not one Relay checks`);
@@ -159,6 +196,20 @@ function keywords(
     }
   }
   return out;
+}
+
+// Ajv's strict mode refuses these without their partner; OpenAPI tools write them anyway.
+const PARTNER: Readonly<Record<string, string>> = {
+  then: 'if',
+  else: 'if',
+  minContains: 'contains',
+  maxContains: 'contains',
+};
+
+function orphan(node: Readonly<Record<string, unknown>>, key: string): boolean {
+  if (key === 'if') return node['then'] === undefined && node['else'] === undefined;
+  const partner = PARTNER[key];
+  return partner !== undefined && node[partner] === undefined;
 }
 
 /** 3.0 writes `minimum: 5, exclusiveMinimum: true`; 2020-12 writes `exclusiveMinimum: 5`. */
@@ -201,6 +252,9 @@ function nullable(schema: JsonObject): JsonObject {
 
 function refTarget(ref: unknown, ctx: SchemaContext): string {
   if (typeof ref !== 'string') throw new SchemaProblem('invalid_schema', '$ref is not a string');
+  // Never fetched, so a schema that needs one makes the whole spec unusable.
+  if (!ref.startsWith('#'))
+    throw new ImportRefusal('remote_ref', `the spec has a non-local $ref: ${clip(ref)}`);
   const match = /^#\/components\/schemas\/([^/]+)$/.exec(ref);
   const encoded = match?.[1];
   if (encoded === undefined) {

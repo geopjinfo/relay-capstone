@@ -19,7 +19,9 @@ export function readDocument(text: string): JsonObject {
   if (Buffer.byteLength(text, 'utf8') > LIMITS.maxBytes) {
     throw new ImportRefusal('too_large', `the spec is over ${String(LIMITS.maxBytes)} bytes`);
   }
-  const value = text.trimStart().startsWith('{') ? parseJson(text) : parseYaml(text);
+  // Editors on Windows save a byte-order mark, which JSON.parse refuses.
+  const body = text.startsWith('\uFEFF') ? text.slice(1) : text;
+  const value = body.trimStart().startsWith('{') ? parseJson(body) : parseYaml(body);
   // Depth first: a self-referencing YAML alias makes a cycle, which only the depth walk ends.
   if (!jsonDepthWithin(value, LIMITS.maxDocumentDepth)) {
     throw new ImportRefusal(
@@ -71,10 +73,7 @@ function parseYaml(text: string): unknown {
   }
 }
 
-/**
- * Refuses anything JSON can't hold (YAML's `.inf` and `.nan`) and any `$ref` that leaves the
- * document. Remote refs are never fetched, so a spec that needs one is refused as a whole.
- */
+/** Refuses anything JSON can't hold, such as YAML's `.inf` and `.nan`. */
 function assertPlainJson(root: unknown): asserts root is Json {
   const stack: unknown[] = [root];
   while (stack.length > 0) {
@@ -85,20 +84,11 @@ function assertPlainJson(root: unknown): asserts root is Json {
     if (Array.isArray(v)) {
       for (const item of v) stack.push(item);
     } else if (isObject(v)) {
-      for (const [key, item] of Object.entries(v)) {
-        if ((key === '$ref' || key === '$dynamicRef') && !isLocalRef(item)) {
-          throw new ImportRefusal('remote_ref', `the spec has a non-local ${key}: ${clip(item)}`);
-        }
-        stack.push(item);
-      }
+      for (const item of Object.values(v)) stack.push(item);
     } else if (v !== null && !['string', 'number', 'boolean'].includes(typeof v)) {
       throw new ImportRefusal('invalid_document', 'the spec holds a value JSON cannot represent');
     }
   }
-}
-
-function isLocalRef(value: unknown): boolean {
-  return typeof value === 'string' && value.startsWith('#');
 }
 
 export function clip(value: unknown, max = 120): string {

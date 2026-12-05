@@ -9,11 +9,17 @@ export type ImportRefusalCode =
   | 'no_operations'
   | 'enum_too_large'
   | 'schema_too_deep'
-  | 'too_many_schemas';
+  | 'too_many_schemas'
+  | 'output_too_large';
 
 /** Why one operation is left out while the rest import. */
 export type SkipReason =
-  'unsupported_ref' | 'missing_ref' | 'invalid_schema' | 'unsupported_body' | 'invalid_operation';
+  | 'unsupported_ref'
+  | 'missing_ref'
+  | 'invalid_schema'
+  | 'unsupported_body'
+  | 'invalid_operation'
+  | 'schema_too_complex';
 
 export class ImportRefusal extends Error {
   constructor(

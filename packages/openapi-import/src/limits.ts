@@ -11,8 +11,15 @@ export const OPENAPI_IMPORT_LIMITS = Object.freeze({
   maxComponentSchemas: 10_000,
   /** Hops through components.parameters, requestBodies or responses before giving up. */
   maxRefHops: 8,
-  /** YAML's own default; it stops a "billion laughs" document. */
+  /** `yaml`'s alias-expansion guard; with maxBytes it stops a "billion laughs" document. */
   maxYamlAliases: 100,
+  /** Params and output schemas of every step plus the defs they use, as compact JSON. */
+  maxOutputBytes: 16 * 1024 * 1024,
+  /**
+   * Subschemas one step's schemas may expand to, references followed once and recursion counted
+   * once. A validator visits at most this many per value it checks.
+   */
+  maxSchemaCost: 50_000,
   maxWarnings: 100,
   maxNameLength: 120,
   maxDescriptionLength: 1000,

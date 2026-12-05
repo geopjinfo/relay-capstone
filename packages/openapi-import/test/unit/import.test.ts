@@ -445,9 +445,27 @@ describe('importOpenApi', () => {
     ]) {
       expect(refusal(importOpenApi(oneOp({ $ref: ref })))).toBe('remote_ref');
     }
-    expect(refusal(importOpenApi(oneOp({ $dynamicRef: 'http://evil.example.com/x' })))).toBe(
-      'remote_ref',
+    const responseRef = spec({
+      paths: { '/x': { get: { responses: { '200': { $ref: 'https://evil.example.com/r' } } } } },
+    });
+    expect(refusal(importOpenApi(responseRef))).toBe('remote_ref');
+    const pathRef = spec({ paths: { '/x': { $ref: 'paths.yaml#/x' } } });
+    expect(refusal(importOpenApi(pathRef))).toBe('remote_ref');
+  });
+
+  it('REQ-493: reads "$ref" as a reference only where a schema or reference object can be', () => {
+    const named = imported(
+      importOpenApi(
+        oneOp({
+          type: 'object',
+          properties: { $ref: { type: 'string', example: { $ref: 'http://x' } } },
+          default: { $ref: 'http://y' },
+        }),
+      ),
     );
+    expect(Object.keys(propertiesOf(op(named, 'getX').output_schema))).toEqual(['$ref']);
+    const dynamic = imported(importOpenApi(oneOp({ $dynamicRef: 'http://evil.example.com/x' })));
+    expect(op(dynamic, 'getX').output_schema).toEqual({});
   });
 
   it('REQ-493: refuses more than 2,000 operations', () => {
@@ -484,5 +502,285 @@ describe('importOpenApi', () => {
     );
     expect(refusal(importOpenApi('openapi: 3.1.0\nx: .inf\n'))).toBe('invalid_document');
     expect(refusal(importOpenApi(spec({})))).toBe('no_operations');
+  });
+
+  it('REQ-493: skips a recursive schema a validator could re-check exponentially, keeps safe recursion', () => {
+    const body = (ref: string) => ({
+      '200': { description: 'ok', content: { 'application/json': { schema: { $ref: ref } } } },
+    });
+    const s = imported(
+      importOpenApi(
+        spec({
+          paths: {
+            '/twice': { get: { operationId: 'twice', responses: body('#/components/schemas/A') } },
+            '/stuck': { get: { operationId: 'stuck', responses: body('#/components/schemas/S') } },
+            '/expr': { get: { operationId: 'expr', responses: body('#/components/schemas/Expr') } },
+          },
+          components: {
+            schemas: {
+              A: {
+                anyOf: [
+                  {
+                    type: 'object',
+                    properties: { c: { $ref: '#/components/schemas/A' } },
+                    minProperties: 5,
+                  },
+                  {
+                    type: 'object',
+                    properties: { c: { $ref: '#/components/schemas/A' } },
+                    maxProperties: 0,
+                  },
+                ],
+              },
+              S: { anyOf: [{ $ref: '#/components/schemas/S' }, { type: 'string' }] },
+              Expr: {
+                oneOf: [{ type: 'number' }, { $ref: '#/components/schemas/Sum' }],
+              },
+              Sum: {
+                type: 'object',
+                required: ['left', 'right'],
+                properties: {
+                  left: { $ref: '#/components/schemas/Expr' },
+                  right: { $ref: '#/components/schemas/Expr' },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        }),
+      ),
+    );
+    expect(s.skipped.map((k) => [k.operation, k.reason])).toEqual([
+      ['GET /twice', 'schema_too_complex'],
+      ['GET /stuck', 'schema_too_complex'],
+    ]);
+    const check = validator(s, op(s, 'expr'), 'output');
+    let deep: unknown = 1;
+    for (let i = 0; i < 40; i += 1) deep = { left: deep, right: 2 };
+    const started = performance.now();
+    expect(check(deep)).toBe(true);
+    expect(check({ left: 1, right: 'x' })).toBe(false);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('REQ-493: skips an operation whose schemas expand past the subschema cap', () => {
+    const schemas: Record<string, unknown> = { D20: { type: 'string' } };
+    for (let i = 0; i < 20; i += 1) {
+      const next = { $ref: `#/components/schemas/D${String(i + 1)}` };
+      schemas[`D${String(i)}`] = { allOf: [next, next] };
+    }
+    const s = imported(
+      importOpenApi(
+        spec({
+          paths: {
+            '/x': {
+              get: {
+                operationId: 'x',
+                responses: {
+                  '200': {
+                    description: 'ok',
+                    content: {
+                      'application/json': { schema: { $ref: '#/components/schemas/D0' } },
+                    },
+                  },
+                },
+              },
+              post: { operationId: 'y', responses: {} },
+            },
+          },
+          components: { schemas },
+        }),
+      ),
+    );
+    expect(s.operations.map((o) => o.id)).toEqual(['y']);
+    expect(s.skipped.map((k) => k.reason)).toEqual(['schema_too_complex']);
+  });
+
+  it('REQ-493: refuses a spec whose shared components would copy past the output cap', () => {
+    const big = Object.fromEntries(
+      Array.from({ length: 4000 }, (_, i) => [`p${String(i)}`, { type: 'string' }]),
+    );
+    const paths = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [
+        `/p${String(i)}`,
+        { get: { responses: { '200': { $ref: '#/components/responses/Big' } } } },
+      ]),
+    );
+    const text = spec({
+      paths,
+      components: {
+        responses: {
+          Big: {
+            description: 'big',
+            content: { 'application/json': { schema: { type: 'object', properties: big } } },
+          },
+        },
+      },
+    });
+    expect(Buffer.byteLength(text)).toBeLessThan(OPENAPI_IMPORT_LIMITS.maxBytes);
+    const started = performance.now();
+    expect(refusal(importOpenApi(text))).toBe('output_too_large');
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
+  it('REQ-493: drops keywords Ajv strict mode would refuse or that cost n² to check, so every step compiles', () => {
+    const s = imported(
+      importOpenApi(
+        oneOp({
+          type: 'object',
+          then: { required: ['a'] },
+          properties: {
+            list: { type: 'array', minContains: 2, uniqueItems: true, items: { type: 'object' } },
+            cond: { if: { type: 'string' } },
+          },
+        }),
+      ),
+    );
+    expect(op(s, 'getX').output_schema).toEqual({
+      type: 'object',
+      properties: { list: { type: 'array', items: { type: 'object' } }, cond: {} },
+    });
+    expect(s.warnings).toEqual([
+      'dropped "then": it means nothing on its own',
+      'dropped "minContains": it means nothing on its own',
+      'dropped "uniqueItems": it is not checked',
+      'dropped "if": it means nothing on its own',
+    ]);
+    for (const o of [
+      ...s.operations,
+      ...imported(importOpenApi(fixture('pets-3.0.json'))).operations,
+    ]) {
+      expect(() => validator(s, o, 'params')).not.toThrow();
+    }
+  });
+
+  it('REQ-493: warns where nullable is lost: in a 3.1 spec and beside a 3.0 $ref', () => {
+    const v31 = imported(
+      importOpenApi(oneOp({ type: 'string', nullable: true }).replace('3.0.3', '3.1.0')),
+    );
+    expect(op(v31, 'getX').output_schema).toEqual({ type: 'string' });
+    expect(v31.warnings).toEqual(['dropped "nullable": OpenAPI 3.1 spells it as a "null" type']);
+    const v30 = imported(
+      importOpenApi(
+        oneOp({ $ref: '#/components/schemas/A', nullable: true }, { A: { type: 'string' } }),
+      ),
+    );
+    expect(v30.warnings).toEqual(['ignored "nullable" beside a $ref, as OpenAPI 3.0 says']);
+  });
+
+  it('REQ-493: lowercases header names, ignores Accept and Content-Type, drops optional non-JSON bodies', () => {
+    const s = imported(
+      importOpenApi(
+        spec({
+          paths: {
+            '/u': {
+              post: {
+                parameters: [
+                  {
+                    name: 'X-Request-Id',
+                    in: 'header',
+                    required: true,
+                    schema: { type: 'string' },
+                  },
+                  { name: 'Accept', in: 'header', schema: { type: 'string' } },
+                  { name: 'Content-Type', in: 'header', schema: { type: 'string' } },
+                ],
+                requestBody: { content: { 'text/plain': { schema: { type: 'string' } } } },
+                responses: {},
+              },
+            },
+          },
+        }),
+      ),
+    );
+    expect(s.operations[0]?.params_schema).toEqual({
+      type: 'object',
+      properties: {
+        header: {
+          type: 'object',
+          properties: { 'x-request-id': { type: 'string' } },
+          required: ['x-request-id'],
+          additionalProperties: false,
+        },
+      },
+      required: ['header'],
+      additionalProperties: false,
+    });
+    expect(s.warnings).toEqual(['dropped optional request bodies that are not JSON']);
+  });
+
+  it('REQ-493: takes the output from 200 before 201 before 2XX', () => {
+    const json = (type: string) => ({
+      description: type,
+      content: { 'application/json': { schema: { type } } },
+    });
+    const outputFor = (responses: Record<string, unknown>): Json =>
+      imported(importOpenApi(spec({ paths: { '/x': { get: { responses } } } }))).operations[0]
+        ?.output_schema ?? null;
+    expect(
+      outputFor({ '2XX': json('array'), '201': json('string'), '200': json('integer') }),
+    ).toEqual({ type: 'integer' });
+    expect(outputFor({ '2XX': json('array'), '201': json('string') })).toEqual({ type: 'string' });
+    expect(outputFor({ '2XX': json('array'), '400': json('string') })).toEqual({ type: 'array' });
+    expect(outputFor({ '204': { description: 'none' }, '202': json('boolean') })).toEqual({
+      type: 'boolean',
+    });
+  });
+
+  it('REQ-493: skips a parameter without a name or location, and follows at most 8 reference hops', () => {
+    const chain = (hops: number) =>
+      Object.fromEntries(
+        Array.from({ length: hops + 1 }, (_, i) => [
+          `P${String(i)}`,
+          i === hops
+            ? { name: 'q', in: 'query', schema: { type: 'string' } }
+            : { $ref: `#/components/parameters/P${String(i + 1)}` },
+        ]),
+      );
+    const withChain = (hops: number) =>
+      importOpenApi(
+        spec({
+          paths: {
+            '/x': { get: { parameters: [{ $ref: '#/components/parameters/P0' }], responses: {} } },
+            '/y': { get: { parameters: [{ in: 'query' }], responses: {} } },
+            '/z': { get: { parameters: [{ name: 'q', in: 'body' }], responses: {} } },
+          },
+          components: { parameters: chain(hops) },
+        }),
+      );
+    // The operation's own $ref plus 7 more is 8 hops.
+    const eight = imported(withChain(7));
+    expect(eight.operations.map((o) => o.path)).toEqual(['/x']);
+    expect(eight.skipped.map((k) => [k.operation, k.reason])).toEqual([
+      ['GET /y', 'invalid_operation'],
+      ['GET /z', 'invalid_operation'],
+    ]);
+    const nine = imported(withChain(8));
+    expect(nine.skipped.map((k) => [k.operation, k.reason])[0]).toEqual([
+      'GET /x',
+      'unsupported_ref',
+    ]);
+  });
+
+  it('REQ-493: refuses more than 10,000 component schemas', () => {
+    const schemas = Object.fromEntries(
+      Array.from({ length: OPENAPI_IMPORT_LIMITS.maxComponentSchemas + 1 }, (_, i) => [
+        `S${String(i)}`,
+        {},
+      ]),
+    );
+    expect(refusal(importOpenApi(oneOp({}, schemas)))).toBe('too_many_schemas');
+  });
+
+  it('REQ-493: reads JSON saved with a byte-order mark and trims server URLs', () => {
+    const s = imported(
+      importOpenApi(
+        `\uFEFF${spec({
+          servers: [{ url: '  https://api.example.com  ' }, { url: '' }, { url: 'x'.repeat(3000) }],
+          paths: { '/x': { get: { responses: {} } } },
+        })}`,
+      ),
+    );
+    expect(s.servers).toEqual(['https://api.example.com']);
   });
 });
