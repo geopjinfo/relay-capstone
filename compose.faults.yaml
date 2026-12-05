@@ -1,0 +1,74 @@
+# Fault-injection drills (REQ-593, RUNBOOK "Fault drills"). `pnpm chaos:faults` runs this overlay
+# as its own project, relay-faults, on other host ports, so it never touches the dev stack:
+#   docker compose -p relay-faults -f compose.yaml -f compose.faults.yaml up -d --wait
+# The worker reaches Postgres through Toxiproxy and PgBouncer (transaction mode) and the mock world
+# through Toxiproxy. The graded stack never loads this file.
+services:
+  postgres:
+    ports: !override ["127.0.0.1:25432:5432"]
+    # A small tmpfs is the disk the full-disk drill fills. Postgres runs under a restart loop, so a
+    # restart or a crash on a full disk keeps the container, and with it the tmpfs, alive.
+    volumes: !reset []
+    tmpfs: ["/var/lib/postgresql/data:size=192m,mode=0700"]
+    entrypoint: ["sh", "-c", 'while :; do docker-entrypoint.sh "$$@"; sleep 2; done', "--"]
+    command: ["postgres", "-c", "max_wal_size=48MB", "-c", "min_wal_size=32MB"]
+    stop_grace_period: 5s
+
+  mock-world:
+    ports: !override ["127.0.0.1:29210:9210"]
+
+  mock-llm:
+    ports: !reset []
+
+  api:
+    ports: !override ["127.0.0.1:28080:8080"]
+
+  toxiproxy:
+    image: ${RELAY_TOXIPROXY_IMAGE:-ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa}
+    command: ["-host=0.0.0.0", "-config=/faults/toxiproxy.json"]
+    volumes: ["./scripts/faults/toxiproxy.json:/faults/toxiproxy.json:ro"]
+    ports: ["127.0.0.1:28474:8474"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.24.1-p1@sha256:3db3d7223e93af52b4116f642951a1a5fa44702a88c2a59cf7562cac19320c9e
+    environment:
+      # Server connections go through Toxiproxy too, so a drill can cut both legs.
+      DATABASE_URL: postgres://relay:relay@toxiproxy:15434/relay
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "200"
+      DEFAULT_POOL_SIZE: "20"
+      # The worker pool sets these at startup (RUNBOOK "Postgres failover and PgBouncer").
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,statement_timeout,idle_in_transaction_session_timeout,lock_timeout
+      MAX_PREPARED_STATEMENTS: "100"
+    depends_on:
+      postgres: { condition: service_healthy }
+      toxiproxy: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-p", "5432", "-U", "relay"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  worker:
+    environment:
+      DATABASE_URL: postgres://relay:relay@toxiproxy:15432/relay
+      # LISTEN needs a session, which transaction pooling can't keep.
+      DATABASE_LISTEN_URL: postgres://relay:relay@toxiproxy:15433/relay
+      MOCK_WORLD_URL: http://toxiproxy:19210
+      WORKER_LOOPBACK_TARGET: toxiproxy:19210
+      NODE_OPTIONS: --import=/faults/clock-skew.mjs
+      RELAY_FAULT_CLOCK_SKEW_MS: ${RELAY_FAULT_CLOCK_SKEW_MS:-0}
+      WORKER_CONCURRENCY: "2"
+    volumes: ["./scripts/faults/clock-skew.mjs:/faults/clock-skew.mjs:ro"]
+    depends_on:
+      pgbouncer: { condition: service_healthy }
+      toxiproxy: { condition: service_healthy }
