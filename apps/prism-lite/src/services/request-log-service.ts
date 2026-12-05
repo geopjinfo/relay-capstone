@@ -6,9 +6,12 @@ import type {
   RequestFinder,
   RequestSearch,
   StoredRequest,
+  UsageGroupBy,
+  UsageQuery,
+  UsageSums,
 } from './ports.js';
 
-export type { RequestSearch } from './ports.js';
+export type { RequestSearch, UsageQuery } from './ports.js';
 
 /** One row of the admin search: names as the product uses them, never prompt or answer text. */
 export interface RequestView {
@@ -48,8 +51,48 @@ export interface RequestPage {
   readonly next_cursor: string | null;
 }
 
+/** Sums as the admin plane shows them (REQ-530). */
+export interface UsageSumsView {
+  readonly requests: number;
+  readonly errors: number;
+  readonly fallbacks: number;
+  readonly cache_hits: number;
+  readonly cache_lookups: number;
+  /** Hits over lookups among calls that recorded the outcome; null with no lookups. */
+  readonly cache_hit_rate: number | null;
+  readonly prompt_tokens: string;
+  readonly completion_tokens: string;
+  readonly cost_micros: string;
+  readonly charged_micros: string;
+}
+
+export interface UsageView {
+  readonly from: string;
+  readonly to: string;
+  readonly group_by: UsageGroupBy;
+  readonly groups: readonly (UsageSumsView & { readonly group: string | null })[];
+  readonly totals: UsageSumsView;
+  readonly truncated: boolean;
+}
+
 export interface RequestLogService {
   search(q: RequestSearch): Promise<RequestPage>;
+  usage(q: UsageQuery): Promise<UsageView>;
+}
+
+function sumsView(s: UsageSums): UsageSumsView {
+  return {
+    requests: s.requests,
+    errors: s.errors,
+    fallbacks: s.fallbacks,
+    cache_hits: s.cacheHits,
+    cache_lookups: s.cacheLookups,
+    cache_hit_rate: s.cacheLookups === 0 ? null : s.cacheLookupHits / s.cacheLookups,
+    prompt_tokens: s.promptTokens,
+    completion_tokens: s.completionTokens,
+    cost_micros: s.costMicros,
+    charged_micros: s.chargedMicros,
+  };
 }
 
 // The worker's run ids (newRunId) and step numbers; anything else in the key links to no step.
@@ -119,6 +162,17 @@ export function createRequestLogService(finder: RequestFinder): RequestLogServic
           rows.length > q.limit && last !== undefined
             ? encodeCursor({ at: last.createdAt, id: last.id })
             : null,
+      };
+    },
+    async usage(q) {
+      const report = await finder.usage(q);
+      return {
+        from: q.from,
+        to: q.to,
+        group_by: q.groupBy,
+        groups: report.groups.map((g) => ({ group: g.group, ...sumsView(g) })),
+        totals: sumsView(report.totals),
+        truncated: report.truncated,
       };
     },
   };
