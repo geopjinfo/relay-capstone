@@ -797,6 +797,7 @@ export function wireApi(w: Wiring): WiredApi {
               { local: localOn, oidc: oidcOn },
               {
                 ...eventsDep,
+                log: w.logger,
                 roleOf: async (userId) => (await access.accessOf(userId))?.role ?? null,
               },
             ),

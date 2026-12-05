@@ -76,10 +76,34 @@ describe('role default view (REQ-359)', () => {
     expect(window.localStorage.getItem('relay.appearance.view')).toBe('developer');
   });
 
+  it('REQ-359: signing out and in as someone with another role moves the default in the same tab', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...sessionAs('viewer'),
+        ...runRoute,
+        'POST /auth/logout': () => new Response(null, { status: 204 }),
+        'POST /auth/login': () => json(200, { ...TEST_SESSION, workspace_role: 'admin' }),
+      },
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Run' });
+    expect(html).toHaveAttribute('data-view', 'simple');
+    await user.click(await screen.findByRole('button', { name: 'Ops' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+    await user.type(await screen.findByLabelText('Email'), 'ops@example.com');
+    await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
+    await user.type(screen.getByLabelText('Authenticator code'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByRole('heading', { level: 1, name: /^Run run_1/ });
+    expect(html).toHaveAttribute('data-view', 'developer');
+    expect(window.localStorage.getItem('relay.appearance.view')).toBeNull();
+  });
+
   it('REQ-359: the demo token stays in the Developer view', async () => {
     renderConsole({ hash: '#/runs/run_1', routes: runRoute });
     await screen.findByRole('heading', { level: 1, name: 'Run run_1' });
-    expect(html).not.toHaveAttribute('data-view', 'simple');
+    expect(html).toHaveAttribute('data-view', 'developer');
   });
 });
 
@@ -145,7 +169,12 @@ describe('approvals pane in the Simple view (REQ-359)', () => {
       routes: { ...sessionAs('admin'), ...approvalRoutes },
     });
     const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
-    expect(within(pane).getByText('finance_gate, step 2')).toBeVisible();
+    // The gate stays in the main list, straight after the run, as before the Simple view.
+    const gate = within(pane).getByText('finance_gate, step 2');
+    expect(gate).toBeVisible();
+    expect(gate.previousElementSibling).toHaveTextContent('Gate');
+    expect(gate.previousElementSibling?.previousElementSibling).toHaveTextContent('run_apr_1');
+    expect(within(pane).queryByText(/^Technical details/)).toBeNull();
     expect(within(pane).queryByRole('link', { name: 'Open the run' })).toBeNull();
     expect(await within(pane).findByRole('group', { name: 'Trigger input' })).toHaveTextContent(
       '"amount": 250',

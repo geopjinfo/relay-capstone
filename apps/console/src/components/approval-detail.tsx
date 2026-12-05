@@ -1,6 +1,7 @@
 import { useEffect, useRef, type JSX } from 'react';
 import type { Approval } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
+import { useView } from '../app/view.js';
 import type { Decision } from '../api/endpoints.js';
 import { useRunStep, useRunSummary } from '../hooks/use-approval-inbox.js';
 import { Button } from './button.js';
@@ -12,7 +13,6 @@ import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
 import { StatusChip } from './status-chip.js';
 import { TechnicalDetails } from './technical-details.js';
-import { useView } from '../app/view.js';
 import { Time } from './time.js';
 
 const TERM = 'text-fg-muted';
@@ -27,12 +27,6 @@ function decidedBy(approval: Approval): string {
   return parts.length === 0 ? who : `${who} (${parts.join(', ')})`;
 }
 
-/**
- * What the approver decides on (REQ-247): the run's trigger input and the output of the step
- * that ran just before the gate, read from REQ-227's summary and step routes. Both are untrusted
- * and shown as escaped JSON. A failed read shows its banner here only, so the decision buttons
- * still work.
- */
 /** Fields in the Simple view, the escaped JSON in the Developer view; both are text only. */
 function Context(props: { value: unknown; label: string; simple: boolean }): JSX.Element {
   return props.simple ? (
@@ -42,6 +36,12 @@ function Context(props: { value: unknown; label: string; simple: boolean }): JSX
   );
 }
 
+/**
+ * What the approver decides on (REQ-247): the run's trigger input and the output of the step
+ * that ran just before the gate, read from REQ-227's summary and step routes. Both are untrusted
+ * text: escaped JSON in the Developer view, fields in the Simple view (REQ-359). A failed read
+ * shows its banner here only, so the decision buttons still work.
+ */
 function ApprovalContext(props: { approval: Approval }): JSX.Element {
   const { approval } = props;
   const simple = useView() === 'simple';
@@ -145,6 +145,14 @@ export function ApprovalDetail(props: {
             <IdCell id={approval.run_id} href={runHref} />
           )}
         </dd>
+        {!simple && (
+          <>
+            <dt className={TERM}>Gate</dt>
+            <dd className={`${VALUE} font-mono text-xs`}>
+              {approval.node_id}, step {approval.step_seq}
+            </dd>
+          </>
+        )}
         <dt className={TERM}>{pending ? 'Waiting since' : 'Created'}</dt>
         <dd className={VALUE}>
           <RelativeTime value={approval.created_at} now={now} />
@@ -174,22 +182,21 @@ export function ApprovalDetail(props: {
           </>
         )}
       </dl>
-      <TechnicalDetails about="approval">
-        <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
-          {simple && (
-            <>
-              <dt className={TERM}>Approval id</dt>
-              <dd className={`${VALUE} font-mono text-xs`}>{approval.id}</dd>
-              <dt className={TERM}>Run id</dt>
-              <dd className={`${VALUE} font-mono text-xs break-all`}>{approval.run_id}</dd>
-            </>
-          )}
-          <dt className={TERM}>Gate</dt>
-          <dd className={`${VALUE} font-mono text-xs`}>
-            {approval.node_id}, step {approval.step_seq}
-          </dd>
-        </dl>
-      </TechnicalDetails>
+      {simple && (
+        // Simple only: the Developer view shows these in the list above (REQ-359).
+        <TechnicalDetails about="approval">
+          <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
+            <dt className={TERM}>Approval id</dt>
+            <dd className={`${VALUE} font-mono text-xs`}>{approval.id}</dd>
+            <dt className={TERM}>Run id</dt>
+            <dd className={`${VALUE} font-mono text-xs break-all`}>{approval.run_id}</dd>
+            <dt className={TERM}>Gate</dt>
+            <dd className={`${VALUE} font-mono text-xs`}>
+              {approval.node_id}, step {approval.step_seq}
+            </dd>
+          </dl>
+        </TechnicalDetails>
+      )}
       {pending && (
         <div className="flex flex-wrap gap-2">
           <Button

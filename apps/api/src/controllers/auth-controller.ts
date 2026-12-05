@@ -85,10 +85,22 @@ export function createAuthController(
     readonly now?: () => number;
     /** The member's workspace role, for the console's default view (REQ-359); null for none. */
     readonly roleOf?: (userId: string) => Promise<WorkspaceRole | null>;
+    /** Where a failed role lookup is noted; the answer goes out without the role. */
+    readonly log?: Logger;
   } = {},
 ): AuthController {
   const now = opts.now ?? Date.now;
-  const roleOf = opts.roleOf ?? (() => Promise.resolve(null));
+  // The role only picks the console's default view, so a failed lookup must never cost a
+  // sign-in that has already committed its session: the answer just goes out without it.
+  const roleOf = async (userId: string, log?: Logger): Promise<WorkspaceRole | null> => {
+    if (opts.roleOf === undefined) return null;
+    try {
+      return await opts.roleOf(userId);
+    } catch (err) {
+      (log ?? opts.log)?.warn({ err, user_id: userId }, 'could not read the workspace role');
+      return null;
+    }
+  };
   return {
     methods: () => ({ status: SUCCESS_STATUS.authMethods, body: methods, headers: NO_STORE }),
     async login(body, req) {
@@ -118,7 +130,7 @@ export function createAuthController(
       req.log.info({ user_id: session.user.id, session_id: sessionId }, 'signed in');
       return {
         status: SUCCESS_STATUS.login,
-        body: toWire(session, await roleOf(session.user.id)),
+        body: toWire(session, await roleOf(session.user.id, req.log)),
         headers: {
           ...NO_STORE,
           ...runEventSessionHeaders(sessionId),

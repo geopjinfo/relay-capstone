@@ -58,4 +58,23 @@ describe('session role (REQ-359)', () => {
       expect(SessionView.parse(res.body)).not.toHaveProperty('workspace_role');
     }
   });
+
+  it('REQ-359: a failed role lookup still signs in, without the role, and logs a warning', async () => {
+    const lines: string[] = [];
+    const log = pino({ level: 'warn' }, { write: (l: string) => lines.push(l) });
+    const controller = createAuthController(
+      service,
+      { local: true, oidc: false },
+      { log, roleOf: () => Promise.reject(new Error('database gone')) },
+    );
+    const signedIn = await controller.login(login, { ...request, log });
+    expect(signedIn.status).toBe(200);
+    expect(signedIn.headers?.['set-cookie']).toContain('tok');
+    expect(SessionView.parse(signedIn.body)).not.toHaveProperty('workspace_role');
+    const current = await controller.session('tok');
+    expect(current.status).toBe(200);
+    expect(SessionView.parse(current.body)).not.toHaveProperty('workspace_role');
+    expect(lines.join('')).toContain('could not read the workspace role');
+    expect(lines).toHaveLength(2);
+  });
 });
