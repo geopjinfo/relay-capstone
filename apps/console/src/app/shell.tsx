@@ -1,13 +1,21 @@
 import { Outlet, useRouter } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+import {
+  createContext,
+  lazy,
+  Suspense,
+  use,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { useApi } from '../api/api-context.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
-import { UserMenu } from '../components/user-menu.js';
-import { Button } from '../components/button.js';
+import { Button, buttonClass } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { useAiRequestsNav, useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
@@ -26,6 +34,13 @@ import {
   confirmLeavingDuringKeyCreation,
   confirmLeavingDuringWebhookIssuance,
 } from './settings.js';
+
+// Base UI's menu and its positioning code only matter once someone is signed in, so they load
+// after the first paint instead of with every page (REQ-244 budget).
+const UserMenu = lazy(async () => {
+  const m = await import('../components/user-menu.js');
+  return { default: m.UserMenu };
+});
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -147,6 +162,10 @@ export function Shell(): JSX.Element {
     }
   }
 
+  const userName =
+    session.status === 'signed_in'
+      ? session.session.user.display_name?.trim() || session.session.user.email
+      : '';
   const user =
     token !== null ? (
       <>
@@ -163,38 +182,46 @@ export function Shell(): JSX.Element {
         </Button>
       </>
     ) : session.status === 'signed_in' ? (
-      <UserMenu
-        name={session.session.user.display_name?.trim() || session.session.user.email}
-        signingOut={signingOut}
-        onSignOut={() => {
-          if (
-            route.name === 'settings' &&
-            ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
-              (route.page === 'outbound-webhooks' &&
-                !confirmLeavingDuringWebhookIssuance(queryClient)))
-          )
-            return;
-          const methods = session.methods;
-          setSigningOut(true);
-          setSignOutFailed(false);
-          // Polls stop first, so a late 401 can't read as the session having ended.
-          void queryClient.cancelQueries();
-          // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-          // or the next person at this browser would be let back in on a reload.
-          client
-            .request('/auth/logout', { method: 'POST', cookieOnly: true })
-            .then(() => {
-              sessions.set({ status: 'signed_out', methods, ended: false });
-              notifyRunEventSignOut(session.runEventSession);
-            })
-            .catch(() => {
-              setSignOutFailed(true);
-            })
-            .finally(() => {
-              setSigningOut(false);
-            });
-        }}
-      />
+      <Suspense
+        fallback={
+          <span className={buttonClass('secondary', 'max-w-60 break-all text-left')}>
+            {userName}
+          </span>
+        }
+      >
+        <UserMenu
+          name={userName}
+          signingOut={signingOut}
+          onSignOut={() => {
+            if (
+              route.name === 'settings' &&
+              ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+                (route.page === 'outbound-webhooks' &&
+                  !confirmLeavingDuringWebhookIssuance(queryClient)))
+            )
+              return;
+            const methods = session.methods;
+            setSigningOut(true);
+            setSignOutFailed(false);
+            // Polls stop first, so a late 401 can't read as the session having ended.
+            void queryClient.cancelQueries();
+            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+            // or the next person at this browser would be let back in on a reload.
+            client
+              .request('/auth/logout', { method: 'POST', cookieOnly: true })
+              .then(() => {
+                sessions.set({ status: 'signed_out', methods, ended: false });
+                notifyRunEventSignOut(session.runEventSession);
+              })
+              .catch(() => {
+                setSignOutFailed(true);
+              })
+              .finally(() => {
+                setSigningOut(false);
+              });
+          }}
+        />
+      </Suspense>
     ) : null;
 
   const section = sectionOf(route);

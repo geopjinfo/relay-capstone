@@ -1153,6 +1153,7 @@ Depends on REQ-237. Decision D-1140.
 - Code only some routes need is in lazy groups. The builder group holds React Flow, dagre, `src/builder/` and `src/graph/`, with its own 200 KB budget. The charts group holds uPlot and `src/charts/`. The build puts each group's modules in chunks named after it.
 - `pnpm check:bundle` fails when the first load is over budget, when any chunk of a lazy group is in the first load, or when the builder group is over its own budget. It also fails when a file `index.html` names is missing. The console's build test runs it on every build.
 - A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
+- The signed-in user menu (Base UI's menu and its positioning code) is a lazy chunk. While it loads, the header shows the person's name in the button's place, so nothing moves when the menu arrives (D-872).
 - Raising a budget needs a D-entry with the measurements.
 
 ## v2 G4b console screens
