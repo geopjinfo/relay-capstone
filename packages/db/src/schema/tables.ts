@@ -38,7 +38,7 @@ export interface WorkflowsTable {
   updated_at: Defaulted<Date>;
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
-  project_id: string | null;
+  project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
 }
@@ -165,6 +165,7 @@ export interface ProjectsTable {
   id: string;
   workspace_id: string;
   name: string;
+  is_default: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 

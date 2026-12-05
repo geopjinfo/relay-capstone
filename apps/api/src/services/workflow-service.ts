@@ -92,11 +92,12 @@ export interface DefinitionPair {
 }
 
 export interface WorkflowService {
-  list(): Promise<Result<readonly WorkflowRecord[]>>;
+  list(projectId?: string): Promise<Result<readonly WorkflowRecord[]>>;
   /** The keyset-paged list, newest first (REQ-225). */
   listPage(req: {
     readonly limit: number;
     readonly cursor?: string;
+    readonly projectId?: string;
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** Published workflows as their serving versions define them, `listPage`'s order (REQ-621). */
@@ -358,7 +359,8 @@ export function createWorkflowService(deps: {
   };
 
   return {
-    list: () => uow.transaction(async (repos) => ok(await repos.workflows.list())),
+    list: (projectId) =>
+      uow.transaction(async (repos) => ok(await repos.workflows.list(projectId))),
 
     async discover(req) {
       const after = afterKey(req.cursor);
@@ -386,7 +388,11 @@ export function createWorkflowService(deps: {
         after = parts === null ? null : deps.pageKey(parts[0] ?? '', parts[1] ?? '');
         if (after === null) return fail('invalid_request', 'cursor is not one this api issued');
       }
-      const query = { limit: req.limit, ...(after === null ? {} : { after }) };
+      const query = {
+        limit: req.limit,
+        ...(after === null ? {} : { after }),
+        ...(req.projectId === undefined ? {} : { projectId: req.projectId }),
+      };
       return uow.transaction(async (repos) => {
         const page = await repos.workflows.listPage(query);
         return ok({

@@ -8,6 +8,8 @@ import type { ApiKeyScope, GrantRole, WorkspaceRole } from '@relay/contract';
 export const ACTIONS = [
   'flags:read',
   'features:read',
+  'hierarchy:read',
+  'hierarchy:manage',
   'workflows:read',
   'workflows:write',
   'workflows:publish',
@@ -62,6 +64,8 @@ export type KeyScope = ApiKeyScope | typeof ANY_KEY | typeof NO_KEY;
 export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'flags:read': ANY_KEY,
   'features:read': NO_KEY,
+  'hierarchy:read': NO_KEY,
+  'hierarchy:manage': NO_KEY,
   'workflows:read': 'workflows:read',
   'workflows:write': 'workflows:write',
   'workflows:publish': 'workflows:write',
@@ -98,6 +102,8 @@ const RANK: Readonly<Record<WorkspaceRole, number>> = {
 export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'flags:read': 'viewer',
   'features:read': 'viewer',
+  'hierarchy:read': 'viewer',
+  'hierarchy:manage': 'admin',
   'workflows:read': 'viewer',
   'runs:read': 'viewer',
   'approvals:read': 'viewer',

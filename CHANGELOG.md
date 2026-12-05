@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Production sessions can read their organization, workspace and projects, manage the hierarchy with the appropriate roles, and filter workflows by project when `RELAY_WORKSPACE_PROJECTS` is enabled. Each workspace gains a default project, and every hierarchy write is audited (REQ-448, D-900, D-901).
 - Undo toasts in the console (REQ-362 part two, D-961): publishing offers Roll back to the version that served before, a rollback offers Undo back to it, and pausing or resuming a schedule and disabling or enabling an outbound webhook each offer Undo. The way back runs at once, without another confirm.
 - Safety confirms in the console (REQ-362 part one, D-960): revoking an API key or a secret version asks for its name to be typed before the Revoke button works, and Cancel run in a signed-in session asks first, naming what happens to the run. Token tabs keep the one-click cancel.
 - Console accessibility (REQ-256, D-940) adds route-by-route Chromium checks with axe in light and dark at desktop and narrow widths, plus 400% browser zoom checks. Wide tables scroll within their own keyboard-accessible regions, and long detail text and JSON wrap instead of widening the page. Step inspector and Fields view tabs and the builder's Steps list rows no longer sit on the primary colour, and the builder's fold buttons are named "Collapse Yes branch of …" so the name starts with the visible label.
