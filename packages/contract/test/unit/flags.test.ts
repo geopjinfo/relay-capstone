@@ -345,3 +345,14 @@ describe('profile and flag registry', () => {
     expect(api.ok && api.flags.some((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')).toBe(false);
   });
 });
+
+it('REQ-548: the desk is opt-in under production and cannot be enabled under graded', () => {
+  const name = 'RELAY_SUPPORT_DESK';
+  const production = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+  expect(production.ok && production.flags.find((flag) => flag.name === name)?.value).toBe(false);
+  const optedIn = resolveProfile({ RELAY_PROFILE: 'production', [name]: 'true' }, 'api');
+  expect(optedIn.ok && optedIn.flags.find((flag) => flag.name === name)?.value).toBe(true);
+  const graded = resolveProfile({ RELAY_PROFILE: 'graded' }, 'api');
+  expect(graded.ok && graded.flags.some((flag) => flag.name === name)).toBe(false);
+  expect(resolveProfile({ RELAY_PROFILE: 'graded', [name]: 'true' }, 'api').ok).toBe(false);
+});

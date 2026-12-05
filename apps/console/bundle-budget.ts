@@ -47,6 +47,7 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
       'src/simulator/',
     ],
   },
+  { name: 'support-desk', budgetKb: null, modules: ['src/routes/support-desk/'] },
   { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
 ];
 
