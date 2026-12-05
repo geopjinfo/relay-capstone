@@ -5,7 +5,8 @@ import { queryKeys } from './query-keys.js';
 
 /**
  * The secrets list (REQ-223, REQ-437). `save` is a plain call, not a mutation, so the value
- * never sits in mutation variables or devtools; it resolves once the list and audit reread.
+ * never sits in mutation variables or devtools; it resolves once the list rereads and audit is
+ * marked stale.
  */
 export function useSecrets() {
   const { client } = useApi();

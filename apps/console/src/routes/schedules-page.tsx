@@ -6,7 +6,8 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { UndoRefused, useUndoToast } from '../components/undo-toast.js';
 import { VERBS } from '../copy/copy.js';
 import { Time } from '../components/time.js';
-import { usePublishedTriggers, useSchedule } from '../hooks/use-schedules.js';
+import { usePublishedTriggers } from '../hooks/use-published-triggers.js';
+import { useSchedule, type ScheduleAction } from '../hooks/use-schedules.js';
 import { SETTINGS_CARD, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
 export function SchedulesPage({
@@ -80,7 +81,7 @@ function ScheduleDetails({
   const actionButton = useRef<HTMLButtonElement>(null);
   const undo = useUndoToast(`schedule:${id}`);
   // Pause and resume each offer Undo (REQ-362), which runs without the pause confirm.
-  const act = (next: 'pause' | 'resume'): void => {
+  const act = (next: ScheduleAction): void => {
     undo.withdraw();
     change.mutate(next, {
       onSuccess: (changed) => {
