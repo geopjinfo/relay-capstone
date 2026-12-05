@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
 import { Button } from '../components/button.js';
-import { AskAiComposer } from './ask-ai-composer.js';
+import { AskAiComposer, type AnswerRename } from './ask-ai-composer.js';
 import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
 import type { NodeDef } from './edits.js';
@@ -329,6 +329,8 @@ export function StepForm(props: {
   issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
   /** What this step can read, for its templatable fields (REQ-319). */
   data?: FieldData;
+  /** An AI answer or choice renamed with its new schema, as one edit (REQ-321). */
+  onRename?: (rename: AnswerRename, schema: Record<string, unknown>) => void;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -407,12 +409,13 @@ export function StepForm(props: {
         </p>
       )}
       {fields.filter((f) => !composed || !AI_PARAMS.has(f.key)).map((f) => fieldFor(f))}
-      {composed && (
+      {composed && props.onRename !== undefined && (
         <AskAiComposer
           key={node.id}
           node={node}
           {...(props.data === undefined ? {} : { data: props.data })}
           onParam={props.onParam}
+          onRename={props.onRename}
           onLeave={props.onLeave}
           customPrompt={aiField('prompt')}
           customSchema={aiField('output_schema')}

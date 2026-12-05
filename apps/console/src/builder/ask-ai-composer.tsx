@@ -1,10 +1,14 @@
 import { useId, useState, type JSX, type ReactNode } from 'react';
 import { Button } from '../components/button.js';
+import { AnswersEditor, type AnswerRename } from './answers-editor.js';
 import { Commit } from './commit-input.js';
 import {
+  answersOf,
   composePrompt,
+  composeSchema,
   instructionsProblem,
   isInputPath,
+  newAnswer,
   newTag,
   parsePrompt,
   type PromptParts,
@@ -14,6 +18,8 @@ import type { NodeDef } from './edits.js';
 import type { FieldData } from './step-form.js';
 import { TemplateChips } from './template-chips.js';
 import { templateParts } from './template-parts.js';
+
+export type { AnswerRename } from './answers-editor.js';
 
 const SMALL = 'justify-self-start px-2! py-0.5! text-xs';
 
@@ -37,18 +43,19 @@ export function fromCustom(prompt: string, tag: string): PromptParts {
 }
 
 /**
- * The "Ask AI" composer (REQ-321): instructions and fenced inputs, written into the step's own
- * `prompt`. A prompt it didn't write shows in the plain field passed in, with a way to start the
- * composer from it (D-1040).
+ * The "Ask AI" composer (REQ-321): instructions, fenced inputs and answer fields, written into
+ * the step's own `prompt` and `output_schema`. A prompt or schema it didn't write shows in the
+ * plain field passed in, with a way to start the composer from it (D-1040).
  */
 export function AskAiComposer(props: {
   node: NodeDef;
   data?: FieldData;
   onParam: (key: 'prompt' | 'output_schema', value: unknown) => void;
+  onRename: (rename: AnswerRename, schema: Record<string, unknown>) => void;
   onLeave: () => void;
   /** The plain prompt field, for a prompt the composer didn't write. */
   customPrompt: ReactNode;
-  /** The schema's field; the answers editor takes its place in part three. */
+  /** The raw JSON field, for a schema the composer didn't write. */
   customSchema: ReactNode;
   /** The last check's findings on the prompt and the schema (REQ-323). */
   notes: ReactNode;
@@ -60,6 +67,7 @@ export function AskAiComposer(props: {
   const raw = node.params?.['prompt'];
   const prompt = typeof raw === 'string' ? raw : '';
   const parts = parsePrompt(prompt, tag);
+  const answers = answersOf(node.params?.['output_schema']);
   const writePrompt = (next: PromptParts): void => {
     onParam('prompt', composePrompt(next));
     onLeave();
@@ -152,7 +160,36 @@ export function AskAiComposer(props: {
           </div>
         </>
       )}
-      {props.customSchema}
+      {/* The raw field carries the "Answers" label itself, so the heading is for the editor. */}
+      {answers !== null && <h4 className="m-0 text-sm">Answers</h4>}
+      {answers === null ? (
+        <>
+          {props.customSchema}
+          <p className="m-0 text-xs text-fg-muted">
+            This schema uses more than answer fields can show. Starting over replaces it; Undo
+            brings it back.
+          </p>
+          <Button
+            variant="secondary"
+            className={SMALL}
+            onClick={() => {
+              onParam('output_schema', composeSchema([newAnswer('text', [])]));
+              onLeave();
+            }}
+          >
+            Start over with answer fields
+          </Button>
+        </>
+      ) : (
+        <AnswersEditor
+          answers={answers}
+          onSchema={(schema) => {
+            onParam('output_schema', schema);
+          }}
+          onRename={props.onRename}
+          onLeave={onLeave}
+        />
+      )}
       {props.notes}
     </section>
   );

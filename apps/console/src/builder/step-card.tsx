@@ -2,6 +2,7 @@ import { createContext, useContext, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
+import { plainText } from '../narrator/narrate.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
 import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
@@ -33,6 +34,28 @@ const BASE =
   'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm';
 
 /** One card on the canvas: what the node is, and on a run, how its latest step went. */
+// The card is a fixed size, so it shows the first few and counts the rest.
+const SHOWN_ANSWERS = 3;
+
+function AnswerChips(props: { answers: readonly string[] }): JSX.Element {
+  const shown = props.answers.slice(0, SHOWN_ANSWERS);
+  const more = props.answers.length - shown.length;
+  return (
+    <ul
+      aria-label="Answers"
+      className="m-0 flex min-w-0 list-none gap-1 overflow-hidden p-0 text-xs"
+      title={plainText(props.answers.join(', '))}
+    >
+      {shown.map((key) => (
+        <li key={key} className="truncate rounded-full border px-1.5 font-mono">
+          {plainText(key)}
+        </li>
+      ))}
+      {more > 0 && <li className="shrink-0 text-fg-muted">{`+${String(more)} more`}</li>}
+    </ul>
+  );
+}
+
 export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);
@@ -172,6 +195,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
           </span>
         </>
       )}
+      {data.answers !== undefined && <AnswerChips answers={data.answers} />}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
       )}

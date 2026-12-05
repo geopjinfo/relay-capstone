@@ -46,6 +46,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly issues?: { readonly fix: number; readonly check: number };
   /** On the run an approval-path warning names, while it's shown (REQ-323). */
   readonly onPath?: boolean;
+  /** An AI step's answer keys, as chips on the card (REQ-321). */
+  readonly answers?: readonly string[];
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -117,6 +119,19 @@ function endSlots(
     ];
   }
   return node.next == null ? [{ edge: 'next' }] : [];
+}
+
+/** The keys an AI step answers with, read from its own schema; untrusted, so shapes are checked. */
+function answersOf(node: WorkflowDefinition['nodes'][number]): { answers?: string[] } {
+  if (node.type !== 'ai') return {};
+  const schema: unknown = node.params?.['output_schema'];
+  const props: unknown =
+    typeof schema === 'object' && schema !== null && !Array.isArray(schema)
+      ? Object.getOwnPropertyDescriptor(schema, 'properties')?.value
+      : undefined;
+  if (typeof props !== 'object' || props === null || Array.isArray(props)) return {};
+  const keys = Object.keys(props);
+  return keys.length === 0 ? {} : { answers: keys };
 }
 
 function goesTo(links: readonly Link[]): string {
@@ -292,6 +307,7 @@ export function buildGraph(
           ? { openSeq: run.selectedStep }
           : {}),
         ...(duplicate ? { duplicate: true } : {}),
+        ...answersOf(node),
       },
     });
   }
