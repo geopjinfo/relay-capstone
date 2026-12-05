@@ -185,6 +185,12 @@ export {
 export { conditionExecutor, runCondition } from './executors/condition.js';
 export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
 export {
+  HTTP_REQUEST_EXTRA_PARAMS,
+  httpRequestParamProblems,
+  usesHttpRequestParams,
+  withHttpRequestParams,
+} from './executors/http-request-params.js';
+export {
   nextOf,
   type ExecutionContext,
   type NodeExecutor,

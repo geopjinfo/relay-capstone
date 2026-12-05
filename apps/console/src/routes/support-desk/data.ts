@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Zod Mini is safe under the console CSP.
 import * as z from '@relay/contract/browser-zod';
 import type { Run } from '@relay/contract';
 import { queryOptions, type MutationKey, type QueryClient } from '@tanstack/react-query';

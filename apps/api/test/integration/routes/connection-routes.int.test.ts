@@ -547,6 +547,64 @@ describe('connection references in workflows (REQ-460 part two)', () => {
     }
   });
 
+  const withParams = (id: string) => {
+    const d = def(id, 'https://api.example.com/search', {});
+    return {
+      ...d,
+      nodes: d.nodes.map((n) => ({
+        ...n,
+        params: {
+          ...n.params,
+          query: { q: '{{trigger.body.q}}' },
+          response: { id: '/data/id' },
+          timeout_ms: 1_000,
+          max_response_bytes: 2_048,
+        },
+      })),
+    };
+  };
+
+  it('REQ-465: with RELAY_CONNECTIONS on, publish accepts query, response and the caps, and checks them', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      expect((await send(h, '/workflows', withParams('wf_params_ok'))).statusCode).toBe(201);
+      const ok = await send(h, '/workflows/wf_params_ok/publish');
+      expect(ok.statusCode, ok.body).toBe(200);
+      const bad = withParams('wf_params_bad');
+      const node = bad.nodes[0];
+      if (node === undefined) throw new Error('no node');
+      bad.nodes = [{ ...node, params: { ...node.params, timeout_ms: 5 } }];
+      expect((await send(h, '/workflows', bad)).statusCode).toBe(201);
+      const refused = await send(h, '/workflows/wf_params_bad/publish');
+      expect(refused.statusCode).toBe(422);
+      expect(errorOf(refused.body)).toMatchObject({
+        details: [{ code: 'invalid_param_type', path: 'nodes.0.params.timeout_ms' }],
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-465: with RELAY_CONNECTIONS off, the new params are unknown, as in v1', async () => {
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+      },
+    });
+    try {
+      expect((await send(h, '/workflows', withParams('wf_params_off'))).statusCode).toBe(201);
+      const refused = await send(h, '/workflows/wf_params_off/publish');
+      expect(refused.statusCode).toBe(422);
+      expect(errorOf(refused.body).details).toEqual(
+        expect.arrayContaining([expect.objectContaining({ code: 'unknown_param' })]),
+      );
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-460: with RELAY_CONNECTIONS off, a $connection object is v1 data: it publishes and pins nothing', async () => {
     const h = await startApi({
       env: {

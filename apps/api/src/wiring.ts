@@ -17,6 +17,7 @@ import {
   createApprovalPolicyRepository,
   createSecretRepository,
   createConnectionRepository,
+  createSlackLinkRepository,
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
@@ -92,9 +93,9 @@ import { createSecurityEvents } from './observability/security-events.js';
 import {
   createRateLimiter,
   DEFAULT_RATE_LIMITS,
-  mapDatabaseFailures,
   type RateLimitPolicy,
 } from './lib/rate-limiter.js';
+import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
@@ -115,6 +116,9 @@ import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
 import { connectionRoutes } from './routes/connection-routes.js';
+import { createSlackLinkService } from './services/slack-link-service.js';
+import { createSlackLinkController } from './controllers/slack-link-controller.js';
+import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
 import { createIntegrationService } from './services/integration-service.js';
@@ -156,7 +160,7 @@ import {
 } from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
-import { createRerunPreviewService } from './services/rerun-preview.js';
+import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -1054,7 +1058,22 @@ export function wireApi(w: Wiring): WiredApi {
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
           rerunRoutes(
-            createRerunController(triggerService, createRerunPreviewService(uow, w.catalog)),
+            createRerunController(
+              triggerService,
+              createRerunPreviewService(
+                uow,
+                w.catalog,
+                connectionsOn
+                  ? connectionDeclarations(
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                    )
+                  : undefined,
+              ),
+            ),
           ),
           bulkActionRoutes(
             createBulkActionController(
@@ -1315,12 +1334,27 @@ export function wireApi(w: Wiring): WiredApi {
       ...keyRoutes,
       ...secretsRoutes,
       ...connectionsRoutes,
+      ...slackLinkRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_SLACK_APPROVALS')),
       ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
+}
+
+/** A signed-in user's Slack links (REQ-461), only with RELAY_SLACK_APPROVALS on. */
+function slackLinkRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+    }),
+    hooks,
+  );
+  return [slackLinkRoutes(createSlackLinkController(createSlackLinkService({ uow })))];
 }
 
 /**

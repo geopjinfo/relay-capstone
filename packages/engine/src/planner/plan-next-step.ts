@@ -1,3 +1,4 @@
+import { withHttpRequestParams } from '../executors/http-request-params.js';
 import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -128,9 +129,10 @@ function buildStep(
   // Only an ai step's prompt leaves Relay for a model, so only it is masked (REQ-571).
   const rules = input.definition.redaction;
   const redactors = nodeType === 'ai' && rules !== undefined ? { prompt: redactorFor(rules) } : {};
+  // A definition carries the extra http_request params only where publish allowed them (REQ-465).
   const resolved = resolveParams(
     params,
-    spec,
+    withHttpRequestParams(spec),
     input.scope,
     urlEncodersFor(nodeType),
     typed,

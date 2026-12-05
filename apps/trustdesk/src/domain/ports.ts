@@ -1,7 +1,7 @@
-import type { Customer, Order, Ticket } from '../domain/dataset.js';
-import type { Escalation, NewDraft, NewEscalation, ReplyDraft } from '../domain/desk.js';
-import type { ReturnRule } from '../domain/policy.js';
-import type { RefundReview } from '../domain/tool.js';
+import type { Customer, Order, Ticket } from './dataset.js';
+import type { Escalation, NewDraft, NewEscalation, ReplyDraft } from './desk.js';
+import type { ReturnRule } from './policy.js';
+import type { RefundReview } from './tool.js';
 
 export type AuthVerdict = 'allowed' | 'denied' | 'unavailable';
 

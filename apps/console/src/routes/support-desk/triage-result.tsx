@@ -1,54 +1,13 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { JSX } from 'react';
-import { useApi } from '../../api/api-context.js';
-import { decideApproval, getApproval, getRun, type Decision } from '../../api/endpoints.js';
 import { hrefFor } from '../../app/router.js';
 import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
-import { isTerminal, RUN_POLL_MS } from '../../hooks/polling.js';
-import { resultOf, stillCurrent } from './data.js';
+import { resultOf } from './data.js';
+import { useReplyDecision, useTriageRun } from './use-support-desk.js';
 
 function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Element {
-  const { client } = useApi();
-  const queryClient = useQueryClient();
-  const key = ['support-desk', 'decision', id, runId];
-  // Switching tickets remounts this card, so the lock lives in the query client, by approval.
-  const mutationKey = ['support-desk', 'decide', id];
-  const deciding = useIsMutating({ mutationKey }) > 0;
-  const approval = useQuery({
-    queryKey: key,
-    queryFn: async ({ signal }) => {
-      const data = await getApproval(client, id, signal);
-      if (data.run_id !== runId) throw new Error('Approval belongs to another run');
-      return data;
-    },
-    refetchInterval: (query) => (query.state.data?.status === 'pending' ? RUN_POLL_MS : false),
-  });
-  const decision = useMutation({
-    mutationKey,
-    // Cache updates live here, not in onSuccess, so they land even if the card unmounted.
-    mutationFn: async (action: Decision) => {
-      const current = stillCurrent(queryClient, mutationKey);
-      try {
-        const result = await decideApproval(client, id, action);
-        if (!current()) return result;
-        // A poll started by a remount could still answer "pending" over the decision.
-        await queryClient.cancelQueries({ queryKey: key });
-        queryClient.setQueryData(key, result);
-        void queryClient.invalidateQueries({ queryKey: ['support-desk', 'run', runId] });
-        return result;
-      } catch (err) {
-        if (current()) void queryClient.invalidateQueries({ queryKey: key });
-        throw err;
-      }
-    },
-  });
-  function submit(action: Decision): void {
-    if (queryClient.isMutating({ mutationKey }) > 0) return;
-    if (decision.isSuccess || approval.data?.status !== 'pending') return;
-    decision.mutate(action);
-  }
+  const { approval, decision, deciding, submit } = useReplyDecision(id, runId);
   if (approval.isPending) return <Loading />;
   if (approval.isError)
     return <ErrorBanner error={approval.error} onRetry={() => void approval.refetch()} />;
@@ -90,13 +49,7 @@ const ESCALATIONS: Readonly<Record<string, string>> = {
 };
 
 export function TriageResult({ runId }: { runId: string }): JSX.Element {
-  const { client } = useApi();
-  const query = useQuery({
-    queryKey: ['support-desk', 'run', runId],
-    queryFn: ({ signal }) => getRun(client, runId, signal),
-    refetchInterval: ({ state }) =>
-      state.data && isTerminal(state.data.status) ? false : RUN_POLL_MS,
-  });
+  const query = useTriageRun(runId);
   if (query.isPending) return <Loading />;
   if (query.isError)
     return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />;

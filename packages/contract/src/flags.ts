@@ -325,6 +325,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_SLACK_APPROVALS',
+    description:
+      'Slack approvals: people link their Slack account to act as their Relay user there; needs sign-in and RELAY_WEBHOOKS (REQ-461)',
+    graded: 'forced_off',
+    // Off by default: it needs a Slack app's signing secret and the console's public URL.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_OPENAPI_IMPORT',
     description:
       'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
@@ -372,6 +382,7 @@ export const FLAG_NAMES = [
   'RELAY_SUPPORT_DESK',
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
+  'RELAY_SLACK_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

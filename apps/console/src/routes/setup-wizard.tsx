@@ -1,19 +1,15 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The setup entry point uses Zod Mini under the console CSP.
-import { SetupInviteReceipt, SetupResponse, type SetupWrite } from '@relay/contract/setup';
-import type { AuthMethods, InviteWrite, SessionView } from '@relay/contract';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { SetupInviteReceipt, SetupResponse, SetupWrite } from '@relay/contract/setup';
+import type { AuthMethods, SessionView } from '@relay/contract';
 import { useRouter } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type JSX, type ReactNode, type SubmitEvent } from 'react';
 import { ApiError } from '../api/api-fetch.js';
-import { useApi } from '../api/api-context.js';
 import { Button } from '../components/button.js';
 import { CopyButton } from '../components/copy-button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Time } from '../components/time.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useSetupInvite, useWorkspaceSetup } from '../hooks/use-workspace-setup.js';
 import { WorkspaceSetup } from './setup-context.js';
 
-const path = '/workspace/setup';
 const field = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
 type Progress = NonNullable<SetupResponse['progress']>;
 type WithoutVersion<T> = T extends SetupWrite ? Omit<T, 'version'> : never;
@@ -27,37 +23,9 @@ export function EnabledSetup({
   session: SessionView;
   children: ReactNode;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
   const router = useRouter();
-  const setupKey = queryKeys.workspaceSetup(session.user.id);
-  const status = useQuery({
-    queryKey: setupKey,
-    queryFn: async ({ signal }) =>
-      SetupResponse.parse((await client.request<unknown>(path, { signal, cookieOnly: true })).body),
-    retry: false,
-    refetchOnWindowFocus: false,
-  });
-  const change = useMutation({
-    mutationFn: async (body: SetupWrite) =>
-      SetupResponse.parse(
-        (await client.request<unknown>(path, { method: 'PUT', body, cookieOnly: true })).body,
-      ),
-    onMutate: () => cache.cancelQueries({ queryKey: setupKey }),
-    onSuccess: (setup, { action }) => {
-      cache.setQueryData(setupKey, setup);
-      if (action === 'finish' && setup.progress?.workflow_id) {
-        void cache.invalidateQueries({ queryKey: queryKeys.workflows() });
-        void cache.invalidateQueries({ queryKey: queryKeys.workflowPages() });
-        void router.navigate({
-          to: '/workflows/$workflowId/builder',
-          params: { workflowId: setup.progress.workflow_id },
-        });
-      }
-    },
-    onError: async (error) => {
-      if (error instanceof ApiError && error.status === 409) await status.refetch();
-    },
+  const { status, change } = useWorkspaceSetup(session.user.id, (workflowId) => {
+    void router.navigate({ to: '/workflows/$workflowId/builder', params: { workflowId } });
   });
 
   if (status.data === undefined || status.isError) {
@@ -258,8 +226,6 @@ function SetupInvite({
   disabled: boolean;
   onBusy: (busy: boolean) => void;
 }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
   const [issued, setIssued] = useState<SetupInviteReceipt | null>(null);
   const visit = useRef<AbortController | null>(null);
   useEffect(() => {
@@ -283,25 +249,10 @@ function SetupInvite({
       window.removeEventListener('pageshow', start);
     };
   }, []);
-  const issue = useMutation({
-    mutationFn: async (body: InviteWrite) => {
-      const signal = visit.current?.signal;
-      if (signal === undefined) return;
-      const { body: invite } = await client.request<unknown>('/workspace/invites', {
-        method: 'POST',
-        body,
-        cookieOnly: true,
-        signal,
-      });
-      if (!signal.aborted) setIssued(SetupInviteReceipt.parse(invite));
-    },
-    onMutate: () => {
-      onBusy(true);
-    },
-    onSettled: () => {
-      onBusy(false);
-    },
-    onSuccess: () => cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+  const issue = useSetupInvite({
+    signal: () => visit.current?.signal,
+    issued: setIssued,
+    busy: onBusy,
   });
 
   function submit(event: SubmitEvent<HTMLFormElement>): void {

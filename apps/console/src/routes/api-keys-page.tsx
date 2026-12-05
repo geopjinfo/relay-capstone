@@ -1,9 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ApiKey, ApiKeyScope, CreateApiKeyRequest } from '@relay/contract';
+import type { ApiKey, ApiKeyScope } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
-import { createApiKey, listApiKeys, revokeApiKey } from '../api/endpoints.js';
 import { API_KEY_CREATION, confirmLeavingDuringKeyCreation } from '../app/settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
@@ -12,7 +9,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useApiKeys } from '../hooks/use-api-keys.js';
 
 const SCOPES = {
   'workflows:read': true,
@@ -29,10 +26,6 @@ function isScope(value: string): value is ApiKeyScope {
 }
 
 export function ApiKeysPage(): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const queryKey = queryKeys.apiKeys();
-  const keys = useQuery({ queryKey, queryFn: ({ signal }) => listApiKeys(client, signal) });
   const [issued, setIssued] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ApiKey | null>(null);
   const [invalid, setInvalid] = useState<string | null>(null);
@@ -61,31 +54,13 @@ export function ApiKeysPage(): JSX.Element {
   }, []);
   useCredentialNavigationGuard(API_KEY_CREATION, confirmLeavingDuringKeyCreation);
   const revokeTarget = useRef<HTMLButtonElement>(null);
-  const refresh = () => {
-    void cache.invalidateQueries({ queryKey });
-    void cache.invalidateQueries({ queryKey: queryKeys.audit() });
-  };
-  const create = useMutation({
-    ...API_KEY_CREATION,
-    mutationFn: async (body: CreateApiKeyRequest) => {
-      const startedDuring = visit.current;
-      const created = await createApiKey(client, body);
+  const { keys, create, revoke } = useApiKeys(
+    () => visit.current,
+    (key, startedDuring) => {
       // Keep the one-time value out of React Query and browser storage.
-      if (startedDuring !== null && startedDuring === visit.current) setIssued(created.key);
+      if (startedDuring !== null && startedDuring === visit.current) setIssued(key);
     },
-    onSuccess: refresh,
-  });
-  const revoke = useMutation({
-    mutationFn: (id: string) => revokeApiKey(client, id),
-    onSuccess: (updated) => {
-      cache.setQueryData(queryKey, (current: typeof keys.data) =>
-        current === undefined
-          ? undefined
-          : current.map((key) => (key.id === updated.id ? updated : key)),
-      );
-      refresh();
-    },
-  });
+  );
 
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();

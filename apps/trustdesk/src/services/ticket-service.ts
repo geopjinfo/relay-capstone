@@ -1,7 +1,7 @@
 import type { Ticket } from '../domain/dataset.js';
 import { TrustdeskError } from '../domain/errors.js';
 import { maskContext } from '../domain/pii.js';
-import type { TicketContext, TicketPage, TicketRepository } from './ports.js';
+import type { TicketContext, TicketPage, TicketRepository } from '../domain/ports.js';
 
 /** Other orders and tickets of the customer returned with a context. */
 export const RELATED_LIMIT = 5;

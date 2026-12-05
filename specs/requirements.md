@@ -1447,8 +1447,16 @@ Depends on REQ-237. Decision D-1140.
 ### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
 Decision D-1310. Follows the 2026-12-05 standards audit.
 - In each layered app (api, worker, Prism-lite, TrustDesk), lint rejects an import from a layer above the file's own, types included: controllers from routes; services from routes, controllers or the runner; repositories from those or services; clients and data files from repositories or above; the domain from any layer or `lib/`.
-- `lib/` imports no layer and no data source or client by value (`@relay/db`, `@relay/clients`, fastify, pg, kysely, undici); types are allowed.
+- `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError`); types are allowed.
 - Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list at its first length, so it only shrinks.
+- In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
+- The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
+
+### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
+Decision D-1311. Follows the 2026-12-05 standards audit.
+- `pnpm lint` runs `scripts/comment-check.mjs` over the tracked sources in `apps`, `packages`, `scripts`, `examples` and `test`, and fails on a banner or divider comment, a comment that opens with "This function" (or method, class, file and the like), a FIXME, XXX or HACK, and a TODO that isn't written `TODO(REQ-nnn): why` or `TODO(D-nnn): why`.
+- It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
+- The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
 
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
@@ -1663,6 +1671,15 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - From the source snapshot and trace, list succeeded sends under “Already happened”, uncertain sends under “May have happened”, and side-effect nodes with no step under “Could happen”. Identify recorded sends by step sequence, including repeated visits. Mark approval gates “Ask again” if reached in the new run.
 - Show “May repeat up to N” for the total recorded sends in the first two lists and explain that keys are scoped to a run (`{run_id}:{step_seq}`), so the new run's sends are not deduplicated against the source. The preview describes the source snapshot and trace. Edited inputs or a different version can change the path and number of sends.
 - The signed-in console loads and displays the preview before enabling confirmation. A failed preview shows its error and leaves confirmation unavailable. Preview and dismissal send no re-run request.
+
+### REQ-482 Re-run preview uses the idempotency badge (v2 Must, G7g, size S)
+Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
+
+- `GET /runs/{runId}/rerun/preview` adds `effects`: one row per side-effect node named in "Already happened", "May have happened" or "Could happen", in that order, with the node's REQ-480 badge (`support`, `source`, `by`) from the source snapshot and the connections' current declarations. It also adds `acknowledgement_required`, true when any of the three lists has an entry.
+- A re-run is a new run with a new `run_id`, so every key it sends is new and no target can dedupe it against the source run. The console's preview therefore marks every listed side effect "May repeat on a re-run", whatever its badge, and shows the badge only as how the target behaves within one run.
+- When `acknowledgement_required` is true, the console keeps Re-run disabled until the person ticks an acknowledgement naming how many side effects may repeat. It sends `acknowledge_repeats: true` with the re-run, and the `rerun` audit row records `acknowledged_repeats: true`. The preview links to the integration guide's check-before-send pattern, which is how a workflow avoids repeating a send.
+- The api keeps accepting a re-run without the acknowledgement (bulk re-run and API clients are unchanged); only the console requires it. A reconciliation step that clears the need arrives with REQ-582.
+- Graded serves no re-run routes, so its OpenAPI document is unchanged.
 
 ## v2 G7h landing page
 
@@ -2428,14 +2445,31 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
-### REQ-465 Authenticated HTTP step, part one (v2 Must, G10, size M)
 
-Depends on REQ-207, REQ-268 and REQ-460. Decision D-1277. Part two adds `query`, response fields mapped into the output, and a per-step timeout and size cap; OAuth2 connections are REQ-466.
+### REQ-465 Authenticated HTTP step (v2 Must, G10, size M)
+
+Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and header guards) and D-1278 (part two: request and response params). OAuth2 connections are REQ-466.
 
 - An `hmac` connection referenced in the header its config names signs the request: the header carries the HMAC (`sha256` or `sha512`, `hex` or `base64`, no prefix) of the UTF-8 body under the UTF-8 secret, and the body sent is exactly the bytes signed. A GET signs the empty string and sends no body. In any other header it fails `connection_unusable`, as does a step that names two `hmac` connections. Neither the key nor the signature is stored, logged or traced.
 - A step can't override a connection's header: publish refuses, as `invalid_connection_ref`, a second spelling of a header a connection fills (`Authorization` and `authorization`), and the worker drops such a lookalike from a snapshot publish never checked. A signature replaces any header of its name.
 - The credential goes only to the connection's allowed origins: an editor who points an admin's connection at a host they control gets `destination_blocked` before the credential opens and the host receives nothing; a template in the path is URL-encoded, so it can't move the request to another host; a redirect is never followed, so the credential reaches no other origin.
+- With `RELAY_CONNECTIONS` on, publish accepts four more `http_request` params; with it off (and always under graded) they stay `unknown_param`, as in v1. `query` maps up to 50 names to strings, numbers, booleans or templates for one; the worker appends them to the URL after any query it has, encoded. `response` maps 1 to 50 field names (`^[a-z][a-z0-9_]{0,63}$`) to RFC 6901 JSON Pointers into the response body, and the step's output gains `fields` with each value, or null where the pointer finds nothing. `timeout_ms` (100 to 120000) and `max_response_bytes` (1 to 10 MiB) can only shorten the worker's `HTTP_TIMEOUT_MS` and lower its `UPSTREAM_MAX_RESPONSE_BYTES`. Bad values are `invalid_param_type`.
+- A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
+### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
+
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 and D-1331. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+
+Part one (link and identity):
+
+- A Slack user is linked to one Relay user per workspace. An unlinked Slack user is offered a one-time code (32 random bytes, base64url) that works once, for 10 minutes by the database's clock; only its SHA-256 is stored, and a new code replaces the Slack user's unspent one, even when two are offered at once. Codes that ended over a day ago are swept on the next offer.
+- `POST /slack/links/preview` with `{"code"}` answers whose Slack account the code would link (team and user id, the Slack username and workspace domain as plain text, and the expiry) without spending it, so the console can ask the person to confirm it is their own account.
+- `POST /slack/links` with `{"code"}` spends the code for the signed-in person and answers 201 with the Slack team and user id. An unknown, spent or expired code is 422 `slack_link_invalid`; a malformed one is 400. Linking again moves the Slack account to the new person. `GET /slack/links` lists the person's links and `DELETE /slack/links/{teamId}/{slackUserId}` removes one (204, or 404 when it isn't theirs). Only a signed-in session may call these: the demo token gets 403 and no API key can call them.
+- Linking and unlinking write `auth` audit rows (`slack_linked`, `slack_unlinked`) naming the Slack team and user. When a link moves to someone else, the earlier owner gets a `slack_unlinked` row naming who it moved to.
+- A decision from Slack is recorded as the linked person with `decided_via: slack`, their user id and the role they hold on the workflow, like a signed-in decision. The production approval answers may show `decided_via: slack`; the graded document is unchanged.
+- Deleting a Relay user removes their links. Removing a membership leaves the link, and the decision refuses a non-member.
+
+Part two (interactions) and part three (the message and the console link page) follow on this branch's successors.
 
 ## v2 G12 developer experience
 

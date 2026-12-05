@@ -1,6 +1,6 @@
 import type { Ticket } from '../domain/dataset.js';
 import type { AuthService } from '../services/auth-service.js';
-import type { TicketContext, TicketPage } from '../services/ports.js';
+import type { TicketContext, TicketPage } from '../domain/ports.js';
 import type { TicketService } from '../services/ticket-service.js';
 import { answer, authorizer, type ErrorReply, type Reply } from './reply.js';
 

@@ -7,7 +7,7 @@ import {
   type ReplyDraft,
 } from '../domain/desk.js';
 import { TrustdeskError } from '../domain/errors.js';
-import type { DeskRepository } from './ports.js';
+import type { DeskRepository } from '../domain/ports.js';
 
 export interface DeskService {
   storeDraft(key: string, draft: NewDraft): Promise<ReplyDraft>;

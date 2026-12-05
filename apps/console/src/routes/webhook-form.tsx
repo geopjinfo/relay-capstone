@@ -1,5 +1,4 @@
 import type { CreateWebhookRequest, Webhook, WebhookKind } from '@relay/contract';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The webhook event enum uses Zod Mini under the console CSP.
 import { WebhookEventType } from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';

@@ -1,6 +1,4 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type JSX } from 'react';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Use the shared numeric setting registry in the console.
 import {
   RUNTIME_SETTINGS,
   type BootSetting,
@@ -8,14 +6,11 @@ import {
   type SettingWrite,
   type WorkspaceSetting,
 } from '@relay/contract/settings';
-import { useApi } from '../api/api-context.js';
-import { ApiError } from '../api/api-fetch.js';
-import { listRuntimeSettings, updateRuntimeSetting } from '../api/runtime-settings.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { queryKeys } from '../hooks/query-keys.js';
-import { ROLLBACK_KEY, SettingHistoryPanel } from './setting-history-panel.js';
+import { useRuntimeSettings } from '../hooks/use-runtime-settings.js';
+import { SettingHistoryPanel } from './setting-history-panel.js';
 
 const LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
@@ -147,33 +142,7 @@ function SettingEditor({
 }
 
 export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security' }): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const rollingBack = useIsMutating({ mutationKey: ROLLBACK_KEY }) > 0;
-  const queryKey = queryKeys.runtimeSettings();
-  const settings = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => listRuntimeSettings(client, signal),
-    staleTime: Infinity,
-    refetchOnMount: 'always',
-  });
-  const save = useMutation({
-    mutationFn: async ({ key, write }: { key: RuntimeSettingKey; write: SettingWrite }) => {
-      try {
-        return await updateRuntimeSetting(client, key, write);
-      } catch (error) {
-        if (!(error instanceof ApiError) || error.status !== 409) throw error;
-        await settings.refetch();
-        return 'conflict' as const;
-      }
-    },
-    onSuccess: async (updated) => {
-      if (updated === 'conflict') return;
-      await cache.cancelQueries({ queryKey });
-      void cache.invalidateQueries({ queryKey: queryKeys.audit() });
-      await cache.invalidateQueries({ queryKey });
-    },
-  });
+  const { settings, save, rollingBack } = useRuntimeSettings();
 
   if (settings.isError) {
     return (

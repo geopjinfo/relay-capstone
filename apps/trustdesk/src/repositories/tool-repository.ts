@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { REFUND_REVIEW_TOOL, type RefundReview } from '../domain/tool.js';
-import type { ToolRepository } from '../services/ports.js';
+import type { ToolRepository } from '../domain/ports.js';
 
 const REVIEW_COLS = `'review_opened' AS status, 'rrv_' || call_id AS reference_id, order_id,
   amount::float8 AS amount, currency`;

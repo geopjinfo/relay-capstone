@@ -1,10 +1,9 @@
 import { useRef, useState, type JSX } from 'react';
 import { VERBS } from '../copy/copy.js';
 import type { DiffChange, VersionSummary, Workflow } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
-import { rollbackWorkflow, type VersionRef } from '../api/endpoints.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import type { VersionRef } from '../api/endpoints.js';
 import {
+  useRollbackUndo,
   useVersionAction,
   useVersions,
   useWorkflowDiff,
@@ -271,7 +270,7 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
       },
     });
   };
-  const { client } = useApi();
+  const { rollBackTo, refreshKeys } = useRollbackUndo(workflow.id);
   const undo = useUndoToast(`workflow:${workflow.id}`);
   const confirm = (): void => {
     if (pending === null) return;
@@ -298,15 +297,9 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
               : `${workflow.name} rolled back to version ${String(sent.version)}`,
           description: `Version ${String(before)} served before.`,
           label: sent.kind === 'publish' ? VERBS.rollBack : VERBS.undo,
-          undo: () => rollbackWorkflow(client, workflow.id, before),
+          undo: () => rollBackTo(before),
           done: `Version ${String(before)} of ${workflow.name} serves again.`,
-          refresh: [
-            queryKeys.workflow(workflow.id),
-            queryKeys.versions(workflow.id),
-            queryKeys.workflowDiffs(workflow.id),
-            queryKeys.workflowPages(),
-            queryKeys.workflows(),
-          ],
+          refresh: refreshKeys,
         });
       },
     });

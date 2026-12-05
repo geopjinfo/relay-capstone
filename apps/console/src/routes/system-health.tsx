@@ -1,9 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import type { JSX } from 'react';
 import type { HealthCheckName, HealthInstance, HealthStatus, SystemHealth } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
-import { useApi } from '../api/api-context.js';
-import { getSystemHealth } from '../api/system-health.js';
+import { useSystemHealth } from '../hooks/use-system-health.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
@@ -212,16 +210,7 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
  * visit and on Check again, never polled: each read counts the queue and leases in the database.
  */
 export function SystemHealthPanel(): JSX.Element {
-  const { client } = useApi();
-  const health = useQuery({
-    queryKey: ['ops', 'health'],
-    queryFn: ({ signal }) => getSystemHealth(client, signal),
-    retry: false,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-    staleTime: 0,
-    gcTime: 0,
-  });
+  const health = useSystemHealth();
   const forbidden = health.error instanceof ApiError && health.error.status === 403;
   return (
     <section aria-labelledby="system-health-title" className="grid gap-3">

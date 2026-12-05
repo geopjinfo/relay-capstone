@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 22;
+const BASELINE_CEILING = 12;
 
 interface BaselineEntry {
   readonly file: string;
@@ -59,6 +59,7 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/api/src/lib/x.ts', "import { ERROR_STATUS } from '../controllers/error-map.js';"],
     ['apps/api/src/lib/x.ts', "import type { ServiceFailure } from '../services/result.js';"],
     ['apps/api/src/lib/x.ts', "import { exchange } from '@relay/clients';"],
+    ['apps/api/src/lib/x.ts', "import * as clients from '@relay/clients';"],
     ['apps/api/src/lib/x.ts', "import { isDatabaseFailure } from '@relay/db';"],
     ['apps/api/src/lib/x.ts', "import Fastify from 'fastify';"],
     ['apps/api/src/services/x.ts', "import { errorBody } from '../controllers/http-result.js';"],
@@ -90,6 +91,8 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/api/src/lib/x.ts', "import { assertNever } from '@relay/engine';"],
     ['apps/api/src/lib/x.ts', "import type { StoredTotp } from '@relay/db';"],
     ['apps/api/src/lib/x.ts', "import type { FastifyRequest } from 'fastify';"],
+    ['apps/api/src/lib/x.ts', "import { sign, signingKey, totpAad } from '@relay/clients';"],
+    ['apps/api/src/lib/x.ts', "import type { KekSealer } from '@relay/clients';"],
     ['apps/api/src/lib/x.ts', "import { redact } from './redact.js';"],
     ['apps/api/src/services/x.ts', "import { redact } from '../lib/redact.js';"],
     [
@@ -111,6 +114,75 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
   });
 });
 
+describe('console data row (D-1315)', () => {
+  it.each([
+    ['apps/console/src/routes/x-page.tsx', "import { useApi } from '../api/api-context.js';"],
+    ['apps/console/src/routes/x-page.tsx', "import { listRuns } from '../api/endpoints.js';"],
+    ['apps/console/src/routes/desk/x.tsx', "import { getRun } from '../../api/endpoints.js';"],
+    ['apps/console/src/components/x.tsx', "import { getRerunPreview } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/x.tsx', "import { updateWorkflow } from '../api/endpoints.js';"],
+    ['apps/console/src/simulator/x.tsx', "import { simulate } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/use-x.ts', "import { animate } from 'motion/mini';"],
+    ['apps/console/src/hooks/use-x.ts', "import { motion } from 'motion/react';"],
+    ['apps/console/src/motion/use-x.ts', "import { x } from '@relay/engine';"],
+  ])('REQ-650: %s rejects %s', async (file, code) => {
+    expect(await importErrors(file, code)).not.toEqual([]);
+  });
+
+  it.each([
+    ['apps/console/src/routes/x-page.tsx', "import { ApiError } from '../api/api-fetch.js';"],
+    [
+      'apps/console/src/routes/x-page.tsx',
+      "import type { AuditQuery } from '../api/endpoints.js';",
+    ],
+    ['apps/console/src/routes/x-page.tsx', "import { useRuns } from '../hooks/use-runs.js';"],
+    ['apps/console/src/components/x.tsx', "import { useCatalog } from '../hooks/use-catalog.js';"],
+    ['apps/console/src/hooks/use-x.ts', "import { listRuns } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/use-x.ts', "import { getSample } from '../api/endpoints.js';"],
+    ['apps/console/src/simulator/use-x.ts', "import { useApi } from '../api/api-context.js';"],
+    ['apps/console/src/app/shell.tsx', "import { probeSession } from '../api/session-probe.js';"],
+    ['apps/console/src/main.tsx', "import { createApiClient } from './api/api-fetch.js';"],
+    ['apps/console/src/api/x.ts', "import { apiFetch } from './api-fetch.js';"],
+    ['apps/console/src/builder/x.tsx', "import { motion } from 'motion/react';"],
+    ['apps/console/src/builder/use-x.ts', "import { motion } from 'motion/react';"],
+  ])('REQ-650: %s allows %s', async (file, code) => {
+    expect(await importErrors(file, code)).toEqual([]);
+  });
+});
+
+describe('console contract entry points (D-1316)', () => {
+  it.each([
+    ['apps/console/src/routes/x.tsx', "import { RUN_STATUSES } from '@relay/contract';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/runs';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/settings/extra';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/src/settings.js';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/engine/settings';"],
+    ['apps/api/src/services/x.ts', "import { x } from '@relay/contract/settings-unknown';"],
+  ])('REQ-650: %s rejects %s', async (file, code) => {
+    expect(await importErrors(file, code)).not.toEqual([]);
+  });
+
+  it.each([
+    ['apps/console/src/routes/x.tsx', "import type { Run } from '@relay/contract';"],
+    ['apps/console/src/api/x.ts', "import { RetentionSettings } from '@relay/contract/retention';"],
+    [
+      'apps/console/src/hooks/use-x.ts',
+      "import { FlagsResponse } from '@relay/contract/feature-flags';",
+    ],
+    [
+      'apps/console/src/routes/x.tsx',
+      "import { RUNTIME_SETTINGS } from '@relay/contract/settings';",
+    ],
+    [
+      'apps/console/src/builder/x.tsx',
+      "import { stepIdempotency } from '@relay/contract/idempotency';",
+    ],
+    ['apps/console/src/routes/x.tsx', "import * as z from '@relay/contract/browser-zod';"],
+  ])('REQ-650: %s allows %s', async (file, code) => {
+    expect(await importErrors(file, code)).toEqual([]);
+  });
+});
+
 describe('layer baseline (D-1310)', () => {
   it('REQ-650: the baseline only shrinks', () => {
     expect(baseline.length).toBeLessThanOrEqual(BASELINE_CEILING);
@@ -126,7 +198,8 @@ describe('layer baseline (D-1310)', () => {
   });
 
   // Linting the file's own text at a sibling path drops the waiver. Once a fix lands the
-  // probe is clean, and this fails until the entry is removed.
+  // probe is clean, and this fails until the entry is removed. Each entry is a typed lint, and
+  // the list can pass 5 s on a runner busy with coverage.
   it('REQ-650: every baseline entry still needs its waiver', async () => {
     for (const entry of baseline) {
       const code = readFileSync(join(ROOT, entry.file), 'utf8');
@@ -139,19 +212,17 @@ describe('layer baseline (D-1310)', () => {
         ).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   // At the real path, where the baseline block applies: the rows it doesn't waive still hold.
   it.each([
-    ['apps/worker/src/services/step-service.ts', "import pg from 'pg';"],
-    ['apps/worker/src/services/step-service.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import { x } from '@relay/engine';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
-    ['apps/trustdesk/src/clients/relay-auth-client.ts', "import { x } from '@relay/db';"],
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],
     ['apps/api/src/lib/totp-vault.ts', "import { x } from '../services/run-service.js';"],
-    ['apps/api/src/lib/catalog-files.ts', "import { exchange } from '@relay/clients';"],
-    ['apps/api/src/lib/rate-limiter.ts', "import { x } from '@relay/engine/src/x.js';"],
+    ['apps/api/src/lib/gateway-admin-client.ts', "import { x } from '../services/run-service.js';"],
+    ['apps/console/src/routes/audit-page.tsx', "import { x } from '@relay/engine';"],
+    ['apps/console/src/builder/publish-dialog.tsx', "import { animate } from 'motion/mini';"],
   ])('REQ-650: baselined %s still rejects %s', async (file, code) => {
     expect(await importErrors(file, code)).not.toEqual([]);
   });

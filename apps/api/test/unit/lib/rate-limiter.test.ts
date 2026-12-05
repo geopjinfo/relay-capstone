@@ -11,10 +11,10 @@ import {
   createRateLimiter,
   DEFAULT_RATE_LIMITS,
   DEFAULT_SWEEP_EVERY,
-  mapDatabaseFailures,
   SWEEP_BATCH,
   type RateLimiter,
 } from '../../../src/lib/rate-limiter.js';
+import { mapDatabaseFailures } from '../../../src/adapters/rate-limit-buckets.js';
 import { webhookRoutes } from '../../../src/routes/trigger-routes.js';
 
 /** An in-memory bucket store with one endless window, and a log of sweeps. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TrustdeskError } from '../../src/domain/errors.js';
 import { createAuthService } from '../../src/services/auth-service.js';
-import type { AuthVerdict, RelayAuth } from '../../src/services/ports.js';
+import type { AuthVerdict, RelayAuth } from '../../src/domain/ports.js';
 
 function relay(verdict: AuthVerdict) {
   const calls: string[] = [];

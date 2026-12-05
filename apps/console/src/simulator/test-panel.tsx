@@ -1,7 +1,5 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
-import { createSample, deletePin, getSample, putPin, simulate } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { useProfile } from '../hooks/use-profile.js';
@@ -17,7 +15,7 @@ import {
   type TestMode,
   type TestSettings,
 } from './simulation.js';
-import { useStoredTestData } from './use-test-data.js';
+import { useStoredTestData, useTestCalls } from './use-test-data.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
 const FIELD = 'rounded-control border px-2 py-1 font-mono text-xs';
@@ -132,7 +130,7 @@ export function TestPanel(props: {
   onResult: (result: SimulationResult | null) => void;
 }): JSX.Element {
   const { definition, selected, result, onResult } = props;
-  const { client } = useApi();
+  const calls = useTestCalls();
   const [settings, setSettings] = useState<TestSettings>(emptySettings);
   const profile = useProfile();
   const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
@@ -187,7 +185,7 @@ export function TestPanel(props: {
     setBusy(true);
     setProblem(null);
     try {
-      const events = await simulate(client, built.body, controller.signal);
+      const events = await calls.simulate(built.body, controller.signal);
       setPlaying(false);
       onResult({ events, definition, shown: events.length });
     } catch (error) {
@@ -221,15 +219,15 @@ export function TestPanel(props: {
     });
     if (pinStore === null) return;
     void attempt(async () => {
-      if (data === null) await deletePin(client, pinStore, node);
-      else await putPin(client, pinStore, node, data);
+      if (data === null) await calls.deletePin(pinStore, node);
+      else await calls.putPin(pinStore, node, data);
       await stored.refresh();
     });
   };
   const loadSample = (id: string): void => {
     if (storeId === null || id === '') return;
     void attempt(async () => {
-      const sample = await getSample(client, storeId, id);
+      const sample = await calls.getSample(storeId, id);
       setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
     });
   };
@@ -254,7 +252,7 @@ export function TestPanel(props: {
     setSaving(true);
     void attempt(async () => {
       try {
-        await createSample(client, storeId, {
+        await calls.createSample(storeId, {
           name: sampleName.trim(),
           data,
           contains_personal_data: personal,

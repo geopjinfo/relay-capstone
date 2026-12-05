@@ -122,6 +122,11 @@ export interface ApprovalRepository {
   listForRun(runId: string): Promise<readonly Approval[]>;
   /** A plain read, so the decision can lock the job row before it touches approvals. */
   findRunId(id: string): Promise<string | null>;
+  /**
+   * The id of the run's pending approval at `nodeId`, or null (REQ-461). A plain read like
+   * `findRunId`: the decision that follows rechecks it is still pending under the job lock.
+   */
+  pendingAt(runId: string, nodeId: string): Promise<string | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
   decidePending(id: string, decision: Decision, decider: string | Decider): Promise<DecideOutcome>;
   /** Cancel of a `waiting_approval` run; returns how many rows it closed. */
@@ -364,6 +369,19 @@ export function createApprovalRepository(
         .where(inWorkspace)
         .executeTakeFirst();
       return row?.run_id ?? null;
+    },
+
+    async pendingAt(runId, nodeId) {
+      // At most one gate of a run is pending (its job is parked on it), so one row or none.
+      const row = await db
+        .selectFrom('approvals')
+        .select('id')
+        .where('run_id', '=', runId)
+        .where('node_id', '=', nodeId)
+        .where('status', '=', 'pending')
+        .where(inWorkspace)
+        .executeTakeFirst();
+      return row?.id ?? null;
     },
 
     async decidePending(id, decision, decider) {

@@ -1,8 +1,6 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- History uses Zod Mini under the console CSP; it loads with the lazy Admin page.
 import { SettingHistory, WorkspaceSettingsList } from '@relay/contract/settings-history';
 
 import type { SettingRollback, SettingsRollback } from '@relay/contract/settings-rollback';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The settings entry point uses Zod Mini under the console CSP.
 import { WorkspaceSetting, type RuntimeSettingKey } from '@relay/contract/settings';
 import type { ApiClient } from './api-fetch.js';
 
