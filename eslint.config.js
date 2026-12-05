@@ -270,13 +270,10 @@ export const LAYER_BASELINE = [
     'apps/console/src/builder/publish-dialog.tsx',
     'apps/console/src/components/rerun-button.tsx',
     'apps/console/src/components/workflow-operations.tsx',
-    'apps/console/src/routes/audit-page.tsx',
-    'apps/console/src/routes/data-retention-page.tsx',
     'apps/console/src/routes/setup-wizard.tsx',
     'apps/console/src/routes/sign-in-page.tsx',
     'apps/console/src/routes/support-desk/page.tsx',
     'apps/console/src/routes/support-desk/triage-result.tsx',
-    'apps/console/src/routes/system-health.tsx',
     'apps/console/src/simulator/test-panel.tsx',
   ].map((file) => ({
     file,
