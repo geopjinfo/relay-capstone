@@ -1,4 +1,5 @@
 import type {
+  CatalogConnections,
   Connection,
   ConnectionCheck,
   ConnectionList,
@@ -40,6 +41,8 @@ export interface ConnectionController {
     source: AuditSource,
   ): Promise<HttpResult<ConnectionCheck | ErrorBody>>;
   usage(name: string): Promise<HttpResult<ConnectionUsage | ErrorBody>>;
+  /** Names and declared idempotency support only, for editors in the builder (REQ-480). */
+  catalog(): Promise<HttpResult<CatalogConnections | ErrorBody>>;
 }
 
 const iso = (d: Date | null) => (d === null ? null : d.toISOString());
@@ -51,6 +54,7 @@ function toSummary(s: ConnectionSummaryView): WireSummary {
     status: s.status,
     current_version: s.currentVersion,
     allowed_origins: [...s.allowedOrigins],
+    idempotency: s.idempotency,
     last_checked_at: iso(s.lastCheckedAt),
     last_error: s.lastError,
     updated_at: s.updatedAt.toISOString(),
@@ -63,6 +67,7 @@ function toVersion(v: ConnectionVersionView): WireVersion {
     type: v.type,
     config: { ...v.config },
     allowed_origins: [...v.allowedOrigins],
+    idempotency: v.idempotency,
     secrets_from_version: v.secretsFrom,
     created_at: v.createdAt.toISOString(),
   };
@@ -95,6 +100,14 @@ export function createConnectionController(service: ConnectionService): Connecti
         'connection version stored',
       );
       return { status: SUCCESS_STATUS.putConnection, body: toWire(res.value) };
+    },
+    async catalog() {
+      const res = await service.declarations();
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.catalogConnections,
+        body: { connections: res.value.map((d) => ({ name: d.name, idempotency: d.idempotency })) },
+      };
     },
     async list() {
       const res = await service.list();

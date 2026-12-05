@@ -1,4 +1,5 @@
 import {
+  CatalogConnections,
   CheckConnectionRequest,
   Connection,
   ConnectionCheck,
@@ -39,6 +40,18 @@ export function connectionRoutes(controller: ConnectionController): RouteRegistr
           reply,
           await controller.put(req.params.name, req.body, req.log, auditSourceFor(req)),
         ),
+    );
+    app.get(
+      '/catalog/connections',
+      {
+        schema: {
+          tags: ['connections'],
+          description:
+            'Each connection by name with the idempotency support an admin declared for it, so the builder can say whether a step that uses it is sent once (REQ-480). Nothing else about a connection is shown here.',
+          response: { 200: CatalogConnections, ...always },
+        },
+      },
+      async (_req, reply) => sendResult(reply, await controller.catalog()),
     );
     app.get(
       '/connections',
