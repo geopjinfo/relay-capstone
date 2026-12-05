@@ -1685,7 +1685,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 
 ## v2 G13 add-on showcases
 
-TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-520 Prism showcase stack and key origins (v2 Must, G13)
+- `compose.prism.yaml` (Compose project `relay-prism`) starts its own Postgres, `prism-migrate`, `prism-lite` and two mock providers, `prism-alpha` and `prism-beta`, and no Relay service, image or variable (D-1011). `prism-migrate` waits on Postgres only and runs as the database owner; the gateway connects as `prism_gateway` (REQ-597), whose login an init script creates from `PRISM_GATEWAY_PASSWORD` (16+ letters and digits) when the volume is new; any other value stops that first start.
+- It publishes on 127.0.0.1 only: the gateway on 8091 and the mocks on 9101 and 9102, none of which `compose.yaml` publishes under any profile, so both stacks can run at once. Images are pinned by tag and digest, logs rotate, and the gateway containers run read-only with no capabilities, like the add-on profile.
+- Prism migration `0010_key_origin` gives every key an `origin`, `relay` (the default, so every existing key) or `showcase`, with `max_retries` (0 to 5), `semantic_cache` and `stream`. The CHECK `keys_relay_one_pass` holds `relay` keys to 0 retries with the semantic cache and streaming off, on insert and update alike. The key repository reads the policy with the key and writes Relay's policy unless it is given another.
+- Streaming is still refused for every key, `relay` or not, with a 400 `invalid_request` before any key lookup, hold, rate slot or log row; REQ-523 lifts that only for keys whose `stream` is on. "Cache off" for `relay` keys means the showcase's semantic cache (REQ-524); REQ-280's exact-match cache is unchanged and stays per-call opt-in (D-1010).
+- A test pins `compose.yaml`'s unprofiled services, their anchors and the project name to the v1.0-graded bytes, apart from the listed v2 profile lines, and checks that with no profile set every core service resolves to `RELAY_PROFILE=graded` and names nothing of Prism.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.

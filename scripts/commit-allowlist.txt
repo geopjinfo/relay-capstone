@@ -33,6 +33,7 @@ compose.yaml
 # Observability stack config for the compose observability profile (REQ-273)
 ops/observability/*
 compose.pitr.yaml
+compose.prism.yaml
 Dockerfile
 *.Dockerfile
 .dockerignore
