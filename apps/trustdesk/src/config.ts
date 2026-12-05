@@ -25,6 +25,12 @@ export const TRUSTDESK_ENV_SCHEMA = z.object({
   TRUSTDESK_RELAY_TIMEOUT_MS: int(100, 30_000).default(3_000),
   // How long an accepted token is trusted before Relay is asked again; 0 asks every time.
   TRUSTDESK_AUTH_CACHE_MS: int(0, 300_000).default(30_000),
+  // REQ-545: the credential the worker adds to order_action calls (its ORDER_ACTION_TOKEN).
+  // Unset or empty turns the refund review tool off: every call is 403.
+  TRUSTDESK_TOOL_TOKEN: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(32).regex(/^\S+$/, 'no whitespace').optional(),
+  ),
   // Under the 10 s stop grace period compose gives it.
   TRUSTDESK_DRAIN_MS: int(1, 9_000).default(5_000),
 });
@@ -51,6 +57,7 @@ export function loadTrustdeskConfig(
     http: { host: e.TRUSTDESK_HOST, port: e.TRUSTDESK_PORT, drainMs: e.TRUSTDESK_DRAIN_MS },
     relay: { baseUrl: e.TRUSTDESK_RELAY_URL, timeoutMs: e.TRUSTDESK_RELAY_TIMEOUT_MS },
     authCacheMs: e.TRUSTDESK_AUTH_CACHE_MS,
+    toolToken: e.TRUSTDESK_TOOL_TOKEN ?? null,
     dataDir:
       e.TRUSTDESK_DATA_DIR === undefined || e.TRUSTDESK_DATA_DIR === ''
         ? undefined

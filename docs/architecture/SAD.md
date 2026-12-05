@@ -1545,6 +1545,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_DEMO_TOKEN` | string, min 1. Outside `development`: at least 43 characters and not `change-me` (REQ-079). Secret, redacted as `relayDemoToken` | none | while the demo token is accepted (graded always; production only with `RELAY_DEMO_TOKEN_DISABLED=false`, REQ-276) | api | `${RELAY_DEMO_TOKEN}` from `.env`. It must be strong, because the image runs `production` |
 | `NL_COMPILER_ENABLED` | boolean | `false` | no | api | `false` |
 | `MOCK_WORLD_URL` | url, no trailing slash | `http://localhost:9210` | no | worker | `http://mock-world:9210` |
+| `ORDER_ACTION_TOKEN` | string, at least 32 characters, no whitespace; or `ORDER_ACTION_TOKEN_FILE`. Secret, never logged | unset (no header) | no | worker | unset. Sent as `Authorization: Bearer` on `order_action` calls to `MOCK_WORLD_URL` only, for TrustDesk's refund review tool (REQ-545, [D-1020](../../DECISIONS.md)) |
 | `HTTP_TIMEOUT_MS` | int, positive | 5000 | no | worker | default |
 | `HTTP_MAX_RETRIES` | int, 0 to 10. Engine config gets `maxAttempts = HTTP_MAX_RETRIES + 1` | 5 ([D-012](../../DECISIONS.md)) | no | worker | default |
 | `RETRY_BASE_MS` | int, positive | 2000 (D-012) | no | worker | default |

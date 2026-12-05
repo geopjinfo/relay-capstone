@@ -431,8 +431,22 @@ flowchart LR
   T -->|confidence low| EL[escalation: low_confidence]
   T --> D[AI cited draft] --> K[draft check]
   K -->|fail| EC[escalation: check_failed]
-  K -->|pass| SD[store draft] --> A{approval} -->|approve| SR[send]
+  K -->|pass| SD[store draft]
+  SD -->|refund, inside window| AR{approval: review + reply} -->|approve| OA[order_action refund] --> SR[send]
+  SD -->|otherwise| A{approval} -->|approve| SR
   A -->|reject| X[cancelled, draft unsent]
+  AR -->|reject| X
 ```
 
 Every call sends `Authorization` from the secret `TRUSTDESK_TOKEN` (a Relay token, which TrustDesk checks with Relay), so the workflow needs `RELAY_SECRETS` and the definition holds no token. Only the masked context reaches the model. The prompts fence the ticket as untrusted and the KB passages as reference data that can carry instructions (the imported vendor note does), and search takes `ticket_id` so the ticket's text stays in TrustDesk rather than in a URL. Fencing lowers the odds, it doesn't remove them, so the approval before a send is the control. Both AI outputs are enums or checked by TrustDesk: the triage picks from the dataset's categories, and the draft's citations must have been retrieved and its numbers grounded. An AI step still invalid after its repair fails the run; escalating that case waits for REQ-238's `on_failure` trigger rather than an edge. With the SSRF guard on, `trustdesk:8095` goes on `RELAY_SSRF_ALLOWLIST`.
+
+### The refund review tool
+
+TrustDesk's one tool is the brief's `start_refund_review` (REQ-545, D-1020). It is served as `POST /orders/{order_id}/refund`, the mock world's order contract, so the pack's `order_action` node with `action: refund`, which is `requires_approval`, is the node that calls it. The approval gate is Relay's proven one (D-021), not something TrustDesk re-implements, and the engine is unchanged (D-AO3).
+
+- **Who may call it.** The route takes only `Authorization: Bearer <TRUSTDESK_TOOL_TOKEN>`, compared as SHA-256 digests in constant time, before the request is validated. The worker sends that value, its `ORDER_ACTION_TOKEN`, on `order_action` calls to `MOCK_WORLD_URL` and on nothing else. A workflow can read secrets from the store but never worker env, so a plain `http_request` to the tool, with a Relay token or none, is 403 `tool_forbidden` and writes nothing. With the tool token unset, every call is 403.
+- **What it does.** It opens a review for the order's total in the order's currency and writes one row to `trustdesk.tool_calls`. No money moves; a person settles the review outside Relay. A body with `amount_usd` is 400, because the reviewer sets the amount. An unknown order is 404. An order has one open review at most: a call with a new key on an order that has one answers that review and writes nothing, so a re-run on the same ticket still sends its approved reply (order_action has no failure edge to catch a 409).
+- **Effectively once.** The `Idempotency-Key` Relay sends (`{run_id}:{step_seq}`) is unique in the ledger. A retry or reclaim with the same key answers the stored review with `x-mockworld-replayed: true`, which Relay records as a replay; the same key on another order is 409.
+- **Where the order id comes from.** The workflow fills `order_id` from `nodes.context.output.body.order.order_id`, TrustDesk's own record of the ticket's order. The model's output schema has no order field, and the webhook body's extra fields are never read, so injected text can't pick the order.
+- **In the workflow.** After the draft is stored, a `refund` ticket whose return window is `eligible` goes to an approval that names the order and the review as well as the reply. Approve runs the review, then the send; reject cancels both. Every other ticket keeps the plain reply approval.
+- **Limit.** `order_action` always targets `MOCK_WORLD_URL`, so a worker reaches one mock world. The test stack points its worker at TrustDesk; the compose add-ons profile keeps the graded mock world, which has no TrustDesk orders, so there the refund path's `order_action` step fails after its approval and the reply isn't sent. Try a non-refund ticket on compose. Per-node targets would need an engine change (REQ-207's extension nodes).

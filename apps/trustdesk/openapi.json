@@ -3,10 +3,13 @@
   "info": {
     "title": "TrustDesk API",
     "version": "0.0.0",
-    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay. Every error is `{\"error\": {\"code\", \"message\"}}`."
+    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay, except the refund review tool, which takes only the gated order_action credential. Every error is `{\"error\": {\"code\", \"message\"}}`."
   },
   "components": {
-    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer" },
+      "toolToken": { "type": "http", "scheme": "bearer" }
+    },
     "schemas": {}
   },
   "paths": {
@@ -1844,6 +1847,148 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/refund": {
+      "post": {
+        "summary": "start_refund_review: open a refund review for the order total; once per Idempotency-Key",
+        "description": "Takes only the gated order_action node's credential as the bearer token. A repeat with the same key answers the stored review with `x-mockworld-replayed: true`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "properties": {}, "additionalProperties": false }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+            "in": "path",
+            "name": "orderId",
+            "required": true
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          }
+        ],
+        "security": [{ "toolToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["review_opened"] },
+                    "reference_id": { "type": "string" },
+                    "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                    "amount": { "type": "number" },
+                    "currency": { "type": "string" }
+                  },
+                  "required": ["status", "reference_id", "order_id", "amount", "currency"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
