@@ -131,7 +131,8 @@ function duration(v: unknown): string {
   return `${String(n)} ${n === 1 ? unit : `${unit}s`}`;
 }
 
-function sentence(node: Node, names: StepNames): string {
+/** One step in plain English, from its params; also the Steps list's summary of it (REQ-317). */
+export function stepSentence(node: Node, names: StepNames = {}): string {
   const p = node.params ?? {};
   switch (node.type) {
     case 'ai': {
@@ -248,10 +249,10 @@ export function narrate(def: WorkflowDefinition, names: StepNames = {}): Narrati
           { label: 'If yes', steps: walk(node.on_true, depth + 1) },
           { label: 'If no', steps: walk(node.on_false, depth + 1) },
         ];
-        out.push({ node_id: node.id, text: sentence(node, names), branches });
+        out.push({ node_id: node.id, text: stepSentence(node, names), branches });
         break;
       }
-      out.push({ node_id: node.id, text: sentence(node, names) });
+      out.push({ node_id: node.id, text: stepSentence(node, names) });
       id = node.next;
     }
     for (const id of mine) onPath.delete(id);

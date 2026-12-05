@@ -121,7 +121,7 @@ export function CategoryMark(props: {
   );
 }
 
-/** Every category with its icon, label and meaning. Moves into the Steps pane with REQ-317. */
+/** Every category with its icon, label and meaning, in the Steps pane (REQ-317). */
 export function CategoryLegend(): JSX.Element {
   return (
     <section aria-labelledby="category-legend-title" className="grid gap-2">
