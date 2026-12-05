@@ -1,0 +1,189 @@
+import { useContext, useId, useMemo, type JSX, type KeyboardEvent, type MouseEvent } from 'react';
+import type { WorkflowDefinition } from '@relay/contract';
+import { plainText, stepSentence, type StepNames } from '../narrator/narrate.js';
+import { CategoryContext, CategoryLegend, CategoryMark } from './categories.js';
+import type { EdgeRef } from './edits.js';
+import { stepRows, type StepRow, type WayOutRow } from './steps-order.js';
+
+// 24 by 24 CSS px at least, for WCAG 2.5.8.
+export const TARGET = 'min-h-6 min-w-6';
+const ADD = `${TARGET} rounded-control border px-2 text-xs`;
+// Literal class names, so Tailwind finds them; deeper nesting stops indenting.
+const INDENT = ['pl-0', 'pl-4', 'pl-8', 'pl-12', 'pl-16', 'pl-20'] as const;
+const KEYS: readonly (readonly [string, string])[] = [
+  ['Up, Down', 'Move between steps'],
+  ['Home, End', 'First or last step'],
+  ['Enter, Space', 'Select the step alone'],
+  ['Shift+Enter', 'Add it to the selection, or take it out'],
+  ['Delete, Backspace', 'Delete the selection'],
+  ['Escape', 'Clear the selection'],
+  ['Ctrl+C, Ctrl+V (Cmd on a Mac)', 'Copy the selection, paste after it'],
+  ['Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y (Cmd on a Mac)', 'Undo and redo'],
+];
+
+function waysText(ways: readonly WayOutRow[]): string {
+  return ways
+    .map((w) => `${w.label}: ${w.target === null ? 'End' : plainText(w.target)}`)
+    .join(', ');
+}
+
+export function said(ids: readonly string[]): string {
+  return ids.length === 0 ? 'No step selected.' : `Selected ${ids.join(', ')}.`;
+}
+
+/**
+ * The Steps pane (REQ-317): every step as a row in run order, with the same selection as the
+ * canvas and keys for everything the canvas does, so nothing needs a drag (WCAG 2.5.7).
+ */
+export function StepsList(props: {
+  definition: WorkflowDefinition;
+  names: Readonly<Record<string, string>>;
+  typeNames: StepNames;
+  trigger: string;
+  selected: ReadonlySet<string>;
+  onSelect: (ids: readonly string[]) => void;
+  onAdd: (edge: EdgeRef) => void;
+  onDelete: () => void;
+}): JSX.Element {
+  const { definition, selected, onSelect } = props;
+  const titleId = useId();
+  const keysId = useId();
+  const categoryOf = useContext(CategoryContext);
+  const rows = useMemo(() => stepRows(definition), [definition]);
+  const firstNever = rows.findIndex((r) => !r.reachable);
+
+  const choose = (row: StepRow, toggle: boolean): void => {
+    if (!toggle) onSelect([row.id]);
+    else
+      onSelect(
+        selected.has(row.id) ? [...selected].filter((id) => id !== row.id) : [...selected, row.id],
+      );
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLUListElement>): void => {
+    const target = e.target;
+    if (!(target instanceof HTMLElement) || !target.hasAttribute('data-step-row')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-step-row]')];
+    const at = buttons.indexOf(target);
+    const move = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (move !== undefined) {
+      const next = buttons[Math.max(0, Math.min(buttons.length - 1, move))];
+      next?.focus();
+      // Nothing in the pane is sticky, so the nearest edge always leaves the row in view (2.4.11).
+      next?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && e.shiftKey) {
+      const row = rows.find((r) => String(r.index) === target.dataset['stepRow']);
+      if (row !== undefined) choose(row, true);
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      // An undone insert can leave a selected id that no step has any more.
+      if (rows.some((r) => selected.has(r.id))) props.onDelete();
+    } else if (e.key === 'Escape') {
+      onSelect([]);
+    } else return;
+    e.preventDefault();
+  };
+
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="grid content-start gap-3 rounded-control border p-3 md:max-h-[70vh] md:overflow-auto"
+    >
+      <h2 id={titleId} className="m-0 text-base">
+        Steps
+      </h2>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <CategoryMark category="trigger" />
+        <span>{props.trigger}</span>
+        <button
+          type="button"
+          className={ADD}
+          onClick={() => {
+            props.onAdd({ trigger: true });
+          }}
+        >
+          Add a step at the start
+        </button>
+      </div>
+      {rows.length === 0 ? (
+        <p className="m-0 text-sm text-fg-muted">No steps yet.</p>
+      ) : (
+        <ul
+          aria-describedby={keysId}
+          className="m-0 grid list-none gap-2 p-0"
+          onKeyDown={onKeyDown}
+        >
+          {rows.map((row, i) => {
+            const id = plainText(row.id);
+            const name = props.names[row.id];
+            const node = definition.nodes[row.index];
+            return (
+              <li
+                key={row.index}
+                className={`grid gap-1 ${INDENT[Math.min(row.depth, INDENT.length - 1)] ?? ''}`}
+              >
+                {i === firstNever && <h3 className="m-0 mt-1 text-sm">Never runs</h3>}
+                {row.branch !== null && (
+                  <span className="text-xs font-medium text-fg-muted">{`If ${row.branch.toLowerCase()}:`}</span>
+                )}
+                {row.repeated ? (
+                  <p className="m-0 text-sm">
+                    <code className="font-mono">{id}</code>
+                    {` repeats an id another step has. Publish refuses this; delete or rename one.`}
+                  </p>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      data-step-row={String(row.index)}
+                      aria-pressed={selected.has(row.id)}
+                      aria-describedby={`${titleId}-${String(row.index)}`}
+                      className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border border-border bg-transparent px-2 py-1 text-left text-sm text-fg aria-pressed:border-accent aria-pressed:bg-subtle`}
+                      onClick={(e: MouseEvent) => {
+                        choose(row, e.shiftKey);
+                      }}
+                    >
+                      <CategoryMark category={categoryOf?.(row.type) ?? null} />
+                      {name !== undefined && name !== '' && <span>{plainText(name)}</span>}
+                      <code className="font-mono">{id}</code>
+                      <span className="text-xs text-fg-muted">{plainText(row.type)}</span>
+                    </button>
+                    <p id={`${titleId}-${String(row.index)}`} className="m-0 text-xs text-fg-muted">
+                      {`${node === undefined ? '' : stepSentence(node, props.typeNames)} ${waysText(row.ways)}.`}
+                    </p>
+                    <div className="flex flex-wrap gap-1">
+                      {row.ways.map((way) => (
+                        <button
+                          key={way.port}
+                          type="button"
+                          className={ADD}
+                          onClick={() => {
+                            props.onAdd({ from: row.id, port: way.port });
+                          }}
+                        >
+                          {way.port === 'next' ? 'Add step after ' : `Add step on ${way.label} `}
+                          <span className="sr-only">{way.port === 'next' ? id : `of ${id}`}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <details>
+        <summary className={`${TARGET} cursor-pointer text-sm`}>Keys</summary>
+        <dl id={keysId} className="m-0 mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+          {KEYS.map(([key, what]) => (
+            <div key={key} className="contents">
+              <dt className="font-mono">{key}</dt>
+              <dd className="m-0">{what}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+      <CategoryLegend />
+    </section>
+  );
+}

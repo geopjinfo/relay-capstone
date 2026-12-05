@@ -17,6 +17,8 @@ export interface WorkerMetrics {
   idempotentReplay(nodeType: string): void;
   /** A fenced write found another claim owned the run (SAD 9b). */
   leaseLost(): void;
+  /** A lease handed back after a checkpoint failed on a database error; counts a reclaim (REQ-646). */
+  leaseHandedBack(): void;
   runEnded(status: 'succeeded' | 'failed' | 'cancelled'): void;
   runnerError(): void;
   /** REQ-236: whether the LISTEN session is up, and each wake-up it delivered. */
@@ -100,7 +102,8 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
   });
   const reclaims = new Counter({
     name: 'relay_lease_reclaims_total',
-    help: 'Claims that took an expired lease',
+    // A hand-back bumps runs.reclaim_count like an expiry does, so the reclaim alerts see both.
+    help: 'Claims that took an expired lease, plus leases handed back after a database failure',
     registers,
   });
   const stepDuration = new Histogram({
@@ -222,6 +225,9 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     },
     leaseLost() {
       leasesLost.inc();
+    },
+    leaseHandedBack() {
+      reclaims.inc();
     },
     runEnded(status) {
       runsEnded.inc({ status });

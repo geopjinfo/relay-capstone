@@ -1,4 +1,10 @@
-import type { Upstream, UpstreamCall, UpstreamResult } from '../services/ports.js';
+import type {
+  StreamingUpstream,
+  Upstream,
+  UpstreamCall,
+  UpstreamResult,
+} from '../services/ports.js';
+import { openStream, statusFailure } from './upstream-stream.js';
 
 export interface UpstreamClientConfig {
   /** Base URL per provider name, each ending in /v1. */
@@ -43,9 +49,18 @@ function usageOf(
   return prompt === undefined || completion === undefined ? undefined : { prompt, completion };
 }
 
-/** One OpenAI-compatible call per target, no retries: Relay owns those (REQ-128). */
-export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
+/** One OpenAI-compatible call or stream per target, no retries: Relay owns those (REQ-128). */
+export function createUpstreamClient(config: UpstreamClientConfig): Upstream & StreamingUpstream {
   return {
+    stream: (req) =>
+      openStream(
+        {
+          baseUrl: config.baseUrls[req.target.provider],
+          apiKey: config.apiKey,
+          max: config.maxResponseBytes,
+        },
+        req,
+      ),
     async call(req: UpstreamCall): Promise<UpstreamResult> {
       const base = config.baseUrls[req.target.provider];
       if (base === undefined) {
@@ -88,29 +103,8 @@ export function interpretCompletion(status: number, text: string | undefined): U
   if (text === undefined) {
     return { kind: 'failed', failure: 'unavailable', status, message: 'too large' };
   }
-  if (status === 429) {
-    return { kind: 'failed', failure: 'rate_limited', status: 429, message: 'rate limited' };
-  }
-  // A provider-side timeout: the next target may answer, as Relay treats 408 (REQ-054).
-  if (status === 408) {
-    return { kind: 'failed', failure: 'timeout', status: 408, message: 'upstream timed out' };
-  }
-  if (status >= 500) {
-    return {
-      kind: 'failed',
-      failure: 'unavailable',
-      status,
-      message: 'upstream error',
-    };
-  }
-  if (status < 200 || status >= 300) {
-    return {
-      kind: 'failed',
-      failure: 'rejected',
-      status,
-      message: 'upstream refused',
-    };
-  }
+  const refused = statusFailure(status);
+  if (refused !== undefined) return refused;
   let body: unknown;
   try {
     body = JSON.parse(text);

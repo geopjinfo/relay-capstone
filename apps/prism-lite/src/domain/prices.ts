@@ -20,9 +20,10 @@ export function costMicros(
   model: string,
   promptTokens: number,
   completionTokens: number,
+  prices: Readonly<Record<string, Price>> = PRICES,
   price?: Price,
 ): bigint {
-  const p = price ?? PRICES[model];
+  const p = price ?? (Object.hasOwn(prices, model) ? prices[model] : undefined);
   if (p === undefined) throw new Error(`no price for ${model}`);
   const total =
     BigInt(promptTokens) * p.inputPerMillion + BigInt(completionTokens) * p.outputPerMillion;
@@ -34,9 +35,10 @@ export function holdMicros(
   chain: readonly Target[],
   promptTokens: number,
   maxTokens: number,
+  prices: Readonly<Record<string, Price>> = PRICES,
 ): bigint {
   return chain.reduce((max, t) => {
-    const c = costMicros(t.model, promptTokens, maxTokens, t.price);
+    const c = costMicros(t.model, promptTokens, maxTokens, prices, t.price);
     return c > max ? c : max;
   }, 0n);
 }

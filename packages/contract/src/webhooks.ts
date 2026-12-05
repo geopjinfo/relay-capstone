@@ -23,13 +23,35 @@ export const WebhookUrl = z
     return u !== null && u.username === '' && u.password === '';
   }, 'must not carry a user name or password');
 
+/**
+ * What an endpoint receives (REQ-440): `standard` is the signed Standard Webhooks body; `slack`
+ * and `teams` are notification channels that get a chat message rendered from the same event.
+ */
+export const WEBHOOK_KINDS = ['standard', 'slack', 'teams'] as const;
+export const WebhookKind = z.enum(WEBHOOK_KINDS);
+export type WebhookKind = z.infer<typeof WebhookKind>;
+
+/** Event type of a test delivery (`POST /webhooks/{id}/test`); never derived from the feed. */
+export const TEST_EVENT_TYPE = 'notification.test';
+
+/** A chat incoming-webhook URL is itself the credential: https only, shown by origin only. */
+export const isChatKind = (kind: WebhookKind): boolean => kind !== 'standard';
+
 /** `POST /webhooks`. */
-export const CreateWebhookRequest = z.strictObject({
-  url: WebhookUrl,
-  description: z.string().trim().max(200).optional(),
-  event_types: z.array(WebhookEventType).min(1).max(WEBHOOK_EVENT_TYPES.length),
-  workflow_id: z.string().min(1).max(100).nullish().describe('Only runs of this workflow'),
-});
+export const CreateWebhookRequest = z
+  .strictObject({
+    kind: WebhookKind.optional().describe(
+      'standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL',
+    ),
+    url: WebhookUrl,
+    description: z.string().trim().max(200).optional(),
+    event_types: z.array(WebhookEventType).min(1).max(WEBHOOK_EVENT_TYPES.length),
+    workflow_id: z.string().min(1).max(100).nullish().describe('Only runs of this workflow'),
+  })
+  .refine((v) => v.kind === undefined || !isChatKind(v.kind) || v.url.startsWith('https://'), {
+    error: 'a slack or teams URL must use https',
+    path: ['url'],
+  });
 export type CreateWebhookRequest = z.infer<typeof CreateWebhookRequest>;
 
 /** `PATCH /webhooks/{webhookId}`: any of these; `enabled: true` also clears an auto-disable. */
@@ -57,7 +79,10 @@ export type WebhookDeliveryParams = z.infer<typeof WebhookDeliveryParams>;
 /** An endpoint as listed: never its secret. */
 export const Webhook = z.strictObject({
   id: z.string(),
-  url: z.string(),
+  kind: WebhookKind,
+  url: z
+    .string()
+    .describe('For slack and teams, only the origin and `/…`: the full URL is the credential'),
   description: z.string(),
   event_types: z.array(WebhookEventType),
   workflow_id: z.string().nullable(),
@@ -111,10 +136,22 @@ export type WebhookDeliveriesQuery = z.infer<typeof WebhookDeliveriesQuery>;
 export const WebhookDeliveryList = z.strictObject({ deliveries: z.array(WebhookDelivery) });
 export type WebhookDeliveryList = z.infer<typeof WebhookDeliveryList>;
 
-/** The body every delivery sends (Standard Webhooks shape: type, timestamp, data). */
+/** The body a run event delivery sends (Standard Webhooks shape: type, timestamp, data). */
 export const WebhookPayload = z.strictObject({
   type: WebhookEventType,
   timestamp: Timestamp,
   data: RunEventMessage.extend({ workspace_id: z.string(), event_id: z.string() }),
 });
 export type WebhookPayload = z.infer<typeof WebhookPayload>;
+
+/** The body a test send delivers to a `standard` endpoint; chat kinds get it rendered (REQ-440). */
+export const WebhookTestPayload = z.strictObject({
+  type: z.literal(TEST_EVENT_TYPE),
+  timestamp: Timestamp,
+  data: z.strictObject({ workspace_id: z.string(), webhook_id: z.string() }),
+});
+export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
+
+/** Every body a `standard` endpoint can receive: a run event or a test send. */
+export const OutboundWebhookBody = z.union([WebhookPayload, WebhookTestPayload]);
+export type OutboundWebhookBody = z.infer<typeof OutboundWebhookBody>;

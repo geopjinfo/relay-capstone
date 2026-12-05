@@ -101,6 +101,7 @@ export {
   type WebhookDeliveryRecord,
   type WebhookDeliveryState,
   type WebhookDeriveRepository,
+  type WebhookEndpointKind,
   type WebhookEndpointPatch,
   type WebhookEndpointRecord,
   type WebhookRepository,
@@ -341,3 +342,13 @@ export {
   createMembersRepository,
   type MembersRepository,
 } from './repositories/members-repository.js';
+export {
+  createHierarchyRepository,
+  PROJECT_MAX_DEPTH,
+  type HierarchyRepository,
+  type ParentRefusal,
+  type ProjectCreation,
+  type ProjectDeletion,
+  type ProjectMove,
+  type Renamed,
+} from './repositories/hierarchy-repository.js';

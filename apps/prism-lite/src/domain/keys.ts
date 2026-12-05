@@ -5,6 +5,24 @@ export function hashKey(key: string): string {
   return createHash('sha256').update(key, 'utf8').digest('hex');
 }
 
+/**
+ * What a key may use beyond one plain pass (REQ-520). The database holds `relay` keys to
+ * RELAY_KEY_POLICY, so Relay's calls stay one pass with no semantic cache and no streaming.
+ */
+export interface KeyPolicy {
+  readonly origin: 'relay' | 'showcase';
+  readonly maxRetries: number;
+  readonly semanticCache: boolean;
+  readonly stream: boolean;
+}
+
+export const RELAY_KEY_POLICY: KeyPolicy = Object.freeze({
+  origin: 'relay',
+  maxRetries: 0,
+  semanticCache: false,
+  stream: false,
+});
+
 export interface VirtualKey {
   readonly id: string;
   readonly workspaceId?: string;
@@ -12,4 +30,5 @@ export interface VirtualKey {
   readonly allowedModels: readonly string[];
   readonly rpmLimit: number;
   readonly monthlyBudgetMicros: bigint;
+  readonly policy: KeyPolicy;
 }

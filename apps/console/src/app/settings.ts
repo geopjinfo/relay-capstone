@@ -35,6 +35,7 @@ const LEGACY_SETTINGS_PAGES = {
 export const SETTINGS_PAGES = {
   ...LEGACY_SETTINGS_PAGES,
   admin: 'Admin',
+  projects: 'Projects',
   data: 'Data and retention',
   limits: 'Runtime limits',
   system: 'System',
@@ -53,6 +54,7 @@ export function isLegacySettingsPage(
 
 export function isAdminSection(value: string | undefined): value is AdminSectionId {
   return (
+    value === 'projects' ||
     value === 'data' ||
     value === 'limits' ||
     value === 'system' ||
@@ -112,8 +114,19 @@ export function followPreferencesFromOtherTabs(target: Window): () => void {
   };
 }
 
+const listeners = new Set<(name: Preference) => void>();
+
+/** Hears every choice put on `<html>`: from Appearance, the view shortcut or another tab. */
+export function subscribePreferences(listener: (name: Preference) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function applyPreference(name: Preference, value: string): void {
   document.documentElement.dataset[name] = value;
+  for (const listener of listeners) listener(name);
 }
 
 export function savePreference(name: Preference, value: string): void {

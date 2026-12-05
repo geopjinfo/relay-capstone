@@ -1,0 +1,143 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { expect, it } from 'vitest';
+import { json } from '../support/fake-api.js';
+import { renderSignedIn, TEST_SESSION } from '../support/render.js';
+
+const path = '/workspace/setup';
+const token = `rly_inv_${'t'.repeat(43)}`;
+const flag = (value: boolean) => ({
+  name: 'RELAY_SETUP_WIZARD',
+  value,
+  source: 'env',
+  graded: 'forced_off',
+  description: 'Setup',
+});
+
+it.each([
+  { profile: 'graded', enabled: true },
+  { profile: 'production', enabled: false },
+])(
+  'REQ-431: setup stays hidden for $profile with flag value $enabled',
+  async ({ profile, enabled }) => {
+    const { calls } = renderSignedIn({
+      hash: '#/workflows',
+      routes: { 'GET /ops/flags': () => json(200, { profile, flags: [flag(enabled)] }) },
+    });
+    await screen.findByText(profile);
+    expect(screen.queryByRole('heading', { name: 'Set up your workspace' })).toBeNull();
+    expect(calls.some((call) => call.path === path)).toBe(false);
+  },
+);
+
+it.each(['local', 'oidc'] as const)(
+  'REQ-431: the owner can confirm %s sign-in, invite with REQ-435 when OIDC is configured, and resume after skipping',
+  async (method) => {
+    const user = userEvent.setup();
+    let workspaceName = 'Default workspace';
+    let progress: {
+      step: string;
+      paused: boolean;
+      version: number;
+      workflow_id: string | null;
+    } = { step: 'name', paused: false, version: 0, workflow_id: null };
+    const { calls } = renderSignedIn({
+      hash: '#/settings/admin',
+      routes: {
+        'GET /auth/methods': () => json(200, { local: true, oidc: method === 'oidc' }),
+        'GET /auth/session': () => json(200, { ...TEST_SESSION, method }),
+        'GET /ops/flags': () => json(200, { profile: 'production', flags: [flag(true)] }),
+        [`GET ${path}`]: () => json(200, { name: workspaceName, progress }),
+        [`PUT ${path}`]: () => json(200, { name: workspaceName, progress }),
+        'POST /workspace/invites': () =>
+          json(201, { token, expires_at: '2026-12-05T12:00:00.000Z' }),
+      },
+    });
+    const name = await screen.findByRole('textbox', { name: 'Workspace name' });
+    await user.clear(name);
+    await user.type(name, 'Operations');
+    workspaceName = 'Operations';
+    progress = { ...progress, step: 'sign_in', version: 1 };
+    await user.click(screen.getByRole('button', { name: 'Save and continue' }));
+    await screen.findByText(
+      method === 'local' ? 'You signed in with local credentials.' : 'You signed in with OIDC.',
+    );
+    progress = { ...progress, step: 'invite', version: 2 };
+    await user.click(screen.getByRole('button', { name: 'Confirm sign-in' }));
+    await screen.findByRole('heading', { name: 'Invite teammates' });
+    if (method === 'oidc') {
+      await user.type(screen.getByLabelText('Invite email'), 'new@example.com');
+      await user.click(screen.getByRole('button', { name: 'Create invitation' }));
+      expect(await screen.findByDisplayValue(token)).toBeVisible();
+      expect(calls).toContainEqual(
+        expect.objectContaining({
+          method: 'POST',
+          path: '/workspace/invites',
+          body: JSON.stringify({ email: 'new@example.com', role: 'viewer' }),
+        }),
+      );
+      await user.click(screen.getByRole('button', { name: 'Dismiss token' }));
+    } else {
+      expect(screen.getByText('Teammate invitations require OIDC sign-in.')).toBeVisible();
+    }
+    progress = { ...progress, paused: true, version: 3 };
+    await user.click(screen.getByRole('button', { name: 'Skip setup for now' }));
+    const resume = await screen.findByRole('button', { name: 'Resume setup' });
+    expect(screen.getByText('Operations')).toBeVisible();
+    progress = { ...progress, paused: false, version: 4 };
+    await user.click(resume);
+    await screen.findByRole('heading', { name: 'Invite teammates' });
+    progress = { ...progress, step: 'workflow', version: 5 };
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Start with a showcase' });
+    expect(screen.getByRole('button', { name: 'Start with a blank workflow' })).toBeVisible();
+    progress = { ...progress, step: 'complete', version: 6, workflow_id: 'wf_new' };
+    await user.click(screen.getByRole('button', { name: 'Start with a blank workflow' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Set up your workspace' })).toBeNull();
+    });
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/workflows/wf_new/builder');
+    });
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'PUT',
+        path,
+        body: JSON.stringify({ action: 'finish', choice: 'blank', version: 5 }),
+      }),
+    );
+  },
+);
+
+it('REQ-431: a setup another tab finished replaces the wizard without a stale conflict banner', async () => {
+  const user = userEvent.setup();
+  let progress: { step: string; paused: boolean; version: number; workflow_id: string | null } = {
+    step: 'workflow',
+    paused: false,
+    version: 5,
+    workflow_id: null,
+  };
+  renderSignedIn({
+    hash: '#/workflows',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [flag(true)] }),
+      [`GET ${path}`]: () => json(200, { name: 'Operations', progress }),
+      [`PUT ${path}`]: () => {
+        progress = { ...progress, step: 'complete', version: 6, workflow_id: 'wf_other' };
+        return json(409, {
+          error: {
+            code: 'revision_conflict',
+            message: 'Setup changed. Read the current step and try again.',
+          },
+        });
+      },
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Start with a showcase' }));
+  await waitFor(() => {
+    expect(screen.queryByRole('heading', { name: 'Set up your workspace' })).toBeNull();
+  });
+  expect(screen.queryByText('Setup changed. Read the current step and try again.')).toBeNull();
+});

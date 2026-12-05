@@ -18,6 +18,10 @@ describe('prism-lite config', () => {
       defaultMaxTokens: 1_024,
       holdGraceMs: 30_000,
       cacheTtlMs: 0,
+      streamIdleMs: 15_000,
+      streamMaxMs: 300_000,
+      retryBaseMs: 200,
+      retryCapMs: 2_000,
     });
     expect(c.sweepMs).toBe(30_000);
     expect(c.demoKey).toBeUndefined();
@@ -89,6 +93,32 @@ describe('prism-lite config', () => {
       expect(() => loadPrismConfig({ ...BASE, PRISM_CACHE_TTL_SECONDS: bad }), bad).toThrow(
         ConfigError,
       );
+    }
+  });
+
+  it('REQ-523: stream limits take env values within their bounds', () => {
+    const c = loadPrismConfig({
+      ...BASE,
+      PRISM_STREAM_IDLE_MS: '500',
+      PRISM_STREAM_MAX_MS: '9000',
+    });
+    expect([c.gateway.streamIdleMs, c.gateway.streamMaxMs]).toEqual([500, 9_000]);
+    for (const bad of [{ PRISM_STREAM_IDLE_MS: '0' }, { PRISM_STREAM_MAX_MS: '3600001' }]) {
+      expect(() => loadPrismConfig({ ...BASE, ...bad })).toThrow(ConfigError);
+    }
+  });
+
+  it('REQ-522: showcase retry backoff defaults to 200 ms base and 2 s cap, with the cap at least the base', () => {
+    expect(loadPrismConfig(BASE).gateway).toMatchObject({ retryBaseMs: 200, retryCapMs: 2_000 });
+    expect(
+      loadPrismConfig({ ...BASE, PRISM_RETRY_BASE_MS: '50', PRISM_RETRY_CAP_MS: '400' }).gateway,
+    ).toMatchObject({ retryBaseMs: 50, retryCapMs: 400 });
+    for (const bad of [
+      { PRISM_RETRY_BASE_MS: '0' },
+      { PRISM_RETRY_CAP_MS: '60001' },
+      { PRISM_RETRY_BASE_MS: '500', PRISM_RETRY_CAP_MS: '400' },
+    ]) {
+      expect(() => loadPrismConfig({ ...BASE, ...bad }), JSON.stringify(bad)).toThrow(ConfigError);
     }
   });
 

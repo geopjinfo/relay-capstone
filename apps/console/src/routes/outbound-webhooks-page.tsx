@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateWebhookRequest, Webhook } from '@relay/contract';
+import type {
+  CreateWebhookRequest,
+  UpdateWebhookRequest,
+  Webhook,
+  WebhookKind,
+} from '@relay/contract';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
 import {
@@ -7,13 +12,17 @@ import {
   deleteWebhook,
   listWebhooks,
   redeliverWebhook,
+  testWebhook,
   rotateWebhookSecret,
   updateWebhook,
 } from '../api/endpoints.js';
+import { useAnnounce } from '../app/announcer.js';
 import { confirmLeavingDuringWebhookIssuance, WEBHOOK_SECRET_ISSUANCE } from '../app/settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { useUndoToast } from '../components/undo-toast.js';
+import { VERBS } from '../copy/copy.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import {
@@ -26,13 +35,23 @@ import {
 import { WebhookDeliveries } from './webhook-deliveries.js';
 import { WebhookForm } from './webhook-form.js';
 
+const TEST_QUEUED = 'Test message queued. Check the deliveries in a few seconds.';
+let testSends = 0;
+
+const KIND_LABELS = {
+  standard: 'Signed webhook',
+  slack: 'Slack channel',
+  teams: 'Teams channel',
+} as const satisfies Record<WebhookKind, string>;
+
 type WebhookChange =
   | { kind: 'delete' | 'disable' | 'enable'; id: string }
-  | { kind: 'edit'; id: string; body: CreateWebhookRequest }
-  | { kind: 'redeliver'; id: string; deliveryId: string };
+  | { kind: 'edit'; id: string; body: UpdateWebhookRequest }
+  | { kind: 'redeliver'; id: string; deliveryId: string }
+  | { kind: 'test'; id: string };
 type Issue = { kind: 'create'; body: CreateWebhookRequest } | { kind: 'rotate'; id: string };
 type Confirmation = {
-  command: Exclude<WebhookChange, { kind: 'edit' }> | Extract<Issue, { kind: 'rotate' }>;
+  command: Exclude<WebhookChange, { kind: 'edit' | 'test' }> | Extract<Issue, { kind: 'rotate' }>;
   copy: ConfirmCopy;
 };
 
@@ -71,6 +90,8 @@ function WebhookManagement({
   const [editing, setEditing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [tested, setTested] = useState<string | null>(null);
+  const announce = useAnnounce();
   const trigger = useRef<HTMLButtonElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -160,7 +181,14 @@ function WebhookManagement({
           return updateWebhook(client, command.id, command.body);
         case 'redeliver':
           return redeliverWebhook(client, command.id, command.deliveryId);
+        case 'test':
+          return testWebhook(client, command.id);
       }
+    },
+    onError: async () => {
+      // The row may be stale (a test on an endpoint disabled meanwhile), so re-read it.
+      setTested(null);
+      await refresh();
     },
     onSuccess: async (_, command) => {
       if (command.kind === 'edit' && editing === command.id) {
@@ -170,6 +198,9 @@ function WebhookManagement({
         setEditing(null);
       }
       if (command.kind === 'delete' && expanded === command.id) setExpanded(null);
+      setTested(command.kind === 'test' ? command.id : null);
+      // A fresh key per send, so a second test on the same row is said again at once.
+      if (command.kind === 'test') announce(`webhook-test-${String(++testSends)}`, TEST_QUEUED);
       if (
         command.kind === 'delete' &&
         (document.activeElement === trigger.current || document.activeElement === document.body)
@@ -187,6 +218,28 @@ function WebhookManagement({
       await refresh();
     },
   });
+
+  const undo = useUndoToast('webhooks');
+  // Disable and enable each offer Undo (REQ-362). Enabling a webhook the api turned off after
+  // failures offers none: a plain disable would lose that reason.
+  const toggle = (command: { kind: 'disable' | 'enable'; id: string }): void => {
+    const webhook = webhooks.find((w) => w.id === command.id);
+    undo.withdraw();
+    change.mutate(command, {
+      onSuccess: () => {
+        if (command.kind === 'enable' && webhook?.disabled_reason === 'failing') return;
+        const enabled = command.kind === 'disable';
+        undo.offer({
+          title: command.kind === 'disable' ? 'Webhook disabled' : 'Webhook enabled',
+          ...(webhook === undefined ? {} : { description: webhook.url }),
+          label: VERBS.undo,
+          undo: () => updateWebhook(client, command.id, { enabled }),
+          done: enabled ? 'Webhook enabled again.' : 'Webhook disabled again.',
+          refresh: [queryKeys.webhooks(), queryKeys.audit()],
+        });
+      },
+    });
+  };
 
   async function copySecret(): Promise<void> {
     const secret = credential.current;
@@ -318,6 +371,7 @@ function WebhookManagement({
         {webhooks.map((webhook) => (
           <li key={webhook.id} className={SETTINGS_CARD}>
             <h2 className="m-0 text-base">{webhook.description || 'Webhook endpoint'}</h2>
+            <p className="m-0">{KIND_LABELS[webhook.kind]}</p>
             <p className="m-0 break-all">{webhook.url}</p>
             <p className="m-0">{webhook.event_types.join(', ')}</p>
             <p className="m-0">
@@ -355,7 +409,7 @@ function WebhookManagement({
                       'Disable',
                       event.currentTarget,
                     );
-                  else change.mutate({ kind: 'enable', id: webhook.id });
+                  else toggle({ kind: 'enable', id: webhook.id });
                 }}
               >
                 {webhook.enabled ? 'Disable webhook' : 'Enable webhook'}
@@ -392,6 +446,17 @@ function WebhookManagement({
               >
                 Delete webhook
               </Button>
+              {webhook.enabled && (
+                <Button
+                  variant="secondary"
+                  aria-disabled={busy}
+                  onClick={() => {
+                    if (!busy) change.mutate({ kind: 'test', id: webhook.id });
+                  }}
+                >
+                  Send test
+                </Button>
+              )}
               <Button
                 ref={expanded === webhook.id ? deliveriesButton : undefined}
                 variant="secondary"
@@ -403,6 +468,7 @@ function WebhookManagement({
                 {expanded === webhook.id ? 'Hide deliveries' : 'View deliveries'}
               </Button>
             </div>
+            {tested === webhook.id && webhook.enabled && <p className="m-0">{TEST_QUEUED}</p>}
             {editing === webhook.id && (
               <WebhookForm
                 webhook={webhook}
@@ -411,7 +477,10 @@ function WebhookManagement({
                   editButton.current?.focus();
                   setEditing(null);
                 }}
-                onSave={(body) => {
+                onSave={({ url, ...rest }) => {
+                  undo.withdraw();
+                  // A chat channel reads back masked, so resending it would replace the real URL.
+                  const body = url === webhook.url ? rest : { url, ...rest };
                   change.mutate({ kind: 'edit', id: webhook.id, body });
                 }}
               />
@@ -444,7 +513,10 @@ function WebhookManagement({
           if (confirm === null) return;
           const { command } = confirm;
           setConfirm(null);
+          // Any change to the list withdraws an open Undo, which could now act on a stale row.
+          undo.withdraw();
           if (command.kind === 'rotate') issue.mutate(command);
+          else if (command.kind === 'disable') toggle({ kind: 'disable', id: command.id });
           else change.mutate(command);
         }}
       />

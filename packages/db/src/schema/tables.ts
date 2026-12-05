@@ -38,7 +38,7 @@ export interface WorkflowsTable {
   updated_at: Defaulted<Date>;
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
-  project_id: string | null;
+  project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
 }
@@ -165,6 +165,9 @@ export interface ProjectsTable {
   id: string;
   workspace_id: string;
   name: string;
+  /** Null at the root (REQ-451); same workspace, at most five deep, never a loop. */
+  parent_id: string | null;
+  is_default: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -431,6 +434,8 @@ export interface WorkerPresenceTable {
 export interface WebhookEndpointsTable {
   id: string;
   workspace_id: string;
+  /** `standard`, `slack` or `teams` (REQ-440). */
+  kind: Defaulted<string>;
   url: string;
   description: Defaulted<string>;
   event_types: string[];
@@ -522,8 +527,19 @@ interface WorkspaceSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** Org-level runtime settings (REQ-450); a JSON null value means cleared. */
+interface OrgSettingsTable {
+  org_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
+  org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;

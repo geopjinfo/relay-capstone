@@ -98,6 +98,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -106,6 +108,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -173,6 +176,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -181,6 +186,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -248,6 +254,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -256,6 +264,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -323,6 +332,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -331,6 +342,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2314,7 +2326,15 @@ export interface paths {
             'application/json': {
               next_cursor: string | null;
               requests: {
+                /** @description Upstream calls started, fallbacks included */
+                attempts: number | null;
+                /** @description hit: served from the cache; miss: looked up and not found; bypass: not looked up */
+                cache: ('hit' | 'miss' | 'bypass') | null;
                 cache_hit: boolean;
+                /** @description none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed */
+                charge_status: ('none' | 'settled' | 'expired' | 'failed') | null;
+                /** @description What the budget was charged, in integer micro-dollars as a string */
+                charged_micros: string | null;
                 completion_tokens: number | null;
                 /** @description The upstream that answered or failed last */
                 connection: string | null;
@@ -2332,6 +2352,8 @@ export interface paths {
                 otel_trace_id: string | null;
                 prompt_tokens: number | null;
                 route: string | null;
+                /** @description Why the gateway chose the route, when it chose it; null when the caller named it */
+                route_reason: string | null;
                 /** @description The run whose step made the call, if any */
                 run_id: string | null;
                 status: number;
@@ -2392,6 +2414,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2400,6 +2424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2467,6 +2492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2475,6 +2502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2542,6 +2570,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2550,6 +2580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2617,6 +2648,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2625,6 +2658,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2692,6 +2726,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2700,6 +2736,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2822,6 +2859,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2830,6 +2869,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2897,6 +2937,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2905,6 +2947,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -2972,6 +3015,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -2980,6 +3025,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3047,6 +3093,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3055,6 +3103,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3178,6 +3227,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3186,6 +3237,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3253,6 +3305,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3261,6 +3315,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3328,6 +3383,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3336,6 +3393,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3403,6 +3461,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3411,6 +3471,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3478,6 +3539,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3486,6 +3549,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3553,6 +3617,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3561,6 +3627,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3628,6 +3695,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3636,6 +3705,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3703,6 +3773,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3711,6 +3783,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3831,6 +3904,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3839,6 +3914,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3906,6 +3982,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3914,6 +3992,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -3981,6 +4060,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -3989,6 +4070,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4056,6 +4138,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4064,6 +4148,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4131,6 +4216,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4139,6 +4226,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4206,6 +4294,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4214,6 +4304,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4342,6 +4433,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4350,6 +4443,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4417,6 +4511,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4425,6 +4521,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4492,6 +4589,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4500,6 +4599,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4567,6 +4667,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4575,6 +4677,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4642,6 +4745,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4650,6 +4755,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4717,6 +4823,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4725,6 +4833,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4792,6 +4901,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4800,6 +4911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -4867,6 +4979,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -4875,6 +4989,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5026,6 +5141,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5034,6 +5151,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5101,6 +5219,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5109,6 +5229,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5176,6 +5297,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5184,6 +5307,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5251,6 +5375,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5259,6 +5385,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5382,6 +5509,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5390,6 +5519,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5457,6 +5587,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5465,6 +5597,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5532,6 +5665,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5540,6 +5675,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5607,6 +5743,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5615,6 +5753,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5682,6 +5821,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5690,6 +5831,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5824,6 +5966,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5832,6 +5976,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5899,6 +6044,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5907,6 +6054,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -5974,6 +6122,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -5982,6 +6132,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6049,6 +6200,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6057,6 +6210,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6124,6 +6278,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6132,6 +6288,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6199,6 +6356,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6207,6 +6366,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6274,6 +6434,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6282,6 +6444,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6349,6 +6512,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6357,6 +6522,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6489,6 +6655,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6497,6 +6665,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6564,6 +6733,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6572,6 +6743,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6639,6 +6811,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6647,6 +6821,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6714,6 +6889,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6722,6 +6899,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6789,6 +6967,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6797,6 +6977,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6864,6 +7045,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6872,6 +7055,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -6939,6 +7123,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -6947,6 +7133,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7014,6 +7201,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7022,6 +7211,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7203,6 +7393,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7211,6 +7403,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7278,6 +7471,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7286,6 +7481,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7353,6 +7549,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7361,6 +7559,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7428,6 +7627,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7436,6 +7637,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7503,6 +7705,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7511,6 +7715,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7649,6 +7854,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7657,6 +7864,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7724,6 +7932,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7732,6 +7942,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7799,6 +8010,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7807,6 +8020,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7874,6 +8088,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7882,6 +8098,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -7949,6 +8166,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -7957,6 +8176,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8024,6 +8244,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8032,6 +8254,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8165,6 +8388,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8173,6 +8398,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8240,6 +8466,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8248,6 +8476,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8315,6 +8544,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8323,6 +8554,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8390,6 +8622,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8398,6 +8632,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8465,6 +8700,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8473,6 +8710,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8540,6 +8778,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8548,6 +8788,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8691,6 +8932,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8699,6 +8942,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8766,6 +9010,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8774,6 +9020,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8841,6 +9088,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8849,6 +9098,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8916,6 +9166,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8924,6 +9176,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -8991,6 +9244,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -8999,6 +9254,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9066,6 +9322,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9074,6 +9332,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9141,6 +9400,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9149,6 +9410,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9216,6 +9478,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9224,6 +9488,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9291,6 +9556,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9299,6 +9566,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9366,6 +9634,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9374,6 +9644,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9441,6 +9712,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9449,6 +9722,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9594,6 +9868,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9602,6 +9878,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9669,6 +9946,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9677,6 +9956,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9744,6 +10024,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9752,6 +10034,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9819,6 +10102,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9827,6 +10112,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9894,6 +10180,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9902,6 +10190,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -9969,6 +10258,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -9977,6 +10268,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10044,6 +10336,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10052,6 +10346,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10119,6 +10414,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10127,6 +10424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10194,6 +10492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10202,6 +10502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10269,6 +10570,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10277,6 +10580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10344,6 +10648,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10352,6 +10658,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10492,6 +10799,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10500,6 +10809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10567,6 +10877,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10575,6 +10887,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10642,6 +10955,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10650,6 +10965,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10717,6 +11033,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10725,6 +11043,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10792,6 +11111,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10800,6 +11121,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10867,6 +11189,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10875,6 +11199,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -10942,6 +11267,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -10950,6 +11277,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11017,6 +11345,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11025,6 +11355,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11092,6 +11423,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11100,6 +11433,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11167,6 +11501,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11175,6 +11511,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11242,6 +11579,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11250,6 +11589,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11395,6 +11735,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11403,6 +11745,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11470,6 +11813,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11478,6 +11823,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11545,6 +11891,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11553,6 +11901,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11620,6 +11969,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11628,6 +11979,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11695,6 +12047,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11703,6 +12057,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11770,6 +12125,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11778,6 +12135,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11845,6 +12203,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11853,6 +12213,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11920,6 +12281,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -11928,6 +12291,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -11995,6 +12359,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12003,6 +12369,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12070,6 +12437,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12078,6 +12447,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12145,6 +12515,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12153,6 +12525,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12348,6 +12721,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12356,6 +12731,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12423,6 +12799,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12431,6 +12809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12498,6 +12877,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12506,6 +12887,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12573,6 +12955,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12581,6 +12965,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12728,6 +13113,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12736,6 +13123,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12803,6 +13191,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12811,6 +13201,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12878,6 +13269,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12886,6 +13279,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -12953,6 +13347,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -12961,6 +13357,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13028,6 +13425,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13036,6 +13435,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13162,6 +13562,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13170,6 +13572,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13237,6 +13640,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13245,6 +13650,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13312,6 +13718,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13320,6 +13728,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13387,6 +13796,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13395,6 +13806,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13462,6 +13874,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13470,6 +13884,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13537,6 +13952,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13545,6 +13962,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13612,6 +14030,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13620,6 +14040,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13687,6 +14108,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13695,6 +14118,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13762,6 +14186,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13770,6 +14196,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13837,6 +14264,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13845,6 +14274,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -13953,6 +14383,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -13961,6 +14393,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14028,6 +14461,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14036,6 +14471,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14103,6 +14539,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14111,6 +14549,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14178,6 +14617,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14186,6 +14627,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14253,6 +14695,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14261,6 +14705,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14328,6 +14773,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14336,6 +14783,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14409,7 +14857,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. */
+    /** @description A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
     post: {
       parameters: {
         query?: never;
@@ -14498,6 +14946,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14506,6 +14956,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14573,6 +15024,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14581,6 +15034,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14648,6 +15102,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14656,6 +15112,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14723,6 +15180,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14731,6 +15190,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14798,6 +15258,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14806,6 +15268,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14873,6 +15336,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14881,6 +15346,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -14948,6 +15414,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -14956,6 +15424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15023,6 +15492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15031,6 +15502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15098,6 +15570,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15106,6 +15580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15173,6 +15648,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15181,6 +15658,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15294,6 +15772,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15302,6 +15782,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15369,6 +15850,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15377,6 +15860,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15444,6 +15928,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15452,6 +15938,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15476,6 +15963,3740 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/organization': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    trace?: never;
+  };
+  '/projects': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              projects: {
+                /** Format: starts_with */
+                id: string;
+                is_default: boolean;
+                name: string;
+                parent_id: string | null;
+                workspace_id: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name: string;
+            /** Format: starts_with */
+            parent_id?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: starts_with */
+              id: string;
+              is_default: boolean;
+              name: string;
+              parent_id: string | null;
+              workspace_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/projects/{projectId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path: {
+          projectId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path: {
+          projectId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name?: string;
+            parent_id?: string | null;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: starts_with */
+              id: string;
+              is_default: boolean;
+              name: string;
+              parent_id: string | null;
+              workspace_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     trace?: never;
   };
   '/ready': {
@@ -15557,6 +19778,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15565,6 +19788,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15711,6 +19935,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15719,6 +19945,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15786,6 +20013,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15794,6 +20023,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15861,6 +20091,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15869,6 +20101,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -15936,6 +20169,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -15944,6 +20179,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16339,6 +20575,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16347,6 +20585,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16414,6 +20653,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16422,6 +20663,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16489,6 +20731,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16497,6 +20741,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16564,6 +20809,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16572,6 +20819,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16639,6 +20887,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16647,6 +20897,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16778,6 +21029,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16786,6 +21039,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16853,6 +21107,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16861,6 +21117,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -16928,6 +21185,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -16936,6 +21195,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17003,6 +21263,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17011,6 +21273,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17078,6 +21341,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17086,6 +21351,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17153,6 +21419,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17161,6 +21429,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17228,6 +21497,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17236,6 +21507,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17355,6 +21627,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17363,6 +21637,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17430,6 +21705,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17438,6 +21715,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17505,6 +21783,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17513,6 +21793,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17580,6 +21861,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17588,6 +21871,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17655,6 +21939,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17663,6 +21949,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17730,6 +22017,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17738,6 +22027,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17805,6 +22095,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17813,6 +22105,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17880,6 +22173,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17888,6 +22183,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -17955,6 +22251,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -17963,6 +22261,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18030,6 +22329,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18038,6 +22339,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18180,6 +22482,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18188,6 +22492,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18255,6 +22560,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18263,6 +22570,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18330,6 +22638,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18338,6 +22648,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18405,6 +22716,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18413,6 +22726,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18480,6 +22794,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18488,6 +22804,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18555,6 +22872,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18563,6 +22882,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18630,6 +22950,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18638,6 +22960,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18755,6 +23078,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18763,6 +23088,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18830,6 +23156,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18838,6 +23166,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18905,6 +23234,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18913,6 +23244,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -18980,6 +23312,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -18988,6 +23322,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19069,6 +23404,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19077,6 +23414,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19144,6 +23482,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19152,6 +23492,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19219,6 +23560,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19227,6 +23570,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19353,6 +23697,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19361,6 +23707,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19428,6 +23775,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19436,6 +23785,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19503,6 +23853,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19511,6 +23863,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19578,6 +23931,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19586,6 +23941,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19653,6 +24009,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19661,6 +24019,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19728,6 +24087,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19736,6 +24097,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19803,6 +24165,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19811,6 +24175,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19878,6 +24243,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19886,6 +24253,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -19953,6 +24321,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -19961,6 +24331,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20028,6 +24399,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20036,6 +24409,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20103,6 +24477,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20111,6 +24487,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20234,6 +24611,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20242,6 +24621,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20309,6 +24689,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20317,6 +24699,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20384,6 +24767,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20392,6 +24777,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20459,6 +24845,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20467,6 +24855,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20534,6 +24923,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20542,6 +24933,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20609,6 +25001,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20617,6 +25011,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20684,6 +25079,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20692,6 +25089,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20759,6 +25157,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20767,6 +25167,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -20935,6 +25336,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -20943,6 +25346,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21010,6 +25414,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21018,6 +25424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21085,6 +25492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21093,6 +25502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21160,6 +25570,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21168,6 +25580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21235,6 +25648,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21243,6 +25658,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21432,6 +25848,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21440,6 +25858,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21507,6 +25926,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21515,6 +25936,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21582,6 +26004,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21590,6 +26014,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21657,6 +26082,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21665,6 +26092,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21732,6 +26160,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21740,6 +26170,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21807,6 +26238,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21815,6 +26248,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21882,6 +26316,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21890,6 +26326,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -21957,6 +26394,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -21965,6 +26404,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22032,6 +26472,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22040,6 +26482,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22148,6 +26591,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22156,6 +26601,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22223,6 +26669,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22231,6 +26679,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22298,6 +26747,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22306,6 +26757,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22373,6 +26825,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22381,6 +26835,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22498,6 +26953,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22506,6 +26963,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22573,6 +27031,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22581,6 +27041,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22648,6 +27109,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22656,6 +27119,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22723,6 +27187,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22731,6 +27197,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22798,6 +27265,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22806,6 +27275,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22873,6 +27343,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22881,6 +27353,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -22984,6 +27457,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -22992,6 +27467,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23059,6 +27535,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23067,6 +27545,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23134,6 +27613,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23142,6 +27623,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23209,6 +27691,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23217,6 +27701,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23284,6 +27769,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23292,6 +27779,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23359,6 +27847,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23367,6 +27857,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23434,6 +27925,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23442,6 +27935,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23509,6 +28003,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23517,6 +28013,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23635,6 +28132,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23643,6 +28142,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23710,6 +28210,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23718,6 +28220,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23785,6 +28288,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23793,6 +28298,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23860,6 +28366,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23868,6 +28376,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -23935,6 +28444,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -23943,6 +28454,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24010,6 +28522,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24018,6 +28532,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24085,6 +28600,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24093,6 +28610,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24160,6 +28678,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24168,6 +28688,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24186,6 +28707,619 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/settings/org/{key}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Set a runtime setting for the whole organization at the supplied org_version; null clears it. Workspaces inherit it unless the setting lets them override. Requires a workspace admin session whose user is an organization owner or admin; API keys are refused. Cookie sessions require x-relay-csrf: 1. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: {
+          /** @description Send 1 for cookie-authenticated writes. */
+          'x-relay-csrf'?: string;
+        };
+        path: {
+          key: 'hook_ip' | 'hook_workflow' | 'api_key';
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            value: number | null;
+            version: number;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              changed_at: string | null;
+              changed_by: string | null;
+              /** @enum {string} */
+              key: 'hook_ip' | 'hook_workflow' | 'api_key';
+              levels: ('org' | 'workspace')[];
+              org_changed_at: string | null;
+              org_changed_by: string | null;
+              org_value: number | null;
+              org_version: number;
+              readonly: boolean;
+              /** @enum {string} */
+              scope: 'workspace';
+              /** @enum {string} */
+              source: 'env' | 'workspace' | 'org' | 'default';
+              value: number;
+              version: number;
+              workspace_override: boolean;
+              workspace_value: number | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -24272,6 +29406,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24280,6 +29416,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24347,6 +29484,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24355,6 +29494,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24422,6 +29562,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24430,6 +29572,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24497,6 +29640,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24505,6 +29650,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24572,6 +29718,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24580,6 +29728,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24647,6 +29796,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24655,6 +29806,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24722,6 +29874,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24730,6 +29884,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24797,6 +29952,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24805,6 +29962,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24903,6 +30061,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24911,6 +30071,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -24978,6 +30139,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -24986,6 +30149,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25053,6 +30217,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25061,6 +30227,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25128,6 +30295,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25136,6 +30305,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25203,6 +30373,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25211,6 +30383,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25278,6 +30451,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25286,6 +30461,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25353,6 +30529,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25361,6 +30539,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25428,6 +30607,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25436,6 +30617,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25490,13 +30672,20 @@ export interface paths {
                   changed_by: string | null;
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
+                  org_value: number | null;
+                  org_version: number;
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';
                   /** @enum {string} */
-                  source: 'env' | 'database' | 'default';
+                  source: 'env' | 'workspace' | 'org' | 'default';
                   value: number;
                   version: number;
+                  workspace_override: boolean;
+                  workspace_value: number | null;
                 }
               | {
                   /** @enum {string} */
@@ -25563,6 +30752,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25571,6 +30762,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25638,6 +30830,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25646,6 +30840,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25713,6 +30908,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25721,6 +30918,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25788,6 +30986,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25796,6 +30996,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25863,6 +31064,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -25871,6 +31074,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -25928,13 +31132,20 @@ export interface paths {
                   changed_by: string | null;
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
+                  org_value: number | null;
+                  org_version: number;
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';
                   /** @enum {string} */
-                  source: 'env' | 'database' | 'default';
+                  source: 'env' | 'workspace' | 'org' | 'default';
                   value: number;
                   version: number;
+                  workspace_override: boolean;
+                  workspace_value: number | null;
                 }
               | {
                   /** @enum {string} */
@@ -26000,6 +31211,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26008,6 +31221,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26075,6 +31289,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26083,6 +31299,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26150,6 +31367,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26158,6 +31377,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26225,6 +31445,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26233,6 +31455,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26300,6 +31523,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26308,6 +31533,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26326,7 +31552,7 @@ export interface paths {
         };
       };
     };
-    /** @description Set a runtime setting at the supplied version. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
+    /** @description Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
     put: {
       parameters: {
         query?: never;
@@ -26342,7 +31568,7 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            value: number;
+            value: number | null;
             version: number;
           };
         };
@@ -26360,13 +31586,20 @@ export interface paths {
                   changed_by: string | null;
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
+                  org_value: number | null;
+                  org_version: number;
                   readonly: boolean;
                   /** @enum {string} */
                   scope: 'workspace';
                   /** @enum {string} */
-                  source: 'env' | 'database' | 'default';
+                  source: 'env' | 'workspace' | 'org' | 'default';
                   value: number;
                   version: number;
+                  workspace_override: boolean;
+                  workspace_value: number | null;
                 }
               | {
                   /** @enum {string} */
@@ -26432,6 +31665,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26440,6 +31675,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26507,6 +31743,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26515,6 +31753,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26582,6 +31821,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26590,6 +31831,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26657,6 +31899,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26665,6 +31909,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26732,6 +31977,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26740,6 +31987,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26807,6 +32055,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26815,6 +32065,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -26882,6 +32133,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -26890,6 +32143,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27041,6 +32295,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27049,6 +32305,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27116,6 +32373,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27124,6 +32383,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27191,6 +32451,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27199,6 +32461,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27266,6 +32529,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27274,6 +32539,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27405,6 +32671,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27413,6 +32681,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27480,6 +32749,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27488,6 +32759,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27555,6 +32827,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27563,6 +32837,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27630,6 +32905,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27638,6 +32915,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27774,6 +33052,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27782,6 +33062,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27849,6 +33130,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27857,6 +33140,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27924,6 +33208,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -27932,6 +33218,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -27999,6 +33286,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28007,6 +33296,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28073,9 +33363,12 @@ export interface paths {
                 )[];
                 failing_since: string | null;
                 id: string;
+                /** @enum {string} */
+                kind: 'standard' | 'slack' | 'teams';
                 secret_version: number;
                 /** Format: date-time */
                 updated_at: string;
+                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
                 url: string;
                 workflow_id: string | null;
               }[];
@@ -28133,6 +33426,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28141,6 +33436,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28208,6 +33504,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28216,6 +33514,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28283,6 +33582,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28291,6 +33592,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28358,6 +33660,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28366,6 +33670,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28404,6 +33709,11 @@ export interface paths {
               | 'run.failed'
               | 'run.cancelled'
             )[];
+            /**
+             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL
+             * @enum {string}
+             */
+            kind?: 'standard' | 'slack' | 'teams';
             /** Format: uri */
             url: string;
             /** @description Only runs of this workflow */
@@ -28435,10 +33745,13 @@ export interface paths {
               )[];
               failing_since: string | null;
               id: string;
+              /** @enum {string} */
+              kind: 'standard' | 'slack' | 'teams';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
               url: string;
               workflow_id: string | null;
             };
@@ -28495,6 +33808,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28503,6 +33818,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28570,6 +33886,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28578,6 +33896,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28645,6 +33964,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28653,6 +33974,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28720,6 +34042,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28728,6 +34052,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28795,6 +34120,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28803,6 +34130,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28870,6 +34198,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28878,6 +34208,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -28945,6 +34276,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -28953,6 +34286,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29020,6 +34354,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29028,6 +34364,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29093,9 +34430,12 @@ export interface paths {
               )[];
               failing_since: string | null;
               id: string;
+              /** @enum {string} */
+              kind: 'standard' | 'slack' | 'teams';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
               url: string;
               workflow_id: string | null;
             };
@@ -29152,6 +34492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29160,6 +34502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29227,6 +34570,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29235,6 +34580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29302,6 +34648,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29310,6 +34658,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29377,6 +34726,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29385,6 +34736,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29452,6 +34804,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29460,6 +34814,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29527,6 +34882,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29535,6 +34892,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29626,6 +34984,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29634,6 +34994,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29701,6 +35062,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29709,6 +35072,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29776,6 +35140,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29784,6 +35150,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29851,6 +35218,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29859,6 +35228,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -29926,6 +35296,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -29934,6 +35306,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30001,6 +35374,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30009,6 +35384,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30081,9 +35457,12 @@ export interface paths {
               )[];
               failing_since: string | null;
               id: string;
+              /** @enum {string} */
+              kind: 'standard' | 'slack' | 'teams';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
               url: string;
               workflow_id: string | null;
             };
@@ -30140,6 +35519,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30148,6 +35529,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30215,6 +35597,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30223,6 +35607,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30290,6 +35675,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30298,6 +35685,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30365,6 +35753,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30373,6 +35763,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30440,6 +35831,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30448,6 +35841,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30515,6 +35909,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30523,6 +35919,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30590,6 +35987,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30598,6 +35997,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30665,6 +36065,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30673,6 +36075,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30795,6 +36198,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30803,6 +36208,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30870,6 +36276,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30878,6 +36286,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -30945,6 +36354,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -30953,6 +36364,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31020,6 +36432,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31028,6 +36442,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31095,6 +36510,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31103,6 +36520,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31170,6 +36588,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31178,6 +36598,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31308,6 +36729,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31316,6 +36739,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31383,6 +36807,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31391,6 +36817,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31458,6 +36885,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31466,6 +36895,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31533,6 +36963,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31541,6 +36973,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31608,6 +37041,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31616,6 +37051,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31683,6 +37119,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31691,6 +37129,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31758,6 +37197,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31766,6 +37207,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31833,6 +37275,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31841,6 +37285,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -31912,10 +37357,13 @@ export interface paths {
               )[];
               failing_since: string | null;
               id: string;
+              /** @enum {string} */
+              kind: 'standard' | 'slack' | 'teams';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
               url: string;
               workflow_id: string | null;
             };
@@ -31972,6 +37420,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -31980,6 +37430,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32047,6 +37498,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32055,6 +37508,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32122,6 +37576,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32130,6 +37586,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32197,6 +37654,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32205,6 +37664,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32272,6 +37732,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32280,6 +37742,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32347,6 +37810,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32355,6 +37820,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32422,6 +37888,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32430,6 +37898,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32497,6 +37966,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32505,6 +37976,692 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/webhooks/{webhookId}/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Queue a notification.test delivery to this endpoint; a worker sends it like any other delivery. Watch it in the deliveries list. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          webhookId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': Record<string, never> | null;
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        202: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              attempts: number;
+              /** Format: date-time */
+              created_at: string;
+              delivered_at: string | null;
+              /** @description The change feed position, as `GET /events` names it */
+              event_id: string;
+              /** @description A `WebhookEventType` when it was derived */
+              event_type: string;
+              /** @description Sent as `webhook-id`; a receiver dedupes on it */
+              id: string;
+              last_attempt_at: string | null;
+              last_error: string | null;
+              /** @description The HTTP status of the last attempt, if one came back */
+              last_status: number | null;
+              /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
+              next_attempt_at: string | null;
+              /** @enum {string} */
+              state: 'pending' | 'succeeded' | 'dead';
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32536,14 +38693,18 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description Without limit or cursor, every workflow newest first (v1). With either, { workflows, next_cursor } keyset paged in the same order. */
+    /** @description Without limit or cursor, every workflow newest first (v1). With either, { workflows, next_cursor } keyset paged in the same order. Filtering by project_id requires a signed-in session. */
     get: {
       parameters: {
         query?: {
           /** @description The previous page's next_cursor; opaque */
           cursor?: string;
+          /** @description With project_id: also the workflows in its nested projects (REQ-451). */
+          include_subprojects?: 'true' | 'false';
           /** @description Rows per page, 1 to 200; asks for the paged reply */
           limit?: string;
+          /** @description Filter by a project in the active workspace. Requires a session. */
+          project_id?: string;
         };
         header?: never;
         path?: never;
@@ -32641,6 +38802,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32649,6 +38812,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32716,6 +38880,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32724,6 +38890,85 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32791,6 +39036,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32799,6 +39046,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -32866,6 +39114,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -32874,6 +39124,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33089,6 +39340,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33097,6 +39350,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33164,6 +39418,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33172,6 +39428,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33239,6 +39496,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33247,6 +39506,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33314,6 +39574,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33322,6 +39584,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33389,6 +39652,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33397,6 +39662,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33464,6 +39730,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33472,6 +39740,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33539,6 +39808,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33547,6 +39818,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33614,6 +39886,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33622,6 +39896,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33689,6 +39964,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33697,6 +39974,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33870,6 +40148,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33878,6 +40158,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -33945,6 +40226,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -33953,6 +40236,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34020,6 +40304,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34028,6 +40314,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34095,6 +40382,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34103,6 +40392,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34170,6 +40460,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34178,6 +40470,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34394,6 +40687,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34402,6 +40697,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34469,6 +40765,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34477,6 +40775,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34544,6 +40843,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34552,6 +40853,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34619,6 +40921,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34627,6 +40931,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34694,6 +40999,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34702,6 +41009,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34769,6 +41077,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34777,6 +41087,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34844,6 +41155,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34852,6 +41165,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34919,6 +41233,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -34927,6 +41243,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -34994,6 +41311,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35002,6 +41321,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35230,6 +41550,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35238,6 +41560,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35305,6 +41628,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35313,6 +41638,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35380,6 +41706,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35388,6 +41716,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35455,6 +41784,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35463,6 +41794,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35530,6 +41862,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35538,6 +41872,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35605,6 +41940,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35613,6 +41950,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35777,6 +42115,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35785,6 +42125,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35852,6 +42193,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35860,6 +42203,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -35927,6 +42271,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -35935,6 +42281,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36002,6 +42349,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36010,6 +42359,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36077,6 +42427,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36085,6 +42437,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36152,6 +42505,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36160,6 +42515,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36369,6 +42725,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36377,6 +42735,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36444,6 +42803,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36452,6 +42813,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36519,6 +42881,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36527,6 +42891,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36594,6 +42959,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36602,6 +42969,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36669,6 +43037,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36677,6 +43047,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36744,6 +43115,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36752,6 +43125,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36819,6 +43193,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36827,6 +43203,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36894,6 +43271,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36902,6 +43281,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -36969,6 +43349,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -36977,6 +43359,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37071,6 +43454,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37079,6 +43464,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37146,6 +43532,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37154,6 +43542,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37221,6 +43610,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37229,6 +43620,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37296,6 +43688,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37304,6 +43698,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37371,6 +43766,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37379,6 +43776,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37446,6 +43844,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37454,6 +43854,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37521,6 +43922,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37529,6 +43932,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37764,6 +44168,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37772,6 +44178,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37839,6 +44246,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37847,6 +44256,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37914,6 +44324,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37922,6 +44334,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -37989,6 +44402,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -37997,6 +44412,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38064,6 +44480,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38072,6 +44490,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38139,6 +44558,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38147,6 +44568,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38214,6 +44636,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38222,6 +44646,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38289,6 +44714,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38297,6 +44724,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38364,6 +44792,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38372,6 +44802,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38585,6 +45016,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38593,6 +45026,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38660,6 +45094,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38668,6 +45104,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38735,6 +45172,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38743,6 +45182,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38810,6 +45250,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38818,6 +45260,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38885,6 +45328,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38893,6 +45338,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -38960,6 +45406,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -38968,6 +45416,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39035,6 +45484,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39043,6 +45494,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39110,6 +45562,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39118,6 +45572,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39185,6 +45640,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39193,6 +45650,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39315,6 +45773,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39323,6 +45783,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39390,6 +45851,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39398,6 +45861,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39465,6 +45929,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39473,6 +45939,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39540,6 +46007,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39548,6 +46017,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39615,6 +46085,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39623,6 +46095,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39690,6 +46163,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39698,6 +46173,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39828,6 +46304,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39836,6 +46314,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39903,6 +46382,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39911,6 +46392,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -39978,6 +46460,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -39986,6 +46470,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40053,6 +46538,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40061,6 +46548,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40128,6 +46616,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40136,6 +46626,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40203,6 +46694,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40211,6 +46704,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40278,6 +46772,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40286,6 +46782,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40353,6 +46850,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40361,6 +46860,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40428,6 +46928,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40436,6 +46938,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40527,6 +47030,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40535,6 +47040,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40602,6 +47108,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40610,6 +47118,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40677,6 +47186,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40685,6 +47196,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40752,6 +47264,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40760,6 +47274,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40827,6 +47342,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40835,6 +47352,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40902,6 +47420,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -40910,6 +47430,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -40928,6 +47449,676 @@ export interface paths {
         };
       };
     };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/project': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path: {
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** Format: starts_with */
+            project_id: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -41088,6 +48279,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41096,6 +48289,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41163,6 +48357,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41171,6 +48367,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41238,6 +48435,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41246,6 +48445,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41313,6 +48513,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41321,6 +48523,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41388,6 +48591,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41396,6 +48601,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41463,6 +48669,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41471,6 +48679,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41538,6 +48747,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41546,6 +48757,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41613,6 +48825,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41621,6 +48835,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41688,6 +48903,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41696,6 +48913,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41813,6 +49031,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41821,6 +49041,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41888,6 +49109,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41896,6 +49119,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -41963,6 +49187,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -41971,6 +49197,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42038,6 +49265,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42046,6 +49275,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42113,6 +49343,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42121,6 +49353,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42188,6 +49421,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42196,6 +49431,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42313,6 +49549,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42321,6 +49559,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42388,6 +49627,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42396,6 +49637,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42463,6 +49705,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42471,6 +49715,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42538,6 +49783,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42546,6 +49793,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42613,6 +49861,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42621,6 +49871,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42688,6 +49939,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42696,6 +49949,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42763,6 +50017,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42771,6 +50027,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42838,6 +50095,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42846,6 +50105,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -42913,6 +50173,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -42921,6 +50183,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43040,6 +50303,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43048,6 +50313,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43115,6 +50381,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43123,6 +50391,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43190,6 +50459,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43198,6 +50469,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43265,6 +50537,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43273,6 +50547,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43340,6 +50615,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43348,6 +50625,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43415,6 +50693,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43423,6 +50703,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43539,6 +50820,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43547,6 +50830,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43614,6 +50898,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43622,6 +50908,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43689,6 +50976,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43697,6 +50986,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43764,6 +51054,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43772,6 +51064,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43839,6 +51132,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43847,6 +51142,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43914,6 +51210,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43922,6 +51220,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -43989,6 +51288,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -43997,6 +51298,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44064,6 +51366,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44072,6 +51376,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44139,6 +51444,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44147,6 +51454,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44238,6 +51546,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44246,6 +51556,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44313,6 +51624,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44321,6 +51634,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44388,6 +51702,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44396,6 +51712,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44463,6 +51780,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44471,6 +51790,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44538,6 +51858,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44546,6 +51868,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44613,6 +51936,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44621,6 +51946,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44737,6 +52063,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44745,6 +52073,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44812,6 +52141,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44820,6 +52151,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44887,6 +52219,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44895,6 +52229,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -44962,6 +52297,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -44970,6 +52307,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45037,6 +52375,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45045,6 +52385,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45112,6 +52453,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45120,6 +52463,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45245,6 +52589,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45253,6 +52599,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45320,6 +52667,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45328,6 +52677,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45395,6 +52745,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45403,6 +52755,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45470,6 +52823,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45478,6 +52833,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45545,6 +52901,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45553,6 +52911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45620,6 +52979,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45628,6 +52989,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45695,6 +53057,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45703,6 +53067,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45770,6 +53135,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45778,6 +53145,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45901,6 +53269,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45909,6 +53279,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -45976,6 +53347,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -45984,6 +53357,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46051,6 +53425,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46059,6 +53435,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46126,6 +53503,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46134,6 +53513,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46201,6 +53581,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46209,6 +53591,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46276,6 +53659,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46284,6 +53669,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46351,6 +53737,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46359,6 +53747,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46426,6 +53815,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46434,6 +53825,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46467,7 +53859,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** @description Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`. */
+    /** @description Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`. A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing. */
     post: {
       parameters: {
         query?: never;
@@ -46554,6 +53946,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46562,6 +53956,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46629,6 +54024,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46637,6 +54034,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46704,6 +54102,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46712,6 +54112,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46779,6 +54180,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46787,6 +54190,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46854,6 +54258,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46862,6 +54268,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -46929,6 +54336,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -46937,6 +54346,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47004,6 +54414,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47012,6 +54424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47079,6 +54492,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47087,6 +54502,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47206,6 +54622,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47214,6 +54632,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47281,6 +54700,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47289,6 +54710,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47356,6 +54778,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47364,6 +54788,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47431,6 +54856,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47439,6 +54866,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47506,6 +54934,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47514,6 +54944,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47581,6 +55012,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47589,6 +55022,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47755,6 +55189,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47763,6 +55199,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47830,6 +55267,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47838,6 +55277,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47905,6 +55345,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47913,6 +55355,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -47980,6 +55423,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -47988,6 +55433,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48055,6 +55501,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48063,6 +55511,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48130,6 +55579,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48138,6 +55589,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48322,6 +55774,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48330,6 +55784,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48397,6 +55852,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48405,6 +55862,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48472,6 +55930,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48480,6 +55940,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48547,6 +56008,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48555,6 +56018,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48622,6 +56086,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48630,6 +56096,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48697,6 +56164,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48705,6 +56174,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48772,6 +56242,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48780,6 +56252,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48847,6 +56320,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48855,6 +56330,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48922,6 +56398,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -48930,6 +56408,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -48997,6 +56476,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49005,6 +56486,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49203,6 +56685,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49211,6 +56695,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49278,6 +56763,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49286,6 +56773,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49353,6 +56841,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49361,6 +56851,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49428,6 +56919,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49436,6 +56929,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49503,6 +56997,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49511,6 +57007,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49578,6 +57075,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49586,6 +57085,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49653,6 +57153,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49661,6 +57163,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49728,6 +57231,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49736,6 +57241,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49803,6 +57309,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49811,6 +57319,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -49878,6 +57387,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -49886,6 +57397,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50077,6 +57589,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50085,6 +57599,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50152,6 +57667,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50160,6 +57677,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50227,6 +57745,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50235,6 +57755,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50302,6 +57823,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50310,6 +57833,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50377,6 +57901,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50385,6 +57911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50452,6 +57979,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50460,6 +57989,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50527,6 +58057,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50535,6 +58067,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50557,6 +58090,1168 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  '/workspace': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+              org_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch: {
+      parameters: {
+        query?: never;
+        header: {
+          'x-relay-csrf': '1';
+        };
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            name: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              name: string;
+              org_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     trace?: never;
   };
   '/workspace/invites': {
@@ -50652,6 +59347,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50660,6 +59357,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50727,6 +59425,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50735,6 +59435,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50802,6 +59503,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50810,6 +59513,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50877,6 +59581,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50885,6 +59591,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -50952,6 +59659,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -50960,6 +59669,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51027,6 +59737,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51035,6 +59747,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51102,6 +59815,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51110,6 +59825,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51177,6 +59893,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51185,6 +59903,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51252,6 +59971,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51260,6 +59981,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51376,6 +60098,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51384,6 +60108,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51451,6 +60176,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51459,6 +60186,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51526,6 +60254,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51534,6 +60264,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51601,6 +60332,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51609,6 +60342,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51676,6 +60410,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51684,6 +60420,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51751,6 +60488,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51759,6 +60498,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51826,6 +60566,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51834,6 +60576,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51901,6 +60644,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51909,6 +60654,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -51976,6 +60722,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -51984,6 +60732,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52094,6 +60843,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52102,6 +60853,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52169,6 +60921,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52177,6 +60931,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52244,6 +60999,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52252,6 +61009,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52319,6 +61077,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52327,6 +61087,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52394,6 +61155,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52402,6 +61165,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52469,6 +61233,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52477,6 +61243,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52544,6 +61311,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52552,6 +61321,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52661,6 +61431,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52669,6 +61441,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52736,6 +61509,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52744,6 +61519,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52811,6 +61587,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52819,6 +61597,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52886,6 +61665,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52894,6 +61675,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -52961,6 +61743,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -52969,6 +61753,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53036,6 +61821,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53044,6 +61831,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53111,6 +61899,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53119,6 +61909,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53225,6 +62016,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53233,6 +62026,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53300,6 +62094,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53308,6 +62104,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53375,6 +62172,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53383,6 +62182,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53450,6 +62250,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53458,6 +62260,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53525,6 +62328,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53533,6 +62338,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53600,6 +62406,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53608,6 +62416,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53675,6 +62484,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53683,6 +62494,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53750,6 +62562,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53758,6 +62572,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53825,6 +62640,8 @@ export interface paths {
                   | 'retention_unavailable'
                   | 'webhook_limit_reached'
                   | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
                   | 'feature_disabled'
                   | 'rate_limited'
                   | 'queue_full'
@@ -53833,6 +62650,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
                   | 'database_unavailable'
@@ -53851,6 +62669,1053 @@ export interface paths {
         };
       };
     };
+    trace?: never;
+  };
+  '/workspace/setup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Read the workspace name. Owners also see first-run setup progress. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              name: string;
+              progress: {
+                paused: boolean;
+                /** @enum {string} */
+                step: 'name' | 'sign_in' | 'invite' | 'workflow' | 'complete';
+                version: number;
+                workflow_id: string | null;
+              } | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    /** @description Advance, skip, or resume first-run setup as a workspace owner. Cookie sessions require x-relay-csrf: 1. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json':
+            | {
+                /** @enum {string} */
+                action: 'name';
+                name: string;
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'check_sign_in';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'continue';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'finish';
+                /** @enum {string} */
+                choice: 'showcase' | 'blank';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'skip';
+                version: number;
+              }
+            | {
+                /** @enum {string} */
+                action: 'resume';
+                version: number;
+              };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              name: string;
+              progress: {
+                paused: boolean;
+                /** @enum {string} */
+                step: 'name' | 'sign_in' | 'invite' | 'workflow' | 'complete';
+                version: number;
+                workflow_id: string | null;
+              } | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
 }

@@ -1,4 +1,4 @@
-import type { RunStatus } from '@relay/contract';
+import type { RunStatus, WorkflowDefinition } from '@relay/contract';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -9,9 +9,19 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
+  testData: (workflowId: string) => ['test-data', workflowId] as const,
+  /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
+  pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
+  /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
+  validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,
+  /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
+  folderPages: (projectId: string, nested: boolean) =>
+    ['workflow-pages', 'folder', projectId, nested] as const,
+  projects: () => ['projects'] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
@@ -52,6 +62,7 @@ export const queryKeys = {
   retention: () => ['admin', 'retention'] as const,
   runtimeSettings: () => ['settings', 'runtime'] as const,
   members: () => ['admin', 'members'] as const,
+  workspaceSetup: (userId: string) => ['workspace', 'setup', userId] as const,
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,

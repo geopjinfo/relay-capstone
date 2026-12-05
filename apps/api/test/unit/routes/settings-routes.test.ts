@@ -18,11 +18,18 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
     key: 'api_key',
     scope: 'workspace',
     value: 50,
-    source: 'database',
+    source: 'workspace',
+    levels: ['org', 'workspace'],
+    workspace_override: true,
     readonly: false,
     version: 1,
+    workspace_value: 50,
     changed_by: 'admin',
     changed_at: null,
+    org_value: null,
+    org_version: 0,
+    org_changed_by: null,
+    org_changed_at: null,
   },
 });
 
@@ -38,7 +45,7 @@ beforeEach(() => {
     }),
     {
       logger: pino({ level: 'silent' }),
-      platformRoutes: [settingsRoutes({ list: vi.fn(), get: vi.fn(), put })],
+      platformRoutes: [settingsRoutes({ list: vi.fn(), get: vi.fn(), put, putOrg: vi.fn() })],
       publicRoutes: [],
       apiKeys: {
         env: 'test',

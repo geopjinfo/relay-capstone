@@ -5,7 +5,7 @@ import { createPrismDb } from '../support/prism-db.js';
 import { createConnectionRepository } from '../../src/repositories/connection-repository.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
-import { hashKey } from '../../src/domain/keys.js';
+import { hashKey, RELAY_KEY_POLICY } from '../../src/domain/keys.js';
 
 it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the virtual key workspace', async () => {
   const db = await createPrismDb();
@@ -18,7 +18,7 @@ it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the
       repo,
       cipher: createLocalSecretCipher(Buffer.alloc(32, 9)),
       allowlist: [{ ...origin, prices: { chat: { inputPerMillion: 1, outputPerMillion: 2 } } }],
-      probe: vi.fn(async () => true),
+      probe: vi.fn().mockResolvedValue(true),
       complete: vi.fn(),
       newId: randomUUID,
     };
@@ -44,7 +44,11 @@ it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the
     await db.seedKey(raw, { workspaceId: workspace, allowedModels: [selector] });
     const keys = createKeyRepository(db.pool);
     const key = await keys.findByHash(hashKey(raw));
-    expect(key).toMatchObject({ workspaceId: workspace, allowedModels: [selector] });
+    expect(key).toMatchObject({
+      workspaceId: workspace,
+      allowedModels: [selector],
+      policy: RELAY_KEY_POLICY,
+    });
     expect(await restored.resolve(key?.workspaceId ?? '', selector)).toBeDefined();
     expect(await restored.resolve(randomUUID(), selector)).toBeUndefined();
     expect(await restored.setEnabled(workspace, id, false)).toEqual(connection);

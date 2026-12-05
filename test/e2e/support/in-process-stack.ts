@@ -8,7 +8,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   loadSeeds,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { EXTENSION_CATALOG_FILE, loadCatalog, loadExtensionCatalog } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
 import { createLogger } from '../../../apps/api/src/observability/logger.js';
@@ -77,7 +77,11 @@ export async function startStack(opts: {
   readonly apis?: number;
   /** Workers, each with its own id, pool and metrics listener; 1 if absent. */
   readonly workers?: number;
+  /** The extension catalog on, as RELAY_EXT_CATALOG does under production, for api and workers. */
+  readonly extensionCatalog?: boolean;
 }): Promise<InProcessStack> {
+  const extension =
+    opts.extensionCatalog === true ? loadExtensionCatalog(EXTENSION_CATALOG_FILE) : null;
   const config = loadApiConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: 'error',
@@ -143,6 +147,7 @@ export async function startStack(opts: {
         ...wireApi({
           db: apiDb,
           catalog: loadCatalog(readPack('node_catalog.json')),
+          ...(extension === null ? {} : { extension }),
           logger,
           state: { draining: false },
           metrics,
@@ -167,6 +172,8 @@ export async function startStack(opts: {
         MOCK_WORLD_URL: opts.mockWorldUrl,
         AI_MODEL: 'alpha-small',
         AI_API_KEY: 'mock-key',
+        // The worker reads the flag itself: that wiring is what this option exercises.
+        ...(extension === null ? {} : { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }),
         ...opts.workerEnv,
         // After the caller's env, so every worker keeps its own id.
         WORKER_ID: i === 0 ? 'pack-e2e' : `pack-e2e-${String(i + 1)}`,

@@ -5,9 +5,11 @@ import { format, resolveConfig } from 'prettier';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import type { DeskController } from '../../src/controllers/desk-controller.js';
+import type { GuardController } from '../../src/controllers/guard-controller.js';
 import type { KbController } from '../../src/controllers/kb-controller.js';
 import type { PolicyController } from '../../src/controllers/policy-controller.js';
 import type { TicketController } from '../../src/controllers/ticket-controller.js';
+import type { ToolController } from '../../src/controllers/tool-controller.js';
 
 const SNAPSHOT = new URL('../../openapi.json', import.meta.url);
 const silent = pino({ level: 'silent' });
@@ -42,8 +44,22 @@ const desk: DeskController = {
   escalate: () => Promise.resolve(denied),
 };
 
+const forbidden = {
+  status: 403 as const,
+  body: { error: { code: 'tool_forbidden', message: 'no' } },
+};
+const tools: ToolController = {
+  authorize: () => forbidden,
+  startRefundReview: () => Promise.resolve(forbidden),
+};
+
+const guard: GuardController = {
+  authorize: () => Promise.resolve(denied),
+  check: () => Promise.resolve(denied),
+};
+
 function app() {
-  const a = buildApp({ logger: silent, version: '0.0.0', tickets, kb, policy, desk });
+  const a = buildApp({ logger: silent, version: '0.0.0', tickets, kb, policy, desk, tools, guard });
   apps.push(a);
   return a;
 }

@@ -21,6 +21,8 @@ export {
   type SignInError,
 } from './auth.js';
 export {
+  AI_REQUEST_CACHE,
+  AI_REQUEST_CHARGE,
   AI_REQUEST_PAGE_DEFAULT,
   AI_REQUEST_PAGE_MAX,
   AiRequestEntry,
@@ -78,6 +80,7 @@ export {
 } from './common.js';
 export {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ErrorBody,
   ErrorDetail,
   PUBLISH_ERROR_CODES,
@@ -263,34 +266,49 @@ export {
 export {
   CreateWebhookRequest,
   eventTypeOf,
+  isChatKind,
+  TEST_EVENT_TYPE,
   UpdateWebhookRequest,
   Webhook,
   WEBHOOK_DELIVERY_ID_PATTERN,
   WEBHOOK_DELIVERY_STATES,
   WEBHOOK_EVENT_TYPES,
   WEBHOOK_ID_PATTERN,
+  WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
   WebhookDelivery,
   WebhookDeliveryList,
   WebhookDeliveryParams,
   WebhookEventType,
+  WebhookKind,
   WebhookList,
   WebhookParams,
   WebhookPayload,
+  WebhookTestPayload,
+  OutboundWebhookBody,
   WebhookUrl,
   WebhookWithSecret,
 } from './webhooks.js';
 export {
+  pickByProvider,
+  resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  OrgSettingParams,
   Setting,
+  SETTING_LEVELS,
+  SETTING_SOURCES,
   SettingKey,
   SettingParams,
   SettingsList,
   SettingWrite,
   type BootSetting,
-  type WorkspaceSetting,
+  type SettingInheritance,
+  type SettingLevel,
+  type SettingSource,
+  WorkspaceSetting,
 } from './settings.js';
+export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   ProductionRunResponse,
   ProductionStep,
@@ -300,3 +318,15 @@ export {
   RecoveryConflict,
   RecoveryPreview,
 } from './recovery.js';
+export {
+  HierarchyNameWrite,
+  Organization,
+  Project,
+  ProjectCreate,
+  ProjectId,
+  ProjectParams,
+  ProjectUpdate,
+  Projects,
+  WorkflowProjectWrite,
+  Workspace,
+} from './hierarchy.js';

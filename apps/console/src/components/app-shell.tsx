@@ -72,7 +72,7 @@ export function AppShell(props: {
           id="main"
           ref={main}
           tabIndex={-1}
-          className="relative mx-auto w-full max-w-[80rem] min-w-0 flex-1 overflow-x-auto px-4 py-4 md:px-6"
+          className="relative mx-auto w-full max-w-[80rem] min-w-0 flex-1 px-4 py-4 wrap-anywhere md:px-6"
         >
           {props.children}
         </main>

@@ -290,6 +290,35 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-431: setup is absent under graded and production defaults', async () => {
+    const graded = await platformRoutesFor({});
+    const production = await platformRoutesFor({ RELAY_PROFILE: 'production' });
+    const enabled = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_SETUP_WIZARD: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    try {
+      for (const api of [graded, production]) {
+        expect(api.routes).not.toContain('GET /workspace/setup');
+        expect(api.routes).not.toContain('PUT /workspace/setup');
+      }
+      expect(enabled.routes).toContain('GET /workspace/setup');
+      expect(enabled.routes).toContain('PUT /workspace/setup');
+      const headers = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      const flags = await graded.inject({ url: '/ops/flags', headers });
+      expect(
+        FlagsResponse.parse(flags.json()).flags.some(({ name }) => name === 'RELAY_SETUP_WIZARD'),
+      ).toBe(false);
+      expect((await enabled.inject({ url: '/workspace/setup', headers })).statusCode).toBe(403);
+      expect(() => loadApiConfig({ ...ENV, RELAY_SETUP_WIZARD: 'true' })).toThrow(
+        /RELAY_SETUP_WIZARD/,
+      );
+    } finally {
+      await Promise.all([graded.close(), production.close(), enabled.close()]);
+    }
+  });
+
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     // Every v2 flag that adds routes is on, so the table must cover them all.
     const api = await platformRoutesFor({
@@ -299,6 +328,8 @@ describe('route scopes', () => {
       RELAY_WEBHOOKS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
       RELAY_RECOVERY: 'true',
+      RELAY_SETUP_WIZARD: 'true',
+      RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
       RELAY_PROVIDER_CONNECTIONS: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
@@ -390,6 +421,15 @@ describe('route scopes', () => {
   it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
+      'GET /organization': 'no_key',
+      'PATCH /organization': 'no_key',
+      'GET /workspace': 'no_key',
+      'PATCH /workspace': 'no_key',
+      'GET /projects': 'no_key',
+      'POST /projects': 'no_key',
+      'PATCH /projects/:projectId': 'no_key',
+      'DELETE /projects/:projectId': 'no_key',
+      'PUT /workflows/:workflowId/project': 'no_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
       'POST /sandbox/simulate': 'workflows:read',
@@ -457,9 +497,12 @@ describe('route scopes', () => {
       'POST /webhooks/:webhookId/rotate-secret': 'no_key',
       'GET /webhooks/:webhookId/deliveries': 'no_key',
       'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver': 'no_key',
+      'POST /webhooks/:webhookId/test': 'no_key',
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /workspace/setup': NO_KEY,
+      'PUT /workspace/setup': NO_KEY,
       'GET /workspace/members': 'no_key',
       'PATCH /workspace/members/:userId': 'no_key',
       'DELETE /workspace/members/:userId': 'no_key',
@@ -472,6 +515,7 @@ describe('route scopes', () => {
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
+      'PUT /settings/org/:key': 'no_key',
       'GET /settings/retention': 'no_key',
       'PUT /settings/retention': 'no_key',
       'POST /runs/:runId/erase': 'no_key',
@@ -572,6 +616,16 @@ describe('route scopes', () => {
         .sort(),
     ).toEqual(
       [
+        'GET /organization',
+        'PATCH /organization',
+        'GET /workspace',
+        'PATCH /workspace',
+        'GET /projects',
+        'POST /projects',
+        'PATCH /projects/:projectId',
+        'DELETE /projects/:projectId',
+        'PUT /workflows/:workflowId/project',
+        'PUT /settings/org/:key',
         'GET /api-keys',
         'GET /api-keys/:keyId',
         'POST /api-keys',
@@ -596,6 +650,9 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
+        'POST /webhooks/:webhookId/test',
+        'GET /workspace/setup',
+        'PUT /workspace/setup',
         'GET /workspace/members',
         'PATCH /workspace/members/:userId',
         'DELETE /workspace/members/:userId',

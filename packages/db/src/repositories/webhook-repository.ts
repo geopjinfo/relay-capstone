@@ -3,9 +3,15 @@ import type { Database, WebhookDeliveriesTable, WebhookEndpointsTable } from '..
 import { setWorkspace } from '../datasource/workspace-session.js';
 import type { WorkspaceScope } from './tenancy.js';
 
+/** Matches the contract's `TEST_EVENT_TYPE`; the db package doesn't import the contract. */
+export const TEST_EVENT_TYPE = 'notification.test';
+
+export type WebhookEndpointKind = 'standard' | 'slack' | 'teams';
+
 export interface WebhookEndpointRecord {
   readonly id: string;
   readonly workspaceId: string;
+  readonly kind: WebhookEndpointKind;
   readonly url: string;
   readonly description: string;
   readonly eventTypes: readonly string[];
@@ -21,6 +27,7 @@ export interface WebhookEndpointRecord {
 
 export interface NewWebhookEndpoint {
   readonly id: string;
+  readonly kind: WebhookEndpointKind;
   readonly url: string;
   readonly description: string;
   readonly eventTypes: readonly string[];
@@ -87,6 +94,8 @@ export interface WebhookRepository {
   count(): Promise<number>;
   /** Whether the scope has this workflow, so an endpoint can't filter on one that isn't there. */
   workflowExists(workflowId: string): Promise<boolean>;
+  /** Queues one test delivery for the endpoint, due now (REQ-440). */
+  insertTest(delivery: Omit<DerivedDelivery, 'eventType'>): Promise<WebhookDeliveryRecord>;
 }
 
 /** Rows per delivery insert: 6 parameters each stays far under Postgres's 65,535. */
@@ -95,6 +104,7 @@ export const DELIVERY_INSERT_CHUNK = 1_000;
 const ENDPOINT_COLUMNS = [
   'id',
   'workspace_id',
+  'kind',
   'url',
   'description',
   'event_types',
@@ -125,6 +135,9 @@ const DELIVERY_COLUMNS = [
 ] as const;
 type DeliveryRow = Pick<Selectable<WebhookDeliveriesTable>, (typeof DELIVERY_COLUMNS)[number]>;
 
+const kindOf = (v: string): WebhookEndpointKind =>
+  v === 'slack' || v === 'teams' ? v : 'standard';
+
 const disabledReasonOf = (v: string | null): WebhookEndpointRecord['disabledReason'] =>
   v === 'manual' || v === 'failing' ? v : null;
 
@@ -132,6 +145,7 @@ export function toEndpoint(row: EndpointRow): WebhookEndpointRecord {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
+    kind: kindOf(row.kind),
     url: row.url,
     description: row.description,
     eventTypes: row.event_types,
@@ -186,6 +200,7 @@ export function createWebhookRepository(
         .values({
           id: e.id,
           workspace_id: ws,
+          kind: e.kind,
           url: e.url,
           description: e.description,
           event_types: [...e.eventTypes],
@@ -321,6 +336,21 @@ export function createWebhookRepository(
         .where('id', '=', workflowId)
         .executeTakeFirst();
       return row !== undefined;
+    },
+    async insertTest(d) {
+      const row = await db
+        .insertInto('webhook_deliveries')
+        .values({
+          id: d.id,
+          workspace_id: ws,
+          endpoint_id: d.endpointId,
+          event_id: d.eventId,
+          event_type: TEST_EVENT_TYPE,
+          payload: JSON.stringify(d.payload),
+        })
+        .returning(DELIVERY_COLUMNS)
+        .executeTakeFirstOrThrow();
+      return toDelivery(row);
     },
   };
 }

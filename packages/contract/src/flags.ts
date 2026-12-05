@@ -22,10 +22,10 @@ export interface FlagDefinition {
   readonly description: string;
   readonly graded: GradedPolicy;
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
-  /** Keep new flags out of the graded profile's reported flags while validating their env values. */
-  readonly hideInGraded?: true;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
+  /** Omit production-only presentation flags from the graded flag response after validation, so the pinned graded /ops/flags list stays as v1 shipped it. */
+  readonly reportInGraded?: false;
 }
 
 /**
@@ -76,7 +76,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description: 'Workspace provider connection management (REQ-411)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    hideInGraded: true,
+    reportInGraded: false,
     readBy: ['api'],
   },
   {
@@ -183,9 +183,9 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_WORKFLOW_USAGE',
     description:
-      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) for callers, checked at publish (REQ-620)',
+      'A workflow definition may carry a usage block (when_to_use, input_schema, examples, returns) for callers, checked at publish (REQ-620); triggers refuse input that does not match its input_schema (REQ-622)',
     graded: 'forced_off',
-    // Metadata only until a trigger checks input against it (REQ-622), so on by default in production.
+    // A workflow opts in by declaring input_schema, so on by default in production.
     defaults: { graded: false, production: true },
     readBy: ['api'],
   },
@@ -264,12 +264,38 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SETUP_WIZARD',
+    description: 'First-run setup for production workspace owners (REQ-431)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_FAILURE_ROUTING',
     description:
       'Failure routing: a workflow may name an on_failure workflow, which the api starts once for each failed run, and GET /stats/failures groups failed runs by error code (REQ-238)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
+  },
+  {
+    name: 'RELAY_WORKSPACE_PROJECTS',
+    description:
+      'Organization, workspace and project management and workflow project filters (REQ-448)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_ADMIN_INTEGRATIONS',
+    description:
+      'Explain disabled integration sections in Admin using the API boot flags (REQ-437)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
   },
 ];
 
@@ -303,7 +329,10 @@ export const FLAG_NAMES = [
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',
+  'RELAY_SETUP_WIZARD',
   'RELAY_FAILURE_ROUTING',
+  'RELAY_WORKSPACE_PROJECTS',
+  'RELAY_ADMIN_INTEGRATIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
@@ -356,7 +385,7 @@ export function resolveProfile(
       issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
       continue;
     }
-    if (profile === 'graded' && def.hideInGraded) continue;
+    if (profile === 'graded' && def.reportInGraded === false) continue;
     flags.push({
       name: def.name,
       value: on,

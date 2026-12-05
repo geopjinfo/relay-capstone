@@ -85,12 +85,18 @@ export const SUCCESS_STATUS = {
   deleteWebhook: 204,
   listWebhookDeliveries: 200,
   redeliverWebhook: 200,
+  testWebhook: 202,
   login: 200,
   getSession: 200,
   logout: 204,
   authMethods: 200,
   oidcStart: 302,
   oidcCallback: 302,
+  getHierarchy: 200,
+  renameHierarchy: 200,
+  createProject: 201,
+  deleteProject: 204,
+  assignProject: 204,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

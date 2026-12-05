@@ -1,0 +1,452 @@
+import { randomBytes } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { SESSION_COOKIE, TriggerResponse } from '@relay/contract';
+import { AUTH, startApi, type ApiHarness } from '../../apps/api/test/support/api-harness.js';
+import { adminSession } from './support/console-session.js';
+
+const CONSOLE_DIR = fileURLToPath(new URL('../../apps/console/dist/', import.meta.url));
+const consoleRequire = createRequire(new URL('../../apps/console/package.json', import.meta.url));
+const axeSource = readFileSync(consoleRequire.resolve('axe-core/axe.min.js'), 'utf8');
+const wcagTags = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22a', 'wcag22aa'];
+const themes = ['light', 'dark'] as const;
+const desktop = { width: 1280, height: 1024 };
+const narrow = { width: 320, height: 640 };
+
+const workflow = 'wf_expense_approval';
+const approval = 'apr_browser_a11y';
+const schedule = 'browser-a11y-schedule';
+const scheduleName = 'Browser accessibility schedule';
+let harness: ApiHarness | undefined;
+let browser: Browser | undefined;
+let zoomBrowser: BrowserContext | undefined;
+let extension: string | undefined;
+let origin = '';
+let session = '';
+let runId = '';
+
+interface Screen {
+  path: string;
+  heading: string | RegExp;
+  ready?: string | ((page: Page) => Locator);
+  reveal?: { trigger: string; content: string }[];
+  auth?: 'sign-in' | 'token';
+}
+
+const screens: Screen[] = [
+  {
+    path: '/',
+    heading: 'Overview',
+    ready: 'figure ol',
+    reveal: [{ trigger: 'figure summary', content: 'figure table' }],
+  },
+  { path: '/workflows', heading: 'Workflows', ready: 'tbody a' },
+  {
+    path: `/workflows/${workflow}`,
+    heading: /expense/i,
+    ready: 'section[aria-labelledby=workflow-versions-title] tbody',
+  },
+  {
+    path: `/workflows/${workflow}/builder`,
+    heading: /^Builder:/,
+    // Below md the canvas starts hidden behind "Show the canvas", so the Steps list is the page.
+    ready: (page) =>
+      page.locator(
+        (page.viewportSize()?.width ?? desktop.width) >= 768
+          ? '.react-flow__node'
+          : '[data-step-row]',
+      ),
+  },
+  { path: '/runs', heading: 'Runs', ready: 'tbody a' },
+  {
+    path: '/runs/:run?step=1',
+    heading: /^Run /,
+    ready: '#step-title',
+    reveal: [
+      {
+        trigger: 'summary:text-is("Trigger input")',
+        content: '[role="tablist"][aria-label="Trigger input views"]',
+      },
+      {
+        trigger: 'summary:text-is("Definition snapshot")',
+        content: 'pre[aria-label="Definition snapshot"]',
+      },
+    ],
+  },
+  {
+    path: `/approvals?approval=${approval}`,
+    heading: 'Approvals',
+    ready: '#approval-detail-title',
+  },
+  { path: `/approve/${approval}`, heading: `Approval ${approval}`, ready: 'main figure' },
+  {
+    path: '/settings/audit',
+    heading: 'Audit log',
+    ready: '[data-event-link]',
+    reveal: [{ trigger: '[data-event-link]', content: '#audit-event-title' }],
+  },
+  { path: '/settings/appearance', heading: 'Appearance', ready: 'select' },
+  { path: '/settings/admin', heading: 'Admin', ready: 'main dl' },
+  { path: '/settings/admin/members', heading: 'Members and roles', ready: 'tbody tr' },
+  { path: '/settings/admin/api-keys', heading: 'API keys', ready: 'main form' },
+  { path: '/settings/admin/secrets', heading: 'Secrets', ready: 'main form' },
+  { path: '/settings/admin/inbound-webhooks', heading: 'Inbound webhooks', ready: 'main li h2' },
+  { path: '/settings/admin/outbound-webhooks', heading: 'Outbound webhooks', ready: 'main form' },
+  {
+    path: '/settings/admin/schedules',
+    heading: 'Schedules',
+    ready: (page) => page.getByRole('heading', { level: 2, name: scheduleName }),
+  },
+  { path: '/settings/admin/data', heading: 'Data and retention', ready: '#retention-title' },
+  { path: '/settings/admin/limits', heading: 'Runtime limits', ready: '#boot-limits-title' },
+  { path: '/settings/admin/system', heading: 'System', ready: 'main dl' },
+  { path: '/settings/admin/features', heading: 'Features', ready: 'main article h2' },
+  { path: '/sign-in', heading: 'Sign in to Relay', auth: 'sign-in', ready: 'form' },
+  { path: '/', heading: 'Relay console', auth: 'token', ready: 'form' },
+  { path: '/page-that-does-not-exist', heading: 'Page not found' },
+];
+
+async function seed(h: ApiHarness): Promise<void> {
+  await h.seed();
+  const scheduled = await h.app.inject({
+    method: 'POST',
+    url: '/workflows',
+    headers: AUTH,
+    payload: {
+      id: schedule,
+      name: scheduleName,
+      trigger: { type: 'schedule', cron: '0 1 * * *', timezone: 'Europe/Paris' },
+      entry: 'done',
+      limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+      nodes: [
+        {
+          id: 'done',
+          type: 'notify',
+          params: { channel: 'chat', to: '#ops', message: 'Done' },
+          next: null,
+        },
+      ],
+    },
+  });
+  expect(scheduled.statusCode, scheduled.body).toBe(201);
+  const published = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${schedule}/publish`,
+    headers: AUTH,
+  });
+  expect(published.statusCode, published.body).toBe(200);
+
+  const response = await h.app.inject({
+    method: 'POST',
+    url: `/workflows/${workflow}/trigger`,
+    headers: AUTH,
+    payload: {
+      input: {
+        description: 'Conference registration',
+        amount_usd: 250,
+        reference: 'registration-'.repeat(16),
+      },
+    },
+  });
+  expect(response.statusCode, response.body).toBe(202);
+  runId = TriggerResponse.parse(response.json()).run_id;
+  // Put the fixture at its approval gate without starting a worker or sending a notification.
+  await h.db.transaction().execute(async (db) => {
+    await db
+      .updateTable('runs')
+      .set({
+        status: 'waiting_approval',
+        current_node_id: 'finance_gate',
+        started_at: new Date(),
+        steps_executed: 1,
+      })
+      .where('id', '=', runId)
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('steps')
+      .values({
+        run_id: runId,
+        node_id: 'finance_gate',
+        node_type: 'approval',
+        step_seq: 1,
+        status: 'waiting',
+      })
+      .executeTakeFirstOrThrow();
+    await db
+      .insertInto('approvals')
+      .values({
+        id: approval,
+        run_id: runId,
+        node_id: 'finance_gate',
+        step_seq: 1,
+        message: 'Conference registration needs approval.',
+      })
+      .executeTakeFirstOrThrow();
+  });
+}
+
+beforeAll(async () => {
+  harness = await startApi({
+    consoleDir: CONSOLE_DIR,
+    env: {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_API_KEYS: 'true',
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: randomBytes(32).toString('base64'),
+      RELAY_WEBHOOKS: 'true',
+      RELAY_SCHEDULES: 'true',
+      RELAY_RETENTION: 'true',
+    },
+  });
+  await seed(harness);
+  session = await adminSession(harness, 'accessibility@example.com');
+  const bound = await harness.app.listen({ host: '127.0.0.1', port: 0 });
+  origin = `http://localhost:${new URL(bound).port}`;
+  browser = await chromium.launch();
+}, 120_000);
+
+afterAll(async () => {
+  try {
+    await Promise.all([browser?.close(), zoomBrowser?.close()]);
+  } finally {
+    try {
+      if (extension !== undefined) await rm(extension, { recursive: true, force: true });
+    } finally {
+      await harness?.close();
+    }
+  }
+});
+
+async function open(page: Page, screen: Screen, theme: (typeof themes)[number]): Promise<void> {
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+  await page.context().clearCookies();
+  if (screen.auth === 'token') {
+    await page.route('**/auth/methods', (route) => route.fulfill({ status: 404 }));
+  } else if (screen.auth === undefined) {
+    await page.context().addCookies([
+      {
+        name: SESSION_COOKIE,
+        value: session,
+        url: origin.replace('http:', 'https:'),
+        secure: true,
+        httpOnly: true,
+      },
+    ]);
+  }
+  const path = screen.path.replace(':run', runId);
+  await page.goto(`${origin}/console/#${path}`);
+  await page.getByRole('heading', { level: 1, name: screen.heading }).waitFor();
+  if (screen.ready !== undefined) {
+    const ready =
+      typeof screen.ready === 'string' ? page.locator(screen.ready) : screen.ready(page);
+    await ready.first().waitFor();
+  }
+  for (const { trigger, content } of screen.reveal ?? []) {
+    await page.locator(trigger).first().click();
+    await page.locator(content).first().waitFor();
+  }
+  await page
+    .getByText(/^Loading(?: .+)?\.\.\.$/)
+    .first()
+    .waitFor({ state: 'hidden' });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  expect(await page.locator('html').evaluate((el) => getComputedStyle(el).colorScheme)).toBe(theme);
+  await page.evaluate(() => document.fonts.ready);
+}
+
+async function axeViolations(page: Page): Promise<string[]> {
+  // Evaluating through Playwright keeps the console's real CSP in place.
+  await page.evaluate(axeSource);
+  return page.evaluate(async (tags) => {
+    const { axe } = window;
+    if (axe === undefined) throw new Error('axe did not load');
+    const result = await axe.run(document, { runOnly: { type: 'tag', values: tags } });
+    return result.violations.flatMap(({ id, nodes }) =>
+      nodes.map(({ target }) => `${id}: ${target.join(' ')}`),
+    );
+  }, wcagTags);
+}
+
+async function reflowProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const problems: string[] = [];
+    const width = document.documentElement.clientWidth;
+    for (const region of document.querySelectorAll(
+      'html, body, main, nav, pre, [role="menu"], [role="dialog"], [role="alertdialog"]',
+    )) {
+      if (region.checkVisibility() && region.scrollWidth > region.clientWidth)
+        problems.push(
+          `${region.tagName}#${region.id}: ${String(region.scrollWidth)} > ${String(region.clientWidth)}`,
+        );
+    }
+    // Checked whether or not the table overflows here, since a longer row can make it scroll.
+    for (const table of document.querySelectorAll<HTMLElement>('.table-scroll')) {
+      if (!table.checkVisibility()) continue;
+      if (
+        table.tabIndex < 0 ||
+        table.getAttribute('role') !== 'region' ||
+        !table.getAttribute('aria-label')?.trim()
+      ) {
+        problems.push('A table scroll region has no name, region role or keyboard focus');
+      }
+    }
+    for (const table of document.querySelectorAll('table')) {
+      if (!table.checkVisibility()) continue;
+      if (table.closest('.table-scroll') !== null) continue;
+      if (
+        table.scrollWidth > table.clientWidth ||
+        table.getBoundingClientRect().right > width + 1
+      ) {
+        problems.push(
+          `A table outside a scroll region overflows: ${table.getAttribute('aria-label') ?? ''}`,
+        );
+      }
+    }
+    for (const element of document.querySelectorAll(
+      'a[href], button, input, select, textarea, summary, [tabindex="0"], .graph-canvas',
+    )) {
+      // Tables and graph nodes have their own viewport. The canvas toolbar still has to fit.
+      if (element.parentElement?.closest('.table-scroll, .react-flow__viewport') != null) continue;
+      if (!element.checkVisibility({ visibilityProperty: true })) continue;
+      const box = element.getBoundingClientRect();
+      if (box.width === 0 || box.height === 0) continue;
+      const label = element.getAttribute('aria-label') ?? element.textContent.trim();
+      if (box.left < -1 || box.right > width + 1) {
+        problems.push(`${element.tagName}: ${label} extends past the viewport`);
+      }
+      for (let parent = element.parentElement; parent !== null; parent = parent.parentElement) {
+        if (getComputedStyle(parent).overflowX === 'visible') continue;
+        const boundary = parent.getBoundingClientRect();
+        if (box.left < boundary.left - 1 || box.right > boundary.right + 1) {
+          problems.push(`${element.tagName}: ${label} is clipped by ${parent.tagName}`);
+          break;
+        }
+      }
+    }
+    return problems;
+  });
+}
+
+async function zoomContext(): Promise<BrowserContext> {
+  if (zoomBrowser !== undefined) return zoomBrowser;
+  extension = await mkdtemp(join(tmpdir(), 'relay-browser-zoom-'));
+  await writeFile(
+    join(extension, 'manifest.json'),
+    JSON.stringify({
+      manifest_version: 3,
+      name: 'Relay browser zoom test',
+      version: '1.0',
+      permissions: ['tabs'],
+      background: { service_worker: 'zoom.js' },
+    }),
+  );
+  await writeFile(join(extension, 'zoom.js'), 'chrome.runtime.onInstalled.addListener(() => {});');
+  zoomBrowser = await chromium.launchPersistentContext('', {
+    channel: 'chromium',
+    viewport: null,
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+  });
+  return zoomBrowser;
+}
+
+interface ZoomTabs {
+  query(query: Record<string, never>): Promise<{ id?: number; url?: string }[]>;
+  setZoomSettings(id: number, settings: { mode: 'automatic'; scope: 'per-tab' }): Promise<void>;
+  setZoom(id: number, factor: number): Promise<void>;
+  getZoom(id: number): Promise<number>;
+}
+
+declare global {
+  var chrome: { tabs: ZoomTabs };
+}
+
+async function sizeDesktop(context: BrowserContext, page: Page): Promise<void> {
+  const devtools = await context.newCDPSession(page);
+  try {
+    const { windowId } = await devtools.send('Browser.getWindowForTarget');
+    await devtools.send('Browser.setContentsSize', { windowId, ...desktop });
+  } finally {
+    await devtools.detach();
+  }
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(desktop.width);
+}
+
+async function zoomTo400(context: BrowserContext, page: Page): Promise<void> {
+  const worker =
+    context.serviceWorkers()[0] ??
+    (await context.waitForEvent('serviceworker', { timeout: 10_000 }));
+  const zoom = await worker.evaluate(async (url) => {
+    const tabs = await chrome.tabs.query({});
+    const tab = tabs.find((candidate) => candidate.url === url);
+    if (tab?.id === undefined) throw new Error('Console tab not found');
+    await chrome.tabs.setZoomSettings(tab.id, { mode: 'automatic', scope: 'per-tab' });
+    await chrome.tabs.setZoom(tab.id, 4);
+    return chrome.tabs.getZoom(tab.id);
+  }, page.url());
+  expect(zoom).toBeCloseTo(4);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(narrow.width);
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+}
+
+describe.each(screens)('console accessibility at $path ($heading)', (screen) => {
+  it.each(themes)(
+    'REQ-256: axe reports zero WCAG 2.2 AA violations in %s',
+    async (theme) => {
+      if (browser === undefined) throw new Error('browser not started');
+      for (const viewport of [desktop, narrow]) {
+        const page = await browser.newPage({ viewport });
+        try {
+          await open(page, screen, theme);
+          expect(await axeViolations(page), `${String(viewport.width)} CSS px`).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      }
+    },
+    45_000,
+  );
+
+  it.each(themes)(
+    'REQ-256: content and controls reflow at 320 CSS px in %s',
+    async (theme) => {
+      if (browser === undefined) throw new Error('browser not started');
+      const page = await browser.newPage({ viewport: narrow });
+      try {
+        await open(page, screen, theme);
+        expect(await reflowProblems(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    30_000,
+  );
+
+  it.each(themes)(
+    'REQ-256: content and controls reflow at 400 percent browser zoom in %s',
+    async (theme) => {
+      const context = await zoomContext();
+      const page = await context.newPage();
+      try {
+        await sizeDesktop(context, page);
+        await open(page, screen, theme);
+        await zoomTo400(context, page);
+        await page.getByRole('heading', { level: 1, name: screen.heading }).waitFor();
+        expect(await reflowProblems(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    45_000,
+  );
+});

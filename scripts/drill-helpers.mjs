@@ -21,11 +21,11 @@ export const lit = (id) => {
 
 // node:http with no agent, so each call gets its own socket: fetch's pooled keep-alive socket
 // can be closed by the api while compose rescales, and a retried POST would start a second run.
-export function api(method, path, body, headers = {}) {
+export function api(method, path, body, headers = {}, base = API) {
   const payload = body === undefined ? undefined : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const req = request(
-      `${API}${path}`,
+      `${base}${path}`,
       {
         method,
         agent: false,

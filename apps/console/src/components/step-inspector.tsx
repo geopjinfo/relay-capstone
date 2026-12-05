@@ -1,31 +1,33 @@
 import { Tabs } from '@base-ui/react/tabs';
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { AiAttempts, Tokens } from './ai-attempts.js';
 import { AttemptCompare } from './attempt-compare.js';
 import { Duration } from './duration.js';
+import { FieldsView } from './fields-view.js';
 import { JsonView } from './json-view.js';
 import { StatusChip } from './status-chip.js';
+import { TechnicalDetails } from './technical-details.js';
+import { useView } from '../app/view.js';
 import { ConditionOutcome, HttpAttempts } from './step-detail.js';
 import { Time } from './time.js';
 
 const TAB =
-  'cursor-pointer border-b-2 border-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
+  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 
 function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
+  const simple = useView() === 'simple';
   return (
     <div className="grid gap-3">
-      <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[9rem_minmax(0,1fr)]">
         <dt className={TERM}>Status</dt>
         <dd className={VALUE}>
           <StatusChip status={step.status} labelled />
         </dd>
-        <dt className={TERM}>Attempt</dt>
-        <dd className={VALUE}>{step.attempt}</dd>
         <dt className={TERM}>Started</dt>
         <dd className={VALUE}>
           <Time value={step.started_at} />
@@ -38,12 +40,6 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
         <dd className={VALUE}>
           <Duration ms={step.duration_ms} />
         </dd>
-        {step.idempotency_key !== null && (
-          <>
-            <dt className={TERM}>Idempotency key</dt>
-            <dd className={`${VALUE} font-mono text-xs`}>{step.idempotency_key}</dd>
-          </>
-        )}
         {step.status === 'retry_wait' && (
           <>
             <dt className={TERM}>Next attempt at</dt>
@@ -60,7 +56,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
             </dd>
           </>
         )}
-        {step.approval_id !== null && (
+        {step.approval_id !== null && (step.status === 'waiting' || !simple) && (
           <>
             <dt className={TERM}>Approval</dt>
             <dd className={VALUE}>
@@ -68,7 +64,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
                 <a
                   href={`${hrefFor({ name: 'approvals' })}?${new URLSearchParams({ approval: step.approval_id }).toString()}`}
                 >
-                  Pending approval {step.approval_id}
+                  {simple ? 'Pending approval' : `Pending approval ${step.approval_id}`}
                 </a>
               ) : (
                 <span className="font-mono text-xs">{step.approval_id}</span>
@@ -77,6 +73,30 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
           </>
         )}
       </dl>
+      <TechnicalDetails about={`step ${String(step.step_seq)}`}>
+        <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+          <dt className={TERM}>Attempt</dt>
+          <dd className={VALUE}>{step.attempt}</dd>
+          {step.idempotency_key !== null && (
+            <>
+              <dt className={TERM}>Idempotency key</dt>
+              <dd className={`${VALUE} font-mono text-xs`}>{step.idempotency_key}</dd>
+            </>
+          )}
+          {simple && step.approval_id !== null && (
+            <>
+              <dt className={TERM}>Approval id</dt>
+              <dd className={`${VALUE} font-mono text-xs`}>{step.approval_id}</dd>
+            </>
+          )}
+          {simple && step.error !== null && (
+            <>
+              <dt className={TERM}>Error code</dt>
+              <dd className={`${VALUE} font-mono text-xs`}>{step.error.code}</dd>
+            </>
+          )}
+        </dl>
+      </TechnicalDetails>
       {step.type === 'condition' && <ConditionOutcome step={step} definition={props.definition} />}
       {step.error !== null && (
         <div
@@ -84,7 +104,12 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
           aria-label="Step error"
           className="rounded-control border border-danger-solid bg-danger-subtle p-2 text-sm"
         >
-          <span className="font-mono">{step.error.code}</span>: {step.error.message}
+          {!simple && (
+            <>
+              <span className="font-mono">{step.error.code}</span>:{' '}
+            </>
+          )}
+          {step.error.message}
           {step.error.status !== undefined && <> (upstream HTTP {step.error.status})</>}
         </div>
       )}
@@ -92,19 +117,43 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
   );
 }
 
-function InputOutput(props: { step: Step }): JSX.Element {
+/** The schema behind a step's output, for its field titles: an ai step's own `output_schema`. */
+function outputSchemaOf(step: Step, definition: RedactedDefinition): unknown {
+  if (step.type !== 'ai') return undefined;
+  const node = definition.nodes.find((n) => n.id === step.node_id);
+  return node?.params?.['output_schema'];
+}
+
+function InputOutput(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
   const seq = String(step.step_seq);
   return (
     <div className="grid gap-2">
       <h3 className="m-0 text-sm">Resolved input</h3>
-      <JsonView value={step.input} label={`Input of step ${seq}`} />
+      <FieldsView value={step.input} label={`Input of step ${seq}`} />
       <h3 className="m-0 text-sm">Output</h3>
-      <JsonView value={step.output ?? undefined} label={`Output of step ${seq}`} />
+      <FieldsView
+        value={step.output ?? undefined}
+        schema={outputSchemaOf(step, props.definition)}
+        label={`Output of step ${seq}`}
+      />
+    </div>
+  );
+}
+
+function InputOutputJson(props: { step: Step }): JSX.Element {
+  const { step } = props;
+  const seq = String(step.step_seq);
+  return (
+    <div className="grid gap-2">
+      <h3 className="m-0 text-sm">Resolved input</h3>
+      <JsonView value={step.input} label={`Input of step ${seq} as JSON`} />
+      <h3 className="m-0 text-sm">Output</h3>
+      <JsonView value={step.output ?? undefined} label={`Output of step ${seq} as JSON`} />
       {step.error !== null && (
         <>
           <h3 className="m-0 text-sm">Error</h3>
-          <JsonView value={step.error} label={`Error of step ${seq}`} />
+          <JsonView value={step.error} label={`Error of step ${seq} as JSON`} />
         </>
       )}
     </div>
@@ -113,24 +162,35 @@ function InputOutput(props: { step: Step }): JSX.Element {
 
 /**
  * One step in tabs (REQ-245): Overview (timing, keys, the gate or condition, the error), Input
- * and output, Attempts (each send, and any two attempts compared as a JSON diff), and AI for
- * a model step's calls and tokens. Tabs that would be empty aren't shown. Keyed by the step, so a new step opens on
- * Overview.
+ * and output as fields (REQ-360), Attempts (each send, and any two attempts compared as a JSON
+ * diff), AI for a model step's calls and tokens, and the raw JSON in the Developer view. Tabs
+ * that would be empty aren't shown. Keyed by the step, so a new step opens on Overview.
  */
 export function StepInspector(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
   const http = step.attempts.filter((a): a is HttpCallAttempt => a.kind === 'http_call');
   const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
   const hasAi = ai.length > 0 || step.tokens !== null;
+  const simple = useView() === 'simple';
+  const [tab, setTab] = useState('overview');
+  // The JSON tab is Developer only (REQ-360); a switch to Simple while it is open lands on the fields.
+  const shown = simple && tab === 'json' ? 'io' : tab;
   return (
     <section
       aria-labelledby="step-title"
       className="grid content-start gap-2 rounded-control border border-border bg-surface p-3"
     >
       <h2 id="step-title" className="m-0 text-base" tabIndex={-1}>
-        Step {step.step_seq}: {step.node_id} ({step.type})
+        Step {step.step_seq}: {step.node_id}
+        {!simple && ` (${step.type})`}
       </h2>
-      <Tabs.Root defaultValue="overview" className="grid gap-3">
+      <Tabs.Root
+        value={shown}
+        onValueChange={(next) => {
+          if (typeof next === 'string') setTab(next);
+        }}
+        className="grid gap-3"
+      >
         <Tabs.List
           aria-label={`Step ${String(step.step_seq)} details`}
           className="flex flex-wrap gap-1 border-b border-border"
@@ -151,22 +211,34 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
               AI
             </Tabs.Tab>
           )}
+          {!simple && (
+            <Tabs.Tab value="json" className={TAB}>
+              JSON
+            </Tabs.Tab>
+          )}
         </Tabs.List>
         <Tabs.Panel value="overview">
           <Overview step={step} definition={props.definition} />
         </Tabs.Panel>
         <Tabs.Panel value="io">
-          <InputOutput step={step} />
+          <InputOutput step={step} definition={props.definition} />
         </Tabs.Panel>
         {step.attempts.length > 0 && (
           <Tabs.Panel value="attempts" className="grid gap-3">
-            {http.length > 0 && <HttpAttempts attempts={http} />}
-            {ai.length > 0 && http.length === 0 && (
+            {simple && (
               <p className="m-0 text-sm">
-                {ai.length} model call{ai.length === 1 ? '' : 's'}; the AI tab shows each in full.
+                {step.attempts.length} attempt{step.attempts.length === 1 ? '' : 's'}.
               </p>
             )}
-            <AttemptCompare attempts={step.attempts} stepSeq={step.step_seq} />
+            <TechnicalDetails about="attempts">
+              {http.length > 0 && <HttpAttempts attempts={http} />}
+              {ai.length > 0 && http.length === 0 && (
+                <p className="m-0 text-sm">
+                  {ai.length} model call{ai.length === 1 ? '' : 's'}; the AI tab shows each in full.
+                </p>
+              )}
+              <AttemptCompare attempts={step.attempts} stepSeq={step.step_seq} />
+            </TechnicalDetails>
           </Tabs.Panel>
         )}
         {hasAi && (
@@ -176,7 +248,16 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
                 Tokens: <Tokens tokens={step.tokens} />
               </p>
             )}
-            {ai.length > 0 && <AiAttempts attempts={ai} stepSeq={step.step_seq} />}
+            {ai.length > 0 && (
+              <TechnicalDetails about="model calls">
+                <AiAttempts attempts={ai} stepSeq={step.step_seq} />
+              </TechnicalDetails>
+            )}
+          </Tabs.Panel>
+        )}
+        {!simple && (
+          <Tabs.Panel value="json">
+            <InputOutputJson step={step} />
           </Tabs.Panel>
         )}
       </Tabs.Root>

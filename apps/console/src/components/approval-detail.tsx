@@ -95,7 +95,10 @@ export function ApprovalDetail(props: {
         <h2 id="approval-detail-title" ref={title} tabIndex={-1} className="m-0 text-base">
           Approval {approval.id}
         </h2>
-        <a href={props.closeHref}>Close</a>
+        <span className="flex gap-3">
+          <a href={hrefFor({ name: 'approval_card', approvalId: approval.id })}>Card view</a>
+          <a href={props.closeHref}>Close</a>
+        </span>
       </div>
       <p id="approval-detail-untrusted" className="m-0 text-xs text-fg-muted">
         The message is built from the request that started the run, so it can say anything the
@@ -107,7 +110,7 @@ export function ApprovalDetail(props: {
       >
         {approval.message}
       </blockquote>
-      <dl className="m-0 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
         <dt className={TERM}>Status</dt>
         <dd className={VALUE}>
           <StatusChip status={approval.status} />

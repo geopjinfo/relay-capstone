@@ -5,4 +5,52 @@
 export const EXTENSION_CATALOG_FILE: {
   readonly triggers: readonly unknown[];
   readonly nodes: readonly unknown[];
-} = Object.freeze({ triggers: Object.freeze([]), nodes: Object.freeze([]) });
+} = Object.freeze({
+  triggers: Object.freeze([]),
+  nodes: Object.freeze([
+    Object.freeze({
+      type: 'code',
+      description:
+        'Runs JavaScript or TypeScript in a sandbox with no network, filesystem or timers. The code is the body of function (input) and returns a JSON value that must match output_schema (REQ-497).',
+      side_effect: false,
+      requires_approval: false,
+      params: {
+        language: { type: 'string', required: true, enum: ['javascript', 'typescript'] },
+        // Never templated: a template here would splice run data into the program itself.
+        source: { type: 'string', required: true },
+        input: {
+          type: 'object',
+          required: true,
+          templatable: true,
+          description: 'The values the code is given, by template path lookup',
+        },
+        output_schema: {
+          type: 'object',
+          required: true,
+          description: 'JSON Schema the returned value must conform to',
+        },
+        clock: {
+          type: 'string',
+          required: false,
+          enum: ['none', 'seeded'],
+          description: 'seeded gives the code a fixed clock and a repeatable Math.random',
+        },
+      },
+      output: 'defined by output_schema',
+    }),
+    Object.freeze({
+      type: 'match_input',
+      description:
+        'Routes a run on the shape of its input (REQ-623). The first case whose JSON Schema the value matches names the route; later nodes compare {{nodes.<id>.output.route}}. Deterministic, no side effect.',
+      side_effect: false,
+      requires_approval: false,
+      params: {
+        value: { type: 'string', required: true, templatable: true },
+        routing: { type: 'object', required: true },
+      },
+      output: { route: 'string', matched: 'boolean', case_index: 'number|null' },
+      notes:
+        'value is usually "{{trigger.body}}" and must render to a JSON object, or no case matches. routing is {"cases": [{"route": "order", "schema": {...}}], "default": "other"}: 1 to 20 cases, each schema under the usage.input_schema rules (object root, no regex, no references, at most 8 KiB). With no match and no default the step fails with no_route_matched.',
+    }),
+  ]),
+});

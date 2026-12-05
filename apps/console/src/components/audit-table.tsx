@@ -43,43 +43,56 @@ export function AuditTable(props: {
   detailHref: (event: AuditEvent) => string;
 }): JSX.Element {
   return (
-    <table className="max-md:block">
+    <table role="table" className="max-md:block">
       <caption className="visually-hidden">{props.caption}</caption>
-      <thead className="max-md:sr-only">
-        <tr>
-          <th scope="col">Time</th>
-          <th scope="col">Actor</th>
-          <th scope="col">Action</th>
-          <th scope="col">Target</th>
-          <th scope="col">Channel</th>
-          <th scope="col">Outcome</th>
+      <thead role="rowgroup" className="max-md:sr-only">
+        <tr role="row">
+          <th role="columnheader" scope="col">
+            Time
+          </th>
+          <th role="columnheader" scope="col">
+            Actor
+          </th>
+          <th role="columnheader" scope="col">
+            Action
+          </th>
+          <th role="columnheader" scope="col">
+            Target
+          </th>
+          <th role="columnheader" scope="col">
+            Channel
+          </th>
+          <th role="columnheader" scope="col">
+            Outcome
+          </th>
         </tr>
       </thead>
-      <tbody className="max-md:grid max-md:gap-2">
+      <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
         {props.events.map((event) => {
           const selected = event.id === props.selectedId;
           const href = targetHref(event);
           return (
             <tr
+              role="row"
               key={event.id}
               aria-current={selected ? 'true' : undefined}
               className={`max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2 ${selected ? 'bg-subtle' : ''}`}
             >
-              <td data-label="Time" className={CELL}>
+              <td role="cell" data-label="Time" className={CELL}>
                 {/* The name starts with the id and keeps the visible time (WCAG 2.5.3). */}
                 <a href={props.detailHref(event)} data-event-link={event.id}>
                   <span className="visually-hidden">Event {event.id}, </span>
                   <Time value={event.occurred_at} />
                 </a>
               </td>
-              <td data-label="Actor" className={`${CELL} font-mono text-xs`}>
+              <td role="cell" data-label="Actor" className={`${CELL} font-mono text-xs`}>
                 {actorLabel(event)}
               </td>
-              <td data-label="Action" className={CELL}>
+              <td role="cell" data-label="Action" className={CELL}>
                 <span className="text-fg-muted">{event.area} </span>
                 {event.action}
               </td>
-              <td data-label="Target" className={`${CELL} font-mono text-xs`}>
+              <td role="cell" data-label="Target" className={`${CELL} font-mono text-xs`}>
                 {event.target_type === null ? (
                   '—'
                 ) : (
@@ -89,10 +102,14 @@ export function AuditTable(props: {
                   </span>
                 )}
               </td>
-              <td data-label="Channel" className={CELL}>
+              <td role="cell" data-label="Channel" className={CELL}>
                 {event.channel}
               </td>
-              <td data-label="Outcome" className={`${CELL} ${OUTCOME_TONE[event.outcome]}`}>
+              <td
+                role="cell"
+                data-label="Outcome"
+                className={`${CELL} ${OUTCOME_TONE[event.outcome]}`}
+              >
                 {event.outcome}
               </td>
             </tr>

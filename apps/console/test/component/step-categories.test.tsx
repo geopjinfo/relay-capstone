@@ -79,9 +79,10 @@ describe('step categories (REQ-510)', () => {
     }
   });
 
-  it('REQ-510: the builder page has a legend of all eight categories', async () => {
+  it('REQ-510: the builder has a legend of all eight categories, in the Steps pane (REQ-317)', async () => {
     const { container } = await openBuilder();
-    const legend = await screen.findByRole('region', { name: 'Step categories' });
+    const pane = screen.getByRole('region', { name: 'Steps' });
+    const legend = await within(pane).findByRole('region', { name: 'Step categories' });
     const items = within(legend).getAllByRole('listitem');
     expect(
       items.map((li) => li.querySelector('[data-category]')?.getAttribute('data-category')),

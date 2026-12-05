@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, type JSX } from 'react';
-import type { FlagsResponse } from '@relay/contract';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import type { FlagName, FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
 import { Button } from '../components/button.js';
@@ -15,13 +15,15 @@ import { OutboundWebhooksPage } from './outbound-webhooks-page.js';
 import { RuntimeSettingsPage } from './runtime-settings-page.js';
 import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
+import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
+import { ProjectsPage } from './projects-page.js';
 import { MemberRoleGuidance } from './settings-page.js';
 
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin'] },
+  { label: 'Workspace', pages: ['admin', 'projects'] },
   { label: 'Access', pages: ['members', 'api-keys'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
@@ -35,14 +37,34 @@ const MANAGEMENT_PAGES = {
   'outbound-webhooks': 'outbound webhooks',
 } as const;
 
+const INTEGRATION_FLAGS = {
+  'api-keys': 'RELAY_API_KEYS',
+  secrets: 'RELAY_SECRETS',
+  'outbound-webhooks': 'RELAY_WEBHOOKS',
+  schedules: 'RELAY_SCHEDULES',
+} as const satisfies Record<keyof typeof MANAGEMENT_PAGES | 'schedules', FlagName>;
+
 function isManagementPage(page: AdminPageId): page is keyof typeof MANAGEMENT_PAGES {
   return Object.hasOwn(MANAGEMENT_PAGES, page);
+}
+
+function disabledIntegration(boot: FlagsResponse, page: AdminPageId): FlagName | undefined {
+  if (page !== 'schedules' && !isManagementPage(page)) return undefined;
+  if (boot.profile !== 'production' || !bootFlagEnabled(boot, 'RELAY_ADMIN_INTEGRATIONS'))
+    return undefined;
+  const flag = INTEGRATION_FLAGS[page];
+  return bootFlagEnabled(boot, flag) ? undefined : flag;
+}
+
+function bootFlagEnabled(boot: FlagsResponse, flag: FlagName): boolean {
+  return boot.flags.some(({ name, value }) => name === flag && value);
 }
 
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
-function AdminNav({ writable }: { writable: boolean }): JSX.Element {
+// Projects show only where the api serves them, so other deployments keep their links as they were.
+function AdminNav({ writable, projects }: { writable: boolean; projects: boolean }): JSX.Element {
   return (
     <nav
       aria-label="Admin"
@@ -54,6 +76,7 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
           <ul className="m-0 list-none p-0" role="list">
             {pages
               .filter((page) => writable || !isManagementPage(page))
+              .filter((page) => projects || page !== 'projects')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -81,10 +104,6 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
       ))}
     </nav>
   );
-}
-
-function retentionEnabled(boot: FlagsResponse): boolean {
-  return boot.flags.some(({ name, value }) => name === 'RELAY_RETENTION' && value);
 }
 
 function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
@@ -124,6 +143,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     features && verified?.boot.profile === 'production',
   );
   const writable = features ? featuresWritable : verified?.writable === true;
+  // A failed re-check before a schedule change keeps the page read-only instead of unmounting it.
+  const [checkedOnce, setCheckedOnce] = useState(false);
+  if (verified !== undefined && !checkedOnce) setCheckedOnce(true);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -142,12 +164,17 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
   async function verifyWriteAccess(): Promise<boolean> {
     const result = await settings.refetch({ throwOnError: true });
     const access = result.data;
-    return access?.writable === true && (page !== 'data' || retentionEnabled(access.boot));
+    return (
+      access?.writable === true &&
+      disabledIntegration(access.boot, page) === undefined &&
+      (page !== 'data' || bootFlagEnabled(access.boot, 'RELAY_RETENTION'))
+    );
   }
 
   function content(): JSX.Element | null {
     if (
       page === 'admin' ||
+      page === 'projects' ||
       page === 'system' ||
       page === 'features' ||
       page === 'data' ||
@@ -158,9 +185,21 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
+    if (page === 'schedules' && verified === undefined && !checkedOnce) {
+      // Schedule data waits for the first access and flag check, so a failed one loads nothing.
+      return settings.isError ? null : <Loading />;
+    }
     if (isManagementPage(page) && !writable) {
       return graded ? null : <p>Only admins and owners can manage {MANAGEMENT_PAGES[page]}.</p>;
     }
+    const disabled = verified === undefined ? undefined : disabledIntegration(verified.boot, page);
+    if (disabled !== undefined)
+      return (
+        <p>
+          This section is disabled for this deployment. Enable <code>{disabled}</code> and the
+          settings it needs, then restart the affected processes.
+        </p>
+      );
     switch (page) {
       case 'admin':
         return (
@@ -174,7 +213,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             <dl className="m-0 grid gap-2 rounded-control border border-border bg-surface p-3">
               <div>
                 <dt className="text-fg-muted">Workspace name</dt>
-                <dd className="m-0">Default workspace</dd>
+                <dd className="m-0">
+                  <WorkspaceSetupLink />
+                </dd>
               </div>
               <div>
                 <dt className="text-fg-muted">Workspace ID</dt>
@@ -183,6 +224,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </dl>
           </>
         );
+      case 'projects':
+        if (graded) return <p>Projects are available in production.</p>;
+        if (verified === undefined || !bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS'))
+          return (
+            <p>
+              Projects are disabled for this deployment. Enable{' '}
+              <code>RELAY_WORKSPACE_PROJECTS</code> on the api, then restart it.
+            </p>
+          );
+        return <ProjectsPage writable={writable} />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
@@ -207,7 +258,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         if (graded) return <p>The graded profile keeps finished runs indefinitely.</p>;
         if (verified?.writable !== true)
           return <p>Only admins and owners can view or manage run retention and erasure.</p>;
-        if (!retentionEnabled(verified.boot))
+        if (!bootFlagEnabled(verified.boot, 'RELAY_RETENTION'))
           return <p>Run retention and erasure are disabled for this deployment.</p>;
         return <DataRetentionPage verifyWriteAccess={verifyWriteAccess} />;
       case 'limits':
@@ -226,7 +277,12 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
-      <AdminNav writable={writable} />
+      <AdminNav
+        writable={writable}
+        projects={
+          verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
+        }
+      />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
           {SETTINGS_PAGES[page]}

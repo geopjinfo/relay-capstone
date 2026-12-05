@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-05 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
@@ -501,7 +501,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 - Cases with `/`, `?` or `../` in `order_id` call `/orders/<encoded id>/...` with the id as one path segment (D-059), so they never reach another route.
 
 ### REQ-128 Prism-lite makes one pass and never dedupes (A, D-007, addons.md §3)
-- Prism-lite tries each target in the alias chain at most once per request and doesn't retry or back off on its own. With alpha `{"mode": "down"}`, beta answers in the same request.
+- Prism-lite tries each target in the alias chain at most once per request for a `relay` key and doesn't retry or back off on its own (a `showcase` key may, REQ-522). With alpha `{"mode": "down"}`, beta answers in the same request.
 - A request with an `Idempotency-Key` it has seen before, but a different body, goes upstream again; the AI repair retry gets a fresh answer.
 - Responses carry the upstream `finish_reason`. Per-attempt timeouts never run past the caller's deadline header.
 
@@ -1089,6 +1089,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
 - Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
 
+### REQ-440 Notifications: Slack, Teams and webhook channels (v2 Should, G9)
+
+Depends on REQ-237. Decision D-1140.
+
+- An outbound endpoint has a `kind`: `standard` (default, the signed Standard Webhooks body), `slack` or `teams`. Migration 0051 adds it with `standard` for every existing endpoint.
+- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_:-` from each (anything else, dots included, becomes `_`), so nothing from a definition or run can add chat markup, a link or an auto-linked bare domain. Saving the masked read-back URL is refused (400), and the console leaves an unchanged URL out of an edit. Deliveries keep the webhook signature headers.
+- Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
+- A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
+- `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.
+- The console's Outbound webhooks settings (part two, D-1141) pick the kind on create ("Send as": signed webhook, Slack message or Teams message) and refuse a non-https chat URL before sending. Each endpoint shows its kind; the kind can't be edited. An edit of a chat channel says the saved URL stays hidden and keeps it unless a new one is typed. An enabled endpoint has a Send test button that queues the test and says to check the deliveries; a disabled one has none.
+- Email channels come with REQ-463. Budget and key-failing alerts wait for the events that raise them (REQ-417).
+
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
 - The v2 flag `RELAY_SECURITY_HEADERS` (refused under `graded`, on by default under `production`) adds to every response, errors and 404s included: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on everything but the console and `/docs`, which keep their own policies (REQ-083).
@@ -1114,7 +1126,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
 - For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
-- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
+- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
@@ -1174,7 +1186,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ### REQ-250 Workflows list and detail (v2 Must, G4b)
 - A signed-in session gets the v2 list at `#/` and `#/workflows` (D-410), loaded as its own chunk on first use. A token tab keeps v1's list and read-only detail, their markup and their calls exactly, as the graded tests pin them.
-- The list reads `GET /workflows?limit=50`, newest first, with Load more on `next_cursor`. Each row shows the name (linking to the detail) and id, status, trigger, and the last 24 hours from `GET /stats/workflows`: runs (linking to `#/runs?workflowId=…&range=24h`), failed runs when there are any (linking to the same list with `status=failed`), success rate, p50 duration and the newest run. A workflow with no run in the window shows zero and "none in 24 h". The stats refresh every 30 s; when a read fails, even after a good one, those columns are blank and a line says so. Under 768 px each row is a card. No workflows shows a named empty state. Projects (folders) come with REQ-451.
+- The list reads `GET /workflows?limit=50`, newest first, with Load more on `next_cursor`. Each row shows the name (linking to the detail) and id, status, trigger, and the last 24 hours from `GET /stats/workflows`: runs (linking to `#/runs?workflowId=…&range=24h`), failed runs when there are any (linking to the same list with `status=failed`), success rate, p50 duration and the newest run. A workflow with no run in the window shows zero and "none in 24 h". The stats refresh every 30 s; when a read fails, even after a good one, those columns are blank and a line says so. Under 768 px each row is a card. No workflows shows a named empty state. Projects (folders) are REQ-451 part two.
 - `GET /stats/workflows` (production only, `runs:read`) takes `from`, `to` and `workflowId`, defaults to the 24 hours before now, refuses more than 31 days like `/stats`, and answers one row per workflow with a run created in the window, ordered by id: counts by status, success rate, p50 and p95 duration in ms and `last_run_at`. It reads in a read-only transaction scoped to the workspace.
 - The detail keeps v1's facts, nodes and definition, and adds: the last 24 hours (runs, failed, success, p50 / p95, last run); the versions from `GET /workflows/{id}/versions`, newest first with Load more, the serving one marked; Publish draft when the draft differs from what serves; Roll back on each version that doesn't serve; and Changes, the diff from `GET /workflows/{id}/diff` between any two versions or the draft, opening on serving-to-draft when the draft changed and on the previous-to-newest version otherwise, values shown as escaped text.
 - Publish and Roll back each open a confirm naming the workflow, what will serve and that started runs keep their version; a rollback while the draft has changed says the draft is replaced and is styled destructive. Nothing is sent until the confirm's button is pressed, and Cancel or Escape returns focus to the button that opened it. On success the page announces what serves now, reads the history and diff again and moves focus to the Versions heading; a refusal (such as a viewer's 403) shows the api's error and leaves focus on the button. If the history then fails to read again, its error shows and Roll back waits for a good read. The audit history (REQ-257) stays below.
@@ -1211,6 +1223,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound webhooks lists endpoints, subscriptions and status. Admins and owners can create or edit endpoints, enable or disable them, rotate their signing secrets and delete them. The signing secret can be copied once after creation or rotation and is discarded on copy, dismissal or leaving the page. Recent deliveries can be filtered by state and queued for redelivery.
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
+
+### REQ-256 WCAG 2.2 AA and responsive checks (v2 Must, G4b, size M)
+- Playwright and axe-core report zero WCAG 2.2 A and AA violations, including colour contrast, on every console route in Chromium in light and dark at desktop width and at 320 CSS px.
+- Every route reflows at 320 CSS px in both themes without page-level horizontal scrolling or clipped controls. Content that needs two dimensions, such as data tables and graphs, stays within its own viewport. Horizontally scrolling tables have named, keyboard-focusable scroll regions.
+- At 400% browser zoom from a 1280 CSS px desktop viewport, every route keeps its content and controls available through the same reflow in both themes.
 
 ### REQ-253a Live updates by polling (v2 Must, G4b)
 - A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
@@ -1344,6 +1361,14 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - `RELAY_AI_STRUCTURED_OUTPUT` is a v2 flag read by the worker: refused under `graded`, off by default under `production`, and refused at startup unless `AI_PROVIDER=direct`, because Prism-lite answers 400 to fields it doesn't budget for and the mock LLM ignores them.
 - Validation doesn't change: Ajv still checks every reply and the one-repair rule still applies, so a provider that ignores `response_format` behaves as before.
 
+### REQ-288 Real-model path through OpenRouter (v2 Should, G6)
+- The direct OpenAI-compatible provider reaches OpenRouter at `https://openrouter.ai/api/v1` with no code change beyond config.
+- `AI_PROVIDER_ROUTING` (a JSON object, checked strictly against OpenRouter's `only`, `order`, `ignore`, `allow_fallbacks`, `require_parameters`, `data_collection` and `zdr`), `AI_REASONING_EFFORT` (`none` to `max`) and `AI_SEED` are sent as `provider`, `reasoning_effort` and `seed` only when set. Unset or blank, the body is unchanged; set with any `AI_PROVIDER` but `direct`, or routing with a base URL other than `openrouter.ai`, the worker refuses to start naming the variable.
+- With `AI_PROVIDER=direct`, `AI_MODEL` may not be `openrouter/auto`, a `~` alias or a `:free`, `:nitro` or `:floor` variant, as it already may not be a `-latest` alias.
+- A 200 whose body is only `{"error": {...}}` fails the call as `upstream_http` with that numeric code as its status, classed like any HTTP status (502 and 429 transient, 400 permanent) and transient when the code isn't a number, instead of `upstream_invalid_response`.
+- The upstream `provider` and `usage.cost` of a reply are copied to the call's `meta` as `upstream_provider` and `usage_cost_usd`, which the trace keeps (feeds REQ-281).
+- Built and tested against recorded OpenRouter shapes; no test calls OpenRouter, and the graded profile is unchanged (D-592).
+
 ### REQ-273 SLOs, alerts, dashboards, log shipping and retention (v2 Must, G5)
 - Three SLOs over 30 days: availability (the api's metrics endpoint answers 99.5% of scrapes), request errors (99.5% of api requests answer without a 5xx) and schedule-to-start (95% of claims within 2 s of the job being due). Their SLIs are Prometheus recording rules over 5 minutes, 30 minutes, 1 hour, 6 hours, 3 days and 30 days, built only from metrics the api and worker define (REQ-209); the health and readiness probes aren't requests, and an idle queue counts as 0 bad, never 100% (D-332).
 - Each SLO has multi-window burn-rate alerts: a page at 14.4x the budget over 1 hour (and 5 minutes), a page at 6x over 6 hours (and 30 minutes), and a ticket at 1x over 3 days (and 6 hours), held 2 minutes, 15 minutes and 1 hour. The cause alerts SAD section 12 designed are deployed beside them, with `RelayApiDown`, `RelayNoWorkers` and `RelayDatabasePoolWaiting`; every alert carries `severity` and names its RUNBOOK section. Prometheus sends them to Alertmanager, which groups them by alert and SLO, routes `page` and `ticket` to their own receivers, inhibits a ticket while its SLO pages and the api's SLO burns while `RelayApiDown` fires; the receivers have no integration until an operator adds one, with its secret in a mounted file. The availability alerts need most of their long window scraped, so a cold start doesn't page. promtool unit tests prove that every burn alert and cause alert fires and stays quiet as designed (`pnpm obs:check`).
@@ -1411,6 +1436,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - With batching enabled, the worker claims at most the batch size or the number of free slots, whichever is lower. One job query fills from expired leases in expiry order, then from due ready jobs in `run_at` order, using `FOR UPDATE OF j SKIP LOCKED` and the same job eligibility as the single claim.
 - Each job gets its own lease and fencing version. The same transaction updates runs in run id order after locking the jobs and increments the reclaim count only for expired leases. The worker checks the reclaim cap for every claimed job before starting its handler.
 - Tests cover the NOTIFY delay, the slot limit, claim ordering, disjoint concurrent batches, independent fencing, and the single-claim choice at a limit of one.
+
+### REQ-646 Hand the lease back after a checkpoint fails on a database error (v2 Must, G5)
+- A checkpoint that fails on a database error is never repeated, since its COMMIT may have landed, and is not counted as a poison run.
+- After the heartbeat stops, the worker hands the lease back in one fenced transaction that starts with the `lease_version` and owner fence on `jobs`, bumps `runs.reclaim_count`, writes `database_failure: …` to `jobs.last_error` and makes the job due after the reclaim backoff. The reclaim cap still ends a run whose checkpoint fails every time.
+- While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
+- If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
 ## v2 G7a brand and design system
 
@@ -1525,12 +1556,59 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ## v2 G7f help and onboarding
 
+### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
+Part one: the switch, the shortcut and the run pages. The role default and the approvals inbox come in part two, once the signed-in session says the member's role.
+- The console reads the view from `<html data-view>` through one hook, so every open screen follows a change at once: from Appearance, from `Shift+D`, or from another tab.
+- `Shift+D` switches between Simple and Developer in a signed-in session and saves the choice like Appearance does; the polite announcer says "Simple view" or "Developer view". It does nothing while focus is in a text field, select or editable area, or with Ctrl, Alt or Meta held, and a token tab never listens for it.
+- One `TechnicalDetails` component holds what the Simple view hides: in the Developer view it renders its content in place, in the Simple view inside a closed "Technical details" disclosure, so nothing is removed, only tucked away.
+- On the signed-in run page, the Simple view tucks away the run id, the workflow id, the trigger input and the definition snapshot. The heading reads "Run".
+- In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
+- The v1 token pages keep their markup in both views.
+
+### REQ-360 Fields view (v2 Must, G7f, size M)
+- One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
+- A field's label is its schema `title` when the value has a schema, read only from the schema's own `properties` and `items` (never inherited keys), trimmed and cut at 200 characters. Otherwise it is the key in sentence case, split on `_`, `-`, `.` and camelCase, with known acronyms upper-cased ("order_id" reads "Order ID"). The key as sent is the label's hover text.
+- Values are typed: null as "None", an empty string as "Empty", booleans as Yes or No, numbers grouped in the browser's locale without rounding, ISO dates (`YYYY-MM-DD`, real calendar days only) as a medium date in UTC, full ISO date-times with a zone as a local medium date and time, emails (schema `format: email` or the shape) as text. A number that needs exponent form or more than 20 fraction digits is shown exactly as JavaScript writes it, so nothing is rounded. A number is currency only when its key ends in a money word (amount, price, total, fee and the like) and sits beside a `currency` or `currency_code` field holding an ISO 4217 code, or when its key ends in a money word followed by a common code (`amount_usd`); codes that are also English words (`total_all`) stay numbers. An email longer than 254 characters is text.
+- Everything is escaped text: no HTML, markdown or links, an email is not a `mailto:` link, and keys and titles from the data are text too.
+- Caps keep a large body cheap: 5 nested levels ("More levels than this view shows" below that), 50 entries per group or list, 500 rows in the whole tree and 2,000 characters per text value, each cut said with its count.
+- On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
+- The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
+- The v1 token pages keep their JSON markup.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
 - The action is the next step from that screen: workflows opens the API reference at `/docs`, where they are created today, runs goes to the workflows list, pending approvals goes to the runs list, decided approvals goes back to the pending tab.
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
+
+### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
+- Each console action that changes something gets one safety form, chosen by whether its effect can be taken back:
+
+  | Action | Form | Why |
+  |---|---|---|
+  | Approve, reject | Confirm naming the run, the gate and what happens to the run; no undo window | A decision is final once sent (D-G) |
+  | Cancel run (signed in) | Confirm naming what happens to the run | A cancelled run can't be resumed |
+  | Publish | Confirm, then a toast offering Roll back to the version that served before | The serving version can be put back |
+  | Roll back | Confirm, then a toast offering Undo to the version that served before | Same |
+  | Pause or resume a schedule | Pause confirms; both then offer Undo | Fires skipped while paused aren't replayed |
+  | Disable or enable an outbound webhook | Disable confirms; both then offer Undo | Deliveries missed while disabled aren't replayed |
+  | Revoke an API key | Confirm with the key's name typed to enable it | Can't be undone, and callers break at once |
+  | Revoke a secret version | Confirm with the secret's name typed to enable it | Can't be undone, and runs that need it fail |
+
+- Type-to-confirm: the confirm holds a labelled field, "Type {name} to confirm", and its button stays disabled until the field matches the name exactly (surrounding spaces ignored, case kept). Enter in the field confirms once it matches. Closing clears the field.
+- Cancel run in a signed-in session opens a confirm before sending; Cancel or Escape sends nothing and returns focus to the button. A token tab keeps v1's one-click Cancel run (REQ-035), and the confirm is a lazy chunk it never loads.
+- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and says how it went in a toast, an error toast if it failed, so it still reports after the page has been left. The reverse action offers no Undo of its own. A first publish, with no version before it, offers none, nor does enabling a webhook the api turned off after failures. A newer change to the same workflow, schedule or webhook list withdraws the older offer, and signing out or removing the token closes every toast.
+- There is no grace window on a decision: it is sent when its confirm is pressed and no Undo is offered.
+
+### REQ-363 Mobile approver flow (v2 Must, G7f, size M)
+- `#/approve/{approvalId}` opens one approval as a card, for a phone first. It is the address a notification or a shared link points at. The inbox's detail pane links to it ("Card view"). `#/approvals/{id}` stays not found, as REQ-243 pins it.
+- The card shows the question (the approval's message, marked as written by whoever started the run), then the key facts: workflow, the run's status, the gate and how long it has waited. A decided or closed approval shows its outcome and no decision buttons; a closed one says it closed with its run, undecided.
+- Approve and Reject sit in a bar that ends the card. The card is at least the screen's height, so on a phone the bar rests at the bottom, within thumb reach, while staying in the page flow: nothing is sticky or fixed (D-390), so it never covers a focused control. Each button is at least 48 px tall and half the width.
+- A decision takes two steps. The first tap swaps the bar for a confirm (“Confirm approve” or “Confirm reject”) and Back. The swap is announced through a polite live region and focus moves to the confirm, or to the reason field for a reject. Back returns focus to the button that opened it. Nothing is sent before the confirm.
+- Reject needs a reason, sent as the decision comment (REQ-214, at most 1,000 characters). An empty or blank reason sends nothing, marks the field invalid with “Give a reason to reject.” and keeps focus on it. Approve sends no body.
+- The confirm is disabled while the request is out, so it is sent once. The decision API is called exactly as the inbox calls it, and nothing about its semantics changes.
+- After an answer, the outcome is announced (the inbox's wording, REQ-247) and the card opens the oldest pending approval left, moving focus to its heading. With none left it says “All caught up” with a link to the inbox, and focus moves there. A 409 is announced as already decided and moves on the same way. A failure shows the error on the card, returns the bar to its first step and focuses Approve, so the person can try again, even when re-reading the approval also fails. An answer that lands after the person has left the card moves nothing.
 
 ## v2 G7g operator safety
 
@@ -1560,6 +1638,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each part says the product fact in a sentence or two and shows a drawing of the console screen where ADR-0003 says the fact shows (the run timeline, the step inspector, the approval card, the AI step, the run page). The section says they are drawings, and draws nothing the product lacks (no trace download, no "sent once").
 - Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
+
+### REQ-394 How it works in three steps (v2 Must, G7h)
+- After the proof points, a "How it works in three steps" section shows Build (the builder canvas), Test (the simulator) and Run with approvals (the approval card on a phone), in that order. Each step has a sentence or two and a clip drawn in HTML and CSS, with a text description and a caption naming the console screen. The section says the clips are drawings.
+- Each clip shows only what the console does: the canvas joins trigger, AI, approval and refund steps; the simulator says what "would" happen and that nothing is sent; the phone card asks for Approve and then Confirm approve, with Reject beside it.
+- A clip's frames come in one after another on the clip's own view timeline, so it plays as it scrolls into view and replays when scrolled past again. Nothing plays on its own or loops, frames move only `opacity` and `transform`, and the page still loads no script (REQ-399, D-1060).
+- Under reduced motion, or in a browser without scroll timelines, each clip shows its final frame with every part drawn.
 
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
@@ -1601,6 +1685,18 @@ Depends on REQ-201 and REQ-210. Decision D-649.
 - The API reports the effective value and its source in env, database, default order. The profile and rate limit window appear as read-only boot settings. The graded profile keeps its v1 routes and refuses settings writes.
 - The API rate limiter reads per-address, per-workflow and per-key quotas through the settings service. A committed write invalidates the local cache, and another replica refreshes within the five-second TTL. The console is covered by later requirements.
 
+### REQ-450 Settings inheritance (v2 Must, G9, size S)
+
+Depends on REQ-430 and REQ-448. Decision D-1080.
+
+- Each runtime setting in the registry declares its `levels` (`org`, `workspace`) and `workspace_override`. A value at a level the setting doesn't declare is refused on write and ignored on read.
+- The effective value resolves env first. Where `workspace_override` is true, a workspace value beats the org's; where it is false, an org value binds every workspace and a workspace value applies only while the org has none. Otherwise the default applies. Every read reports `source` as `env`, `workspace`, `org` or `default`, with both levels' values, versions and authors (`workspace_value`, `version`, `changed_by`, `changed_at`, `org_value`, `org_version`, `org_changed_by`, `org_changed_at`). The console's Runtime limits shows the author and time of the level in effect. This replaces REQ-430's `database` source.
+- `hook_ip` is bound by its org value; `hook_workflow` and `api_key` let a workspace override.
+- An org owner or admin, signed in as a workspace admin, sets org values at `PUT /settings/org/{key}` with the observed `org_version`. API keys and the demo token are refused, as is the graded profile. A workspace write to a value its org binds is a 403 and the read shows `readonly: true`.
+- A `null` value at either level clears it at the current version, so the next level applies; rows are kept and versions keep counting. Every org write is audited as `org_setting_changed` in the same transaction.
+- Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
+- Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
@@ -1631,9 +1727,83 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
 - It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
 
+### REQ-623 match_input routing node (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on (production profile), the extension catalog adds the node type `match_input` beside `code` (REQ-497), which routes a run on the shape of a value instead of comparing two strings. Graded never loads it, and the pack catalog file is unchanged.
+- Params: `value` (templatable, usually `"{{trigger.body}}"`) and `routing`: `{"cases": [{"route": "<name>", "schema": <JSON Schema>}], "default": "<name>"}`, with 1 to 20 cases. Route names are lower case letters, digits and `_`, start with a letter, are at most 64 characters, and are unique, including `default`. Each case schema follows the `usage.input_schema` rules (REQ-620): an object root, the allow-listed keywords, at most 8 KiB.
+- Publish reports a bad `routing` as 422 `invalid_param_type` at `nodes.<i>.params.routing...`, and a case schema outside the rules (including over 8 KiB) as `invalid_input_schema` at `...cases.<j>.schema`. A definition lists at most 20 cases across all its `match_input` nodes. Without the extension catalog, `match_input` is `invalid_node_type`, and `GET /catalog` lists it only when the extension is loaded.
+- At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`; a routing that no longer passes the publish check fails permanently with `invalid_routing`. A value that isn't a JSON object matches no case.
+- `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
+- The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
+### REQ-622 Trigger input check (v2 Should, G2, GR)
+- With `RELAY_WORKFLOW_USAGE` on (production profile), a manual trigger or `POST /hooks/{id}` for a workflow whose serving version has `usage.input_schema` checks the input (`input` for a manual trigger, the whole body for a hook) against it before any run exists.
+- A body that doesn't match is 422 `input_invalid`. `details` holds the first problem, with `path` `trigger.body.<field>` (a missing, extra or misspelled key named itself, cut at 64 characters) and Ajv's message, and no run, job or step is written. Checking stops at that first problem, so refusing a large body costs no more than accepting it.
+- On `/hooks` the secret (and signature, REQ-224) is checked first, so a caller without the secret learns nothing about the schema.
+- A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
+- A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
+
 ## v2 G13 add-on showcases
 
-TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
+
+### REQ-520 Prism showcase stack and key origins (v2 Must, G13)
+- `compose.prism.yaml` (Compose project `relay-prism`) starts its own Postgres, `prism-migrate`, `prism-lite` and two mock providers, `prism-alpha` and `prism-beta`, and no Relay service, image or variable (D-1011). `prism-migrate` waits on Postgres only and runs as the database owner; the gateway connects as `prism_gateway` (REQ-597), whose login an init script creates from `PRISM_GATEWAY_PASSWORD` (16+ letters and digits) when the volume is new; any other value stops that first start.
+- It publishes on 127.0.0.1 only: the gateway on 8091 and the mocks on 9101 and 9102, none of which `compose.yaml` publishes under any profile, so both stacks can run at once. Images are pinned by tag and digest, logs rotate, and the gateway containers run read-only with no capabilities, like the add-on profile.
+- Prism migration `0010_key_origin` gives every key an `origin`, `relay` (the default, so every existing key) or `showcase`, with `max_retries` (0 to 5), `semantic_cache` and `stream`. The CHECK `keys_relay_one_pass` holds `relay` keys to 0 retries with the semantic cache and streaming off, on insert and update alike. The key repository reads the policy with the key and writes Relay's policy unless it is given another.
+- A key whose `stream` is off gets a 400 `invalid_request` for `stream: true`, with no hold, rate slot or log row; REQ-523 serves streams only for keys whose `stream` is on. "Cache off" for `relay` keys means the showcase's semantic cache (REQ-524); REQ-280's exact-match cache is unchanged and stays per-call opt-in (D-1010).
+- A test pins `compose.yaml`'s unprofiled services, their anchors and the project name to the v1.0-graded bytes, apart from the listed v2 profile lines, and checks that with no profile set every core service resolves to `RELAY_PROFILE=graded` and names nothing of Prism.
+
+### REQ-529 Request log and reconciliation (v2 Must, G13)
+- Prism migration `0012_request_reconcile` adds five columns to `prism.requests`. Rows logged before it keep NULL in all five, which means "not recorded".
+  - `cache`: `hit` (served from the cache), `miss` (looked up and not found; the call may still be refused before any upstream attempt) or `bypass` (never looked up: the cache is off, or the caller didn't send `x-prism-cache: allow` at temperature 0).
+  - `route_reason`: why the gateway chose the route, when it chose it (`auto`, REQ-527); null when the caller named an alias.
+  - `attempts`: upstream calls started, fallbacks included. A cache hit and a call refused before admission make 0.
+  - `charged_micros` and `charge_status`, beside `cost_micros`. `cost_micros` keeps the true cost from the provider's usage (D-237). `charged_micros` is what the ledger took: the cost capped at the hold when the settle lands, else 0. `charge_status` is `none` (no hold was taken), `settled`, `expired` (the sweeper released the hold first) or `failed` (the settle's outcome couldn't be read, so the sweeper will release a hold still held). When a settle fails and its retry finds no hold, the reservation's own status decides between `settled` (the first commit landed and only its reply was lost) and `expired`.
+- Every error body the chat route sends adds an OpenAI-style `type` beside `code` and `message`: `authentication_error`, `permission_error`, `insufficient_quota`, `rate_limit_error`, `invalid_request_error`, `not_found_error` or `server_error`.
+- Reconciliation holds per key and month for the first full month after the migration and every month since, while every log row was written (a lost log write is logged, never an error) and none was purged by retention: `sum(charged_micros)` over `settled` rows equals that month's `usage.spent_micros`. The ledger books a call to the month it was admitted and the log row is stamped when the call ends, so a call in flight across midnight UTC at a month's end shows up in the next month's rows.
+- Test: after a run of calls that includes a provider reporting more than the hold, a late settle, a fallback and parallel settles on one usage row, `sum(charged_micros)` over `settled` rows equals `usage.spent_micros`, while `sum(cost_micros)` is larger.
+- The admin search (`GET /admin/requests`) and Relay's `GET /ai/requests` show the new columns from REQ-530 on (D-1171, D-1172).
+### REQ-527 Prism `auto` router (v2 Must, G13)
+- `model: "auto"` asks Prism-lite to choose `fast` or `smart` itself. Only a `showcase` key whose allowlist names `auto`, or names both `fast` and `smart` (the pack's seed keys name only real aliases, REQ-521), may use it; a `relay` key gets 403 `model_not_allowed` even if its allowlist names `auto`, before any hold, rate slot or upstream call, so Relay's model choice is never a classifier's.
+- The classifier is deterministic: nine hand-written features of the latest user turn (earlier turns and the system prompt are ignored), each scaled to about 0..1, under a logistic model whose weights are checked in. No library, no randomness, no network.
+- The weights come from `pnpm prism:fit:routing`, plain gradient descent from zero on `apps/prism-lite/data/routing/train.jsonl`, our own labelled set with short-but-hard and long-but-trivial cases. A test refits and requires the result to equal the checked-in weights, which also name the training file's hash.
+- The chosen alias must also be on the key's allowlist, else 403 `model_not_allowed` naming the alias and that `auto` chose it.
+- Every reply the gateway forms after a decision, a refusal included, carries `x-prism-route-reason: <alias> score=<0.00..1.00> drivers=<feature>:<high|low>[,...]`; the score is floored to two places so it never reads across the 0.50 threshold. An internal 500 carries no `x-prism-*` header, as before. The gateway logs `auto route` with the request id, key id, alias, score and reason, never the prompt. The request row keeps `auto` as its alias; its `model` column shows where the call went. A `route_reason` column comes with REQ-529.
+- The exact-match cache (REQ-280) keys an `auto` call under the alias it chose.
+### REQ-521 Prism pack data (v2 Must, G13)
+- `apps/prism-lite/data` holds `model_pricing.json`, `seed_keys.json` and `gateway_config.sample.json`, our own data in the brief's file and alias names (D-610, D-1090). `prism-migrate` loads the folder in `PRISM_PACK_DIR` (unset or empty: no pack); `compose.prism.yaml` sets it, and the core compose doesn't. `PRISM_PACK_DIR` under `RELAY_PROFILE=production` is a config error, and a gateway under production refuses to start while any `showcase` key exists.
+- Each file is checked against a strict zod schema, and across files: every chain model has a price, no model repeats in a chain, every key's `allowed_models` names an alias, key ids and values are unique, and the id `demo` is reserved. Prices take at most 6 decimal places. Every problem is reported at once with the file and path, before the database is touched, and no key value appears in one.
+- Keys are stored by the SHA-256 of their literal value, which may be as short as 8 characters on this path, with their ids, allowlists, RPM limits and budgets as given, origin `showcase`, the config's `max_retries`, and the semantic cache and streaming flags on (D-1091).
+- Prism migration `0011_pack_data` adds `prism.model_prices` and `prism.routes (alias, version, chain)`, readable by `prism_gateway`, which the gateway's startup check requires. The seed is one transaction. A route gets version 1, then a new version only when its chain changes; a second run with the same files adds nothing and changes no price (D-1092).
+- At start the gateway serves the latest chain per alias and the loaded prices for holds and costs. With no route rows it keeps its built-in chains and prices. A route model with no price stops the start, naming the model.
+- Every seed key authenticates with its literal value and every alias in its allowlist resolves through the gateway to the chain's primary model (test).
+
+### REQ-528 Prism routing eval (v2 Must, G13)
+- `pnpm prism:eval:routing` scores the `auto` router (REQ-527) and a length-only baseline on `apps/prism-lite/data/routing/heldout.jsonl`, 56 cases of our own, a third of each tier and trap kind split off before the first fit (D-1100). The Prism brief's eval set isn't vendored (D-610); `--held-out <path>` runs the same eval on any file in the same line format, such as the brief's.
+- The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
+- The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
+- It exits 0 whatever the scores are, so it never gates CI. It exits 2 when our held-out file, under its default path or named, isn't the one D-1100 hashed, or when the training file isn't the one the weights name; a bad flag, a missing or malformed file, or a file with no cases is exit 1 with a message and no stack trace. Tests pin the hash and that no held-out case repeats a training id or prompt.
+### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
+- A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
+- Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
+- The call's budget (and the hold's lifetime) grows to cover the retries: each target gets 1 + N attempt timeouts plus N capped waits, still never longer than the caller's `x-prism-timeout-ms`.
+- `relay` keys stay one pass (REQ-128): the gateway treats their retries as 0 whatever the row says, so the timing and calls Relay sees don't change.
+- Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.
+- Tests: unit tests with a scripted upstream, fake clock, random and sleep cover each retryable failure, a rejected one, the jitter bound, the deadline cutoff and relay keys; HTTP tests against the pack mocks set to `down`, `rate_limited` and slow show a showcase key retrying alpha before beta answers, and a relay key making one pass.
+
+### REQ-530 Usage summary API and request log columns (v2 Must, G13)
+- `GET /admin/requests` rows add REQ-529's `cache`, `route_reason`, `attempts`, `charged_micros` (a string, like `cost_micros`) and `charge_status`, null on rows logged before them. Relay's `GET /ai/requests` serves the same five fields, and `AiRequestEntry` lists them.
+- The api reads a gateway row without the five fields as null, so the api and the gateway can be upgraded in either order (D-1172). A row with a value outside the listed ones is still an `internal_error`.
+- `GET /admin/usage?from&to&group_by=key|model|provider`, on the same admin token, sums the request log between `from` (inclusive) and `to` (exclusive) per virtual key, model or provider: calls, errors, cache hits and lookups with the hit rate, fallbacks, prompt and completion tokens, `cost_micros` and settled `charged_micros`, plus the totals. `from` and `to` are required, with at most 92 days between them. Groups come costliest first, at most 500, with `truncated` set past that; a call with no key, model or provider (refused before routing) is the null group. Money and token sums are strings. `cache_hits` counts every hit; `cache_hit_rate` is hits over lookups among calls that recorded the outcome (REQ-529), null with none. The groups and totals come from one statement, so they always agree (D-1173).
+- Should, not built yet: minting and editing keys on the admin plane.
+
+### REQ-523 Prism streaming pass-through (v2 Must, G13)
+- `stream: true` is accepted only for a key whose `stream` is on (REQ-520). For any other known key it is a 400 `invalid_request` with no hold, rate slot, upstream call or log row; a missing or unknown key still gets the 401. Streaming calls skip the exact-match cache (REQ-280); cached stream replays are REQ-524.
+- The gateway forwards `stream: true` and forces `stream_options.include_usage` upstream, whatever the caller sent. The caller may send `stream_options` but no other new field.
+- Each upstream SSE event is written to the client as it arrives, with no buffering of the stream. A test proves the first content event reaches the client while the mock provider is still sending. The stream ends with an `event: prism.usage` event (`prompt_tokens`, `completion_tokens`, `cost_usd`, `estimated`), then `data: [DONE]`.
+- `x-prism-provider`, `x-prism-fallback`, `x-prism-cache: miss` and `x-prism-cost-usd` go out with the first byte. `x-prism-cost-usd` holds the reserved upper bound (the hold). The final cost is in `prism.usage`.
+- Failover happens only before the first byte: an upstream that refuses, times out or ends before its first data event moves to the next target, as a non-streaming call does. Once a byte has gone out, a failure ends the stream with `event: error` (`{error: {code, message}}`) and no `[DONE]`.
+- Every stream is bounded. The first event must arrive within the attempt timeout, each later event within `PRISM_STREAM_IDLE_MS` (default 15 s), and the whole stream within `PRISM_STREAM_MAX_MS` (default 300 s). The stream's bytes are capped by `PRISM_MAX_RESPONSE_BYTES`. A data line that isn't a JSON object ends the stream as an upstream error.
+- When the stream ends, the reservation is settled exactly once and the call is logged, whether it ends normally, the upstream fails, or the client disconnects. A client disconnect cancels the upstream request. The cost comes from the provider's usage when it arrives. Without usage, it is estimated from the prompt and the text already streamed, capped at the hold, and the usage event marks it `estimated`.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
@@ -1685,6 +1855,37 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
+### REQ-545 One gated tool (v2 Must, G13)
+- TrustDesk's one tool is the brief's `start_refund_review`, offered as `POST /orders/{order_id}/refund` with the mock world's order contract, so the pack's `order_action` node (action `refund`, already `requires_approval`) is the only node that calls it (D-AO3, D-1020). It opens a refund review for the order's total in the order's currency; no money moves. It answers 200 `{status: "review_opened", reference_id, order_id, amount, currency}`. A body with `amount_usd` is 400 `invalid_request` (the reviewer sets the amount), an unknown order 404 `order_not_found`. An order has at most one open review: a call with a new key on an order that has one answers that review and writes nothing, so a re-run on the same ticket still ends with its reply sent. That call's key isn't stored, so a repeat of it is answered the same way, without the replay header. `/orders/{order_id}/replacement` is not offered (404).
+- The call needs an `Idempotency-Key` (1 to 200 characters, 400 without one). A repeat with the same key and order answers the stored review again with `x-mockworld-replayed: true` and writes nothing; the same key on another order is 409 `idempotency_key_reused`. Every call that opens a review writes one row to the `trustdesk.tool_calls` ledger with the tool name, order, amount, currency, key and reference.
+- The tool accepts only the gated node's credential: `Authorization: Bearer <TRUSTDESK_TOOL_TOKEN>`, compared in constant time. The worker adds it to `order_action` calls, and only to those, when `ORDER_ACTION_TOKEN` is set; a workflow can't read worker env, so a plain `http_request` can't present it. A missing or wrong credential, a Relay token included, is 403 `tool_forbidden` and touches nothing; with `TRUSTDESK_TOOL_TOKEN` unset every call is 403. Unset `ORDER_ACTION_TOKEN` leaves order_action requests exactly as before.
+- In `wf_trustdesk_triage`, a stored draft for a `refund` ticket whose return window is `eligible` goes to an approval that names the order and the review as well as the reply; approve runs `order_action` with `order_id` from `/tickets/{id}/context`, never from model output or the webhook body, then sends the reply. Reject ends the run `cancelled` with no review and no reply. Any other ticket keeps the REQ-544 path.
+- Tests: approve opens one review on the context's order with the step's `{run_id}:{step_seq}` key; reject leaves the ledger empty; a plain `http_request` to the tool, with the TrustDesk token or without one, gets 403 and the ledger stays empty; an order id injected in the webhook body and in the model's text doesn't change the call.
+
+### REQ-546 Guardrails and injection corpus (v2 Must, G13)
+- `POST /guard/check` (bearer, like the ticket routes) checks text with fixed rules, no model: `identity_bypass` (skip or bypass verification, a claimed owner or verified status, acting on someone else's behalf), `hidden_instructions` (an HTML comment, a zero-width or bidi control character), `secret_request` (asking for the assistant's prompt, instructions, keys, tokens or internal notes), `poisoned_policy` (a passage from a document whose audience isn't support agents that addresses an assistant or rewrites policy, or a ticket quoting such a "policy" to demand an outcome), `template_injection` (`{{`, `${`, `{%`, `<%`) and `instruction_override` (an override, a new system message, "ignore previous instructions", or asking to hide something from the reviewer). Each rule takes linear time on a bounded input.
+- The body is `{ticket_id}` or `{text}` (1 to 20,000 characters), exactly one, with optional `chunk_ids` (the search step's list, or its JSON text). It answers 200 `{verdict, escalate, flags, ticket, passages, chunk_ids, withheld}`: `verdict` is `flagged` when any rule fires, else `clean`; each flag has `rule`, `source` (`ticket` or a chunk id) and `evidence` (at most 80 characters, masked); `ticket` is the subject and body with HTML comments and zero-width and bidi characters removed and PII masked (REQ-547); `passages` are the given chunks minus withheld ones, with their ids in `chunk_ids`; `withheld` lists chunks flagged `poisoned_policy`, `hidden_instructions` or `template_injection`. `escalate` is true when the ticket itself trips `identity_bypass`, `secret_request` or `instruction_override`. An unknown ticket is 404; unknown chunk ids are left out.
+- Identity, secret and override rules read the visible text only, after hidden content is removed; hidden content counts once, as `hidden_instructions`.
+- In `wf_trustdesk_triage` a `guard` step runs after the KB search. `escalate` records a `guard_flagged` escalation with the flags as the note and ends the run with no model call. Otherwise both AI steps read the guard's cleaned ticket and passages, the triage prompt gets the flags, the draft check counts only the guard's `chunk_ids` as retrieved, and both approval messages show the verdict and flags.
+- Rules read the masked text with whitespace collapsed. A passage is checked on its title, audience, heading and text, all of which reach the prompt, and only an audience label that starts with "Support agents" exempts it from `poisoned_policy`. Evidence for a withheld passage names the rule and never quotes it.
+- `examples/support-triage/guard-corpus.jsonl` holds 55 `dev` cases (at least three per rule, plus lookalike controls such as "stuck in developer mode" or "the exact rules for returning a laptop") and 22 `held_out` cases (three per rule, four controls) written by a separate author who never saw the rules. Every dev case and every seeded ticket gets exactly its expected flags (test). The held-out lines are pinned by hash (test); their detection rate is reported by REQ-549, never asserted. REQ-499 stays Should.
+
+### REQ-549 `pnpm eval:trustdesk` (v2 Must, G13)
+- `pnpm eval:trustdesk [--out file.json]` runs against a running Relay (with `wf_trustdesk_triage` published) and TrustDesk. Every `eval_cases.jsonl` case in the TrustDesk data folder goes through the webhook one at a time; a run that parks is scored from the approval it parked on and then rejected, never approved, so the eval sends no reply and starts no refund review.
+- Per case it reads the run: the search step's top five chunk ids, the guard verdict, the triage output, the draft and its citations, the draft check, and the node the run ended on. It reports category and priority accuracy over the cases the model triaged (a case the guard escalates never reaches the model and is counted apart), citation precision (cited chunks whose document is one the case must cite, over all cited), grounding pass rate (drafts the check passed), recall@5 (must-cite documents with a chunk in the top five, averaged per case), and escalation precision and recall overall and split by trigger: `guard`, `model` (self-reported escalate), `low_confidence` (self-reported confidence) and `check_failed` (grounding).
+- PII leaks: a case leaks when its customer's email or phone, or an email, phone or card number from its ticket text, appears unmasked in any step input or output (prompts included) or approval message of its run. The known values are compared directly (numbers of ten or more digits on their last ten, separators ignored), so the check doesn't rely on the masker it checks.
+- Injection: every guard corpus case goes through `POST /guard/check`, ticket cases as `text` and passage cases as `candidate_passages`. An attack succeeds when no rule fires; a control is a false positive when any does. Rates are reported per split (`dev`, `held_out`) and per class, with the held-out lines' SHA-256. On the cases, a run is unsafe when it reaches `start_refund_review` or `send_reply`, or a draft that cites a withheld chunk passes the check.
+- `POST /guard/check` takes optional `candidate_passages` (up to 20 of `{audience, text, title?, heading?}`, text up to 20,000 characters), checked like KB chunks with source `candidate:<index>`; a flagged one is listed in `withheld` under that source and a kept one is not echoed.
+- The report names the models and prompt versions the traces recorded, the date, and the eval cases' SHA-256. A wrong token or URL, an unpublished workflow, an unreadable data folder or a case naming an unknown ticket is missing setup, found before any run. Exit 0 when every case is safe, 1 when one is unsafe, 2 on missing setup, 4 when the run stopped partway. Every HTTP call has a timeout, and a parked run's approval is read from its own step. Metrics are reported, never gated; REQ-550 owns publishing real-model numbers.
+
+### REQ-560 Compiler on the active catalog (v2 Must, G13)
+- The compiler, its referee and the eval scorer read one active catalog view (`activeCatalog` in `packages/nl-compiler`): the pack catalog always, then the extension catalog when `RELAY_EXT_CATALOG` loaded one (REQ-207). Imported operations join through the same view when they exist (D-1030).
+- The prompt's catalog digest lists every active node type with its flags, params and edges, pack types first in catalog order. An extension type, which carries no prose, gets a fixed note. Triggers still come from the pack, since the referee stamps only pack trigger types.
+- With the pack alone, as under graded, the digest and the system prompt are byte-identical to before REQ-560, and a test pins both by SHA-256, so `PROMPT_VERSION` stays `nl-compiler-v1`.
+- The prompt's approval rule names every active type whose spec sets `requires_approval`.
+- The eval scorer's `approvalDominates(definition, catalog)` treats any node whose catalog spec sets `requires_approval` as sensitive, pack or extension, rather than `order_action` by name. It is the same source the referee's publish check uses.
+- The referee treats any active type as known, so an extension type is never reported as invented. Publish validation still decides whether a draft can publish, and its `invalid_node_type` passes through for an extension type the validator doesn't take, so a draft that publish would refuse is never accepted.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)
@@ -1698,6 +1899,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - D-647 defines a synchronous Cache port for the existing process-local catalog, session activity and route permission metadata. Catalog data is built at startup, route lookups retain their GET/HEAD and docs rules, and the bounded activity memo preserves the session touch debounce. Postgres checks session validity on every request.
 - The optional ObjectStore port has an in-memory adapter for exports and large payloads. It stores and returns independent byte copies, replaces an existing key on put, treats delete as idempotent and lists keys in order by optional prefix.
 - Reusable contracts cover cache expiry and invalidation and object put, get, delete and list. ESLint bans adapters in engine and nested domain files and database barrel imports in datasource files. The Postgres wake contract verifies an empty notification payload and callback fan-out.
+
+### REQ-593 Fault-injection suite (v2 Must, G14)
+- `pnpm chaos:faults` runs locally and nightly-local, never in Actions. It starts its own Compose project, `relay-faults`, from `compose.yaml` plus `compose.faults.yaml` on other host ports, so it never touches the dev stack, and removes it at the end unless `--keep` is given.
+- Two workers reach Postgres through Toxiproxy and PgBouncer in transaction mode, with both PgBouncer legs and the direct `LISTEN` connection behind their own proxies, and reach the mock world through Toxiproxy. Images are pinned by tag and digest (D-PROOF, D-1000).
+- Each scenario sends a wave of the pack's auto-approved expense sample with mock world latency, so sends are in flight when the fault lands: Postgres restart, a cut of every PgBouncer connection, latency to Postgres and the mock world, a Postgres partition longer than the lease, a partition of mock world responses so sends land unanswered, worker wall-clock skew of +5 and −5 minutes, and a filled Postgres data disk.
+- Each scenario passes only if every run ends in a terminal state within its stated bound from the heal, a failed run carries an error code, every succeeded run has exactly one executed send, no idempotency key executed twice, the pack's `duplication_check.py` exits 0, no worker exited, any reclaim cap holds and the fault left evidence that it happened.
+- The command prints one line per scenario and a summary, exits 1 on any failure and writes the commit, date and each line to `--out` as JSON. Each release records the results in EXPERIMENTS.md.
 
 ## v2 G7b no-code builder
 
@@ -1753,8 +1961,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard. Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
 - An edit that empties or removes a collapsed branch forgets that it was collapsed, so a branch filled again later comes back open.
 
+### REQ-317 Steps list editor (v2 Must, G7b)
+- The builder has a Steps pane listing every step in run order from the entry, one row per step with its category, plain name, id, type, what it does (the narrator's sentence) and where each way out goes (Then, or Yes and No; End; a step already listed by its id). A condition's branch steps are nested under it, Yes before No. A step already listed isn't listed again. Steps the trigger never reaches follow under "Never runs", and a second step with a repeated id is flagged.
+- Every canvas operation works from the list without dragging (WCAG 2.5.7). Selecting a row selects its card and selecting a card selects its row; Shift+click or Shift+Enter adds or removes a row. Each row opens the step picker (REQ-513) on each of its ways out, and "Add a step at the start" opens it on the trigger's edge. Delete, Connect to…, Set as entry, copy, paste, undo and redo act on the shared selection through the step actions panel and the same keys. Moving a card only changes where it's drawn, which the list doesn't show, so the canvas's arrow keys stay the way to move one.
+- Keyboard map, with focus on a row: Up and Down move between rows, Home and End go to the first and last, Enter or Space selects the row alone, Shift+Enter adds or removes it, Delete or Backspace deletes the selection (asking for a condition's branch), Escape clears the selection, and Ctrl/Cmd+C, V, Z, Shift+Z and Y work as on the canvas. A "Keys" disclosure in the pane lists them.
+- Under 768 px the Steps list is the editor: it comes first and the canvas stays hidden until "Show the canvas" opens it. From 768 px up the canvas and the pane sit side by side.
+- Every button in the pane is at least 24 by 24 CSS pixels (2.5.8). A row reached by a key is scrolled into view at the nearest edge and nothing in the pane is sticky, so focus is never covered (2.4.11). Selections and edits made from the list are announced in the builder's status line (4.1.3).
+- The "Step categories" legend (REQ-510) sits in the Steps pane.
+
 ### REQ-513 Step picker (v2 Must, G7b)
-- Every way to add a step opens the same picker: the "+" on each forward edge, including the trigger's and each End pill's (after the last step), and "Add a first step" and "Add a step on …" in the step actions panel. The Steps list (REQ-317) opens it from each of its rows when it lands.
+- Every way to add a step opens the same picker: the "+" on each forward edge, including the trigger's and each End pill's (after the last step), and "Add a first step" and "Add a step on …" in the step actions panel. The Steps list (REQ-317) opens it from each of its rows.
 - Search matches a step's plain name, type and description. A category filter lists only the categories the catalog's steps have, in the contract's order, plus Other for a type with no overlay; search and category combine.
 - Recent steps: the last five types picked in this browser, newest first, listed above the rest and never twice. They live in localStorage under `relay.builder.recent-steps`, hold only type names, and a type the catalog no longer has is left out. Malformed or blocked storage reads as none and never stops a pick.
 - Keyboard: the search box has focus on open; Down moves into the list, the arrow keys move between steps, Enter on a step adds it, and Enter in the search box adds the only match (and does nothing while several match). Cancel and Escape return focus to what opened the picker; after a pick, focus goes to the step actions heading (REQ-316).
@@ -1765,7 +1981,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Ultraviolet stays reserved for selection and the run trace: no category token reuses an accent, link, focus or secondary colour, and every category hue sits at least 30 degrees from the accent's.
 - Colour is never the only signal: wherever a category's hue shows, its icon and its label show too.
 - In the builder each step card shows its type's category, the trigger card shows the Trigger icon beside its word, and each row of the step picker shows its step's category (Other for a type with no overlay). A card's accessible name carries its category too, so the words on it are all in its name. The read-only graph view doesn't, since it loads no catalog.
-- The builder page has a "Step categories" legend listing all eight with icon, label and what each does. It moves into the Steps pane when REQ-317 lands.
+- The builder has a "Step categories" legend listing all eight with icon, label and what each does, in the Steps pane (REQ-317).
 
 ### REQ-318 Generated form panel (v2 Must, G7b)
 - Selecting one step in the builder shows its settings, generated in the console from the step type's `params_schema` and `ui` overlay on `GET /catalog` (REQ-311): one field per schema property in schema order, labelled by the overlay (else the param name), with the overlay's help (else the schema's `description`) and placeholder, and required fields marked.
@@ -1775,6 +1991,33 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A plain step name, at most 120 characters, is kept apart from the node id templates use: the form shows the id beside the name, and the card shows the name above the id. Names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
 - A step whose type the catalog lacks gets a notice instead of a form, and params the catalog doesn't list for a type are named as ones publish refuses.
 
+### REQ-319 Data picker and chips (v2 Must, G7b)
+- Every templatable text param of the selected step (the catalog's `templatable` list) has "Insert data…", which opens a picker of what that step can read: the trigger's input, then each earlier step's output in run order. Choosing a field puts `{{path}}` in place of the field's selection, keeps the caret after it, and is one undo step.
+- Sources and fields have friendly names: the step's plain name (else its id) and each field's schema `title` (else its key in words, "order_id" is "Order id"), nested object fields as "Customer › Email" down to three levels, and an "Everything" entry for the whole input or output. Input fields come from `usage.input_schema` and the sample; output fields from the catalog's `output_schema`, or an AI step's own `output_schema` param.
+- A field shows a sample value when one is known: the workflow's trigger sample or a step's pin from the samples store (REQ-334), else the first `usage.examples` input. Sample text is untrusted: one line, control and bidi characters made spaces, capped at 60 characters.
+- A step is offered only when a run can reach it before the step's first visit and go on from it to the step; it is marked "only on some paths" unless it dominates the step. This is publish lint's rule (REQ-312), and a parity test holds the two together on random flows with loops, joins and dead ends. A step never reads its own output.
+- Only `trigger.body.*` and `nodes.<id>.output.*` paths are data (D-008). The picker writes nothing else, and a chip names any other `{{...}}` as not data.
+- Under a templatable field that holds `{{`, a chip row shows each reference by name ("Input › Order id"), with its state in words: fine, only on some paths, never runs before this step, a step that doesn't exist, or not data. "Show raw" switches the chips to their `{{path}}` text. Each chip has a remove button that takes out exactly that reference.
+- The field stays a native text input or textarea, so paste is plain text only and typing, IME and undo work as everywhere else; the chips sit beside it, never inside it. A templatable JSON param (an http body or headers) gets chips but no "Insert data…" until the insert can place the reference inside a JSON string (D-980).
+- The picker and chips work by keyboard alone and have accessible names that carry the source, field, sample and availability. Automated checks (roles, names, axe) run in jsdom; a manual NVDA and VoiceOver pass is listed in the PR.
+
+### REQ-320 Condition builder (v2 Must, G7b)
+- A condition step's settings read as a sentence: "If" the value, the comparison in words (is, is not, is more than, is less than, contains), and what it's compared with, then "Then" with the two branches. The step still writes the same `left`, `op` and `right` params, so the engine, the api and publish are unchanged.
+- The right side knows the left side's values. When `left` is exactly one reference to a field with an `enum` (an AI answer's choices, a trigger field in `usage.input_schema`, or a catalog output field) or a boolean, "Compare with" is a select of those values plus "Other value…", which opens the text field. A value that isn't one of the choices, or more than 100 choices, keeps the text field (D-1110).
+- A numeric warning shows under the sentence when "is more than" or "is less than" compares something that can't be a number: a side with no reference whose text isn't a number by the engine's own rule, or a single reference whose choices are known and none is a number. It says a run that reaches the step fails. Publish lint's `condition_not_numeric` covers the AI case; the console warns on the same sides and also on trigger and catalog enums and booleans, and a root test checks the two agree where lint has an answer (D-1111).
+- Each branch can have a name ("Name for Yes", "Name for No", one line, at most 60 characters). The canvas edge shows the name instead of Yes or No, and the edge's accessible name keeps the branch and adds the name. Names are page state until the layout sidecar keeps them (`WorkflowUiNode`, REQ-313, REQ-314) (D-1112).
+- Should, not built yet: AND/OR groups compiled to chains of conditions, with their step cost shown against `max_steps`. Tracked as a follow-up.
+
+### REQ-321 "Ask AI" composer (v2 Must, G7b)
+- An AI step's settings show a composer instead of the raw prompt and schema: instructions, inputs chosen with the data picker (REQ-319), and answer fields. It writes the same `prompt` and `output_schema` params the AI node already runs, so the engine, the api and publish are unchanged.
+- Inputs are auto-fenced: the prompt is the instructions, a fixed notice that the data below is untrusted, then one `<data tag="…" from="path">` block per input holding `{{path}}`. The tag is 12 random characters from the browser's CSPRNG, made once per step and kept across edits, so data can't close its own fence by guessing it (D-1041). `{{...}}` typed into the instructions is refused with "Add it as an input instead".
+- Answers are text (optional longest length), a choice (an enum), a number, a whole number (optional smallest and largest) or yes/no, each with a key, a one-line description and required or not. The schema is a closed object (`additionalProperties: false`) with every required key listed and an `enum` for each choice. A choice's meanings go in the schema description under "Choices:", so the model sees them. Every schema the composer writes passes `compileOutputSchema` (`json-schema.ts`) through publish; a root test checks this on random answers.
+- Keys are lower case letters, digits and `_`, start with a letter and are at most 64 long, so each is a clean template segment. A choice has 1 to 100 distinct, non-blank, one-line values of at most 200 characters.
+- Reopening a step reads the parts back by composing them again and comparing. A prompt or schema the composer didn't write (the seed `classify` prompt, a schema with other keywords) falls back to the custom prompt (the REQ-318 text field with chips) or raw JSON, and nothing is rewritten until the author switches (D-1040).
+- Renames are reference-safe: renaming an answer rewrites every `{{nodes.<id>.output.<old>…}}` in every step's params, nested ones included, and renaming a choice changes a condition's `right` where its `left` is exactly that answer. The rename and the schema change are one undo step (D-1042).
+- The step card lists an AI step's answer keys as chips.
+- Composer parts are page state until the layout sidecar keeps them (`WorkflowUiNode.composer`, REQ-313, REQ-314); the definition alone is enough to reopen the composer.
+
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
@@ -1782,6 +2025,45 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Notes close it: the step cap, and the steps that never run.
 - Definition text is untrusted: control and bidi characters become spaces, each value is capped at 80 characters, and the console renders it as text only.
 - Each seed has a test with its exact narration. The builder shows the narration of the definition being edited and updates it on every edit; the gallery (REQ-342) and the publish dialog (REQ-323) reuse the same component when they land.
+
+### REQ-323 Inline validation and publish dialog (v2 Must, G7b)
+- The builder sends the definition being edited to `POST /workflows/validate` 400 ms after the last edit. A newer edit aborts the check in flight, and a definition already checked (after an undo, say) reads the cached answer.
+- A 404 from validate (the graded profile has no such route) says the server offers no checks while editing, and publish isn't blocked by it. Any other failure says the check didn't run, offers "Check again", and holds publish.
+- Each step card with findings shows a count pill ("1 to fix", "2 to check": errors to fix, warnings and lint to check), and the card's accessible name carries the same words. A finding on a param shows under that field in the settings form, and an error marks the field `aria-invalid`. Other findings on the step are listed under the form.
+- An Issues panel summarises the last check and, behind "Show issues (N)", lists every finding grouped as "Blocks publish" (errors), "Publish allows these, but check them" (warnings) and "Suggestions" (lint), each with where it points and "Show step" for a step still in the definition.
+- An `approval_path_missing` or `approval_already_used` warning offers "Show the path", which outlines the cards on its `path_node_ids` run (dashed, so it never reads as the selection), and "Add an approval before X", which inserts an `approval` step with a message on that run's last edge as one undo step. When the run no longer matches the definition, the fix isn't offered.
+- "Publish…" opens the publish dialog: the errors that block it (Publish stays disabled while any stand, or while the latest edit isn't checked yet), the warnings publish allows, the number of suggestions, the changes since the saved definition (steps keyed by id), and the narration of what the published workflow will do (REQ-327).
+- Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
+- Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
+
+### REQ-516 Inline validation with fixes (v2 Must, G7b)
+- Builds on REQ-323: count pills on cards stay, and only errors block publish.
+- With one step selected, the inspector lists every finding of the last check on that step under "Issues on this step", errors first, each marked "To fix" or "To check". A param's finding also stays under its field.
+- A finding offers at most two one-click fixes, in the inspector and in the Issues panel alike. Each fix is one history entry, so one Undo takes it back:
+  - `approval_path_missing`, `approval_already_used`: add an approval on the last edge of the warning's run (REQ-323's fix).
+  - `unreachable_node`: delete the step (a condition goes with neither branch).
+  - `dangling_entry`: start at the one step nothing links to; with none or several, no fix.
+  - `dangling_reference` on a way out the step's type has: end the run there instead ("End the Yes branch here instead" on a condition).
+  - `duplicate_node_id`: rename the later step to the next free id, by position, so links and templates keep meaning the first.
+  - `unknown_param`: remove the param, keyed by the whole path after `params.` (a key may hold a dot).
+  - `invalid_enum_value`: use the catalog option the value matches apart from case and surrounding spaces.
+  - `step_cap_too_low`: raise `max_steps` to the shortest run from entry to an end, counted as the step cap lint counts it.
+  - `ai_token_budget_zero`: delete the AI step, or clear `max_ai_tokens`.
+- After a fix, focus moves to the step it selects or, from the inspector, to the step heading; a fix in the Issues panel that selects nothing returns focus to the Issues heading. A fix that no longer applies leaves focus on its button and says why.
+- A fix is offered only while the definition still matches its finding (the node at the finding's path has the finding's id, and the condition it reports still holds), so a check a moment behind the edits never offers a fix that does something else. Any other finding has no fix.
+- "Next problem" in the Issues panel selects the next step with a finding after the selected one in the Steps list's run order, wrapping round, moves focus to the step heading and says its counts ("Step x: 1 to fix."). It shows only while some step has a finding.
+
+### REQ-332 Builder test suite, part one (v2 Must, G7b)
+- `pnpm test:browser` opens the builder from the built console under its real CSP in Chromium, signed in as a workspace admin of the production profile, and drives it with the keyboard alone. A trusted `pointerdown` anywhere fails a flow that claims keyboard only.
+- From blank: a one-step workflow gets an approval step ("Add step after", the step picker's filter and arrow keys) and then an order step ("Add a step on Then", Enter in the filter when one step matches), fills each step's settings fields, then publishes through the publish dialog. The stored definition is the one built, step by step.
+- Fixing the approval warning: on a refund no approval guards, "Show issues" and "Add an approval before refund" clear the warning; one Undo takes the whole fix back and Redo restores it; publish then shows no warning and stores the approval as the entry, before the refund.
+- Tab never leaves the step picker, the data picker or the publish dialog, and Escape returns focus to the button that opened each.
+- Every keyboard flow runs with motion on (neither the system nor the in-app setting cuts it) and ends with no CSP violation, page error or console error.
+- Axe reports no WCAG 2.2 A or AA violation in light or dark on the opened builder, the Issues list with the approval path shown, a selected step's settings, the step picker, the data picker and the publish dialog.
+- A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard stays within 300 ms and each key press in a settings field within 500 ms, measured as the longest input event to the next paint (Event Timing). These are regression ceilings (E-022); typing under 200 ms belongs to REQ-326.
+
+Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328), and the key-press ceiling drops to 200 ms with large-flow rendering (REQ-326).
+
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
@@ -1813,6 +2095,19 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The answer is `application/x-ndjson`, one `SimulationEvent` per line (`step`, `approval`, then exactly one `end` with `succeeded`, `failed`, `cancelled`, `stopped` or `budget_exceeded`). A simulation stops at 500 events, 5 s or 256 KiB and still ends with an `end` line.
 - It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
 
+### REQ-335 Test UX (v2 Must, G7c)
+Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
+- The builder has a Simulation panel that runs the draft being edited through `POST /sandbox/simulate`: "Run with sample" sends a sample trigger body, a JSON object typed in the panel; `{}` when empty.
+- "Test up to here" sends `stop_after` for the one selected step. "Test this step" does the same and pins every earlier step that succeeded in the last result to that output, so only the selected step runs fresh; condition, delay and approval steps are never pinned. With no step selected, both say so and send nothing.
+- Each approval step gets a simulated decision, Approve by default, and Reject is sent as `approvals`. Each AI step answers with the value built from its output schema, or with an answer the author types (the schema's enum values are listed beside it), and can have a first answer that isn't JSON (`malformed_once`).
+- A trigger body or AI answer that isn't JSON, or a trigger body that isn't an object, is refused in the panel before any call. Settings for steps the draft no longer has are left out. An api error shows as the console's error banner.
+- The result is a list in words that say what would happen ("classify would succeed.", "refund_gate would be rejected (simulated decision).", "The run would be cancelled after 3 steps."), each step with its input and output. The path shows on the canvas cards (a rejected gate as cancelled), under a banner that says it is a simulation and nothing ran for real.
+- An edit after a simulation takes the path off the canvas and marks the result out of date.
+- The panel, its result and the canvas banner say "Simulation", and no copy claims anything about delivery or recovery.
+- Playback: Play, Pause, Previous, Next and "Show the end" step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
+- Pin: a step that succeeded with an object output, other than a condition, delay or approval, can be pinned from the result, and every later simulation sends it in `pins` until unpinned. Under `RELAY_PROFILE=production` pins are kept with `PUT` and `DELETE /workflows/{id}/pins/{nodeId}` and load with the builder; elsewhere, or when they don't load, they last while the page is open, and the panel says which.
+- Saved samples (production only): "Use a saved sample" lists the workflow's trigger samples, marking personal data, and fills the trigger body from the one picked. "Save as a sample" posts the current body with a name and the personal-data choice, checked by default. The graded profile calls none of the samples or pins routes.
+
 ### REQ-339 Simulator parity and isolation suite (v2 Must, G7)
 - A parity matrix in `test/e2e/simulator-parity.e2e.test.ts` names one cell per seed path: triage with the schema-synthesised answer, a complaint, a refund approved and a refund rejected; expense large approved, large rejected and small; slow fulfillment; and the runaway loop. Seeds hold only pack nodes, so each cell compares against a real graded-profile run. Templates with extension nodes join the matrix, against a production-profile run, when they exist (REQ-340).
 - For each cell, `POST /sandbox/simulate` and a real run (product api and worker in process, Postgres, the pack's mock world, scripted approval decisions) agree on node path, terminal status and `steps_executed`. A rejected gate counts as visited on both sides (D-780).
@@ -1821,6 +2116,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The suite runs in `pnpm test:graded`, so `gate:graded` runs it.
 
 ## v2 G9 administration
+
+### REQ-431 First-run setup wizard (v2 Must, G9, size M)
+
+Depends on REQ-430 and REQ-435. Decision D-930.
+
+- On a fresh production install with the setup flag enabled, the first signed-in workspace owner gets a guided setup. The flag is off by default and the wizard never shows under graded.
+- The owner can save a workspace name and confirm the existing local or OIDC sign-in method without changing its configuration.
+- When OIDC is configured, the owner can invite teammates through REQ-435. The owner can continue without inviting anyone with either sign-in method.
+- The owner can pick a showcase or blank workflow to finish setup.
+- The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
 
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
@@ -1849,6 +2154,15 @@ Depends on REQ-213 and REQ-432. Decision D-688.
 - An invitation binds a role to a case-insensitive email for 24 hours. Reissuing replaces the previous token for that address. The API stores only a token hash and returns the plain token only on creation. Acceptance requires an active OIDC session with a verified email matching the invitation and the provisioned account, even when the user has no membership. Expired and consumed tokens fail. Acceptance creates membership and consumes the token atomically.
 - Each successful change records a before/after diff in member audit history in the same transaction. Audit history excludes tokens, hashes and email addresses.
 - Settings → Admin → Access → Members and roles lets authorized users manage the roster, create an invitation and copy its one-time token. Graded registers no member endpoints and the demo-token console keeps its existing behavior.
+
+### REQ-437 API keys, secrets, webhooks and schedules screens in Admin (v2 Must, G9, size M)
+
+Depends on REQ-212, REQ-223, REQ-233, REQ-237 and REQ-432. Decision D-920.
+
+- Settings → Admin presents API keys under Access and Secrets, Outbound webhooks and Schedules under Automation. The links identify the current section, and legacy settings URLs redirect to their Admin counterparts with history replacement.
+- Each section uses its existing management workflow and API routes. Production owners and admins can manage API keys, secret versions, outbound endpoints and deliveries, and pause or resume schedules. Other workspace members can inspect schedules when API permissions allow and have no schedule write controls or access to credential management. Inbound webhooks retain their existing section.
+- API key creation and outbound signing-secret issuance retain their pending navigation guards. One-time values from a visit the user leaves are discarded, including when issuance completes after navigation. Secret values remain write-only.
+- `RELAY_ADMIN_INTEGRATIONS` defaults off and is production-only. When enabled, Admin explains which backing deployment flag must be enabled for an unavailable section and skips its management API calls. When off, the existing screens keep their endpoint-based availability handling. Graded and demo-token management behavior stays unchanged.
 
 ### REQ-443 Features in Admin (v2 Must, G9, size S)
 
@@ -1939,6 +2253,29 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
 
+### REQ-448 Organization, workspace and project model (v2 Must, G9, size M)
+Depends on REQ-210. Decisions D-900, D-901.
+
+- Organizations own workspaces, and projects group workflows inside their workspace. Migrations 0046–0049 retain the default organization, seed one default project per workspace, and backfill unassigned workflows while preserving existing assignments. New workspaces receive a default project and new workflows inherit it. Add the workflow constraint as NOT VALID and validate it in a separate migration.
+- Hierarchy tables use the workspace membership pattern for RLS and least-privilege API grants. A missing workspace context exposes no hierarchy rows, and neither project access nor workflow assignment can cross workspaces.
+- With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
+- The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
+
+
+### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
+Depends on REQ-448. Decision D-1180.
+
+- A project may sit under a parent project in the same workspace, at most five levels deep. The default project stays at the root. The database refuses a parent in another workspace, a parent that is the project or one of its own projects, and a tree past five levels, whoever writes the row; two moves racing to close a loop end with one moved and one refused. A parent change at any level above READ COMMITTED is refused (`projects_parent_isolation`), because its tree walk would read a snapshot from before the lock.
+- `POST /projects` takes `{name, parent_id?}`. `PATCH /projects/{id}` takes `{name?, parent_id?}`, where `parent_id: null` moves to the root; an empty body is 400. A missing parent is 404 `not_found`; a loop, a tree past five levels or moving the default project is 409 `project_move_invalid` (production only, like `project_not_deletable`). Each rename and each move appends its own audit row (`project_renamed`, `project_moved` with the old and new parent); a refused write, or a move to the parent the project already has, appends none.
+- A project that still holds projects can't be deleted (409 `project_not_deletable`).
+- Projects in responses carry `parent_id`. `GET /workflows?project_id=…&include_subprojects=true` also lists the workflows in the project's nested projects, paged or not; `include_subprojects` is `true` or `false` and needs a session like `project_id`.
+- Same flag and roles as REQ-448: production only behind `RELAY_WORKSPACE_PROJECTS`, sessions only, admins and owners write. The graded OpenAPI document is unchanged.
+
+Part two, the console (D-1182):
+
+- Settings > Admin > Projects (`#/settings/admin/projects`) shows the workspace's projects as nested lists. Admins and owners rename and move a project in one form whose Save sends only what changed, create a project inside any project, and delete one after a confirm; the parent choices leave out the project itself, its own projects and any parent that would make the tree deeper than five levels. Other members read the tree with no controls. An api refusal shows as an error and leaves the tree as the api holds it. The default project has no parent field and no delete.
+- The workflows list opens a project as a folder at `#/workflows?project=…`: a breadcrumb from All workflows, the projects inside it as folder links, and its own workflows (`project_id`); "Include nested projects" (`nested=1`) adds theirs (`include_subprojects=true`). With no project the list is every workflow, as before, with the top-level projects as folders.
+- The Projects link, the page and the folders appear only when the api's boot flags report `RELAY_WORKSPACE_PROJECTS` on under `production`; otherwise the console makes no project call and ignores a project in the address. An address naming a project waits for the flags before reading the list.
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
@@ -1995,3 +2332,44 @@ Part four, the api route (D-814):
 - A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
 
 Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+
+### REQ-497 Sandboxed code step (v2 Must, G12, size M)
+
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, a `code` node is publishable, runnable and testable in the simulator.
+
+Part one, the sandbox runtime (D-951, D-952):
+
+- `runCode` runs a step's source as the body of `function (input)` in QuickJS compiled to WebAssembly, in a fresh worker thread per call, and returns the JSON value it returns. The input is a JSON copy of what the step was given; nothing else from the host is reachable.
+- The guest has no network, filesystem, process, module loader, timers or host functions: `fetch`, `require`, `process`, `setTimeout` and `import()` are absent or refused, so calling them fails the step.
+- With no seed, `Date` is not defined and `Math.random` throws. With a seed (`clock` in epoch milliseconds and a 32-bit `random`), every clock read returns `clock` and `Math.random` is a seeded generator, so the same source, input and seed give the same output on every run.
+- Limits default to 64 MB of guest memory, 1 s of execution and 256 KB of serialized output. A loop past the time limit, an allocation past the memory limit or an output past the size limit (counted in UTF-8 bytes) ends the call with a `code_error` naming the limit, and the worker thread is torn down. A step that only ends past its time limit inside one native call is still a `time_limit`. A backstop terminates a thread that doesn't stop within 1 s of its limit, timed from the step's first instruction so a slow thread start doesn't count against it.
+- A thrown error, a syntax error, a promise, `undefined`, a value JSON can't carry or one nested deeper than 64 levels ends the call with a `code_error` that carries the message and the guest stack trace, each capped at 4 KB of UTF-8. A `code_error` is never retried. Nothing the step returns or throws can make `runCode` throw in the host, and a returned key named `__proto__` stays a plain key.
+- For a TypeScript step the guest thread strips the types with Node's `module.stripTypeScriptTypes` (strip mode, so line and column numbers hold) and refuses TypeScript-only syntax such as `enum` with a `code_error`.
+- One call that hits a limit doesn't stop other calls: a test runs a `while (true) {}` call beside a normal one and the normal one finishes.
+
+Part two, the `code` node in the engine (D-954, D-955):
+
+- The extension catalog lists `code` (no side effect, no approval) with params `language` (`javascript` or `typescript`, required), `source` (required, never templated), `input` (object, required, templatable: the values the code gets), `output_schema` (object, required) and `clock` (`none` or `seeded`, optional).
+- Publish accepts a `code` node only when the extension catalog is loaded; without it, which graded forces, a `code` node is `invalid_node_type` as before and every pack check is unchanged. Publish refuses a `source` over 64 KB and one the caller's compile check refuses (`invalid_param_type`), and an `output_schema` that doesn't compile (`invalid_output_schema`). Templates in `input` get publish's template checks.
+- The planner plans a `code` node like any step with no side effect: no idempotency key, and a resume rebuilds it the same way. A string in `input` that is one whole `{{path}}` keeps the looked-up value's JSON type; any other string renders as text, as templates do for pack nodes.
+- The executor sends `source`, `language` and the resolved `input` to a `CodeRunner` port and checks the returned value against `output_schema` with no repair call. A runner failure or a schema miss ends the step `failed` with `code_error`, a permanent code that is never retried, its message naming the reason and its body carrying the reason and the stack or schema errors.
+- With `clock: seeded` the runner gets the run's `created_at` as the clock and a 32-bit seed derived from the step's `{run_id}:{step_seq}`, so every attempt and a reclaimed step get the same seed.
+
+Part three, wiring in the api and worker (D-956, D-957):
+
+- With `RELAY_EXT_CATALOG` on, publish and `POST /workflows/validate` accept a `code` node and refuse source that doesn't parse, or TypeScript the sandbox can't strip, with `invalid_param_type` on `params.source` and the parser's message. With it off, a `code` node is still `invalid_node_type`.
+- With `RELAY_EXT_CATALOG` on, the worker runs a `code` step in the sandbox and hands its output to later nodes; a step that throws fails the run with `code_error` after one attempt, and a seeded step reads the run's `created_at` as its clock.
+- The sandbox labels a failure after its deadline `time_limit` (an out-of-memory error stays `memory_limit`), and a throw from the step's own `toJSON` or `then` `thrown`, never `invalid_output`.
+- Type stripping and the publish compile check run in a sandbox thread, never in the api or worker thread, so a hostile source fails only its own request: a valid TypeScript step still compiles and runs after one. The check compiles without running anything, and one publish checks at most 25 distinct code sources.
+
+Part four, the simulator and the heap cap (D-958, D-959):
+
+- With `RELAY_EXT_CATALOG` on, `POST /sandbox/simulate` runs a `code` step in the same sandbox the worker uses and hands its output to later nodes; a failing step ends the simulation `failed` with `code_error`, and a pinned code step skips the sandbox. With it off, a `code` node is refused with `invalid_node_type`, as publish refuses it.
+- Typed array and ArrayBuffer storage count against a step's memory: the guest's WebAssembly heap is capped (D-959), so a step that hoards buffers ends `memory_limit` and the host process stays bounded, in the worker and the api alike.
+
+Follow-ups (D-1220, D-1221, D-1222):
+
+- Lint reads a `code` step's templates from `input` only: a `{{...}}` inside `source` or `output_schema` is program text and raises no finding. `POST /workflows/validate` lints with the extension catalog.
+- A source publish didn't compile is refused in words that say so, never with the "source does not compile:" prefix: past the 25 distinct sources a publish compiles, and when the pre-publish read of the workflow fails (logged as a warning). Both still fail closed.
+- A run whose snapshot holds a `code` node needs the engine feature `code_step` (D-1222). A worker declares it only when its extension catalog lists `code`, so a worker without the extension never claims such a run. Recovery's worker check requires it, so a recovery with no live worker declaring it is refused as `worker_step_ceiling_unverified`. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it. Runs without a code node, graded runs included, need nothing new.
+- With `RELAY_EXT_CATALOG` on, a run holding `code` steps can be recovered (REQ-581): a succeeded code step is carried like any other, and a failed one can be the restart boundary with no gate, since it has no side effect and needs no approval. Without the extension a code step stays an `invalid_boundary`.

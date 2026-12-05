@@ -10,6 +10,7 @@ import { createLogger } from './logger.js';
 import { createLocalSecretCipher } from './provider-connection-dependencies.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
 import { createCaptureRepository } from './repositories/capture-repository.js';
+import { loadCatalog } from './repositories/catalog-repository.js';
 import { createConnectionRepository } from './repositories/connection-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
@@ -43,6 +44,22 @@ const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
 const capture = createCaptureRepository(pool);
+const upstream = createUpstreamClient(config.upstream);
+const keys = createKeyRepository(pool);
+// Pack keys are public in the repo, so they must never be live on a production gateway, even if
+// the migrate job was run without RELAY_PROFILE (D-1091).
+if (config.profile === 'production' && (await keys.hasShowcaseKeys())) {
+  logger.fatal('showcase keys exist in prism.keys; a production gateway never serves them');
+  await pool.end();
+  process.exit(1);
+}
+const catalog = await loadCatalog(pool);
+logger.info(
+  catalog === undefined
+    ? { catalog: 'built-in' }
+    : { catalog: 'pack', aliases: Object.keys(catalog.routes).sort() },
+  'alias chains loaded',
+);
 const connectionSettings = config.providerConnections;
 const connectionClient =
   connectionSettings === undefined
@@ -63,19 +80,22 @@ const connections =
             connectionSettings.keks.previous,
           ),
           allowlist: connectionSettings.allowlist,
-          probe: connectionClient.probe,
-          complete: connectionClient.complete,
+          probe: (baseUrl, apiKey, models) => connectionClient.probe(baseUrl, apiKey, models),
+          complete: (baseUrl, apiKey, request) =>
+            connectionClient.complete(baseUrl, apiKey, request),
           newId: randomUUID,
         }),
       };
 const gateway = createGatewayService(config.gateway, {
-  keys: createKeyRepository(pool),
+  keys,
   ...(connections === undefined ? {} : { connections: connections.service }),
   meter,
-  upstream: createUpstreamClient(config.upstream),
+  upstream,
+  streamer: upstream,
   requests,
   cache,
   capture,
+  ...(catalog === undefined ? {} : { catalog }),
   log: logger,
   newId: randomUUID,
   now: () => performance.now(),

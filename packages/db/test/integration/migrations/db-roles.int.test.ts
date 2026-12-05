@@ -74,7 +74,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
-    projects: ['SELECT'],
+    projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     // The change feed's stored positions (REQ-235); run_events itself only through functions.
@@ -118,6 +118,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Run retention per workspace (REQ-267): set by admins, never deleted.
     workspace_retention: ['INSERT', 'SELECT', 'UPDATE'],
     workspace_settings: ['INSERT', 'SELECT', 'UPDATE'],
+    // Org-level settings (REQ-450): cleared with a JSON null, never deleted.
+    org_settings: ['INSERT', 'SELECT', 'UPDATE'],
     workspaces: ['SELECT'],
   },
   relay_worker: {

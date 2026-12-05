@@ -53,6 +53,8 @@ export interface RequestOptions {
   cookieOnly?: boolean;
   /** Sent as `Idempotency-Key`, so a retried trigger starts one run (REQ-251, D-317). */
   idempotencyKey?: string;
+  /** The answer is NDJSON (`POST /sandbox/simulate`): the body is one parsed value per line. */
+  ndjson?: boolean;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
@@ -85,6 +87,17 @@ function retryAfterMs(header: string | null): number | null {
 }
 
 type Parsed = { kind: 'empty' } | { kind: 'json'; value: unknown } | { kind: 'not_json' };
+
+function parseNdjson(text: string): Parsed {
+  const values: unknown[] = [];
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue;
+    const one = parseBody(line);
+    if (one.kind !== 'json') return { kind: 'not_json' };
+    values.push(one.value);
+  }
+  return { kind: 'json', value: values };
+}
 
 function parseBody(text: string): Parsed {
   if (text === '') return { kind: 'empty' };
@@ -124,7 +137,8 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
     async request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
       const requestId = newRequestId();
       const headers: Record<string, string> = {
-        accept: 'application/json',
+        accept:
+          options.ndjson === true ? 'application/x-ndjson, application/json' : 'application/json',
         'x-request-id': requestId,
         // A signed-in change must carry it (REQ-217); only script on this origin can add it.
         'x-relay-csrf': '1',
@@ -166,7 +180,8 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       }
 
       const shownId = response.headers.get('x-request-id') ?? requestId;
-      const body = parseBody(text);
+      // Errors are contract JSON whatever was asked for.
+      const body = response.ok && options.ndjson === true ? parseNdjson(text) : parseBody(text);
       if (response.ok && body.kind !== 'not_json') {
         const value = body.kind === 'json' ? body.value : undefined;
         const header = response.headers.get(RUN_EVENT_SESSION_HEADER);

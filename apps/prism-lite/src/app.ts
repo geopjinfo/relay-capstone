@@ -2,6 +2,7 @@ import { fastify, type FastifyError } from 'fastify';
 import type { Logger } from 'pino';
 import type { AdminController } from './controllers/admin-controller.js';
 import type { ChatController } from './controllers/chat-controller.js';
+import { errorType, type AppErrorCode } from './domain/errors.js';
 import { adminRoutes } from './routes/admin-routes.js';
 import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import type { ProviderConnections } from './services/provider-connections.js';
@@ -18,7 +19,9 @@ export interface AppDeps {
   readonly connections?: { readonly adminToken: string; readonly service: ProviderConnections };
 }
 
-const fail = (code: string, message: string) => ({ error: { code, message } });
+const fail = (code: AppErrorCode, message: string) => ({
+  error: { code, type: errorType(code), message },
+});
 
 /** The HTTP shell: one route, one error shape (REQ-122), no state of its own. */
 export function buildApp(deps: AppDeps): PrismFastify {

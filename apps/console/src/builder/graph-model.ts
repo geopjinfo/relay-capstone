@@ -42,6 +42,12 @@ export interface StepCardData extends Record<string, unknown> {
   readonly hidden?: number;
   /** On a condition card in the builder: the open branches that can collapse, by step count. */
   readonly foldable?: { readonly Yes?: number; readonly No?: number };
+  /** In the builder: what the last check found on this step (REQ-323). */
+  readonly issues?: { readonly fix: number; readonly check: number };
+  /** On the run an approval-path warning names, while it's shown (REQ-323). */
+  readonly onPath?: boolean;
+  /** An AI step's answer keys, as chips on the card (REQ-321). */
+  readonly answers?: readonly string[];
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -54,6 +60,15 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly laneX?: number;
   /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
   readonly name?: string;
+}
+
+/** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
+export function countLabel(c: { readonly fix: number; readonly check: number }): string {
+  const parts = [
+    c.fix > 0 ? `${String(c.fix)} to fix` : '',
+    c.check > 0 ? `${String(c.check)} to check` : '',
+  ];
+  return parts.filter((p) => p !== '').join(', ');
 }
 
 export type StepNode = Node<StepCardData, 'step'>;
@@ -104,6 +119,19 @@ function endSlots(
     ];
   }
   return node.next == null ? [{ edge: 'next' }] : [];
+}
+
+/** The keys an AI step answers with, read from its own schema; untrusted, so shapes are checked. */
+function answersOf(node: WorkflowDefinition['nodes'][number]): { answers?: string[] } {
+  if (node.type !== 'ai') return {};
+  const schema: unknown = node.params?.['output_schema'];
+  const props: unknown =
+    typeof schema === 'object' && schema !== null && !Array.isArray(schema)
+      ? Object.getOwnPropertyDescriptor(schema, 'properties')?.value
+      : undefined;
+  if (typeof props !== 'object' || props === null || Array.isArray(props)) return {};
+  const keys = Object.keys(props);
+  return keys.length === 0 ? {} : { answers: keys };
 }
 
 function goesTo(links: readonly Link[]): string {
@@ -202,6 +230,10 @@ export function buildGraph(
   definition: WorkflowDefinition,
   run?: RunOverlay,
   names: Readonly<Record<string, string>> = {},
+  /** A condition's names for its Yes and No ways out (REQ-320), shown on its edges. */
+  branchNames: Readonly<
+    Record<string, { readonly on_true?: string; readonly on_false?: string }>
+  > = {},
 ): Graph {
   const ids = new Set(definition.nodes.map((n) => n.id));
   const missingId = (id: string): string => {
@@ -279,12 +311,23 @@ export function buildGraph(
           ? { openSeq: run.selectedStep }
           : {}),
         ...(duplicate ? { duplicate: true } : {}),
+        ...answersOf(node),
       },
     });
   }
   const nameOf = (id: string): string =>
     id === TRIGGER_ID ? triggerName : (nodes.find((n) => n.id === id)?.data.label ?? id);
 
+  // Names are kept per step id; a duplicate id's second card has a card id of its own.
+  const stepOfCard = new Map(cards.map((c) => [c.cardId, c.node.id]));
+  const branchName = (cardId: string, label: 'Yes' | 'No' | undefined): string | undefined => {
+    const step = stepOfCard.get(cardId);
+    if (label === undefined || step === undefined || !Object.hasOwn(branchNames, step)) {
+      return undefined;
+    }
+    const name = branchNames[step]?.[label === 'Yes' ? 'on_true' : 'on_false']?.trim();
+    return name === undefined || name === '' ? undefined : name;
+  };
   const edges: GraphEdge[] = [];
   const missing = new Map<string, string>();
   const addEdge = (source: string, link: Link): void => {
@@ -310,11 +353,9 @@ export function buildGraph(
     const isTaken = taken.has(id);
     // Every pass round a loop is more steps; say where it stops (the step cap, REQ-016).
     const cap = `the run stops at ${String(definition.limits.max_steps)} steps`;
-    const label = !isBack
-      ? link.label
-      : link.label === undefined
-        ? `Loop: ${cap}`
-        : `${link.label}: loop, ${cap}`;
+    const named = branchName(source, link.label);
+    const shown = named ?? link.label;
+    const label = !isBack ? shown : shown === undefined ? `Loop: ${cap}` : `${shown}: loop, ${cap}`;
     edges.push({
       id,
       source,
@@ -324,7 +365,7 @@ export function buildGraph(
       ...(isBack ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
       ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
-      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${isBack ? ', loops back' : ''}`,
+      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${isBack ? ', loops back' : ''}`,
       className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
         .filter((c) => c !== '')
         .join(' '),
@@ -366,6 +407,7 @@ export function buildGraph(
   for (const { node, cardId } of cards) {
     for (const slot of endSlots(node)) {
       const id = `\u0000end:${cardId}:${slot.edge}`;
+      const named = branchName(cardId, slot.label);
       nodes.push({
         id,
         type: 'step',
@@ -385,8 +427,8 @@ export function buildGraph(
         target: id,
         type: 'smoothstep',
         markerEnd: { type: MarkerType.ArrowClosed },
-        ...(slot.label === undefined ? {} : { label: slot.label }),
-        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}`,
+        ...(slot.label === undefined ? {} : { label: named ?? slot.label }),
+        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}${named === undefined ? '' : ` (${named})`}`,
         className: 'graph-edge graph-edge-end',
         data: {
           back: false,

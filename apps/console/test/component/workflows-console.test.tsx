@@ -526,3 +526,174 @@ describe('v2 workflow detail (signed in)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 });
+
+describe('undo after a version change (signed in)', () => {
+  const toasts = () => within(screen.getByRole('region', { name: 'Notifications' }));
+  const name = workflowFor(WF).name;
+  const publish = async (user: ReturnType<typeof userEvent.setup>): Promise<void> => {
+    await user.click(await screen.findByRole('button', { name: 'Publish draft' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Publish' }),
+    );
+  };
+
+  it('REQ-362: a publish offers Roll back to the version that served before, which runs at once', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        extra: {
+          [`POST /workflows/${WF}/publish`]: () => json(200, workflowFor(WF)),
+          [`POST /workflows/${WF}/versions/2/rollback`]: () => json(200, workflowFor(WF)),
+        },
+      }),
+    });
+    await publish(user);
+    expect(await toasts().findByText(`Published ${name}`)).toBeVisible();
+    expect(toasts().getByText('Version 2 served before.')).toBeVisible();
+    await user.click(toasts().getByRole('button', { name: 'Roll back' }));
+    // No second confirm: the toast is the way back, and it says how it went.
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await toasts().findByText(`Version 2 of ${name} serves again.`)).toBeVisible();
+    expect(paths(calls).filter((p) => p.startsWith('POST'))).toEqual([
+      `POST /workflows/${WF}/publish`,
+      `POST /workflows/${WF}/versions/2/rollback`,
+    ]);
+    // Taking it back offers nothing further, so two toasts can't bounce between versions.
+    await waitFor(() => {
+      expect(toasts().queryAllByRole('button', { name: /Roll back|Undo/ })).toEqual([]);
+    });
+  });
+
+  it('REQ-362: a rollback offers Undo back to the version that served before', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: false,
+        extra: {
+          [`POST /workflows/${WF}/versions/1/rollback`]: () => json(200, workflowFor(WF)),
+          [`POST /workflows/${WF}/versions/2/rollback`]: () => json(200, workflowFor(WF)),
+        },
+      }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Roll back to version 1' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Roll back to version 1',
+      }),
+    );
+    await toasts().findByText(`${name} rolled back to version 1`);
+    await user.click(toasts().getByRole('button', { name: 'Undo' }));
+    expect(await toasts().findByText(`Version 2 of ${name} serves again.`)).toBeVisible();
+    expect(paths(calls).filter((p) => p.startsWith('POST'))).toEqual([
+      `POST /workflows/${WF}/versions/1/rollback`,
+      `POST /workflows/${WF}/versions/2/rollback`,
+    ]);
+  });
+
+  it('REQ-362: a first publish has nothing to go back to and offers no toast', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        versions: () => history(true, { published_version: null, versions: [] }),
+        extra: { [`POST /workflows/${WF}/publish`]: () => json(200, workflowFor(WF)) },
+      }),
+    });
+    await publish(user);
+    expect(
+      await screen.findByText('Published. The draft is now the serving version.'),
+    ).toBeVisible();
+    expect(toasts().queryAllByRole('button')).toEqual([]);
+  });
+
+  it('REQ-362: an Undo pressed after leaving the page still runs and its failure shows as an error toast', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        extra: {
+          [`POST /workflows/${WF}/publish`]: () => json(200, workflowFor(WF)),
+          [`POST /workflows/${WF}/versions/2/rollback`]: () =>
+            apiError(403, 'forbidden', 'your role cannot roll back'),
+          'GET /workflows': () => json(200, []),
+        },
+      }),
+    });
+    await publish(user);
+    await toasts().findByText(`Published ${name}`);
+    window.location.hash = '#/workflows';
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Versions' })).toBeNull();
+    });
+    await user.click(toasts().getByRole('button', { name: 'Roll back' }));
+    const error = await toasts().findByText(`Couldn’t undo: Published ${name}`);
+    expect(error.closest('[role="alert"], [data-type="error"]')).not.toBeNull();
+    expect(toasts().getByText('your role cannot roll back')).toBeVisible();
+    expect(paths(calls)).toContain(`POST /workflows/${WF}/versions/2/rollback`);
+  });
+
+  it('REQ-362: a newer change withdraws the older toast, so it can’t restore a stale version', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: false,
+        extra: {
+          [`POST /workflows/${WF}/versions/1/rollback`]: () => json(200, workflowFor(WF)),
+        },
+      }),
+    });
+    const rollback = async (): Promise<void> => {
+      await user.click(await screen.findByRole('button', { name: 'Roll back to version 1' }));
+      await user.click(
+        within(await screen.findByRole('alertdialog')).getByRole('button', {
+          name: 'Roll back to version 1',
+        }),
+      );
+      await toasts().findByText(`${name} rolled back to version 1`);
+    };
+    await rollback();
+    await rollback();
+    await waitFor(() => {
+      expect(toasts().getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+    });
+  });
+
+  it('REQ-362: the older offer is withdrawn even after the page was left and opened again', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({
+      hash: `#/workflows/${WF}`,
+      routes: detailRoutes({
+        draftChanged: true,
+        extra: {
+          [`POST /workflows/${WF}/publish`]: () => json(200, workflowFor(WF)),
+          [`POST /workflows/${WF}/versions/1/rollback`]: () => json(200, workflowFor(WF)),
+          'GET /workflows': () => json(200, []),
+        },
+      }),
+    });
+    await publish(user);
+    await toasts().findByRole('button', { name: 'Roll back' });
+    window.location.hash = '#/workflows';
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Versions' })).toBeNull();
+    });
+    window.location.hash = `#/workflows/${WF}`;
+    await user.click(await screen.findByRole('button', { name: 'Roll back to version 1' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Roll back to version 1',
+      }),
+    );
+    await toasts().findByText(`${name} rolled back to version 1`);
+    await waitFor(() => {
+      expect(toasts().queryAllByRole('button', { name: 'Roll back' })).toEqual([]);
+    });
+    expect(toasts().getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+  });
+});

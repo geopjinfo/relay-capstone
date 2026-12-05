@@ -6,6 +6,7 @@
   "files": [
     "dist",
     "migrations",
+    "data",
     "!dist/**/*.tsbuildinfo"
   ],
   "scripts": {

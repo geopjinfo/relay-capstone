@@ -6,7 +6,10 @@ import { buildApp } from '../../src/app.js';
 import { createConnectionClient } from '../../src/clients/connection-client.js';
 import { loadPrismConfig } from '../../src/config.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
+import { ALIASES } from '../../src/domain/aliases.js';
+import { PRICES } from '../../src/domain/prices.js';
 import { createGatewayService } from '../../src/services/gateway-service.js';
+import type { UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
   ConnectionRepository,
@@ -36,23 +39,30 @@ const env = { PRISM_DATABASE_URL: 'postgres://localhost/prism' };
 
 function fixture() {
   const rows: StoredConnection[] = [];
+  const insert = vi.fn((row: StoredConnection) => {
+    rows.push(row);
+    return Promise.resolve();
+  });
   const repo: ConnectionRepository = {
-    insert: vi.fn(async (row) => {
-      rows.push(row);
-    }),
-    list: async (scope) => rows.filter((row) => row.workspaceId === scope),
-    find: async (scope, id) => rows.find((row) => row.workspaceId === scope && row.id === id),
-    setEnabled: async (scope, id, enabled) => {
+    insert,
+    list: (scope) => Promise.resolve(rows.filter((row) => row.workspaceId === scope)),
+    find: (scope, id) =>
+      Promise.resolve(rows.find((row) => row.workspaceId === scope && row.id === id)),
+    setEnabled: (scope, id, enabled) => {
       const index = rows.findIndex((row) => row.workspaceId === scope && row.id === id);
       const row = rows[index];
-      if (row === undefined) return undefined;
+      if (row === undefined) return Promise.resolve(undefined);
       const updated = { ...row, enabled };
       rows[index] = updated;
-      return updated;
+      return Promise.resolve(updated);
     },
   };
-  const probe = vi.fn(async () => true);
-  const complete = vi.fn(async () => ({ kind: 'ok' as const, body: {}, usage: undefined }));
+  const probe = vi.fn<() => Promise<boolean>>().mockResolvedValue(true);
+  const complete = vi.fn<() => Promise<UpstreamResult>>().mockResolvedValue({
+    kind: 'ok',
+    body: {},
+    usage: undefined,
+  });
   const cipher = clients.createLocalSecretCipher(Buffer.alloc(32, 9));
   const service = createProviderConnections({
     repo,
@@ -62,7 +72,7 @@ function fixture() {
     complete,
     newId: randomUUID,
   });
-  return { service, repo, rows, probe, complete, cipher };
+  return { service, repo, insert, rows, probe, complete, cipher };
 }
 
 describe('provider connections', () => {
@@ -91,22 +101,23 @@ describe('provider connections', () => {
   });
 
   it('REQ-411: stores a secret reference and sealed credential and only returns a key hint', async () => {
-    const { service, rows, repo } = fixture();
+    const { service, rows, insert } = fixture();
     await expect(
       service.register(workspace, { ...input, baseUrl: 'https://other.example.com/v1' }),
     ).resolves.toBeUndefined();
     await expect(
       service.register(workspace, { ...input, models: ['unpriced'] }),
     ).resolves.toBeUndefined();
-    expect(repo.insert).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
     const connection = await service.register(workspace, input);
+    const fingerprint: unknown = expect.stringMatching(/^[a-f0-9]{64}$/);
     expect(connection).toMatchObject({
       provider: input.provider,
       baseUrl: input.baseUrl,
       models: input.models,
       enabled: false,
       keyLastFour: apiKey.slice(-4),
-      keyFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+      keyFingerprint: fingerprint,
     });
     expect(rows[0]?.secretRef).toEqual(expect.any(String));
     expect(rows[0]?.ciphertext.includes(Buffer.from(apiKey))).toBe(false);
@@ -242,6 +253,7 @@ describe('provider connections', () => {
       body: {},
       timeoutMs: 100,
     };
+    const dispatcher: unknown = expect.anything();
     try {
       exchange.mockResolvedValueOnce({ ...response, body: { data: [{ id: 'vendor/chat' }] } });
       expect(await client.probe(`${origin.baseUrl}/`, key, ['vendor/chat'])).toBe(true);
@@ -254,7 +266,7 @@ describe('provider connections', () => {
         expect.objectContaining({
           timeoutMs: 3_000,
           maxResponseBytes: 1_024,
-          dispatcher: expect.anything(),
+          dispatcher,
         }),
       );
 
@@ -271,7 +283,7 @@ describe('provider connections', () => {
           headers: { authorization: `Bearer ${key}` },
           json: { model: 'vendor/chat' },
         },
-        expect.objectContaining({ timeoutMs: 100, dispatcher: expect.anything() }),
+        expect.objectContaining({ timeoutMs: 100, dispatcher }),
       );
 
       const encoded = JSON.stringify({ answer: key }).replace('test-', '\\u0074est-');
@@ -308,6 +320,11 @@ describe('provider connections', () => {
 
   it('REQ-411: the chat route meters a workspace connection and keeps unscoped aliases available', async () => {
     const { service, complete } = fixture();
+    complete.mockResolvedValueOnce({
+      kind: 'ok',
+      body: {},
+      usage: { prompt: 1_000, completion: 500 },
+    });
     const connection = await service.register(workspace, input);
     const id = connection?.id ?? '';
     const selector = `${id}/vendor/chat`;
@@ -324,6 +341,13 @@ describe('provider connections', () => {
       },
       {
         connections: service,
+        catalog: {
+          routes: ALIASES,
+          prices: {
+            ...PRICES,
+            'vendor/chat': { inputPerMillion: 900_000n, outputPerMillion: 900_000n },
+          },
+        },
         meter,
         requests,
         upstream,
@@ -353,7 +377,8 @@ describe('provider connections', () => {
       expect((await chat(KEY, 'fast')).statusCode).toBe(403);
       expect((await chat(KEY, selector)).statusCode).toBe(200);
       expect(complete).toHaveBeenCalledOnce();
-      expect(meter.settles[0]?.actualMicros).toBeGreaterThan(0n);
+      expect(meter.admits[0]?.holdMicros).toBe(1n);
+      expect(meter.settles[0]?.actualMicros).toBe(1n);
       expect(requests.rows.at(-1)).toMatchObject({ provider: id, model: 'vendor/chat' });
       await service.setEnabled(workspace, id, false);
       expect((await chat(KEY, selector)).statusCode).toBe(403);

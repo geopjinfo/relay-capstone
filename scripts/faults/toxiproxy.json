@@ -1,0 +1,21 @@
+[
+  { "name": "pgbouncer", "listen": "0.0.0.0:15432", "upstream": "pgbouncer:5432", "enabled": true },
+  {
+    "name": "postgres-listen",
+    "listen": "0.0.0.0:15433",
+    "upstream": "postgres:5432",
+    "enabled": true
+  },
+  {
+    "name": "pgbouncer-server",
+    "listen": "0.0.0.0:15434",
+    "upstream": "postgres:5432",
+    "enabled": true
+  },
+  {
+    "name": "mock-world",
+    "listen": "0.0.0.0:19210",
+    "upstream": "mock-world:9210",
+    "enabled": true
+  }
+]
