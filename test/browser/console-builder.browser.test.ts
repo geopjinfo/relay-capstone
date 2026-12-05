@@ -472,7 +472,13 @@ async function slowest(page: Page, act: () => Promise<void>): Promise<number> {
   await act();
   // Entries arrive after the frame that paints the result; an interaction that records none
   // would read as 0 ms and pass any ceiling, so wait for one.
-  await expect.poll(() => page.evaluate(() => window.__events?.length ?? 0)).toBeGreaterThan(0);
+  await expect
+    .poll(() => page.evaluate(() => window.__events?.length ?? 0), {
+      message: 'no Event Timing entry of 16 ms or more',
+    })
+    .toBeGreaterThan(0);
+  // A later key in the same act (End, then Enter) can report a frame or two after the first.
+  await page.waitForTimeout(300);
   return page.evaluate(() => Math.max(...(window.__events ?? [])));
 }
 
