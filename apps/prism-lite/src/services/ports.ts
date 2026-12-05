@@ -112,6 +112,8 @@ export interface RequestFinder {
 
 export interface GatewayLog {
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
+  /** One line per upstream attempt (REQ-522). */
+  info(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }
 
 /** A stored answer, scoped to the virtual key that paid for it (REQ-280). */
