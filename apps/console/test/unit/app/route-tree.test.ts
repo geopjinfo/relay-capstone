@@ -108,6 +108,22 @@ describe('console router', () => {
     expect(hrefFor({ name: 'overview' })).toBe('#/');
   });
 
+  it('REQ-363: #/approve/{id} is the approval card for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'approval_card', approvalId: 'apr a/b?c' } as const;
+    expect(hrefFor(route)).toBe('#/approve/apr%20a%2Fb%3Fc');
+    expect(at('/approve/apr%20a%2Fb%3Fc', true)).toEqual(route);
+    expect(at('/approve/apr_1', false)).toEqual({ name: 'not_found', hash: '#/approve/apr_1' });
+    // v1 never had the address, so its reference parser keeps it not found.
+    expect(parseHash('#/approve/apr_1')).toEqual({ name: 'not_found', hash: '#/approve/apr_1' });
+    expect(at('/approve', true).name).toBe('not_found');
+    expect(at('/approve/apr_1/x', true).name).toBe('not_found');
+    expect(at('/approvals/x', true).name).toBe('not_found');
+  });
+
   it('REQ-243: search params stay plain text, never JSON', () => {
     expect(parseSearch('?workflowId=123&x=true')).toEqual({ workflowId: '123', x: 'true' });
     expect(stringifySearch({ workflowId: '123', skip: undefined, n: 4 })).toBe('?workflowId=123');

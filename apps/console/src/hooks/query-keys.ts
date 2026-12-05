@@ -1,4 +1,4 @@
-import type { RunStatus } from '@relay/contract';
+import type { RunStatus, WorkflowDefinition } from '@relay/contract';
 import type { RunListParams } from '../api/endpoints.js';
 
 export const ATTENTION_RUN_STATUSES = [
@@ -9,6 +9,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
+  validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,

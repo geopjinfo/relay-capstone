@@ -35,6 +35,10 @@ export function routeOf(
       return { name: 'run', runId: params['runId'] ?? '' };
     case '/approvals':
       return { name: 'approvals' };
+    case '/approve/$approvalId':
+      // A token tab can't send the reject reason (REQ-214), so the card is a session's only.
+      if (signedIn) return { name: 'approval_card', approvalId: params['approvalId'] ?? '' };
+      break;
     case '/settings/admin':
       return { name: 'settings', page: 'admin' };
     case '/settings/admin/$page':

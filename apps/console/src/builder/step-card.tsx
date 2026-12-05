@@ -4,7 +4,7 @@ import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
 import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
-import { BACK_IN, BACK_OUT, type StepNode } from './graph-model.js';
+import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { CARD } from './layout.js';
 
 /** How a card links to a step on a run. Null on a workflow's graph, where there's no step. */
@@ -135,6 +135,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       data-kind={data.kind}
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
       data-current={data.current ? 'true' : undefined}
+      data-on-path={data.onPath === true ? 'true' : undefined}
     >
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
@@ -173,6 +174,13 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       )}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
+      )}
+      {data.issues !== undefined && (
+        <span
+          className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
+        >
+          {countLabel(data.issues)}
+        </span>
       )}
       {visit === null && <span className="text-xs text-fg-subtle">Not reached</span>}
       {foldable.length > 0 && fold !== null && (

@@ -38,7 +38,9 @@ import type {
   Step,
   VersionList,
   TriggerResponse,
+  ValidateResponse,
   Workflow,
+  WorkflowDefinition,
   WorkflowDiff,
   WorkflowList,
   WorkflowPage,
@@ -136,6 +138,35 @@ export async function getWorkflowDiff(
       `/workflows/${seg(workflowId)}/diff?${qs}`,
       signal ? { signal } : {},
     )
+  ).body;
+}
+
+/** Publish's checks and the lint on a definition, with nothing stored (REQ-222, REQ-312). */
+export async function validateWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+  signal?: AbortSignal,
+): Promise<ValidateResponse> {
+  return (
+    await client.request<ValidateResponse>('/workflows/validate', {
+      method: 'POST',
+      body: definition,
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** Replaces the stored definition; a published workflow goes back to draft (D-024). */
+export async function updateWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(`/workflows/${seg(workflowId)}`, {
+      method: 'PUT',
+      body: definition,
+    })
   ).body;
 }
 
