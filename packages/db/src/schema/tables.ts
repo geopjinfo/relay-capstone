@@ -588,6 +588,18 @@ export interface ApprovalPoliciesTable {
   approver_user_ids: Defaulted<string[]>;
   created_by: string;
   created_at: Generated<Date>;
+  form_schema: ColumnType<unknown, string | null | undefined, never>;
+}
+
+/** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
+export interface ApprovalAnswersTable {
+  approval_id: string;
+  workspace_id: string;
+  author: string;
+  decision: 'approved' | 'rejected';
+  policy_version: number;
+  answers: Json;
+  answered_at: Generated<Date>;
 }
 
 /** One person's approve vote on a gate that needs more than one (REQ-287). */
@@ -623,6 +635,7 @@ export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
   approval_votes: ApprovalVotesTable;
+  approval_answers: ApprovalAnswersTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

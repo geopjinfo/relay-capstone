@@ -12,11 +12,23 @@ export interface ApprovalPolicy {
   readonly approverUserIds: readonly string[];
   readonly createdBy: string;
   readonly createdAt: Date;
+  /** The form each decider fills in, in the input_schema grammar; null for no form. */
+  readonly formSchema: Readonly<Record<string, unknown>> | null;
 }
 
 export interface NewApprovalPolicy {
   readonly requiredApprovals: number;
   readonly approverUserIds: readonly string[];
+  readonly formSchema: Readonly<Record<string, unknown>> | null;
+}
+
+/** One decider's answers to a gate's form (REQ-287 part two). */
+export interface ApprovalAnswer {
+  readonly author: string;
+  readonly decision: 'approved' | 'rejected';
+  readonly policyVersion: number;
+  readonly answers: Readonly<Record<string, unknown>>;
+  readonly answeredAt: Date;
 }
 
 export interface ApprovalVote {
@@ -45,6 +57,9 @@ export interface ApprovalPolicyRepository {
   /** Records a vote; false if this person has already voted on this gate. */
   castVote(approvalId: string, vote: Omit<ApprovalVote, 'votedAt'>): Promise<boolean>;
   listVotes(approvalId: string): Promise<ApprovalVote[]>;
+  /** Stores a decider's answers; a repeat of the same author and decision keeps the first. */
+  saveAnswer(approvalId: string, answer: Omit<ApprovalAnswer, 'answeredAt'>): Promise<void>;
+  listAnswers(approvalId: string): Promise<ApprovalAnswer[]>;
 }
 
 const COLUMNS = [
@@ -55,6 +70,7 @@ const COLUMNS = [
   'approver_user_ids',
   'created_by',
   'created_at',
+  'form_schema',
 ] as const;
 
 interface PolicyRow {
@@ -65,7 +81,16 @@ interface PolicyRow {
   approver_user_ids: string[];
   created_by: string;
   created_at: Date;
+  form_schema: unknown;
 }
+
+// jsonb comes back parsed; the CHECK keeps it an object, so anything else is a broken row.
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const asObject = (value: unknown, what: string): Readonly<Record<string, unknown>> => {
+  if (!isObject(value)) throw new Error(`${what} is not a JSON object`);
+  return value;
+};
 
 const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
   workflowId: row.workflow_id,
@@ -75,6 +100,7 @@ const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
   approverUserIds: row.approver_user_ids,
   createdBy: row.created_by,
   createdAt: row.created_at,
+  formSchema: row.form_schema === null ? null : asObject(row.form_schema, 'form_schema'),
 });
 
 /** The api's approval policies and votes; the worker never reads them. */
@@ -109,6 +135,7 @@ export function createApprovalPolicyRepository(
           'required_approvals',
           'approver_user_ids',
           'created_by',
+          'form_schema',
         ])
         .expression(
           db
@@ -120,6 +147,9 @@ export function createApprovalPolicyRepository(
               sql<number>`${policy.requiredApprovals}::integer`.as('required_approvals'),
               sql<string[]>`${[...policy.approverUserIds]}::text[]`.as('approver_user_ids'),
               sql<string>`${actor}`.as('created_by'),
+              sql`${policy.formSchema === null ? null : JSON.stringify(policy.formSchema)}::jsonb`.as(
+                'form_schema',
+              ),
             ])
             .where(
               sql<number>`coalesce((${policies()
@@ -181,6 +211,40 @@ export function createApprovalPolicyRepository(
         role: r.role,
         comment: r.comment,
         votedAt: r.voted_at,
+      }));
+    },
+
+    async saveAnswer(approvalId, answer) {
+      await db
+        .insertInto('approval_answers')
+        .values({
+          approval_id: approvalId,
+          workspace_id: ws,
+          author: answer.author,
+          decision: answer.decision,
+          policy_version: answer.policyVersion,
+          answers: JSON.stringify(answer.answers),
+        })
+        // Only a repeat of the same decision by the same author; its vote or decision then refuses.
+        .onConflict((oc) => oc.columns(['approval_id', 'author', 'decision']).doNothing())
+        .execute();
+    },
+
+    async listAnswers(approvalId) {
+      const rows = await db
+        .selectFrom('approval_answers')
+        .select(['author', 'decision', 'policy_version', 'answers', 'answered_at'])
+        .where('workspace_id', '=', ws)
+        .where('approval_id', '=', approvalId)
+        .orderBy('answered_at')
+        .orderBy('author')
+        .execute();
+      return rows.map((r) => ({
+        author: r.author,
+        decision: r.decision,
+        policyVersion: r.policy_version,
+        answers: asObject(r.answers, 'answers'),
+        answeredAt: r.answered_at,
       }));
     },
   };

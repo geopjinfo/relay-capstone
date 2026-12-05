@@ -1035,10 +1035,13 @@ export function wireApi(w: Wiring): WiredApi {
             pageKey: toApprovalPageKey,
             ...metricsDep(w.metrics),
             noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+            ...(approvalUow === undefined
+              ? {}
+              : { formCheck: createInputChecker({ root: ['form'] }) }),
           }),
         ),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
-        { comments: flags.profile === 'production' },
+        { comments: flags.profile === 'production', forms: approvalUow !== undefined },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(

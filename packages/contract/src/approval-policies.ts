@@ -8,6 +8,13 @@ export const MAX_POLICY_APPROVERS = 50;
 
 const UserId = z.string().min(1).max(100);
 
+/** A JSON object; the service checks a form schema against the input_schema grammar. */
+const JsonObject = z.record(z.string(), z.unknown());
+
+const FORM_SCHEMA_NOTE =
+  'The form each approve or reject must fill in, in the same grammar as usage.input_schema ' +
+  '(root type object, at most 8 KB). Omit or null for no form.';
+
 /**
  * A new version of a gate's approval policy (REQ-287). `version` is the version the writer read,
  * 0 for none; the write is refused with 409 if another landed first.
@@ -21,6 +28,7 @@ export const PutApprovalPolicyRequest = z
       .max(MAX_POLICY_APPROVERS)
       .refine((ids) => new Set(ids).size === ids.length, 'approver_user_ids must be unique')
       .default([]),
+    form_schema: JsonObject.nullable().default(null).describe(FORM_SCHEMA_NOTE),
   })
   .refine(
     (v) => v.approver_user_ids.length === 0 || v.required_approvals <= v.approver_user_ids.length,
@@ -39,6 +47,7 @@ export const ApprovalPolicy = z.strictObject({
   approver_user_ids: z.array(z.string()).describe('Empty: anyone who may decide on the workflow'),
   created_by: z.string(),
   created_at: Timestamp,
+  form_schema: JsonObject.nullable().describe(FORM_SCHEMA_NOTE),
 });
 export type ApprovalPolicy = z.infer<typeof ApprovalPolicy>;
 
@@ -60,10 +69,20 @@ export const ApprovalVote = z.strictObject({
   voted_at: Timestamp,
 });
 
+export const ApprovalAnswer = z.strictObject({
+  author: z.string().describe('The user id, key id or demo approver that answered'),
+  decision: z.enum(['approved', 'rejected']),
+  policy_version: z.int().positive(),
+  answers: JsonObject,
+  answered_at: Timestamp,
+});
+
 /** A gate's votes and the policy version its run follows; no policy means one decision decides. */
 export const ApprovalVotes = z.strictObject({
   policy_version: z.int().positive().nullable(),
   required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
+  form_schema: JsonObject.nullable(),
   votes: z.array(ApprovalVote),
+  answers: z.array(ApprovalAnswer).describe('Form answers, oldest first (REQ-287 part two)'),
 });
 export type ApprovalVotes = z.infer<typeof ApprovalVotes>;

@@ -126,7 +126,11 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         ?.version ?? 0
     );
   };
-  const putPolicy = async (required: number, approvers: readonly string[] = []) => {
+  const putPolicy = async (
+    required: number,
+    approvers: readonly string[] = [],
+    formSchema: Record<string, unknown> | null = null,
+  ) => {
     const res = await h.app.inject({
       method: 'PUT',
       url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
@@ -135,6 +139,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         version: await current(),
         required_approvals: required,
         approver_user_ids: approvers,
+        form_schema: formSchema,
       }),
     });
     expect(res.statusCode, res.body).toBe(200);
@@ -323,6 +328,179 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     expect((await votesOf(approvalId)).votes.map((v) => v.user_id)).toEqual([voter.id]);
   });
 
+  const FORM = {
+    type: 'object',
+    properties: {
+      reason: { type: 'string', minLength: 3, maxLength: 200 },
+      cost_center: { enum: ['ops', 'eng'] },
+    },
+    required: ['reason', 'cost_center'],
+    additionalProperties: false,
+  };
+
+  it("REQ-287: a gate with a form needs answers that match it, and keeps each decider's answers", async () => {
+    const [a, b] = [await member(h, 'approver'), await member(h, 'approver')];
+    const policy = await putPolicy(2, [], FORM);
+    expect(policy.form_schema).toEqual(FORM);
+    const { approvalId } = await pendingApproval(h);
+
+    const missing = await decide(a.headers, approvalId, 'approve', { comment: 'fine' });
+    expect(missing.statusCode, missing.body).toBe(422);
+    expect(errorOf(missing.body)).toMatchObject({
+      code: 'input_invalid',
+      details: [{ code: 'input_invalid', path: 'form', message: 'is required' }],
+    });
+    const wrong = await decide(a.headers, approvalId, 'approve', {
+      form: { reason: 'travel', cost_center: 'sales' },
+    });
+    expect(wrong.statusCode, wrong.body).toBe(422);
+    expect(errorOf(wrong.body).details).toEqual([
+      expect.objectContaining({ code: 'input_invalid', path: 'form.cost_center' }),
+    ]);
+    // A refused form stores nothing: no vote and no answers.
+    expect(await votesOf(approvalId)).toMatchObject({ votes: [], answers: [] });
+
+    const first = await decide(a.headers, approvalId, 'approve', {
+      form: { reason: 'client visit', cost_center: 'ops' },
+    });
+    expect(DecisionResponse.parse(JSON.parse(first.body)).status).toBe('pending');
+    // A second approve is refused, and the first answers stay as they were.
+    const repeat = await decide(a.headers, approvalId, 'approve', {
+      form: { reason: 'changed my mind', cost_center: 'eng' },
+    });
+    expect(repeat.statusCode).toBe(409);
+    expect((await votesOf(approvalId)).answers).toEqual([
+      expect.objectContaining({
+        author: a.id,
+        answers: { reason: 'client visit', cost_center: 'ops' },
+      }),
+    ]);
+    // Open properties still can't store more than the answers cap.
+    const huge = await decide(b.headers, approvalId, 'approve', {
+      form: { reason: 'r'.repeat(150), cost_center: 'ops', extra: 'x'.repeat(17_000) },
+    });
+    expect(huge.statusCode, huge.body).toBe(422);
+    expect(errorOf(huge.body).details).toEqual([
+      expect.objectContaining({ code: 'input_invalid', path: 'form' }),
+    ]);
+    const second = await decide(b.headers, approvalId, 'approve', {
+      form: { reason: 'agreed', cost_center: 'ops' },
+    });
+    expect(DecisionResponse.parse(JSON.parse(second.body)).status).toBe('approved');
+    const votes = await votesOf(approvalId);
+    expect(votes.form_schema).toEqual(FORM);
+    expect(
+      votes.answers.map(({ author, decision, policy_version, answers }) => ({
+        author,
+        decision,
+        policy_version,
+        answers,
+      })),
+    ).toEqual([
+      {
+        author: a.id,
+        decision: 'approved',
+        policy_version: policy.version,
+        answers: { reason: 'client visit', cost_center: 'ops' },
+      },
+      {
+        author: b.id,
+        decision: 'approved',
+        policy_version: policy.version,
+        answers: { reason: 'agreed', cost_center: 'ops' },
+      },
+    ]);
+  });
+
+  it('REQ-287: a reject fills in the form too, a gate without one refuses a form, and a bad or oversized form_schema is a 422', async () => {
+    const before = await current();
+    const bad = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        version: before,
+        required_approvals: 1,
+        form_schema: {
+          type: 'object',
+          properties: { reason: { type: 'string', pattern: '(a+)+$' } },
+        },
+      }),
+    });
+    expect(bad.statusCode, bad.body).toBe(422);
+    expect(errorOf(bad.body).code).toBe('invalid_input_schema');
+    // 8 KB of compact JSON is the cap, the same as a trigger's input_schema.
+    // Long field names, since the grammar allows at most 100 properties.
+    const fields = (n: number) =>
+      Object.fromEntries(
+        Array.from({ length: 90 }, (_, i) => [
+          `field_${String(i)}`.padEnd(n, 'x'),
+          { type: 'string' },
+        ]),
+      );
+    const props = fields(70);
+    const big = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        version: before,
+        required_approvals: 1,
+        form_schema: { type: 'object', properties: props },
+      }),
+    });
+    expect(big.statusCode, big.body).toBe(422);
+    expect(errorOf(big.body).message).toBe('form_schema is at most 8192 bytes of JSON');
+    expect(await current()).toBe(before);
+    // Just under the cap stores, though jsonb's own text of it is longer.
+    const near = fields(68);
+    expect(JSON.stringify({ type: 'object', properties: near }).length).toBeLessThan(8192);
+    expect(JSON.stringify({ type: 'object', properties: near }).length).toBeGreaterThan(7900);
+    await putPolicy(1, [], { type: 'object', properties: near });
+
+    const policy = await putPolicy(1, [], FORM);
+    const gated = await pendingApproval(h);
+    const bare = await decide(AUTH, gated.approvalId, 'reject');
+    expect(bare.statusCode, bare.body).toBe(422);
+    expect(errorOf(bare.body).details).toEqual([
+      { code: 'input_invalid', path: 'form', message: 'is required' },
+    ]);
+    const rejected = await decide(AUTH, gated.approvalId, 'reject', {
+      form: { reason: 'over budget', cost_center: 'eng' },
+    });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(DecisionResponse.parse(JSON.parse(rejected.body)).status).toBe('rejected');
+    expect((await votesOf(gated.approvalId)).answers).toEqual([
+      expect.objectContaining({
+        author: 'demo-approver',
+        decision: 'rejected',
+        policy_version: policy.version,
+        answers: { reason: 'over budget', cost_center: 'eng' },
+      }),
+    ]);
+
+    // An open form stores numbers jsonb spells out in full (1e300 is 300 digits there): the cap
+    // is the api's, on compact JSON, so the database never turns it into a 500.
+    await putPolicy(1, [], { type: 'object' });
+    const open = await pendingApproval(h);
+    const spelled = await decide(AUTH, open.approvalId, 'approve', {
+      form: { big: Array.from({ length: 400 }, () => 1e300) },
+    });
+    expect(spelled.statusCode, spelled.body).toBe(200);
+    expect((await votesOf(open.approvalId)).answers).toHaveLength(1);
+
+    await putPolicy(1);
+    const plain = await pendingApproval(h);
+    const unasked = await decide(AUTH, plain.approvalId, 'approve', { form: { reason: 'x' } });
+    expect(unasked.statusCode, unasked.body).toBe(400);
+    expect(errorOf(unasked.body).message).toBe(
+      `Approval ${plain.approvalId} has no form to fill in`,
+    );
+    const approved = await decide(AUTH, plain.approvalId, 'approve');
+    expect(DecisionResponse.parse(JSON.parse(approved.body)).status).toBe('approved');
+    expect((await votesOf(plain.approvalId)).answers).toEqual([]);
+  });
+
   it('REQ-287: two last votes at once decide the gate once', async () => {
     const people = [
       await member(h, 'approver'),
@@ -362,10 +540,19 @@ describe('approval policies off (production without RELAY_APPROVAL_POLICIES)', (
         version: 1,
         required_approvals: 3,
         created_by: 'usr_x',
+        form_schema: JSON.stringify({ type: 'object', required: ['reason'] }),
       })
       .execute();
     const a = await member(h, 'approver');
     const { approvalId } = await pendingApproval(h);
+    // Without the flag the decision body is REQ-214's, which has no form.
+    const withForm = await h.app.inject({
+      method: 'POST',
+      url: `/approvals/${approvalId}/approve`,
+      headers: { ...a.headers, ...JSON_TYPE },
+      payload: JSON.stringify({ form: { reason: 'x' } }),
+    });
+    expect(withForm.statusCode, withForm.body).toBe(400);
     const res = await h.app.inject({
       method: 'POST',
       url: `/approvals/${approvalId}/approve`,

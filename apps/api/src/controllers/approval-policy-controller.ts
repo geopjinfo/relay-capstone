@@ -34,6 +34,7 @@ const toWire = (p: ApprovalPolicyView): ApprovalPolicy => ({
   approver_user_ids: [...p.approverUserIds],
   created_by: p.createdBy,
   created_at: p.createdAt.toISOString(),
+  form_schema: p.formSchema === null ? null : { ...p.formSchema },
 });
 
 export function createApprovalPolicyController(
@@ -51,7 +52,11 @@ export function createApprovalPolicyController(
         workflowId,
         nodeId,
         body.version,
-        { requiredApprovals: body.required_approvals, approverUserIds: body.approver_user_ids },
+        {
+          requiredApprovals: body.required_approvals,
+          approverUserIds: body.approver_user_ids,
+          formSchema: body.form_schema,
+        },
         actor,
         source,
       );
@@ -62,17 +67,26 @@ export function createApprovalPolicyController(
     async votes(approvalId) {
       const res = await service.votes(approvalId);
       if (!res.ok) return toErrorResult(res.error);
-      const { policy, votes } = res.value;
+      const { policy, votes, answers } = res.value;
       return {
         status: SUCCESS_STATUS.approvalVotes,
         body: {
           policy_version: policy?.version ?? null,
           required_approvals: policy?.requiredApprovals ?? 1,
+          form_schema:
+            policy === null || policy.formSchema === null ? null : { ...policy.formSchema },
           votes: votes.map((v) => ({
             user_id: v.userId,
             role: v.role,
             ...(v.comment === null ? {} : { comment: v.comment }),
             voted_at: v.votedAt.toISOString(),
+          })),
+          answers: answers.map((a) => ({
+            author: a.author,
+            decision: a.decision,
+            policy_version: a.policyVersion,
+            answers: { ...a.answers },
+            answered_at: a.answeredAt.toISOString(),
           })),
         },
       };

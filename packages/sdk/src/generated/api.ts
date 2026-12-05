@@ -4137,6 +4137,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`. */
     post: {
       parameters: {
         query?: never;
@@ -4150,6 +4151,10 @@ export interface paths {
         content: {
           'application/json': {
             comment?: string;
+            /** @description Answers to the gate's form; required when its policy has a form_schema */
+            form?: {
+              [key: string]: unknown;
+            };
           } | null;
         };
       };
@@ -4660,6 +4665,84 @@ export interface paths {
                   | 'secrets_unavailable'
                   | 'secret_missing'
                   | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4858,6 +4941,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`. */
     post: {
       parameters: {
         query?: never;
@@ -4871,6 +4955,10 @@ export interface paths {
         content: {
           'application/json': {
             comment?: string;
+            /** @description Answers to the gate's form; required when its policy has a form_schema */
+            form?: {
+              [key: string]: unknown;
+            };
           } | null;
         };
       };
@@ -5399,6 +5487,84 @@ export interface paths {
           };
         };
         /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
         500: {
           headers: {
             [name: string]: unknown;
@@ -5577,7 +5743,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** @description The gate's approve votes and the policy version its run follows. */
+    /** @description The gate's approve votes, form answers, and the policy version its run follows. */
     get: {
       parameters: {
         query?: never;
@@ -5596,6 +5762,22 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description Form answers, oldest first (REQ-287 part two) */
+              answers: {
+                /** Format: date-time */
+                answered_at: string;
+                answers: {
+                  [key: string]: unknown;
+                };
+                /** @description The user id, key id or demo approver that answered */
+                author: string;
+                /** @enum {string} */
+                decision: 'approved' | 'rejected';
+                policy_version: number;
+              }[];
+              form_schema: {
+                [key: string]: unknown;
+              } | null;
               policy_version: number | null;
               required_approvals: number;
               votes: {
@@ -48447,6 +48629,10 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 created_by: string;
+                /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
+                form_schema: {
+                  [key: string]: unknown;
+                } | null;
                 node_id: string;
                 required_approvals: number;
                 version: number;
@@ -48941,7 +49127,7 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    /** @description Appends the next version of a gate's policy. A run follows the newest version created before it started, so runs already going keep theirs. */
+    /** @description Appends the next version of a gate's policy. A run follows the newest version created before it started, so runs already going keep theirs. A form_schema outside the input_schema grammar is a 422 `invalid_input_schema`. */
     put: {
       parameters: {
         query?: never;
@@ -48957,6 +49143,13 @@ export interface paths {
           'application/json': {
             /** @default [] */
             approver_user_ids?: string[];
+            /**
+             * @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form.
+             * @default null
+             */
+            form_schema?: {
+              [key: string]: unknown;
+            } | null;
             required_approvals: number;
             version: number;
           };
@@ -48975,6 +49168,10 @@ export interface paths {
               /** Format: date-time */
               created_at: string;
               created_by: string;
+              /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
+              form_schema: {
+                [key: string]: unknown;
+              } | null;
               node_id: string;
               required_approvals: number;
               version: number;
@@ -49452,6 +49649,84 @@ export interface paths {
         };
         /** @description Default Response */
         415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
           headers: {
             [name: string]: unknown;
           };

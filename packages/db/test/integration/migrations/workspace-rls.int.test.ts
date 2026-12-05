@@ -61,6 +61,7 @@ const TENANT_TABLES = [
   // Approval policies and votes (REQ-287).
   'approval_policies',
   'approval_votes',
+  'approval_answers',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -188,6 +189,11 @@ beforeAll(async () => {
     `INSERT INTO approval_votes (approval_id, workspace_id, user_id, role)
      VALUES ('apr_home', 'ws_default', 'usr_x', 'approver'),
             ('apr_other', 'ws_other', 'usr_x', 'approver')`,
+  );
+  await db.pool.query(
+    `INSERT INTO approval_answers (approval_id, workspace_id, author, decision, policy_version, answers)
+     VALUES ('apr_home', 'ws_default', 'usr_x', 'approved', 1, '{}'),
+            ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
   );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(

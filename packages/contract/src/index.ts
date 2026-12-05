@@ -207,11 +207,13 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionFormRequest,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
 } from './approvals.js';
 export {
+  ApprovalAnswer,
   ApprovalPolicy,
   ApprovalPolicyList,
   ApprovalPolicyParams,

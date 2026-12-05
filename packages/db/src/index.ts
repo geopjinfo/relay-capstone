@@ -59,6 +59,7 @@ export {
 } from './repositories/api-key-repository.js';
 export {
   createApprovalPolicyRepository,
+  type ApprovalAnswer as StoredApprovalAnswer,
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,
   type ApprovalVote as StoredApprovalVote,
