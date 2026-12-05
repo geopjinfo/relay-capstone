@@ -45,6 +45,25 @@ describe('AI input redaction through the api (REQ-571)', () => {
     expect(Workflow.parse(plain.json()).definition).not.toHaveProperty('redaction');
   });
 
+  it('REQ-571: an edit without the block keeps the stored masking; an explicit {} clears it', async () => {
+    const def = definition('wf_redact_edit');
+    expect((await post(prod, '/workflows', def)).statusCode).toBe(201);
+    const put = (body: unknown) =>
+      prod.app.inject({
+        method: 'PUT',
+        url: '/workflows/wf_redact_edit',
+        headers: JSON_HEADERS,
+        payload: JSON.stringify(body),
+      });
+    const kept = await put({ ...def, name: 'renamed' });
+    expect(kept.statusCode).toBe(200);
+    expect(Workflow.parse(kept.json()).definition.redaction).toEqual({
+      patterns: ['email', 'phone', 'card'],
+    });
+    const cleared = await put({ ...def, redaction: {} });
+    expect(Workflow.parse(cleared.json()).definition.redaction).toEqual({});
+  });
+
   it('REQ-571: a redaction block with a key it does not know is a 400 at create', async () => {
     const res = await post(
       prod,

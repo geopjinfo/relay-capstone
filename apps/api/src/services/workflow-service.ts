@@ -196,7 +196,14 @@ export async function updateDefinitionIn(
   if (stored === null) return notFound(id);
   const restored = restoreRedacted(definition, stored.definition);
   if (!restored.ok) return placeholder(restored.path, restored.reason);
-  const res = await repos.workflows.update(id, restored.definition, {
+  // An edit that leaves the block out keeps the stored masking, so a client that doesn't know the
+  // field can't silently turn it off; sending `{}` is how it is cleared (REQ-571).
+  const kept = stored.definition.redaction;
+  const next =
+    restored.definition.redaction === undefined && kept !== undefined
+      ? { ...restored.definition, redaction: kept }
+      : restored.definition;
+  const res = await repos.workflows.update(id, next, {
     keepPublished: opts.liveEdit,
   });
   if (res.kind === 'not_found') return notFound(id);
