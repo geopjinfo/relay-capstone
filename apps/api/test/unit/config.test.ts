@@ -431,13 +431,11 @@ describe('api config', () => {
       RELAY_OIDC_CLIENT_SECRET: 'not-a-real-secret',
       RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
     };
-    expect(loadApiConfig(OIDC).oidc).toMatchObject({ mfa: 'amr', maxAgeSeconds: 12 * 3_600 });
-    expect(loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '' }).oidc?.maxAgeSeconds).toBe(
-      12 * 3_600,
-    );
-    expect(loadApiConfig({ ...OIDC, RELAY_SESSION_ABSOLUTE_HOURS: '4' }).oidc?.maxAgeSeconds).toBe(
-      4 * 3_600,
-    );
+    expect(loadApiConfig(OIDC).oidc).toMatchObject({ mfa: 'amr' });
+    expect(loadApiConfig(OIDC).oidc?.maxAgeSeconds).toBeUndefined();
+    expect(
+      loadApiConfig({ ...OIDC, RELAY_OIDC_MAX_AGE_SECONDS: '' }).oidc?.maxAgeSeconds,
+    ).toBeUndefined();
     expect(
       loadApiConfig({ ...OIDC, RELAY_OIDC_MFA: 'idp', RELAY_OIDC_MAX_AGE_SECONDS: '60' }).oidc,
     ).toMatchObject({ mfa: 'idp', maxAgeSeconds: 60 });
@@ -688,4 +686,36 @@ describe('api OTLP export config (REQ-274)', () => {
       errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, OTEL_TRACES_SAMPLER_ARG: '0.5' }).variables,
     ).toEqual(['OTEL_TRACES_SAMPLER_ARG']);
   });
+});
+
+it('REQ-436: explicit production security overrides use registry values', () => {
+  const env = { ...BASE, RELAY_PROFILE: 'production', RELAY_DEMO_TOKEN: STRONG };
+  expect(loadApiConfig(env).settingsEnv.overrides).toEqual({});
+  expect(
+    loadApiConfig({
+      ...env,
+      RELAY_SESSION_IDLE_MINUTES: '5',
+      RELAY_SESSION_ABSOLUTE_HOURS: '2',
+      RELAY_REQUIRE_TOTP_FOR_ADMINS: '1',
+    }).settingsEnv.overrides,
+  ).toEqual({
+    session_idle_minutes: 5,
+    session_absolute_hours: 2,
+    require_totp_for_admins: 1,
+  });
+  expect(errorFor({ ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: '2' }).variables).toEqual([
+    'RELAY_REQUIRE_TOTP_FOR_ADMINS',
+  ]);
+  expect(
+    loadApiConfig({ ...env, RELAY_PROFILE: 'graded', RELAY_REQUIRE_TOTP_FOR_ADMINS: '1' })
+      .settingsEnv.overrides,
+  ).toEqual({});
+});
+
+it('REQ-436: production allows an idle override whose absolute limit comes from workspace settings', () => {
+  const env = { ...BASE, RELAY_PROFILE: 'production', RELAY_SESSION_IDLE_MINUTES: '1080' };
+  expect(loadApiConfig(env).settingsEnv.overrides).toEqual({ session_idle_minutes: 1080 });
+  expect(errorFor({ ...env, RELAY_SESSION_ABSOLUTE_HOURS: '12' }).variables).toEqual([
+    'RELAY_SESSION_IDLE_MINUTES',
+  ]);
 });

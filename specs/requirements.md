@@ -1697,6 +1697,19 @@ Depends on REQ-430 and REQ-448. Decision D-1080.
 - Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
 - Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
 
+### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
+
+Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
+
+- In production, owners and admins can read three workspace settings and update them using the observed version. Idle timeout accepts 5 to 1,440 minutes (default 30), absolute lifetime accepts 1 to 720 hours (default 12), and admin TOTP accepts 0 or 1 (default 0). Explicit environment overrides take precedence and report their source.
+- Session creation uses the effective lifetimes. Each authenticated request and current-session lookup checks the effective idle timeout and the earlier of the session's issued expiry and the current absolute limit measured from creation. Settings changes use the existing runtime cache and invalidation.
+- An edit to either session limit is rejected if the resulting effective idle timeout exceeds the effective absolute lifetime. Validation uses the latest stored pair, defaults and environment overrides, and concurrent edits to the two limits cannot commit an invalid pair.
+- Raising the absolute lifetime does not restore a session that expired while a lower limit was in effect, even if no request used the session while it was expired.
+- The OIDC callback enforces the stricter of the freshness limit sent in that flow's authorization request and the current OIDC freshness policy. A flow with an altered stored freshness limit cannot complete.
+- If the policy lookup fails at OIDC start, the browser returns to sign-in with `sso_unavailable` and the flow cookie is cleared.
+- When admin TOTP is required, an owner or admin without a Relay TOTP credential receives an enrolment message at sign-in and no new session. Existing sessions without enrolment cannot act as an admin or owner, including after a role promotion. OIDC provider MFA and local TOTP verification retain their existing requirements.
+- Settings → Admin → Security shows effective values, sources and last edits, sends the observed version on save, and reloads on 409. Graded routes, OpenAPI and demo-token authentication retain their existing behaviour.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
@@ -2301,6 +2314,18 @@ Part two, the console (D-1182):
 - Settings > Admin > Projects (`#/settings/admin/projects`) shows the workspace's projects as nested lists. Admins and owners rename and move a project in one form whose Save sends only what changed, create a project inside any project, and delete one after a confirm; the parent choices leave out the project itself, its own projects and any parent that would make the tree deeper than five levels. Other members read the tree with no controls. An api refusal shows as an error and leaves the tree as the api holds it. The default project has no parent field and no delete.
 - The workflows list opens a project as a folder at `#/workflows?project=…`: a breadcrumb from All workflows, the projects inside it as folder links, and its own workflows (`project_id`); "Include nested projects" (`nested=1`) adds theirs (`include_subprojects=true`). With no project the list is every workflow, as before, with the top-level projects as folders.
 - The Projects link, the page and the folders appear only when the api's boot flags report `RELAY_WORKSPACE_PROJECTS` on under `production`; otherwise the console makes no project call and ignores a project in the address. An address naming a project waits for the flags before reading the list.
+
+Part three, project grants (D-1183):
+
+- A project grant gives one member below admin a cap (`viewer`, `approver` or `editor`) inside a project and every project below it. On a workflow there, the member's role is their workspace role lowered to the lowest cap above the workflow, then raised by a per-workflow grant on that workflow if they have one. A cap never raises a role. Admins and owners are never capped, and a grant for one is refused with 409 `project_grant_invalid` (production only).
+- A session that a cap could narrow for an action is checked against the route's own workflow, run or approval, not just the workspace; reads stay open because no cap is below viewer. Starting or stopping a bulk cancel or rerun is refused to such a session, since the filter could reach a capped project. Setting the role a member already has writes no audit row, and the write re-checks under the membership lock that the caller is still an admin or owner.
+- `GET /projects/{id}/grants`, `PUT /projects/{id}/grants/{userId}` (`{role}`) and `DELETE /projects/{id}/grants/{userId}` are for workspace admins and owners with a session. A missing member or project is 404. Each set and removal appends an audit row (`project_grant_set` with the old and new role, `project_grant_removed`). A grant goes with its project or the membership it names. Row-level security holds grants to the workspace.
+- Same flag as parts one and two; the graded OpenAPI document is unchanged. Grants and caps live in the database, so the api reads them on every signed-in request and a change takes effect on the next one.
+
+Part four, the console screen for caps (D-1185):
+
+- In Settings > Admin > Projects, each project has an "Access for {name}" section for admins and owners. It reads the project's caps only when opened, lists each capped member with their cap, and lets an admin change a cap, remove it, or add one for a member below admin who has no cap there yet. Admins and owners are not offered.
+- Saving a cap that didn't change sends nothing and says so. A refused write shows the api's message and reads the caps and the member list again. Members without admin access see no access sections.
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)

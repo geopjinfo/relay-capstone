@@ -146,7 +146,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId: 'ws_default',
-          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -346,6 +346,9 @@ describe('route scopes', () => {
       'POST /projects': 'no_key',
       'PATCH /projects/:projectId': 'no_key',
       'DELETE /projects/:projectId': 'no_key',
+      'GET /projects/:projectId/grants': 'no_key',
+      'PUT /projects/:projectId/grants/:userId': 'no_key',
+      'DELETE /projects/:projectId/grants/:userId': 'no_key',
       'PUT /workflows/:workflowId/project': 'no_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
@@ -444,6 +447,7 @@ describe('route scopes', () => {
         workflow: ':workflowId',
         run: ':runId',
         approval: ':approvalId',
+        runs: null,
       }[p.target];
       if (param !== null) expect(route, route).toContain(param);
     }
@@ -537,6 +541,9 @@ describe('route scopes', () => {
         'POST /projects',
         'PATCH /projects/:projectId',
         'DELETE /projects/:projectId',
+        'GET /projects/:projectId/grants',
+        'PUT /projects/:projectId/grants/:userId',
+        'DELETE /projects/:projectId/grants/:userId',
         'PUT /workflows/:workflowId/project',
         'PUT /settings/org/:key',
         'GET /api-keys',
