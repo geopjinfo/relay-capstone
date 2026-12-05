@@ -25,6 +25,9 @@ type Action =
   | { readonly kind: 'one'; readonly entry: SettingHistoryEntry }
   | { readonly kind: 'all'; readonly entry: SettingHistoryEntry };
 
+/** The settings page holds its own saves while a rollback is in flight, so neither sends a stale version. */
+export const ROLLBACK_KEY = ['settings', 'runtime', 'rollback'] as const;
+
 const shown = (value: number | null) => (value === null ? 'Not set' : value.toLocaleString());
 
 function describe(entry: SettingHistoryEntry): string {
@@ -34,18 +37,21 @@ function describe(entry: SettingHistoryEntry): string {
 }
 
 /**
- * A runtime limit's workspace versions, with a rollback for each earlier one (REQ-444). It sits in
+ * A runtime setting's workspace versions, with a rollback for each earlier one (REQ-444). It sits in
  * the lazy Admin chunk, and fetches only when opened.
  */
 export function SettingHistoryPanel({
   setting,
   all,
   section,
+  busy,
 }: {
   setting: WorkspaceSetting;
   /** The settings in this one's section, whose versions a restore sends. */
   all: readonly WorkspaceSetting[];
   section: 'limits' | 'security';
+  /** The page is saving or reloading, so `setting.version` may be about to change. */
+  busy: boolean;
 }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
@@ -57,6 +63,7 @@ export function SettingHistoryPanel({
     refetchOnMount: 'always',
   });
   const rollback = useMutation({
+    mutationKey: ROLLBACK_KEY,
     mutationFn: async (action: Action): Promise<Outcome> => {
       try {
         if (action.kind === 'one') {
@@ -97,7 +104,8 @@ export function SettingHistoryPanel({
   if (history.data === undefined) return <Loading />;
 
   const outcome = rollback.data;
-  const canRollBack = !setting.readonly && !rollback.isPending;
+  const canRestore = !busy && !rollback.isPending;
+  const canRollBack = !setting.readonly && canRestore;
   const entries = history.data.entries;
 
   return (
@@ -106,17 +114,16 @@ export function SettingHistoryPanel({
         History
       </h3>
       {rollback.isError && <ErrorBanner error={rollback.error} />}
-      {outcome !== undefined && (
-        <p role="status" className="m-0">
-          {outcome.kind === 'done'
-            ? outcome.message
-            : outcome.kind === 'conflict'
-              ? 'This limit changed before the rollback landed. The latest values were loaded; review them and try again.'
-              : outcome.message}
-        </p>
-      )}
+      {/* Stays mounted so screen readers announce each new outcome. */}
+      <p role="status" className="m-0 empty:hidden">
+        {outcome === undefined
+          ? ''
+          : outcome.kind === 'conflict'
+            ? 'This setting changed before the rollback landed. The latest values were loaded; review them and try again.'
+            : outcome.message}
+      </p>
       {entries.length === 0 ? (
-        <p className="m-0">This workspace has not changed this limit.</p>
+        <p className="m-0">This workspace has not changed this setting.</p>
       ) : (
         <ol className="m-0 grid list-none gap-2 p-0">
           {entries.map((entry, index) => (
@@ -142,7 +149,7 @@ export function SettingHistoryPanel({
                 )}
                 <Button
                   variant="secondary"
-                  disabled={rollback.isPending}
+                  disabled={!canRestore}
                   onClick={() => {
                     rollback.mutate({ kind: 'all', entry });
                   }}

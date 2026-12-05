@@ -935,6 +935,7 @@ it.each(['graded', 'production'])(
     expect(calls.some(({ path }) => path === runtimePath)).toBe(false);
   },
 );
+
 const hookIpHistory = {
   key: 'hook_ip',
   truncated: false,
@@ -1018,8 +1019,14 @@ it('REQ-444: Restore this section sends each current version, and a refusal or r
   await user.click(row.getByRole('button', { name: 'Show history' }));
   const history = within(await row.findByRole('region', { name: 'History' }));
   const restore = history.getByRole('button', { name: 'Restore this section to before version 3' });
+  const reads = () => calls.filter(({ method, path }) => method === 'GET' && path === runtimePath);
+  const readsBefore = reads().length;
   await user.click(restore);
   expect(await history.findByText(/changed before the rollback landed/)).toBeInTheDocument();
+  // The message says the latest values were loaded, so they must have been.
+  await waitFor(() => {
+    expect(reads().length).toBeGreaterThan(readsBefore);
+  });
   expect(calls.find(({ method }) => method === 'POST')).toMatchObject({
     path: `${runtimePath}/rollback`,
     body: JSON.stringify({
@@ -1032,6 +1039,10 @@ it('REQ-444: Restore this section sends each current version, and a refusal or r
     apiError(422, 'range_too_large', "hook_ip's value at that time is not in the kept history");
   await user.click(restore);
   expect(await history.findByText(/not in the kept history/)).toBeInTheDocument();
+  answer = () => apiError(403, 'forbidden', 'hook_ip is set by the organization');
+  await user.click(restore);
+  expect(await history.findByText('hook_ip is set by the organization')).toBeInTheDocument();
+  expect(await axeViolations(document.body)).toEqual([]);
 });
 
 it('REQ-444: a value the organization binds shows its history without a rollback', async () => {
@@ -1048,4 +1059,33 @@ it('REQ-444: a value the organization binds shows its history without a rollback
   await user.click(row.getByRole('button', { name: 'Show history' }));
   const history = within(await row.findByRole('region', { name: 'History' }));
   expect(history.getByRole('button', { name: 'Roll back to version 3' })).toBeDisabled();
+  // A restore covers the section's other keys, so binding one doesn't block it.
+  expect(
+    history.getByRole('button', { name: 'Restore this section to before version 3' }),
+  ).toBeEnabled();
+});
+
+it('REQ-444: an unchanged setting says so, and a long history says it is cut', async () => {
+  const user = userEvent.setup();
+  const empty: typeof hookIpHistory = { key: 'hook_ip', truncated: false, entries: [] };
+  let answer = empty;
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: {
+      [`GET ${runtimePath}`]: () => json(200, limits),
+      [`GET ${runtimePath}/hook_ip/history`]: () => json(200, answer),
+    },
+  });
+  const row = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  const toggle = row.getByRole('button', { name: 'Show history' });
+  await user.click(toggle);
+  const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
+  if (panel === null) throw new Error('aria-controls names no element');
+  expect(
+    await within(panel).findByText('This workspace has not changed this setting.'),
+  ).toBeInTheDocument();
+  await user.click(row.getByRole('button', { name: 'Hide history' }));
+  answer = { ...hookIpHistory, truncated: true };
+  await user.click(row.getByRole('button', { name: 'Show history' }));
+  expect(await row.findByText('Showing the latest 100 versions.')).toBeInTheDocument();
 });

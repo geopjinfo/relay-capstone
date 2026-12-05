@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type JSX } from 'react';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Use the shared numeric setting registry in the console.
 import {
@@ -15,7 +15,7 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { queryKeys } from '../hooks/query-keys.js';
-import { SettingHistoryPanel } from './setting-history-panel.js';
+import { ROLLBACK_KEY, SettingHistoryPanel } from './setting-history-panel.js';
 
 const LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
@@ -44,10 +44,12 @@ function HistoryToggle({
   setting,
   all,
   section,
+  busy,
 }: {
   setting: WorkspaceSetting;
   all: readonly WorkspaceSetting[];
   section: 'limits' | 'security';
+  busy: boolean;
 }): JSX.Element {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -64,7 +66,7 @@ function HistoryToggle({
         {open ? 'Hide history' : 'Show history'}
       </Button>
       <div id={id}>
-        {open && <SettingHistoryPanel setting={setting} all={all} section={section} />}
+        {open && <SettingHistoryPanel setting={setting} all={all} section={section} busy={busy} />}
       </div>
     </div>
   );
@@ -147,6 +149,7 @@ function SettingEditor({
 export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security' }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
+  const rollingBack = useIsMutating({ mutationKey: ROLLBACK_KEY }) > 0;
   const queryKey = queryKeys.runtimeSettings();
   const settings = useQuery({
     queryKey,
@@ -182,7 +185,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
   }
   if (settings.data === undefined) return <Loading />;
 
-  const busy = settings.isFetching || save.isPending;
+  const busy = settings.isFetching || save.isPending || rollingBack;
   const sectionSettings = settings.data.filter(
     (setting): setting is WorkspaceSetting =>
       setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
@@ -248,7 +251,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                 }}
               />
             )}
-            <HistoryToggle setting={setting} all={sectionSettings} section={section} />
+            <HistoryToggle setting={setting} all={sectionSettings} section={section} busy={busy} />
           </article>
         );
       })}
