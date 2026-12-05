@@ -9,7 +9,7 @@ import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
 import { UserMenu } from '../components/user-menu.js';
 import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { useAiRequestsNav, useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -53,6 +53,7 @@ export function Shell(): JSX.Element {
   const session = useSession(sessions);
   const signedIn = token === null && session.status === 'signed_in';
   const route = useCurrentRoute(signedIn);
+  const aiNav = useAiRequestsNav(signedIn);
   // A token that disappears without a sign-out was refused by the api (401).
   const [previous, setPrevious] = useState(token);
   const [expired, setExpired] = useState(false);
@@ -219,6 +220,16 @@ export function Shell(): JSX.Element {
     ...(signedIn
       ? [
           { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
+          // Only where the api serves the log: production with RELAY_AI_GATEWAY on (REQ-419).
+          ...(aiNav
+            ? [
+                {
+                  label: 'AI requests',
+                  href: hrefFor({ name: 'ai_requests' }),
+                  current: section === 'ai',
+                },
+              ]
+            : []),
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),
