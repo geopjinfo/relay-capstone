@@ -282,15 +282,23 @@ export {
   WebhookWithSecret,
 } from './webhooks.js';
 export {
+  pickByProvider,
+  resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  OrgSettingParams,
   Setting,
+  SETTING_LEVELS,
+  SETTING_SOURCES,
   SettingKey,
   SettingParams,
   SettingsList,
   SettingWrite,
   type BootSetting,
-  type WorkspaceSetting,
+  type SettingInheritance,
+  type SettingLevel,
+  type SettingSource,
+  WorkspaceSetting,
 } from './settings.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
