@@ -46,6 +46,27 @@ describe('landing motion (REQ-399)', () => {
     await page.close();
   }, 60_000);
 
+  it('REQ-394: a how-it-works clip draws its frames in order as it scrolls into view', async () => {
+    const page = await open('no-preference');
+    const frames = ['#how-test .f1', '#how-test .f4'];
+    for (const f of frames) expect(await opacity(page, f)).toBeLessThan(1);
+    await page.locator('#how-test .clip').evaluate((el) => {
+      el.scrollIntoView({ block: 'start' });
+    });
+    for (const f of frames) await expect.poll(() => opacity(page, f)).toBe(1);
+    await page.close();
+  }, 60_000);
+
+  it('REQ-394: under reduced motion every clip shows its final frame', async () => {
+    const page = await open('reduce');
+    for (const step of ['#how-build', '#how-test', '#how-run']) {
+      for (const f of ['.f1', '.f2', '.f3', '.f4']) {
+        expect(await opacity(page, `${step} ${f}`)).toBe(1);
+      }
+    }
+    await page.close();
+  }, 60_000);
+
   it('REQ-399: no animation on the page repeats, and the page loads no script', async () => {
     const page = await open('no-preference');
     const timings = await page.evaluate(() =>

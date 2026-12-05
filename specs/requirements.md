@@ -1613,6 +1613,12 @@ Part one: the switch, the shortcut and the run pages. The role default and the a
 - Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
+### REQ-394 How it works in three steps (v2 Must, G7h)
+- After the proof points, a "How it works in three steps" section shows Build (the builder canvas), Test (the simulator) and Run with approvals (the approval card on a phone), in that order. Each step has a sentence or two and a clip drawn in HTML and CSS, with a text description and a caption naming the console screen. The section says the clips are drawings.
+- Each clip shows only what the console does: the canvas joins trigger, AI, approval and refund steps; the simulator says what "would" happen and that nothing is sent; the phone card asks for Approve and then Confirm approve, with Reject beside it.
+- A clip's frames come in one after another on the clip's own view timeline, so it plays as it scrolls into view and replays when scrolled past again. Nothing plays on its own or loops, frames move only `opacity` and `transform`, and the page still loads no script (REQ-399, D-1060).
+- Under reduced motion, or in a browser without scroll timelines, each clip shows its final frame with every part drawn.
+
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
 - The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
