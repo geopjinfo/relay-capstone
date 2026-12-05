@@ -1639,12 +1639,21 @@ it('REQ-463: creates an email channel from one address and sends it as mailto', 
   });
   await user.selectOptions(await screen.findByLabelText('Send as'), 'Email');
   const address = screen.getByLabelText('Email address');
-  await user.type(address, 'Ops <ops@example.com>');
   await user.click(screen.getByLabelText('run.failed'));
-  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Enter one email address, with no name or second address.',
-  );
+  // The api's own rule: a name, a list, or characters it refuses never reach it.
+  for (const typed of [
+    'Ops <ops@example.com>',
+    'a@example.com,b@example.com',
+    'o(p)s@example.com',
+    'ops@exa_mple.com',
+  ]) {
+    await user.clear(address);
+    await user.type(address, typed);
+    await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter one email address, with no name or second address.',
+    );
+  }
   expect(calls.some(({ method }) => method === 'POST')).toBe(false);
   await user.clear(address);
   await user.type(address, 'ops@example.com');

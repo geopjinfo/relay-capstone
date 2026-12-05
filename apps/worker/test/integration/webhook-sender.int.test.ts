@@ -423,6 +423,66 @@ describe('webhook sender', () => {
     expect(received).toHaveLength(0);
   });
 
+  it('REQ-463: shutdown gives an email send back uncounted, and a key that cannot open does not hold email back', async () => {
+    const hanging: WebhookEmail = {
+      transport: {
+        name: 'smtp',
+        send: (_message, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => {
+              reject(new UpstreamError('upstream_timeout', 'transient', 'cut short'));
+            });
+          }),
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+      timeoutMs: 5_000,
+    };
+    const real = createLocalSecretCipher(KEK);
+    const down: SecretCipher = {
+      currentKekId: real.currentKekId,
+      newKey: (ws) => real.newKey(ws),
+      unwrap: () => Promise.reject(new SecretsUnavailableError('key service down')),
+      rewrap: (ws, k) => real.rewrap(ws, k),
+      seal: (k, ref, v) => real.seal(k, ref, v),
+      open: (k, ref, sealed) => real.open(k, ref, sealed),
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      const cut = await delivery();
+      const abort = new AbortController();
+      const pass = sender({ abort, email: { ...hanging, shutdown: abort.signal } }).pass();
+      setTimeout(() => {
+        abort.abort();
+      }, 200);
+      const started = Date.now();
+      await pass;
+      expect(Date.now() - started).toBeLessThan(3_000);
+      expect(await row(cut)).toMatchObject({ state: 'pending', attempts: 0, lease_owner: null });
+      await db.pool.query(`UPDATE webhook_deliveries SET state = 'dead' WHERE id = $1`, [cut]);
+
+      const sent = await delivery();
+      const ok: WebhookEmail = {
+        ...hanging,
+        transport: {
+          name: 'smtp',
+          send: () => Promise.resolve({ messageId: 'em_3', status: 250, replayed: false }),
+        },
+      };
+      expect(await sender({ cipher: down, email: ok }).pass()).toBe(1);
+      expect(await row(sent)).toMatchObject({ state: 'succeeded', last_status: 250 });
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+  });
+
   it('REQ-463: an email delivery with no transport, a refused domain or a transport error fails and is retried', async () => {
     const failing = (error: Error): WebhookEmail => ({
       transport: {
