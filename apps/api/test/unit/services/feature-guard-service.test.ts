@@ -127,4 +127,20 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(p.asked).toEqual([['code_step', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'code_step', flag: 'RELAY_EXT_CATALOG' }]);
   });
+
+  it('REQ-460: RELAY_CONNECTIONS on while a live worker lacks connection_refs is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const connectionsOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_CONNECTIONS',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'connections',
+      },
+    ];
+    const refusals = await featureRefusals(connectionsOn, p);
+    expect(p.asked).toEqual([['connection_refs', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' }]);
+  });
 });

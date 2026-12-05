@@ -170,8 +170,10 @@ export function createConnectionResolver(deps: {
           })),
         ),
       }));
+      if (read.key === null)
+        return failed('connection_unusable', 'the workspace has no secrets key');
       for (const { name, version, row } of read.rows) {
-        if (row === null || read.key === null)
+        if (row === null)
           return failed(
             'connection_unusable',
             `connection ${name} version ${String(version)} is no longer stored`,
@@ -184,8 +186,6 @@ export function createConnectionResolver(deps: {
             `connection ${name} version ${String(version)} doesn't allow ${URL.parse(sending)?.host ?? 'this host'}`,
           );
       }
-      if (read.key === null)
-        return failed('connection_unusable', 'the workspace has no secrets key');
       let dataKey: Buffer;
       try {
         dataKey = await deps.cipher.unwrap(run.workspaceId, read.key);

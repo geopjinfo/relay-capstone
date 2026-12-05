@@ -355,6 +355,38 @@ describe('connection resolution at step time', () => {
     expect(sent).toEqual([]);
   });
 
+  it('REQ-460: a pinned version that is no longer stored fails as connection_unusable', async () => {
+    await put('gone_version', { type: 'bearer', secrets: { token: 't' } });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'gone_version' } }), {
+      gone_version: 99,
+    });
+    expect((await runOnce(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-460: credentials that do not authenticate are a permanent secret_unavailable', async () => {
+    await put('donor', { type: 'bearer', secrets: { token: 'donor-token' } });
+    const v = await put('moved_bytes', { type: 'bearer', secrets: { token: 'own-token' } });
+    // Another connection's bytes: the key opens, the additional data doesn't match.
+    await db.pool.query(
+      `UPDATE connection_versions SET ciphertext =
+         (SELECT ciphertext FROM connection_versions WHERE name = 'donor' AND version = 1)
+        WHERE name = 'moved_bytes' AND version = $1`,
+      [v],
+    );
+    const runId = await trigger(callWith({ Authorization: { $connection: 'moved_bytes' } }), {
+      moved_bytes: v,
+    });
+    expect((await runOnce(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'secret_unavailable' },
+    });
+    expect(sent).toEqual([]);
+  });
+
   it('REQ-460: a KEK the worker lacks is a retryable secret_unavailable', async () => {
     const v = await put('keyed', { type: 'bearer', secrets: { token: 'later' } });
     const runId = await trigger(callWith({ Authorization: { $connection: 'keyed' } }), {
