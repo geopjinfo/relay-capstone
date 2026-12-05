@@ -2908,3 +2908,8 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
 - **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
 
+## D-1194 Multi-org readiness is proved by a seeded test, not a setting
+- **Date:** 2026-12-05
+- **Decision:** REQ-452 is one database integration test, `multi-org.int.test.ts`, that seeds two orgs with two workspaces each and checks reads and writes as the api's login role, the scoped and unscoped repositories, and the worker role. The plan's "one org setting" doesn't exist in code: v2 is one org only because nothing creates a second one, so the test shows a second org is rows plus a default project per workspace, with `migrate` having nothing left to apply.
+- **Why:** the risk a second org carries is a read or write that crosses it, which only shows with real rows in more than one org and the api's own role. Adding a setting that nothing reads would be a flag with no behaviour behind it.
+- **Trade-off:** the test covers the tables a run touches plus the hierarchy and org settings. The other tenant tables are already held to their workspace by `workspace-rls.int.test.ts`, which uses one org; a cross-org row there would pass the same workspace policy, so it isn't repeated here. Creating an org through the api, and the console for it, stay out of v2.

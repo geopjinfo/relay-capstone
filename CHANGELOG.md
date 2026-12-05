@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Multi-org readiness tests (REQ-452, D-1194): a database test with two orgs of two workspaces each shows the api role and repositories never read or write across workspaces or orgs, the worker still sees all of them, and a second org needs no migration.
 - Trigger input check (REQ-622, D-1200), production profile only: with `RELAY_WORKFLOW_USAGE` on, a manual trigger or hook for a workflow whose serving version declares `usage.input_schema` refuses a non-matching body with 422 `input_invalid` (the new error code), naming the first bad field as `trigger.body.<field>`, before any run exists. Hooks check the secret first. A refused body leaves its `Idempotency-Key` free.
 - Builder browser suite (REQ-332 part one, D-1160, D-1161): `pnpm test:browser` builds out and publishes a workflow, and fixes the approval warning with one undo step, by keyboard alone with motion on under the console CSP; checks that Tab stays inside the builder's dialogs; runs axe in light and dark on six builder states; and holds a 200-step workflow to open-time and input-latency ceilings.
 - Prism usage summary (REQ-530 part two, D-1173): `GET /admin/usage?from&to&group_by=key|model|provider` on the admin token sums the request log over a window of up to 92 days: calls, errors, fallbacks, cache hits and hit rate, tokens, cost and settled charges, per group and in total.
