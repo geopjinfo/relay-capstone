@@ -10,9 +10,10 @@ const record = (v: unknown): Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? { ...v } : {};
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? Array.from<unknown>(v) : []);
 
-/** A compose file as compose resolves it, with only PATH and HOME from the caller's env. */
+/** A compose file as compose resolves it, with neither the caller's env nor a local .env. */
 function resolved(args: readonly string[], env: Record<string, string> = {}) {
-  const out = execFileSync('docker', ['compose', ...args, 'config', '--format', 'json'], {
+  const cli = ['compose', '--env-file', '/dev/null', ...args, 'config', '--format', 'json'];
+  const out = execFileSync('docker', cli, {
     cwd: repoRoot,
     encoding: 'utf8',
     env: { PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '', ...env },
@@ -45,8 +46,47 @@ function blocks(lines: readonly string[], start: RegExp): Block[] {
   return out.map((b) => ({ name: b.name, text: b.lines.join('\n').trim() }));
 }
 
-/** The text graded runs on: the project name, the anchors core services use, and every unprofiled service. */
-function coreText(compose: string): { readonly text: string; readonly services: string[] } {
+/** The pgdata entry of the top-level volumes, the one graded Postgres uses. */
+function pgdata(volumes: string): string {
+  const lines = volumes.split('\n');
+  const at = lines.indexOf('  pgdata:');
+  if (at === -1) return '';
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((l) => !/^ {4}/.test(l));
+  return ['volumes:', ...lines.slice(at, at + 1 + (end === -1 ? rest.length : end))].join('\n');
+}
+
+// The lines v2 added to each core service, each defaulting to v1's behaviour: graded, no demo
+// seed flag (REQ-201, REQ-276). Each must appear once in its own service and nowhere else.
+const V2_LINES: Readonly<Record<string, readonly string[]>> = {
+  migrate: [
+    "      # Production publishes the pack's demo workflows only with RELAY_SEED_DEMO=true (REQ-276).",
+    '      RELAY_PROFILE: ${RELAY_PROFILE:-graded}',
+    '      RELAY_SEED_DEMO: ${RELAY_SEED_DEMO:-}',
+  ],
+  api: [
+    '      # The images set NODE_ENV=production, which needs an explicit profile (REQ-201, D-271).',
+    '      RELAY_PROFILE: ${RELAY_PROFILE:-graded}',
+  ],
+  worker: ['      RELAY_PROFILE: ${RELAY_PROFILE:-graded}'],
+};
+
+function withoutV2(service: Block, added: typeof V2_LINES): string {
+  const lines = service.text.split('\n');
+  for (const line of added[service.name] ?? []) {
+    const at = lines.indexOf(line);
+    // A listed line that's gone is left in the hash input as a marker, so the pin fails.
+    if (at === -1) return `${service.text}\nmissing: ${line}`;
+    lines.splice(at, 1);
+  }
+  return lines.join('\n');
+}
+
+/** The text graded runs on: the project name, the anchors core services use, every unprofiled service and its volume. */
+function coreText(
+  compose: string,
+  added: typeof V2_LINES = V2_LINES,
+): { readonly text: string; readonly services: string[] } {
   const top = blocks(compose.split('\n'), /^([a-z][\w-]*):/);
   const section = top.find((b) => b.name === 'services')?.text ?? '';
   const services = blocks(section.split('\n').slice(1), /^ {2}([a-z][\w-]*):\s*$/).filter(
@@ -54,25 +94,21 @@ function coreText(compose: string): { readonly text: string; readonly services: 
   );
   const kept = top.filter((b) => ['name', 'x-logging', 'x-app', 'x-worker-image'].includes(b.name));
   return {
-    text: [...kept, ...services].map((b) => `${b.name}\n${b.text}`).join('\n\n'),
+    text: [
+      ...kept.map((b) => `${b.name}\n${b.text}`),
+      ...services.map((b) => `${b.name}\n${withoutV2(b, added)}`),
+      pgdata(top.find((b) => b.name === 'volumes')?.text ?? ''),
+    ].join('\n\n'),
     services: services.map((b) => b.name),
   };
 }
 
-// The lines v2 added to the core services, each defaulting to v1's behaviour: graded, no demo
-// seed flag (REQ-201, REQ-276). Anything else that differs from v1.0-graded fails the pin.
-const V2_CORE_LINES = [
-  "      # Production publishes the pack's demo workflows only with RELAY_SEED_DEMO=true (REQ-276).",
-  '      RELAY_PROFILE: ${RELAY_PROFILE:-graded}',
-  '      RELAY_SEED_DEMO: ${RELAY_SEED_DEMO:-}',
-  '      # The images set NODE_ENV=production, which needs an explicit profile (REQ-201, D-271).',
-];
-// sha256 of coreText(compose.yaml at the v1.0-graded tag).
-const V1_CORE_SHA256 = '266f4d5867f575ce1812481863f4e7aed160a29967eec19fb74971fc4a2b3f0f';
+// sha256 of coreText(compose.yaml at the v1.0-graded tag), read with no V2 lines.
+const V1_CORE_SHA256 = 'e44d96b97fa73f9064533be5e7218dc5a53a5af682df6731358c38bcf03010c2';
 
 describe("compose.yaml's graded services", () => {
   it("REQ-520: the unprofiled services are v1.0-graded's bytes, apart from the v2 profile lines", () => {
-    const core = coreText(readFileSync(new URL('compose.yaml', `file://${repoRoot}`), 'utf8'));
+    const core = coreText(readFileSync(new URL('../../../compose.yaml', import.meta.url), 'utf8'));
     expect(core.services).toEqual([
       'postgres',
       'mock-world',
@@ -81,11 +117,7 @@ describe("compose.yaml's graded services", () => {
       'api',
       'worker',
     ]);
-    const v1 = core.text
-      .split('\n')
-      .filter((line) => !V2_CORE_LINES.includes(line))
-      .join('\n');
-    expect(createHash('sha256').update(v1).digest('hex')).toBe(V1_CORE_SHA256);
+    expect(createHash('sha256').update(core.text).digest('hex')).toBe(V1_CORE_SHA256);
   });
 
   it("REQ-520: with no profile set, every core service's env resolves to v1's graded values", () => {
@@ -204,10 +236,10 @@ describe('compose.prism.yaml', () => {
   });
 
   it('REQ-520: the gateway login comes from the env, never a default in the file', () => {
-    const text = readFileSync(new URL('compose.prism.yaml', `file://${repoRoot}`), 'utf8');
+    const text = readFileSync(new URL('../../../compose.prism.yaml', import.meta.url), 'utf8');
     expect(text).not.toMatch(/prism_gateway:[^$]/);
     const init = readFileSync(
-      new URL('deploy/prism-showcase/initdb/10-gateway-login.sh', `file://${repoRoot}`),
+      new URL('../../../deploy/prism-showcase/initdb/10-gateway-login.sh', import.meta.url),
       'utf8',
     );
     expect(init).toContain("CREATE ROLE prism_gateway LOGIN CONNECTION LIMIT 10 PASSWORD :'pw';");

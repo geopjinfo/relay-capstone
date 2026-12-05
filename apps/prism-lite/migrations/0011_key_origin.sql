@@ -1,7 +1,5 @@
 -- Up Migration
--- REQ-520. A key is either Relay's or the showcase's. Relay's keys keep the G8 rules (one pass,
--- no semantic cache, no streaming) in the database, so no admin path or seed can loosen them.
--- Every existing key is Relay's: the defaults are the Relay values.
+-- REQ-520, D-1010: the CHECK holds Relay's keys to one pass, so no seed or admin path can loosen them.
 SET lock_timeout = '5s';
 
 ALTER TABLE prism.keys

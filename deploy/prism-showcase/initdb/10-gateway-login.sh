@@ -1,14 +1,17 @@
 #!/bin/sh
-# Runs once, when the showcase database is first created. Migration 0004 finds the role, keeps
-# its limit and grants it the Prism tables; the gateway then passes its startup role check.
+# Migration 0004 finds this role, keeps its limit and grants it the Prism tables (REQ-597).
 set -eu
-case "${PRISM_GATEWAY_PASSWORD:-}" in
-  '' | *[!A-Za-z0-9]*)
-    echo 'PRISM_GATEWAY_PASSWORD must be letters and digits only: it goes into a URL' >&2
-    exit 1
-    ;;
+pw=${PRISM_GATEWAY_PASSWORD:-}
+case "$pw" in
+  *[!A-Za-z0-9]*) ok=no ;;
+  *) [ "${#pw}" -ge 16 ] && ok=yes || ok=no ;;
 esac
-psql -v ON_ERROR_STOP=1 -v pw="$PRISM_GATEWAY_PASSWORD" \
+if [ "$ok" != yes ]; then
+  # Letters and digits only: the password goes into the gateway's database URL.
+  echo 'PRISM_GATEWAY_PASSWORD must be 16+ letters and digits; set it, then down -v and up again' >&2
+  exit 1
+fi
+psql -v ON_ERROR_STOP=1 -v pw="$pw" \
   --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
 CREATE ROLE prism_gateway LOGIN CONNECTION LIMIT 10 PASSWORD :'pw';
 SQL

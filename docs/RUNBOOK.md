@@ -373,12 +373,12 @@ The 10-connection limit is shared across the cluster by all processes using this
 
 The showcase runs the gateway on its own, with no Relay service (REQ-520, D-1011). It is its own Compose project, `relay-prism`, so it can run beside the graded stack.
 
-1. Set `PRISM_GATEWAY_PASSWORD` (letters and digits only, for example `openssl rand -hex 16`) and `PRISM_DEMO_KEY` (32+ characters) in `.env` or the environment.
+1. Set `PRISM_GATEWAY_PASSWORD` (16 or more letters and digits, for example `openssl rand -hex 16`) and `PRISM_DEMO_KEY` (32+ characters) in `.env` or the environment.
 2. Start it: `docker compose -f compose.prism.yaml up -d --wait`. Postgres creates the `prism_gateway` login on its first start, `prism-migrate` applies Prism's migrations as the owner and seeds the `demo` key, then the gateway starts.
 3. Call it on `http://127.0.0.1:8091/v1/chat/completions` with `Authorization: Bearer $PRISM_DEMO_KEY`. The mocks are on 9101 (alpha) and 9102 (beta); `curl -X POST 127.0.0.1:9101/admin/config -d '{"mode":"down"}'` makes the next call fail over to beta.
 4. Stop it with `docker compose -f compose.prism.yaml down`, adding `-v` to drop its database.
 
-If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be letters and digits only`, the variable is empty or has other characters: set it and start again. The login is created only with a new volume, so after changing the password run `down -v` first. If the gateway exits naming `prism_gateway`, the volume predates the password in use.
+If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ letters and digits`, set the variable, then run `docker compose -f compose.prism.yaml down -v` before starting again: the database directory already exists, so Postgres won't rerun its init script. The login is created only with a new volume, so the same applies after changing the password. If the gateway exits naming `prism_gateway`, its password doesn't match the one the volume was created with, or the variable is unset.
 
 Every key the stack seeds today is a `relay` key, held by the database to one pass with no semantic cache and no streaming; showcase keys come with REQ-521.
 
