@@ -1761,7 +1761,7 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Every error body the chat route sends adds an OpenAI-style `type` beside `code` and `message`: `authentication_error`, `permission_error`, `insufficient_quota`, `rate_limit_error`, `invalid_request_error`, `not_found_error` or `server_error`.
 - Reconciliation holds per key and month for the first full month after the migration and every month since, while every log row was written (a lost log write is logged, never an error) and none was purged by retention: `sum(charged_micros)` over `settled` rows equals that month's `usage.spent_micros`. The ledger books a call to the month it was admitted and the log row is stamped when the call ends, so a call in flight across midnight UTC at a month's end shows up in the next month's rows.
 - Test: after a run of calls that includes a provider reporting more than the hold, a late settle, a fallback and parallel settles on one usage row, `sum(charged_micros)` over `settled` rows equals `usage.spent_micros`, while `sum(cost_micros)` is larger.
-- The admin search (`GET /admin/requests`) and Relay's `GET /ai/requests` don't show the new columns yet; the admin plane (REQ-530) does (D-1171).
+- The admin search (`GET /admin/requests`) and Relay's `GET /ai/requests` show the new columns from REQ-530 on (D-1171, D-1172).
 ### REQ-527 Prism `auto` router (v2 Must, G13)
 - `model: "auto"` asks Prism-lite to choose `fast` or `smart` itself. Only a `showcase` key whose allowlist names `auto`, or names both `fast` and `smart` (the pack's seed keys name only real aliases, REQ-521), may use it; a `relay` key gets 403 `model_not_allowed` even if its allowlist names `auto`, before any hold, rate slot or upstream call, so Relay's model choice is never a classifier's.
 - The classifier is deterministic: nine hand-written features of the latest user turn (earlier turns and the system prompt are ignored), each scaled to about 0..1, under a logistic model whose weights are checked in. No library, no randomness, no network.
@@ -1789,6 +1789,13 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - `relay` keys stay one pass (REQ-128): the gateway treats their retries as 0 whatever the row says, so the timing and calls Relay sees don't change.
 - Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.
 - Tests: unit tests with a scripted upstream, fake clock, random and sleep cover each retryable failure, a rejected one, the jitter bound, the deadline cutoff and relay keys; HTTP tests against the pack mocks set to `down`, `rate_limited` and slow show a showcase key retrying alpha before beta answers, and a relay key making one pass.
+
+### REQ-530 Usage summary API and request log columns (v2 Must, G13)
+- `GET /admin/requests` rows add REQ-529's `cache`, `route_reason`, `attempts`, `charged_micros` (a string, like `cost_micros`) and `charge_status`, null on rows logged before them. Relay's `GET /ai/requests` serves the same five fields, and `AiRequestEntry` lists them.
+- The api reads a gateway row without the five fields as null, so the api and the gateway can be upgraded in either order (D-1172). A row with a value outside the listed ones is still an `internal_error`.
+- `GET /admin/usage?from&to&group_by=key|model|provider`, on the same admin token, sums the request log between `from` (inclusive) and `to` (exclusive) per virtual key, model or provider: calls, errors, cache hits and lookups with the hit rate, fallbacks, prompt and completion tokens, `cost_micros` and settled `charged_micros`, plus the totals. `from` and `to` are required, with at most 92 days between them.
+- Should, not built yet: minting and editing keys on the admin plane.
+
 ### REQ-523 Prism streaming pass-through (v2 Must, G13)
 - `stream: true` is accepted only for a key whose `stream` is on (REQ-520). For any other known key it is a 400 `invalid_request` with no hold, rate slot, upstream call or log row; a missing or unknown key still gets the 401. Streaming calls skip the exact-match cache (REQ-280); cached stream replays are REQ-524.
 - The gateway forwards `stream: true` and forces `stream_options.include_usage` upstream, whatever the caller sent. The caller may send `stream_options` but no other new field.

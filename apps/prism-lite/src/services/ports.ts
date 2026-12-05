@@ -157,10 +157,9 @@ export interface RequestSearch {
   readonly limit: number;
 }
 
-/** A log row as search reads it; never any prompt or response content. */
 /**
- * A row as the admin search reads it. The REQ-529 reconciliation columns stay out until the
- * admin plane serves them (REQ-530): Relay's api parses each search row strictly (D-814, D-1171).
+ * A log row as search reads it; never any prompt or response content. REQ-529's columns are null
+ * on rows logged before them.
  */
 export interface StoredRequest extends Omit<
   RequestRow,
@@ -169,6 +168,11 @@ export interface StoredRequest extends Omit<
   /** UTC with microseconds, so a cursor built from it keeps the row order. */
   readonly createdAt: string;
   readonly costMicros: string;
+  readonly cache: CacheOutcome | null;
+  readonly routeReason: string | null;
+  readonly attempts: number | null;
+  readonly chargedMicros: string | null;
+  readonly chargeStatus: ChargeStatus | null;
 }
 
 export interface RequestFinder {

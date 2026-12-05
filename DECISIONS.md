@@ -2746,6 +2746,11 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** Relay's api parses each gateway row strictly (D-814, `AiRequestEntry`), so a gateway that added fields first would turn every search into an `internal_error` until the api and its OpenAPI caught up. Shipping the columns in the admin plane's own change keeps the gateway and Relay deployable in either order.
 - **Trade-off:** until REQ-530 lands, the new columns can be read only with SQL.
 
+## D-1172 The api takes gateway rows with or without the reconciliation columns
+- **Date:** 2026-12-05
+- **Decision:** Relay's api parses the gateway's request rows with REQ-529's five columns defaulting to null when absent, and serves them as null. Every other field is still checked strictly, and a value outside the listed ones still fails the page.
+- **Why:** D-1171 kept the columns out of the search because a strict api would refuse rows that carry them. Accepting them whether present or not lets the api and the gateway upgrade in either order, which they do as separate deployments.
+- **Trade-off:** an older gateway's rows look the same as rows logged before the migration: both show null for "not recorded".
 ## D-1003 A checkpoint lost to a database error hands the lease back instead of being repeated
 - **Date:** 2026-12-05
 - **Decision:** REQ-646. When a checkpoint fails on a database error, the worker still never repeats it and still doesn't count a poison run. After the heartbeat stops, it calls the lease service's `releaseAfterDatabaseFailure`, which runs the poison release's existing transaction: the fenced UPDATE on `jobs` first, a `reclaim_count` bump, `database_failure: …` in `jobs.last_error`, and the job due after the reclaim backoff (1 to 2 s at the first reclaim with the default retry policy). The worker retries it, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, until `WORKER_LEASE_MS` from the failure has passed or the worker stops. Then it gives up and the lease lapses as before. A hand-back counts in `relay_lease_reclaims_total`, so the reclaim-storm alert still sees database churn. An error from the release that isn't a database failure is logged at error and counted as a runner error.
