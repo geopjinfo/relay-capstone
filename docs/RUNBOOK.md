@@ -462,16 +462,16 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 
 ## Rolling out a feature the worker must support
 
-Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), and code steps (`code_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares it when its extension catalog lists `code`, and a run whose definition holds a `code` node needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
+Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), and extension steps (`code_step`, `match_input_step` and `wait_event_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
 
 1. **Ship the claim everywhere, feature off.** Deploy the new worker image to every worker with the feature's flag still off on the api. Drain the old workers (`SIGTERM`, then wait for their leases to end). Nothing needs the feature yet, so the new claim changes nothing.
-2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for `code_step`: `RELAY_EXT_CATALOG=true`) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
+2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for the extension step features: `RELAY_EXT_CATALOG=true` on an upgraded worker image, which lists all three node types) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
 
 - **Who is live.** `SELECT owner, worker_version, features, seen_at FROM worker_presence ORDER BY seen_at DESC;` A row older than 60 s no longer counts. A worker that was killed keeps its row until then, so wait a minute after a forced stop.
 - **A run stuck in `queued` with `required_features`.** No live worker declares what it needs (`SELECT required_features FROM runs WHERE id = '<run>'`). Turn the feature on for at least one worker; the run is claimed on its next poll.
 - **Every api start checks, not only the first.** A worker started later without the feature never claims those runs, so they wait; but the next api restart or scale-out refuses until that worker has the feature or is stopped. Keep canaries and one-off workers on the same feature settings.
 - **The api exits with `feature check needs migration 0019_engine_features`.** Migrations haven't run on this database yet: run them (the worker's migrate step), then start the api.
-- **Code runs queued before `code_step` existed.** They carry no need, so any worker can claim them. Let them finish, or keep every worker on `RELAY_EXT_CATALOG=true`, before starting a worker without it.
+- **Extension runs queued before their step feature existed.** They carry no need, so any worker can claim them. Let them finish, or keep every worker on `RELAY_EXT_CATALOG=true`, before starting a worker without it.
 - **Rolling back.** Turn the api flag off first, then the workers. Runs already queued with the feature still need a worker that declares it, so keep one until they finish.
 
 ## Re-running a run
@@ -648,10 +648,13 @@ curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_I
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
   --json "{\"parent_id\":\"$PARENT_ID\"}" "$API_URL/projects/$PROJECT_ID"
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID&include_subprojects=true"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"role":"viewer"}' "$API_URL/projects/$PROJECT_ID/grants/$USER_ID"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/projects/$PROJECT_ID/grants"
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/projects/$PROJECT_ID"
 ```
 
-Deleting returns 409 `project_not_deletable` while the project holds workflows or projects, or is the workspace default. Move them out first. Nesting needs migration 0052. A move that would make a loop, a tree deeper than five levels, or move the default project returns 409 `project_move_invalid`; `parent_id: null` moves a project to the top level. Parent changes are refused above READ COMMITTED, so run manual SQL moves at the default isolation level. In the console, admins use **Settings → Admin → Projects**, and `#/workflows?project=$PROJECT_ID&nested=1` opens a project as a folder with its nested projects' workflows. Turning the flag off hides the routes and the filter; assignments stay.
+Deleting returns 409 `project_not_deletable` while the project holds workflows or projects, or is the workspace default. Move them out first. Nesting needs migration 0052. A move that would make a loop, a tree deeper than five levels, or move the default project returns 409 `project_move_invalid`; `parent_id: null` moves a project to the top level. Parent changes are refused above READ COMMITTED, so run manual SQL moves at the default isolation level. A project grant (migration 0053) caps a member below admin inside the project and the projects under it; admins and owners can't get one (409 `project_grant_invalid`). A capped member who reports a 403 on a workflow they could use before is usually under a grant: list the project's grants, and delete the grant to lift it. Capped members also can't run bulk cancel or rerun. In the console, admins use **Settings → Admin → Projects**, where each project's **Access** section lists, sets and removes its caps, and `#/workflows?project=$PROJECT_ID&nested=1` opens a project as a folder with its nested projects' workflows. Turning the flag off hides the routes and the filter; assignments stay.
 
 ### Retention and erasure
 

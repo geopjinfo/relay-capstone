@@ -70,6 +70,10 @@ function paramSchema(owner: Owner, name: string, p: ParamFile): Schema {
     if (owner.kind === 'node' && owner.type === 'delay' && name === 'seconds') {
       s['maximum'] = MAX_DELAY_SECONDS;
     }
+    if (owner.kind === 'node' && owner.type === 'wait_event' && name === 'timeout_seconds') {
+      s['minimum'] = 1;
+      s['maximum'] = MAX_DELAY_SECONDS;
+    }
   }
   return s;
 }

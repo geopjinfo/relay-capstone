@@ -6,6 +6,10 @@ import {
   Organization,
   Project,
   ProjectCreate,
+  ProjectGrant,
+  ProjectGrantParams,
+  ProjectGrants,
+  ProjectGrantWrite,
   ProjectParams,
   ProjectUpdate,
   Projects,
@@ -156,6 +160,59 @@ export function hierarchyRoutes(
           req,
           reply,
           await controller.deleteProject(actorOf(req), auditSourceFor(req), req.params.projectId),
+        ),
+    );
+    app.get(
+      '/projects/:projectId/grants',
+      { schema: { tags, params: ProjectParams, response: { 200: ProjectGrants, ...errors } } },
+      async (req, reply) =>
+        send(req, reply, await controller.projectGrants(actorOf(req), req.params.projectId)),
+    );
+    app.put(
+      '/projects/:projectId/grants/:userId',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: ProjectGrantParams,
+          body: ProjectGrantWrite,
+          response: { 200: ProjectGrant, ...writes, 409: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.setProjectGrant(
+            actorOf(req),
+            auditSourceFor(req),
+            req.params.projectId,
+            req.params.userId,
+            req.body.role,
+          ),
+        ),
+    );
+    app.delete(
+      '/projects/:projectId/grants/:userId',
+      {
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: ProjectGrantParams,
+          response: { 204: NoBody, ...errors },
+        },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.removeProjectGrant(
+            actorOf(req),
+            auditSourceFor(req),
+            req.params.projectId,
+            req.params.userId,
+          ),
         ),
     );
     app.put(
