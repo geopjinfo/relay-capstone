@@ -25,6 +25,12 @@
   color: var(--fg-muted);
 }
 
+.graph-failure {
+  border-color: var(--border-strong);
+  background: var(--bg);
+  color: var(--fg);
+}
+
 .graph-pill {
   border-color: var(--border-strong);
   background: var(--subtle);
@@ -61,6 +67,10 @@
 
 .graph-edge-back .react-flow__edge-path {
   stroke-dasharray: 6 4;
+}
+
+.graph-edge-stub .react-flow__edge-path {
+  stroke-dasharray: 2 4;
 }
 
 .graph-edge-taken .react-flow__edge-path {

@@ -1,15 +1,10 @@
-import { Tabs } from '@base-ui/react/tabs';
-import { useState, type JSX } from 'react';
-import { useView } from '../app/view.js';
+import type { JSX } from 'react';
 import { readFields, type Field, type FieldValue } from './fields.js';
-import { JsonView } from './json-view.js';
 
 const LOCAL = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 const MUTED = 'text-fg-muted';
-const TAB =
-  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 
 function More(props: { count: number; noun: string }): JSX.Element | null {
   if (props.count <= 0) return null;
@@ -137,45 +132,5 @@ export function FieldsView(props: {
         </div>
       )}
     </div>
-  );
-}
-
-/**
- * Fields for everyone, and the raw JSON beside them as a second tab in the Developer view
- * (REQ-360). The Simple view has no JSON tab; a switch to it while JSON is open goes back to
- * Fields.
- */
-export function FieldsWithJson(props: {
-  value: unknown;
-  schema?: unknown;
-  label: string;
-}): JSX.Element {
-  const developer = useView() === 'developer';
-  const [tab, setTab] = useState<'fields' | 'json'>('fields');
-  if (!developer)
-    return <FieldsView value={props.value} schema={props.schema} label={props.label} />;
-  return (
-    <Tabs.Root
-      value={tab}
-      onValueChange={(next) => {
-        setTab(next === 'json' ? 'json' : 'fields');
-      }}
-      className="grid gap-2"
-    >
-      <Tabs.List aria-label={`${props.label} views`} className="flex gap-1 border-b border-border">
-        <Tabs.Tab value="fields" className={TAB}>
-          Fields
-        </Tabs.Tab>
-        <Tabs.Tab value="json" className={TAB}>
-          JSON
-        </Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="fields">
-        <FieldsView value={props.value} schema={props.schema} label={props.label} />
-      </Tabs.Panel>
-      <Tabs.Panel value="json">
-        <JsonView value={props.value} label={`${props.label} as JSON`} />
-      </Tabs.Panel>
-    </Tabs.Root>
   );
 }

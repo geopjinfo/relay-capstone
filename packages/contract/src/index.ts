@@ -25,7 +25,12 @@ export {
   AI_REQUEST_CHARGE,
   AI_REQUEST_PAGE_DEFAULT,
   AI_REQUEST_PAGE_MAX,
+  AiCapture,
+  AiCaptureChange,
+  AiCaptureUpdate,
+  AiRequestContent,
   AiRequestEntry,
+  AiRequestIdParams,
   AiRequestList,
   AiRequestListQuery,
 } from './ai-requests.js';
@@ -219,7 +224,9 @@ export {
   ApprovalPolicyParams,
   ApprovalVote,
   ApprovalVotes,
+  MAX_APPROVAL_EXPIRY_SECONDS,
   MAX_POLICY_APPROVERS,
+  MIN_APPROVAL_EXPIRY_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
@@ -237,6 +244,8 @@ export {
   HealthCheckName,
   SystemHealth,
   HealthStatus,
+  HealthInstance,
+  KEK_SOURCES,
 } from './health.js';
 export {
   FLAG_NAMES,
@@ -335,6 +344,14 @@ export {
   type SettingSource,
   WorkspaceSetting,
 } from './settings.js';
+export {
+  RuntimeSettingParams,
+  SettingHistory,
+  SettingHistoryEntry,
+  SettingRollback,
+  SettingsRollback,
+  WorkspaceSettingsList,
+} from './settings-history.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   InputGuard,

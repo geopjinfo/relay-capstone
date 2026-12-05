@@ -1,5 +1,11 @@
 import type pg from 'pg';
-import type { CapturedBody, CaptureStore } from '../services/ports.js';
+import { z } from 'zod';
+import type {
+  CaptureAdmin,
+  CapturedBody,
+  CaptureSettingsView,
+  CaptureStore,
+} from '../services/ports.js';
 
 const SETTINGS = 'SELECT enabled, retention_days FROM prism.capture_settings';
 
@@ -50,6 +56,93 @@ export function createCaptureRepository(pool: pg.Pool): CaptureStore {
       if (expired >= limit) return expired;
       const orphans = (await pool.query(PURGE_ORPHANS, [limit - expired])).rowCount ?? 0;
       return expired + orphans;
+    },
+  };
+}
+
+const UTC = `to_char(%s AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+
+const VIEW = `SELECT enabled, retention_days, ${UTC.replace('%s', 'updated_at')} AS updated_at
+FROM prism.capture_settings`;
+
+// FOR UPDATE, so two admins changing it at once each see the other's change as their `before`.
+const LOCK = `${VIEW} FOR UPDATE`;
+
+const SET = `
+UPDATE prism.capture_settings
+SET enabled = $1, retention_days = $2, updated_at = clock_timestamp()
+RETURNING enabled, retention_days, ${UTC.replace('%s', 'updated_at')} AS updated_at`;
+
+const CONTENT = `
+SELECT request_id, messages, answer, ${UTC.replace('%s', 'created_at')} AS created_at
+FROM prism.request_bodies WHERE request_id = $1`;
+
+const SettingsRow = z.object({
+  enabled: z.boolean(),
+  retention_days: z.number().int(),
+  updated_at: z.string(),
+});
+
+const BodyRow = z.object({
+  request_id: z.string(),
+  messages: z.array(z.object({ role: z.string(), content: z.string() })),
+  answer: z.string().nullable(),
+  created_at: z.string(),
+});
+
+const toView = (row: unknown): CaptureSettingsView => {
+  const r = SettingsRow.parse(row);
+  return { enabled: r.enabled, retentionDays: r.retention_days, updatedAt: r.updated_at };
+};
+
+// The migration inserts the row and the gateway's login can't insert another, so a missing one
+// was removed by hand; saying so beats acting on a default nobody can see.
+const MISSING = 'prism.capture_settings has no row; rerun the gateway migrations';
+
+export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
+  return {
+    async view() {
+      const row: unknown = (await pool.query(VIEW)).rows[0];
+      if (row === undefined) throw new Error(MISSING);
+      return toView(row);
+    },
+    async update(change) {
+      const client = await pool.connect();
+      let result: { before: CaptureSettingsView; after: CaptureSettingsView };
+      try {
+        await client.query('BEGIN');
+        const locked: unknown = (await client.query(LOCK)).rows[0];
+        if (locked === undefined) throw new Error(MISSING);
+        const before = toView(locked);
+        const res = await client.query(SET, [
+          change.enabled ?? before.enabled,
+          change.retentionDays ?? before.retentionDays,
+        ]);
+        const after = toView(res.rows[0]);
+        await client.query('COMMIT');
+        result = { before, after };
+      } catch (err) {
+        // A connection whose ROLLBACK failed may still be inside the transaction; drop it.
+        const stuck = await client.query('ROLLBACK').then(
+          () => undefined,
+          (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
+        );
+        client.release(stuck);
+        throw err;
+      }
+      client.release();
+      return result;
+    },
+    async content(requestId) {
+      const row: unknown = (await pool.query(CONTENT, [requestId])).rows[0];
+      if (row === undefined) return undefined;
+      const r = BodyRow.parse(row);
+      return {
+        requestId: r.request_id,
+        messages: r.messages,
+        answer: r.answer,
+        createdAt: r.created_at,
+      };
     },
   };
 }

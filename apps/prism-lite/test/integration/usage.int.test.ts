@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildApp } from '../../src/app.js';
 import { createAdminController } from '../../src/controllers/admin-controller.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
+import { createCaptureAdmin } from '../../src/repositories/capture-repository.js';
 import { createRequestRepository } from '../../src/repositories/request-repository.js';
 import type { PrismFastify } from '../../src/routes/chat-routes.js';
 import type { GatewayService } from '../../src/services/gateway-service.js';
@@ -68,7 +69,11 @@ beforeAll(async () => {
   app = buildApp({
     logger: pino({ level: 'silent' }),
     chat: createChatController(unused),
-    admin: createAdminController(TOKEN, createRequestLogService(createRequestRepository(db.pool))),
+    admin: createAdminController(
+      TOKEN,
+      createRequestLogService(createRequestRepository(db.pool)),
+      createCaptureAdmin(db.pool),
+    ),
   });
   const day = '2026-12-02T';
   await seed([

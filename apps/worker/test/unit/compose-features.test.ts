@@ -56,6 +56,7 @@ describe('declared engine features', () => {
       'priority_credit',
       'failure_routing',
       'ai_input_guard',
+      'ai_input_guard_approval',
     ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
@@ -63,6 +64,7 @@ describe('declared engine features', () => {
       'priority_credit',
       'failure_routing',
       'ai_input_guard',
+      'ai_input_guard_approval',
     ]);
   });
 
@@ -80,14 +82,19 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('code_step');
   });
 
-  it('REQ-284, REQ-623: a worker declares the step feature of each extension node its catalog lists', () => {
+  it('REQ-284, REQ-623, REQ-626: a worker declares the step feature of each extension node its catalog lists', () => {
     const all = declaredFeatures({
       secrets: false,
       enforceLimits: false,
-      extensionNodeTypes: ['code', 'match_input', 'wait_event'],
+      extensionNodeTypes: ['code', 'match_input', 'wait_event', 'send_email'],
     });
     expect(all).toEqual(
-      expect.arrayContaining(['code_step', 'match_input_step', 'wait_event_step']),
+      expect.arrayContaining([
+        'code_step',
+        'match_input_step',
+        'wait_event_step',
+        'send_email_step',
+      ]),
     );
     const codeOnly = declaredFeatures({
       secrets: false,
@@ -96,5 +103,6 @@ describe('declared engine features', () => {
     });
     expect(codeOnly).not.toContain('wait_event_step');
     expect(codeOnly).not.toContain('match_input_step');
+    expect(codeOnly).not.toContain('send_email_step');
   });
 });

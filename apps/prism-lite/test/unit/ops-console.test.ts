@@ -19,6 +19,9 @@ const gateway: GatewayService = {
 const admin: AdminController = {
   requests: () => Promise.resolve({ status: 200, body: { requests: [], next_cursor: null } }),
   usage: () => Promise.resolve({ status: 200, body: {} }),
+  capture: () => Promise.resolve({ status: 404, body: {} }),
+  setCapture: () => Promise.resolve({ status: 404, body: {} }),
+  content: () => Promise.resolve({ status: 404, body: {} }),
 };
 
 function appWith(withAdmin: boolean, withConsole = withAdmin) {

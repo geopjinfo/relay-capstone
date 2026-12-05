@@ -112,6 +112,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  'GET /settings/runtime/:key/history': on('settings:manage'),
+  'POST /settings/runtime/:key/rollback': on('settings:manage'),
+  'POST /settings/runtime/rollback': on('settings:manage'),
   // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
@@ -156,6 +159,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
   'GET /ai/requests': on('ai:read'),
+  'GET /ai/capture': on('ai:manage'),
+  'PUT /ai/capture': on('ai:manage'),
+  'GET /ai/requests/:requestId/content': on('ai:manage'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

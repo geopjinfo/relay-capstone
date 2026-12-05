@@ -16,9 +16,9 @@ export interface Visit {
 }
 
 export interface StepCardData extends Record<string, unknown> {
-  readonly kind: 'trigger' | 'step' | 'missing' | 'end' | 'collapsed';
-  /** The node id, the trigger's name, the id a missing card stands for, "End", or a collapsed
-   * branch's step count. */
+  readonly kind: 'trigger' | 'step' | 'missing' | 'end' | 'collapsed' | 'stop';
+  /** The node id, the trigger's name, the id a missing card stands for, "End", "Run stops" (an
+   * approval's rejected stub, REQ-512), or a collapsed branch's step count. */
   readonly label: string;
   readonly type: string | null;
   /** Where the card goes, in words, for its accessible name. */
@@ -27,7 +27,7 @@ export interface StepCardData extends Record<string, unknown> {
   readonly visit?: Visit | null;
   /** The step open in the run's inspector belongs to this card's node. */
   readonly current: boolean;
-  /** An End pill's node: the path that ends here. */
+  /** An End or Run stops pill's node: the path that ends here. */
   readonly after?: string;
   /** The open step's number, when it belongs to this card's node. */
   readonly openSeq?: number;
@@ -62,6 +62,8 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly laneX?: number;
   /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
   readonly name?: string;
+  /** An approval's Rejected link to its Run stops pill: drawn, never a way out a step can go on. */
+  readonly stub?: boolean;
 }
 
 /** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
@@ -136,11 +138,14 @@ function answersOf(node: WorkflowDefinition['nodes'][number]): { answers?: strin
   return keys.length === 0 ? {} : { answers: keys };
 }
 
-function goesTo(links: readonly Link[]): string {
-  if (links.length === 0) return 'end';
-  return links
-    .map((l) => (l.label === undefined ? l.target : `${l.label}: ${l.target}`))
-    .join(', ');
+const APPROVAL = 'approval';
+
+function goesTo(links: readonly Link[], approval: boolean): string {
+  const on =
+    links.length === 0
+      ? 'end'
+      : links.map((l) => (l.label === undefined ? l.target : `${l.label}: ${l.target}`)).join(', ');
+  return approval ? `${on} if approved; the run stops if rejected` : on;
 }
 
 /**
@@ -306,7 +311,7 @@ export function buildGraph(
         label: node.id,
         type: node.type,
         ...(named === undefined || named.trim() === '' ? {} : { name: named }),
-        goesTo: goesTo(links.get(cardId) ?? []),
+        goesTo: goesTo(links.get(cardId) ?? [], node.type === APPROVAL),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,
         ...(!duplicate && selectedNode === node.id && run?.selectedStep != null
@@ -322,6 +327,10 @@ export function buildGraph(
 
   // Names are kept per step id; a duplicate id's second card has a card id of its own.
   const stepOfCard = new Map(cards.map((c) => [c.cardId, c.node.id]));
+  // Approve is the only way on from an approval, so its plain link says so (REQ-512).
+  const approvals = new Set(cards.filter((c) => c.node.type === APPROVAL).map((c) => c.cardId));
+  const approvedOut = (cardId: string, label: Link['label']): boolean =>
+    label === undefined && approvals.has(cardId);
   const branchName = (cardId: string, label: 'Yes' | 'No' | undefined): string | undefined => {
     const step = stepOfCard.get(cardId);
     if (label === undefined || step === undefined || !Object.hasOwn(branchNames, step)) {
@@ -356,7 +365,8 @@ export function buildGraph(
     // Every pass round a loop is more steps; say where it stops (the step cap, REQ-016).
     const cap = `the run stops at ${String(definition.limits.max_steps)} steps`;
     const named = branchName(source, link.label);
-    const shown = named ?? link.label;
+    const approved = approvedOut(source, link.label);
+    const shown = named ?? link.label ?? (approved ? 'Approved' : undefined);
     const label = !isBack ? shown : shown === undefined ? `Loop: ${cap}` : `${shown}: loop, ${cap}`;
     edges.push({
       id,
@@ -367,7 +377,7 @@ export function buildGraph(
       ...(isBack ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
       ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
-      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${isBack ? ', loops back' : ''}`,
+      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${approved ? ', approved' : ''}${isBack ? ', loops back' : ''}`,
       className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
         .filter((c) => c !== '')
         .join(' '),
@@ -410,6 +420,8 @@ export function buildGraph(
     for (const slot of endSlots(node)) {
       const id = `\u0000end:${cardId}:${slot.edge}`;
       const named = branchName(cardId, slot.label);
+      const approved = approvedOut(cardId, slot.label);
+      const shown = named ?? slot.label ?? (approved ? 'Approved' : undefined);
       nodes.push({
         id,
         type: 'step',
@@ -429,8 +441,8 @@ export function buildGraph(
         target: id,
         type: 'smoothstep',
         markerEnd: { type: MarkerType.ArrowClosed },
-        ...(slot.label === undefined ? {} : { label: named ?? slot.label }),
-        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}${named === undefined ? '' : ` (${named})`}`,
+        ...(shown === undefined ? {} : { label: shown }),
+        ariaLabel: `${node.id} to the end${slot.label === undefined ? '' : `, ${slot.label}`}${named === undefined ? '' : ` (${named})`}${approved ? ', approved' : ''}`,
         className: 'graph-edge graph-edge-end',
         data: {
           back: false,
@@ -439,6 +451,38 @@ export function buildGraph(
         },
       });
     }
+  }
+  // Reject ends the run cancelled (D-020): a stub says so, but it's no edge a step can sit on.
+  for (const { node, cardId } of cards) {
+    if (node.type !== APPROVAL) continue;
+    const id = `\u0000stop:${cardId}`;
+    nodes.push({
+      id,
+      type: 'step',
+      position: { x: 0, y: 0 },
+      data: {
+        kind: 'stop',
+        label: 'Run stops',
+        type: null,
+        goesTo: 'end',
+        current: false,
+        after: node.id,
+      },
+    });
+    edges.push({
+      id: `\u0000rejected:${cardId}`,
+      source: cardId,
+      target: id,
+      type: 'smoothstep',
+      markerEnd: { type: MarkerType.ArrowClosed },
+      label: 'Rejected',
+      ariaLabel: `${node.id} rejected, the run stops`,
+      // A click on it would clear the step selection for something no edit can act on.
+      selectable: false,
+      focusable: false,
+      className: 'graph-edge graph-edge-stub',
+      data: { back: false, taken: false, stub: true },
+    });
   }
   return { nodes, edges };
 }

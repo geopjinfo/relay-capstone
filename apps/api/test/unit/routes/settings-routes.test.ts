@@ -33,9 +33,17 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
   },
 });
 
+// Answers with the same saved setting the PUT mock returns.
+const rollback = vi.fn<SettingsController['rollback']>((...args) => put(...args));
+const rollbackSection = vi.fn<SettingsController['rollbackSection']>(() =>
+  Promise.resolve({ status: 200, body: [] }),
+);
+
 let app: RelayFastify;
 beforeEach(() => {
   put.mockClear();
+  rollback.mockClear();
+  rollbackSection.mockClear();
   app = buildApi(
     loadApiConfig({
       NODE_ENV: 'test',
@@ -45,7 +53,17 @@ beforeEach(() => {
     }),
     {
       logger: pino({ level: 'silent' }),
-      platformRoutes: [settingsRoutes({ list: vi.fn(), get: vi.fn(), put, putOrg: vi.fn() })],
+      platformRoutes: [
+        settingsRoutes({
+          list: vi.fn(),
+          get: vi.fn(),
+          put,
+          putOrg: vi.fn(),
+          history: vi.fn(),
+          rollback,
+          rollbackSection,
+        }),
+      ],
       publicRoutes: [],
       apiKeys: {
         env: 'test',
@@ -111,4 +129,50 @@ it('REQ-446: a scoped bearer write skips CSRF even if a session cookie is sent',
     expect.anything(),
     expect.anything(),
   );
+});
+
+it('REQ-444: a rollback is a CSRF-checked write, and the section route is not read as a key', async () => {
+  const payload = { to_version: 1, version: 2 };
+  const target = `${url}/rollback`;
+  const forbidden = await app.inject({ method: 'POST', url: target, headers: { cookie }, payload });
+  expect(forbidden.statusCode).toBe(403);
+  expect(rollback).not.toHaveBeenCalled();
+  const allowed = await app.inject({ method: 'POST', url: target, headers, payload });
+  expect(allowed.statusCode).toBe(200);
+  expect(rollback).toHaveBeenCalledWith(
+    'api_key',
+    payload,
+    expect.anything(),
+    expect.anything(),
+    expect.anything(),
+  );
+  const unknown = await app.inject({
+    method: 'POST',
+    url: '/settings/runtime/profile/rollback',
+    headers,
+    payload,
+  });
+  expect(unknown.statusCode).toBe(400);
+  const section = {
+    section: 'limits',
+    before: '2026-12-05T10:00:00Z',
+    versions: { api_key: 1, hook_ip: 0, hook_workflow: 0 },
+  };
+  const all = await app.inject({
+    method: 'POST',
+    url: '/settings/runtime/rollback',
+    headers,
+    payload: section,
+  });
+  expect(all.statusCode).toBe(200);
+  expect(rollbackSection).toHaveBeenCalledWith(
+    section,
+    expect.anything(),
+    expect.anything(),
+    expect.anything(),
+  );
+  expect(rollback).toHaveBeenCalledOnce();
+  const paths = app.swagger().paths ?? {};
+  expect(paths['/settings/runtime/rollback']?.post?.description).toContain('x-relay-csrf: 1');
+  expect(paths['/settings/runtime/{key}/history']?.get).toBeDefined();
 });
