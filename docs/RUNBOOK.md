@@ -380,7 +380,7 @@ The showcase runs the gateway on its own, with no Relay service (REQ-520, D-1011
 
 If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ letters and digits`, set the variable, then run `docker compose -f compose.prism.yaml down -v` before starting again: the database directory already exists, so Postgres won't rerun its init script. The login is created only with a new volume, so the same applies after changing the password. If the gateway exits naming `prism_gateway`, its password doesn't match the one the volume was created with, or the variable is unset.
 
-Every key the stack seeds today is a `relay` key, held by the database to one pass with no semantic cache and no streaming; showcase keys come with REQ-521.
+Every key the stack seeds today is a `relay` key, held by the database to one pass with no semantic cache and no streaming; showcase keys come with REQ-521. A key whose `stream` is on can send `stream: true` (REQ-523): `curl -N` shows the events as they arrive. Its `x-prism-cost-usd` header is the hold, and the charge is the `prism.usage` event at the end. A stream that ends early is logged with `error_code` `client_closed` or the upstream code, and it is still charged for what streamed. A gateway stopped mid-stream leaves that hold to the sweeper.
 
 ## Local login
 

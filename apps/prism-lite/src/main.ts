@@ -39,10 +39,12 @@ const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
 const capture = createCaptureRepository(pool);
+const upstream = createUpstreamClient(config.upstream);
 const gateway = createGatewayService(config.gateway, {
   keys: createKeyRepository(pool),
   meter,
-  upstream: createUpstreamClient(config.upstream),
+  upstream,
+  streamer: upstream,
   requests,
   cache,
   capture,

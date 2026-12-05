@@ -46,6 +46,20 @@ describe('chat controller', () => {
     expect(seen[0]?.body).toEqual({ messages: BODY.messages, temperature: 0.2 });
   });
 
+  it('REQ-523: passes stream and the abort signal on, and forwards neither stream field', async () => {
+    const { seen, controller } = capture();
+    const signal = new AbortController().signal;
+    await controller.completions({
+      body: { ...BODY, stream: true, stream_options: { include_usage: false } },
+      header: headers({}),
+      signal,
+    });
+    expect(seen[0]).toMatchObject({ stream: true, signal });
+    expect(seen[0]?.body).toEqual({ messages: BODY.messages });
+    await controller.completions({ body: { ...BODY, stream: false }, header: headers({}) });
+    expect(seen[1]?.stream).toBe(false);
+  });
+
   it.each([
     ['allow', true],
     ['ALLOW', true],
@@ -101,7 +115,8 @@ describe('chat controller', () => {
     ['no model', { messages: BODY.messages }],
     ['no messages', { model: 'fast', messages: [] }],
     ['a non-string content', { model: 'fast', messages: [{ role: 'user', content: 3 }] }],
-    ['streaming', { ...BODY, stream: true }],
+    ['stream_options without streaming', { ...BODY, stream_options: { include_usage: true } }],
+    ['an unknown stream option', { ...BODY, stream: true, stream_options: { chunk: 1 } }],
     ['a zero max_tokens', { ...BODY, max_tokens: 0 }],
     ['a non-object', 'hello'],
     ['n above 1', { ...BODY, n: 20 }],
