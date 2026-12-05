@@ -553,9 +553,11 @@ or a live worker has a different or unknown ceiling. Each child records the admi
 its claim requirements. Before changing the ceiling or rolling back admission, turn off
 `RELAY_RECOVERY` and keep workers with the original ceiling until their recovery jobs finish.
 
-1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`. Review the
-   failed occurrence, carried steps, skipped sensitive effects, any gate to ask again and the
-   remaining step budget.
+1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`, or press
+   **Recover** on the failed run in a signed-in console. Review the failed occurrence, carried
+   steps, skipped sensitive effects, any gate to ask again and the remaining step budget. The
+   `impact` lists (REQ-582) name each carried send, the step that runs again, the gates asked
+   again and any blocked send, each with its idempotency badge.
 2. Send `POST /runs/{id}/recover` with `{"confirm":true}`. A new child returns 202. Retrying
    after a timeout returns 200 with the same child and its current status. A 503 `queue_full`
    includes `Retry-After: 30`.
@@ -564,9 +566,11 @@ its claim requirements. Before changing the ceiling or rolling back admission, t
    configured self-approval policy applies to the operator who recovered it.
 
 A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove that no
-upstream effect landed. Reconcile that effect externally before considering a deliberate
-re-run. A missing boundary, exhausted step budget, missing pin, draft workflow or purged
-recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
+upstream effect landed. The preview lists that step under `blocked`, and the console keeps
+Recover disabled: the child's keys are new, so even a target that dedupes would act again
+(D-1267). Check the target for the send. If it landed, finish the remaining work by hand; if
+not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft
+workflow or purged recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
 
 ## Run retention
 

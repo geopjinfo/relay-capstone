@@ -82078,7 +82078,152 @@
                           "minimum": 0,
                           "maximum": 9007199254740991
                         },
-                        "continuation_node_id": { "type": "string" }
+                        "continuation_node_id": { "type": "string" },
+                        "impact": {
+                          "type": "object",
+                          "properties": {
+                            "carried": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge"],
+                                "additionalProperties": false
+                              },
+                              "description": "Sends the source already made. The new run carries them and never sends them again"
+                            },
+                            "runs_again": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge"],
+                                "additionalProperties": false
+                              },
+                              "description": "The failed step, which runs again in the new run under a new key"
+                            },
+                            "gates_asked_again": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "action": { "type": "string", "enum": ["reask", "restart"] }
+                                },
+                                "required": ["node_id", "step_seq", "action"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "blocked": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": ["unknown_dispatch_outcome"]
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge", "reason"],
+                                "additionalProperties": false
+                              },
+                              "description": "Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009)"
+                            }
+                          },
+                          "required": ["carried", "runs_again", "gates_asked_again", "blocked"],
+                          "additionalProperties": false
+                        }
                       },
                       "required": [
                         "outcome",
@@ -82094,7 +82239,153 @@
                       "type": "object",
                       "properties": {
                         "outcome": { "type": "string", "enum": ["ineligible"] },
-                        "reason": { "type": "string" }
+                        "reason": { "type": "string" },
+                        "impact": {
+                          "description": "Sent only when the refusal comes from a blocked step (REQ-582)",
+                          "type": "object",
+                          "properties": {
+                            "carried": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge"],
+                                "additionalProperties": false
+                              },
+                              "description": "Sends the source already made. The new run carries them and never sends them again"
+                            },
+                            "runs_again": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge"],
+                                "additionalProperties": false
+                              },
+                              "description": "The failed step, which runs again in the new run under a new key"
+                            },
+                            "gates_asked_again": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "action": { "type": "string", "enum": ["reask", "restart"] }
+                                },
+                                "required": ["node_id", "step_seq", "action"],
+                                "additionalProperties": false
+                              }
+                            },
+                            "blocked": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "node_id": { "type": "string" },
+                                  "step_seq": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "badge": {
+                                    "anyOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "support": {
+                                            "type": "string",
+                                            "enum": ["honoured", "not_honoured", "unknown"]
+                                          },
+                                          "source": {
+                                            "type": "string",
+                                            "enum": ["node_type", "vendor", "connection", "default"]
+                                          },
+                                          "by": { "type": ["string", "null"] }
+                                        },
+                                        "required": ["support", "source", "by"],
+                                        "additionalProperties": false
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The step's idempotency badge within one run (REQ-480); null for a step with no side effect"
+                                  },
+                                  "reason": {
+                                    "type": "string",
+                                    "enum": ["unknown_dispatch_outcome"]
+                                  }
+                                },
+                                "required": ["node_id", "step_seq", "badge", "reason"],
+                                "additionalProperties": false
+                              },
+                              "description": "Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009)"
+                            }
+                          },
+                          "required": ["carried", "runs_again", "gates_asked_again", "blocked"],
+                          "additionalProperties": false
+                        }
                       },
                       "required": ["outcome", "reason"],
                       "additionalProperties": false

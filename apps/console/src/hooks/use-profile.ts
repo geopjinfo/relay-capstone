@@ -46,13 +46,30 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
  * stays in its lazy chunk.
  */
 export function useAiRequestsNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && aiGatewayEnabled(boot);
+}
+
+/**
+ * Whether a failed run offers Recover (REQ-582): production with `RELAY_RECOVERY` on. Read from
+ * the cache like the nav link above, so a token tab never asks for the flags.
+ */
+export function useRecoveryAction(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return (
+    signedIn &&
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_RECOVERY' && value)
+  );
+}
+
+function useCachedBootFlags(): FlagsResponse | undefined {
   const queryClient = useQueryClient();
   const subscribe = useCallback(
     (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
     [queryClient],
   );
-  const boot = useSyncExternalStore(subscribe, () =>
+  return useSyncExternalStore(subscribe, () =>
     queryClient.getQueryData<FlagsResponse>(queryKeys.flags()),
   );
-  return signedIn && aiGatewayEnabled(boot);
 }
