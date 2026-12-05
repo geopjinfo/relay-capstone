@@ -111,6 +111,7 @@ export interface RequestFinder {
 }
 
 export interface GatewayLog {
+  info(fields: Readonly<Record<string, unknown>>, msg: string): void;
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }
 

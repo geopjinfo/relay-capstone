@@ -56,7 +56,7 @@ function setup(
     meter,
     upstream,
     requests: log,
-    log: { warn: (_f, msg) => warnings.push(msg) },
+    log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
     newId: () => 'res-1',
     now: () => clock.t,
   });
@@ -90,7 +90,7 @@ describe('gateway: keys and limits', () => {
       meter: fakeMeter(),
       upstream: scriptedUpstream([]),
       requests: log,
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: () => 'r',
       now: () => 0,
     });
@@ -115,7 +115,7 @@ describe('gateway: keys and limits', () => {
       meter: fakeMeter(),
       upstream: scriptedUpstream([]),
       requests: log,
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: () => 'r',
       now: () => 0,
     });
@@ -391,7 +391,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
         upstream: up,
         requests: log,
         cache,
-        log: { warn: (_f, msg) => warnings.push(msg) },
+        log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
         newId: () => 'res-1',
         now: () => 0,
       },

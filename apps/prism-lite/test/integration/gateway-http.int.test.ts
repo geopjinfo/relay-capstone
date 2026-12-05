@@ -35,7 +35,7 @@ beforeAll(async () => {
         maxResponseBytes: 1_048_576,
       }),
       requests: createRequestRepository(db.wide),
-      log: { warn: (_f, msg) => warnings.push(msg) },
+      log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
       newId: randomUUID,
       now: () => performance.now(),
     },
@@ -227,6 +227,23 @@ describe('gateway over HTTP with the pack mocks', () => {
     const res = await call(key, { stream: true });
     expect(res.statusCode).toBe(400);
     expect(warnings).toEqual([]);
+  });
+
+  it('REQ-527: a showcase key asking for auto gets smart for a hard prompt, logged as auto', async () => {
+    const { key, vk } = await newKey({
+      allowedModels: ['auto', 'fast', 'smart'],
+      policy: { origin: 'showcase', maxRetries: 0, semanticCache: false, stream: false },
+    });
+    const hard = 'Explain why two-phase commit blocks when the coordinator fails.';
+    const res = await call(key, { model: 'auto', messages: [{ role: 'user', content: hard }] });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-prism-route-reason']).toMatch(/^smart score=0\.\d\d drivers=/);
+    expect(res.json()).toMatchObject({ model: 'alpha-large' });
+    const logged = await db.pool.query<{ alias: string; model: string }>(
+      'SELECT alias, model FROM prism.requests WHERE key_id = $1',
+      [vk.id],
+    );
+    expect(logged.rows).toEqual([{ alias: 'auto', model: 'alpha-large' }]);
   });
 
   it('REQ-520: a relay key asking to stream gets a 400 with no upstream call, hold or log row', async () => {

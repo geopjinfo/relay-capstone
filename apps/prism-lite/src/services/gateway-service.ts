@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
+import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
 import { captureText } from '../domain/secret-refs.js';
 import type {
@@ -179,9 +180,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         otelTraceId: req.otelTraceId ?? null,
         cacheHit: false,
       };
+      const routed: { reason?: string } = {};
       let reply: ChatReply;
       try {
-        reply = await run(req, row, started, id);
+        reply = await run(req, row, started, id, routed);
       } catch (err) {
         if (!(err instanceof PrismError)) {
           // A bug or a lost database: the row still records the call, then the 500 goes back.
@@ -193,6 +195,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         }
         reply = errorReply(err);
         row.errorCode = err.code;
+      }
+      // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
+      if (routed.reason !== undefined) {
+        reply = { ...reply, headers: { ...reply.headers, 'x-prism-route-reason': routed.reason } };
       }
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
@@ -234,17 +240,53 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
   }
 
+  /**
+   * `auto` is a showcase feature (PLAN-v2 G13): a `relay` key's model choice stays the one its
+   * workflow made, so Relay runs never change tier on a classifier's call.
+   */
+  function resolveAlias(
+    req: ChatRequest,
+    key: VirtualKey,
+    requestId: string,
+    routed: { reason?: string },
+  ): string {
+    if (req.model !== AUTO_MODEL) return req.model;
+    if (key.policy.origin !== 'showcase' || !key.allowedModels.includes(AUTO_MODEL)) {
+      throw new PrismError('model_not_allowed', `model ${AUTO_MODEL} is not allowed for this key`);
+    }
+    const route = routeAuto(req.messages);
+    routed.reason = route.reason;
+    // The decision and its features only: never the prompt.
+    deps.log.info(
+      {
+        request_id: requestId,
+        key_id: key.id,
+        route_alias: route.alias,
+        route_score: Number(route.score.toFixed(4)),
+        route_reason: route.reason,
+      },
+      'auto route',
+    );
+    return route.alias;
+  }
+
   async function run(
     req: ChatRequest,
     row: MutableRow,
     started: number,
     reservationId: string,
+    routed: { reason?: string },
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
-    const chain = chainFor(req.model);
-    if (chain === undefined || !key.allowedModels.includes(req.model)) {
-      throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
+    const alias = resolveAlias(req, key, row.id, routed);
+    const chain = chainFor(alias);
+    if (chain === undefined || !key.allowedModels.includes(alias)) {
+      const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
+      throw new PrismError(
+        'model_not_allowed',
+        `model ${alias}${asked} is not allowed for this key`,
+      );
     }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
@@ -255,7 +297,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       ttlMs > 0 &&
       req.cacheAllowed === true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, req.model, maxTokens, req.body)
+        ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
       const hit = await lookup(cacheHash, key.id);
