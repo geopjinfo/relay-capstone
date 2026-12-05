@@ -236,6 +236,8 @@ export function createWorkflowService(deps: {
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
   /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223) and allows signing (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: publish checks `{"$connection": ...}` references (REQ-460). */
+  readonly connections?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
@@ -250,6 +252,13 @@ export function createWorkflowService(deps: {
   readonly priority?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
+  /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
+  readonly aiInputGuard?: boolean;
+  /**
+   * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
+   * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
+   */
+  readonly guardsField?: boolean;
   /**
    * Masking a new workflow gets when its definition has no `redaction` block of its own; production
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
@@ -271,6 +280,16 @@ export function createWorkflowService(deps: {
   readonly codeCheck?: (source: string, language: CodeLanguage) => Promise<string | null>;
 }): WorkflowService {
   const { uow, catalog } = deps;
+  const guardsRefused = (definition: WorkflowDefinition) =>
+    deps.guardsField === false && definition.guards !== undefined
+      ? fail('invalid_request', 'guards is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.guards',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
   const redactionRefused = (definition: WorkflowDefinition) =>
     deps.redaction === false && definition.redaction !== undefined
       ? fail('invalid_request', 'redaction is accepted under the production profile only', [
@@ -293,11 +312,13 @@ export function createWorkflowService(deps: {
   };
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
+    connections: deps.connections === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
+    aiInputGuard: deps.aiInputGuard === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,
@@ -535,8 +556,10 @@ export function createWorkflowService(deps: {
 
     create: (definition, log, source) =>
       uow.transaction(async (repos) => {
-        const refused = redactionRefused(definition);
+        const refused = guardsRefused(definition);
         if (refused !== undefined) return refused;
+        const masked = redactionRefused(definition);
+        if (masked !== undefined) return masked;
         // A taken id is a 409 whatever the body holds.
         if ((await repos.workflows.get(definition.id)) !== null) {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
@@ -562,8 +585,10 @@ export function createWorkflowService(deps: {
       }),
 
     update: async (id, definition, log, source) => {
-      const refused = redactionRefused(definition);
+      const refused = guardsRefused(definition);
       if (refused !== undefined) return refused;
+      const masked = redactionRefused(definition);
+      if (masked !== undefined) return masked;
       // A pure input check, so it costs no transaction or pool connection.
       if (definition.id !== id) {
         return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [

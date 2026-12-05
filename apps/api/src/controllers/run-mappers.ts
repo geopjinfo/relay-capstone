@@ -31,6 +31,15 @@ const storedAttempt = z.discriminatedUnion('kind', [
     replayed: z.boolean(),
     errorCode: z.string().optional(),
   }),
+  // REQ-499: written only for workflows with guards.ai_input, which graded refuses.
+  z.object({
+    kind: z.literal('input_guard'),
+    policy: z.enum(['record', 'block']),
+    flagged: z.boolean(),
+    score: z.int().nonnegative(),
+    // The response schema checks the rule ids; this only reads the stored row.
+    rules: z.array(z.string()),
+  }),
 ]);
 const storedAttempts = z.array(storedAttempt).nullable();
 const storedStepError = z
@@ -43,8 +52,10 @@ const storedStepError = z
   .nullable();
 
 type StoredAttempt = z.infer<typeof storedAttempt>;
+type CallAttempt = Exclude<StoredAttempt, { kind: 'input_guard' }>;
+type GuardAttempt = Extract<StoredAttempt, { kind: 'input_guard' }>;
 
-function toAttempt(a: StoredAttempt): Step['attempts'][number] {
+function toAttempt(a: CallAttempt): Step['attempts'][number] {
   if (a.kind === 'http_call') {
     return {
       kind: 'http_call',
@@ -108,12 +119,26 @@ function toStepSummary(s: StepView, approvalId: string | null): StepSummary {
 }
 
 export function toStep(s: StepView, approvalId: string | null): Step {
+  const stored = storedAttempts.parse(s.attempts ?? null) ?? [];
+  const calls = stored.filter((a): a is CallAttempt => a.kind !== 'input_guard');
+  // Each attempt records its own verdict; the step shows the latest one (REQ-499).
+  const guard = stored.filter((a): a is GuardAttempt => a.kind === 'input_guard').at(-1);
   return {
     ...toStepSummary(s, approvalId),
     // The worker stores it redacted already; redacting again keeps an old or hand-written row safe.
     input: redactHeadersIn(s.resolvedInput),
     output: s.output,
-    attempts: (storedAttempts.parse(s.attempts ?? null) ?? []).map(toAttempt),
+    attempts: calls.map(toAttempt),
+    ...(guard === undefined
+      ? {}
+      : {
+          guard: {
+            policy: guard.policy,
+            flagged: guard.flagged,
+            score: guard.score,
+            rules: guard.rules,
+          },
+        }),
   };
 }
 

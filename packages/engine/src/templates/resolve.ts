@@ -84,6 +84,43 @@ function toText(value: unknown): string | undefined {
   return typeof json === 'string' ? json : undefined;
 }
 
+/**
+ * Every string in a looked-up value, keys included, each on its own. Its JSON text would turn a
+ * newline inside a string into `\n`, which a rule's whitespace match never sees (REQ-499).
+ */
+function textsIn(value: unknown, out: string[]): void {
+  // A stack, not recursion: a deeply nested body must not overflow the planner.
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const next: unknown = pending.pop();
+    if (typeof next === 'string') out.push(next);
+    else if (typeof next === 'object' && next !== null) {
+      // Object.entries gives an array's items too; only an object's keys are text.
+      const keyed = !Array.isArray(next);
+      for (const [key, item] of Object.entries(next)) {
+        if (keyed) out.push(key);
+        pending.push(item);
+      }
+    }
+  }
+}
+
+/**
+ * The strings each `{{path}}` in a string looks up: what came from the trigger or an earlier
+ * step, never the author's own text (REQ-499). Numbers, booleans and null carry no words. A
+ * template that doesn't resolve adds nothing; the step then fails on it anyway.
+ */
+export function templatedTexts(template: string, scope: TemplateScope): string[] {
+  const texts: string[] = [];
+  for (const match of template.matchAll(TEMPLATE)) {
+    const path = (match[1] ?? '').trim();
+    if (!PATH.test(path)) continue;
+    const hit = lookup(scope, path);
+    if (hit.found) textsIn(hit.value, texts);
+  }
+  return texts;
+}
+
 function fail(message: string, param: string): { ok: false; error: TemplateError } {
   return { ok: false, error: { code: 'template_unresolved', message, param } };
 }

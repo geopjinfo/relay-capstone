@@ -28,6 +28,7 @@ export const ACTIONS = [
   'members:manage',
   'setup:read',
   'setup:manage',
+  'health:read',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -93,6 +94,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'members:manage': NO_KEY,
   'setup:read': NO_KEY,
   'setup:manage': NO_KEY,
+  // An ops key (monitoring, relay doctor) may read it: counts and versions, no workspace data.
+  'health:read': 'settings:manage',
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -128,6 +131,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'members:manage': 'admin',
   'setup:read': 'viewer',
   'setup:manage': 'owner',
+  'health:read': 'admin',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

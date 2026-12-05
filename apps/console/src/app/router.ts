@@ -18,6 +18,8 @@ export type Route =
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
   | { name: 'audit' }
+  /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
+  | { name: 'ai_requests' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -61,6 +63,8 @@ export function parseHash(hash: string): Route {
     }
     case 'approvals':
       return id === undefined ? { name: 'approvals' } : notFound;
+    case 'ai':
+      return id === 'requests' ? { name: 'ai_requests' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
       if (id === 'audit') return { name: 'audit' };
@@ -108,6 +112,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         : `#/settings/admin/${route.page}`;
     case 'audit':
       return '#/settings/audit';
+    case 'ai_requests':
+      return '#/ai/requests';
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':

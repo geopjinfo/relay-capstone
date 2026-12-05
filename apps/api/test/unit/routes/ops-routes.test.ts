@@ -3,8 +3,13 @@ import { FlagsResponse } from '@relay/contract';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
-import { createOpsController } from '../../../src/controllers/ops-controller.js';
-import { opsFlagsRoutes, opsRoutes } from '../../../src/routes/ops-routes.js';
+import { DatabaseFailureError } from '@relay/engine';
+import {
+  createHealthController,
+  createOpsController,
+} from '../../../src/controllers/ops-controller.js';
+import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from '../../../src/routes/ops-routes.js';
+import { createHealthService } from '../../../src/services/health-service.js';
 import {
   createReadinessService,
   type DrainState,
@@ -104,6 +109,7 @@ describe('ops routes', () => {
       'RELAY_WEBHOOKS',
       'RELAY_RECOVERY',
       'RELAY_FAILURE_ROUTING',
+      'RELAY_AI_INPUT_GUARD',
     ]);
   });
 
@@ -168,5 +174,26 @@ describe('ops routes', () => {
       const res = await api.inject({ method: 'GET', url });
       expect(res.body).not.toMatch(/profile|graded|_ENABLED|flags/i);
     }
+  });
+
+  it('REQ-375: /ops/health is 503 database_unavailable when the database is down', async () => {
+    const health = createHealthService({
+      uow: { transaction: () => Promise.reject(new DatabaseFailureError('connection refused')) },
+      knownMigrations: [],
+      retention: null,
+      freshSeconds: 60,
+    });
+    app = buildApi(config, {
+      logger: pino({ level: 'silent' }),
+      platformRoutes: [opsHealthRoutes(createHealthController(health))],
+      publicRoutes: [],
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/ops/health',
+      headers: { authorization: `Bearer ${'t'.repeat(43)}` },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toMatchObject({ error: { code: 'database_unavailable' } });
   });
 });

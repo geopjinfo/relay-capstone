@@ -51,6 +51,8 @@ export function routeOf(
       break;
     case '/settings/audit':
       return { name: 'audit' };
+    case '/ai/requests':
+      return { name: 'ai_requests' };
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

@@ -272,6 +272,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_AI_INPUT_GUARD',
+    description:
+      'Injection guard on AI steps: a workflow may declare guards.ai_input (record or block), and its ai steps check what their templates pulled in with fixed rules (REQ-499)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_WORKSPACE_PROJECTS',
     description:
       'Organization, workspace and project management and workflow project filters (REQ-448)',
@@ -292,6 +300,25 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_SUPPORT_DESK',
     description: 'Support desk showcase in the console (REQ-548)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_CONNECTIONS',
+    description:
+      'Connections: typed credentials managed at /connections, each bound to the origins an admin allowed; needs RELAY_SECRETS for the sealed credentials (REQ-460)',
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_APPROVAL_POLICIES',
+    description:
+      'Versioned approval policies per gate: N-of-M votes and named approvers, applied in the decision transaction (REQ-287)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
@@ -330,9 +357,12 @@ export const FLAG_NAMES = [
   'RELAY_RECOVERY',
   'RELAY_SETUP_WIZARD',
   'RELAY_FAILURE_ROUTING',
+  'RELAY_AI_INPUT_GUARD',
   'RELAY_WORKSPACE_PROJECTS',
   'RELAY_ADMIN_INTEGRATIONS',
   'RELAY_SUPPORT_DESK',
+  'RELAY_CONNECTIONS',
+  'RELAY_APPROVAL_POLICIES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

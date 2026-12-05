@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { CreatedApiKey, ErrorBody, Setting, SettingsList, type ApiKeyScope } from '@relay/contract';
+import { sql } from 'kysely';
+import {
+  CreatedApiKey,
+  ErrorBody,
+  SessionView,
+  Setting,
+  SettingsList,
+  type ApiKeyScope,
+} from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -58,7 +66,7 @@ async function signIn(role: WorkspaceRole, orgRole: 'owner' | 'admin' | 'member'
 }
 
 const base = '/settings/runtime';
-const put = (key: string, version: number, value: number, headers: Record<string, string>) =>
+const put = (key: string, version: number, value: number | null, headers: Record<string, string>) =>
   h.app.inject({ method: 'PUT', url: `${base}/${key}`, headers, payload: { version, value } });
 
 it('REQ-430: a committed admin write takes effect on the running limiter and the loser leaves no audit', async () => {
@@ -122,6 +130,200 @@ it('REQ-430: viewer sessions and the demo token cannot access the admin settings
     expect((await h.app.inject({ method: 'GET', url: base, headers })).statusCode).toBe(403);
     expect((await put('api_key', 0, 100, headers)).statusCode).toBe(403);
   }
+});
+
+it('REQ-436: changing the session limits expires existing idle and old sessions', async () => {
+  const owner = await signIn('owner');
+  const editor = await signIn('editor');
+  const approver = await signIn('approver');
+  const get = (url: string, headers: Record<string, string>) =>
+    h.app.inject({ method: 'GET', url, headers });
+  expect((await put('session_idle_minutes', 0, 4, owner.headers)).statusCode).toBe(400);
+  expect((await put('session_absolute_hours', 0, 721, owner.headers)).statusCode).toBe(400);
+  expect((await put('require_totp_for_admins', 0, 2, owner.headers)).statusCode).toBe(400);
+  await h.db
+    .updateTable('sessions')
+    .set({ last_seen_at: new Date(Date.now() - 6 * 60_000) })
+    .where('user_id', '=', editor.id)
+    .execute();
+  await sql`UPDATE sessions SET created_at = now() - interval '2 hours'
+    WHERE user_id = ${approver.id}`.execute(h.db);
+  expect((await get('/auth/session', editor.headers)).statusCode).toBe(200);
+  expect((await get('/auth/session', approver.headers)).statusCode).toBe(200);
+  expect((await put('session_idle_minutes', 0, 5, owner.headers)).statusCode).toBe(200);
+  expect((await put('session_absolute_hours', 0, 1, owner.headers)).statusCode).toBe(200);
+  for (const { headers } of [editor, approver]) {
+    expect((await get('/runs', headers)).statusCode).toBe(401);
+    expect((await get('/auth/session', headers)).statusCode).toBe(401);
+  }
+  const next = await signIn('viewer');
+  const session = SessionView.parse((await get('/auth/session', next.headers)).json());
+  expect(session.idle_timeout_seconds).toBe(300);
+  expect(Date.parse(session.expires_at) - Date.parse(session.created_at)).toBeCloseTo(
+    3_600_000,
+    -3,
+  );
+});
+
+it('REQ-436: startup validates the idle override against the stored absolute limit', async () => {
+  const owner = await signIn('owner');
+  const current = Setting.parse(
+    (await h.app.inject({ url: `${base}/session_absolute_hours`, headers: owner.headers })).json(),
+  );
+  if (current.scope !== 'workspace') throw new Error('Expected a workspace setting');
+  expect((await put(current.key, current.version, 24, owner.headers)).statusCode).toBe(200);
+
+  const restarted = await startApi({
+    database: h.tdb,
+    env: {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_SESSION_IDLE_MINUTES: '1080',
+    },
+  });
+  try {
+    const response = await restarted.app.inject({ url: '/auth/session', headers: owner.headers });
+    expect(response.statusCode).toBe(200);
+    expect(SessionView.parse(response.json()).idle_timeout_seconds).toBe(18 * 3_600);
+  } finally {
+    await restarted.close();
+  }
+});
+
+async function currentVersion(key: string, headers: Record<string, string>) {
+  const response = await h.app.inject({ url: `${base}/${key}`, headers });
+  const setting = Setting.parse(response.json());
+  if (setting.scope !== 'workspace') throw new Error('Expected a workspace setting');
+  return setting.version;
+}
+
+it('REQ-436: concurrent writes serialize across session limit keys', async () => {
+  const { headers } = await signIn('owner');
+  const idleKey = 'session_idle_minutes';
+  const absoluteKey = 'session_absolute_hours';
+  expect((await put(idleKey, await currentVersion(idleKey, headers), 30, headers)).statusCode).toBe(
+    200,
+  );
+  expect(
+    (await put(absoluteKey, await currentVersion(absoluteKey, headers), 12, headers)).statusCode,
+  ).toBe(200);
+  const [idleVersion, absoluteVersion] = await Promise.all([
+    currentVersion(idleKey, headers),
+    currentVersion(absoluteKey, headers),
+  ]);
+  const writes = await Promise.all([
+    put(idleKey, idleVersion, 90, headers),
+    put(absoluteKey, absoluteVersion, 1, headers),
+  ]);
+  expect(writes.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+  const listed = await h.app.inject({ url: base, headers });
+  const settings = SettingsList.parse(listed.json());
+  const idle = settings.find((setting) => setting.key === idleKey);
+  const absolute = settings.find((setting) => setting.key === absoluteKey);
+  if (idle?.scope !== 'workspace' || absolute?.scope !== 'workspace') {
+    throw new Error('Expected both workspace session limits');
+  }
+  expect(idle.value).toBeLessThanOrEqual(absolute.value * 60);
+  const restarted = await startApi({
+    database: h.tdb,
+    env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' },
+  });
+  try {
+    const session = await restarted.app.inject({ url: '/auth/session', headers });
+    expect(session.statusCode).toBe(200);
+    expect(SessionView.parse(session.json()).idle_timeout_seconds).toBe(idle.value * 60);
+  } finally {
+    await restarted.close();
+  }
+});
+
+it('REQ-436: raising the absolute limit cannot revive a session that expired while it was lower', async () => {
+  const { headers } = await signIn('owner');
+  const key = 'session_absolute_hours';
+  const change = async (hours: number) =>
+    put(key, await currentVersion(key, headers), hours, headers);
+  expect((await change(12)).statusCode).toBe(200);
+  const viewer = await signIn('viewer');
+  expect((await change(2)).statusCode).toBe(200);
+  await sql`UPDATE sessions SET created_at = now() - interval '3 hours'
+    WHERE user_id = ${viewer.id}`.execute(h.db);
+  expect((await change(4)).statusCode).toBe(200);
+  const response = await h.app.inject({ url: '/auth/session', headers: viewer.headers });
+  expect(response.statusCode).toBe(401);
+});
+
+it('REQ-436: tightening and raising an org policy preserves other orgs’ sessions', async () => {
+  const owner = await signIn('owner', 'owner');
+  const otherOrgOnly = await signIn('viewer');
+  const bothOrgs = await signIn('viewer');
+  const orgId = 'org_session_policy_other';
+  const workspaceId = 'ws_session_policy_other';
+  await h.db.insertInto('organizations').values({ id: orgId, name: 'Other org' }).execute();
+  await h.db
+    .insertInto('workspaces')
+    .values({ id: workspaceId, org_id: orgId, name: 'Other workspace' })
+    .execute();
+  for (const { id } of [otherOrgOnly, bothOrgs]) {
+    await h.db
+      .insertInto('org_memberships')
+      .values({ org_id: orgId, user_id: id, role: 'member' })
+      .execute();
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: workspaceId, user_id: id, role: 'viewer' })
+      .execute();
+  }
+  await h.db
+    .deleteFrom('workspace_memberships')
+    .where('workspace_id', '=', DEFAULT_WORKSPACE_ID)
+    .where('user_id', '=', otherOrgOnly.id)
+    .execute();
+  await h.db
+    .deleteFrom('org_memberships')
+    .where('org_id', '=', DEFAULT_ORG_ID)
+    .where('user_id', '=', otherOrgOnly.id)
+    .execute();
+
+  const key = 'session_idle_minutes';
+  const change = (version: number, value: number | null) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${key}`,
+      headers: owner.headers,
+      payload: { version, value },
+    });
+  // Clear the workspace override so it inherits the org policy being tested.
+  expect(
+    (await put(key, await currentVersion(key, owner.headers), null, owner.headers)).statusCode,
+  ).toBe(200);
+  const age = (userIds: string[]) =>
+    h.db
+      .updateTable('sessions')
+      .set({ last_seen_at: sql<Date>`now() - interval '6 minutes'` })
+      .where('user_id', 'in', userIds)
+      .execute();
+  const remaining = () =>
+    h.db
+      .selectFrom('sessions')
+      .select('user_id')
+      .where('user_id', 'in', [otherOrgOnly.id, bothOrgs.id])
+      .execute();
+
+  await age([otherOrgOnly.id, bothOrgs.id]);
+  expect((await change(0, 5)).statusCode).toBe(200);
+  expect(await remaining()).toEqual([{ user_id: otherOrgOnly.id }]);
+  expect((await change(1, 30)).statusCode).toBe(200);
+  expect(await remaining()).toEqual([{ user_id: otherOrgOnly.id }]);
+  expect((await h.app.inject({ url: '/auth/session', headers: bothOrgs.headers })).statusCode).toBe(
+    401,
+  );
+  expect((await change(2, null)).statusCode).toBe(200);
+  // Later tests in this file assert the exact org audit trail, so drop the rows this one wrote.
+  await h.db
+    .deleteFrom('audit_events')
+    .where('action', '=', 'org_setting_changed')
+    .where('target_id', '=', key)
+    .execute();
 });
 
 it('REQ-446: only keys with settings:manage can read and write runtime settings', async () => {
@@ -314,4 +516,36 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
       summary: { value: { before: null, after: 900 }, version: 1 },
     },
   ]);
+});
+
+it('REQ-436: a workspace timeout and an inherited org timeout share the policy lock', async () => {
+  const { headers } = await signIn('owner', 'owner');
+  const idleKey = 'session_idle_minutes';
+  const absoluteKey = 'session_absolute_hours';
+  expect((await put(idleKey, await currentVersion(idleKey, headers), 30, headers)).statusCode).toBe(
+    200,
+  );
+  expect(
+    (await put(absoluteKey, await currentVersion(absoluteKey, headers), null, headers)).statusCode,
+  ).toBe(200);
+  const idleVersion = await currentVersion(idleKey, headers);
+  const writes = await Promise.all([
+    put(idleKey, idleVersion, 90, headers),
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${absoluteKey}`,
+      headers,
+      payload: { version: 0, value: 1 },
+    }),
+  ]);
+  expect(writes.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+  const list = await h.app.inject({ url: base, headers });
+  expect(list.statusCode).toBe(200);
+  const settings = SettingsList.parse(list.json());
+  const idle = settings.find((setting) => setting.key === idleKey);
+  const absolute = settings.find((setting) => setting.key === absoluteKey);
+  expect(idle).toMatchObject({ value: writes[0].statusCode === 200 ? 90 : 30 });
+  expect(absolute).toMatchObject(
+    writes[1].statusCode === 200 ? { value: 1, source: 'org' } : { value: 12, source: 'default' },
+  );
 });

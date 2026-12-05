@@ -1443,6 +1443,21 @@ Depends on REQ-237. Decision D-1140.
 - While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
+### REQ-375 `relay doctor` and System health (v2 Should, G5)
+Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
+
+- Under `RELAY_PROFILE=production` the api serves `GET /ops/health`; under graded it is 404 and the graded OpenAPI document is unchanged. It needs a new action, `health:read`: owner or admin, or an API key with `settings:manage`; the demo token keeps its v1 reach. No credential is 401.
+- The answer is `{status, checked_at, checks[]}`, each check `{name, status, summary, details}` with status `ok`, `warn`, `fail` or `off`, and the top status the worst of them (`off` counts as `ok`). Checks, in order:
+  - `clock`: the database clock (`clock_timestamp()`) against the api host's clock, measured at the midpoint of the query. Within 1 s is `ok`, within 5 s `warn`, more `fail`, since leases and retries are timed on the database clock and logs on the host's.
+  - `leases`: jobs leased now, leases expired and not yet reclaimed with the oldest one's age, and live jobs (ready or leased) whose run was reclaimed at least once. An expired lease older than 60 s is `warn`: no worker is reclaiming.
+  - `queue`: jobs due now. Due work with no live worker is `fail`.
+  - `retention`: `off` without `RELAY_RETENTION` or with no retention set; otherwise the workspace's finished runs past their retention, counted up to 10,000. A backlog over ten purge batches is `warn`.
+  - `migrations`: migrations bundled with this api and not applied are `fail`; applied migrations this api doesn't know (the database is newer) are `warn`.
+  - `workers`: live workers (announced within 60 s, REQ-223b) with their versions and feature sets. None is `warn`; more than one version or feature set is `warn` (a rolling deploy in progress, or one stuck); a lease holder with no presence row is `warn` (a worker from before the guard).
+- Instance-wide numbers come from one owner function, `relay_health_snapshot`, which returns counts, worker rows and migration names only, so the api role gets no new table grant. The retention count reads the api's own workspace under its usual row security.
+- `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
+- `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)
@@ -1703,6 +1718,19 @@ Depends on REQ-430 and REQ-448. Decision D-1080.
 - A `null` value at either level clears it at the current version, so the next level applies; rows are kept and versions keep counting. Every org write is audited as `org_setting_changed` in the same transaction.
 - Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
 - Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
+
+### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
+
+Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
+
+- In production, owners and admins can read three workspace settings and update them using the observed version. Idle timeout accepts 5 to 1,440 minutes (default 30), absolute lifetime accepts 1 to 720 hours (default 12), and admin TOTP accepts 0 or 1 (default 0). Explicit environment overrides take precedence and report their source.
+- Session creation uses the effective lifetimes. Each authenticated request and current-session lookup checks the effective idle timeout and the earlier of the session's issued expiry and the current absolute limit measured from creation. Settings changes use the existing runtime cache and invalidation.
+- An edit to either session limit is rejected if the resulting effective idle timeout exceeds the effective absolute lifetime. Validation uses the latest stored pair, defaults and environment overrides, and concurrent edits to the two limits cannot commit an invalid pair.
+- Raising the absolute lifetime does not restore a session that expired while a lower limit was in effect, even if no request used the session while it was expired.
+- The OIDC callback enforces the stricter of the freshness limit sent in that flow's authorization request and the current OIDC freshness policy. A flow with an altered stored freshness limit cannot complete.
+- If the policy lookup fails at OIDC start, the browser returns to sign-in with `sso_unavailable` and the flow cookie is cleared.
+- When admin TOTP is required, an owner or admin without a Relay TOTP credential receives an enrolment message at sign-in and no new session. Existing sessions without enrolment cannot act as an admin or owner, including after a role promotion. OIDC provider MFA and local TOTP verification retain their existing requirements.
+- Settings → Admin → Security shows effective values, sources and last edits, sends the observed version on save, and reloads on 409. Graded routes, OpenAPI and demo-token authentication retain their existing behaviour.
 
 ## v2 G11 proof, honesty and reach
 
@@ -2296,6 +2324,37 @@ Depends on REQ-237. Decision D-690.
 - Each delivery uses a stable `webhook-id` for its endpoint and feed event. The existing worker signs and retries deliveries and uses the same ID and stored body on each attempt and on manual redelivery. Receivers can deduplicate repeated sends by that ID.
 - The API initializes the webhook cursor before serving requests when outbound webhooks are enabled. Graded OpenAPI and demo-token behaviour are unchanged.
 
+### REQ-460 Connections framework (v2 Must, G10, size M, GR)
+
+Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 to D-1275. Built in four parts; part one (the model and admin API), part two (references in definitions, pinning on the run and step-time resolution) and part three (the live check and the "used by" list) are below. Part four, the org scope, follows: it needs an org data key.
+
+- The v2 flag `RELAY_CONNECTIONS` (production only, refused under `graded`, off by default) registers `PUT /connections/{name}`, `GET /connections`, `GET /connections/{name}` and `POST /connections/{name}/disable` and `/enable`. It needs `RELAY_SECRETS`: the api refuses to start without it, naming the variable. The routes take `secrets:manage` (admins and owners); no API key can call them. With the flag off the routes aren't there, and the graded route set and `openapi.json` don't change.
+- A connection has a name (the secret name pattern), a type, a status (`unchecked`, `ok`, `failing`, `disabled`) and versions. The types are `bearer` (token), `api_key` (header name; key), `basic` (user name without a colon; password) and `hmac` (header name, `sha256` or `sha512`, `hex` or `base64`; secret). Each type's `config` and `secrets` are checked by a strict schema, and a header the transport or the idempotency contract owns (`Host`, `Content-Length`, `Transfer-Encoding`, `Idempotency-Key`) is refused with 400.
+- Each version lists 1 to 20 `allowed_origins`, stored as `scheme://host:port` with the host in lowercase and the scheme's port filled in. Anything that isn't a bare http or https origin (a path, a query or fragment, even an empty one, user info, another scheme) is a 400.
+- `PUT` adds the next version. `secrets` are sealed with AES-256-GCM under the workspace data key (REQ-223), bound to the workspace, `connection:{name}` and the version, so they never open as a secret, at another name or at another version. A `PUT` without `secrets` keeps the current version's credentials by pointing at the version that sealed them; that needs an earlier version of the same type, else 422 `connection_secrets_required`, with nothing stored. The database refuses a version that borrows credentials from a version of another type.
+- Credentials are write-only: no answer, log line or audit row carries one. Answers show type, config, origins, status and each version's `secrets_from_version`.
+- A new version resets the status to `unchecked` (a disabled connection stays disabled). Disable sets `disabled`, enable sets `unchecked`; a repeat changes and records nothing. An unknown name is 404.
+- Concurrent puts to one name get distinct versions: a write locks the workspace key row, then the connection row.
+- Every change is one audit row in the same transaction (area `secrets`, target type `connection`): `connection_version_added` with the version, type, origins and whether the credentials changed, `connection_disabled` and `connection_enabled` with the status before and after.
+- Versions are never rewritten or deleted: the api role holds INSERT and SELECT on both tables and only column UPDATEs on the connection row, under the workspace RLS every tenant table has.
+- A header credential (a bearer token or an API key) is printable Latin-1 with no control character and no leading or trailing space or tab, else 400: HTTP clients trim outer whitespace and refuse other characters, so what is sent would differ from what was stored.
+
+Part two:
+
+- With `RELAY_CONNECTIONS` on, a definition can name a connection as `{"$connection": "NAME"}`, only as an `http_request` header value and only in a node whose `url` has a literal scheme and host. Anything else holding a `$connection` key (a body, a URL, another node type, a reference with another key or a bad name) fails publish with 422 `invalid_connection_ref` naming its path. With the flag off such an object is ordinary data, as in v1.
+- A trigger pins the current version of every connection the definition names into `runs.connection_pins`, in the transaction that inserts the run. A name with no connection, or a disabled one, is 422 `connection_missing` and no run is made. A run that pins any connection needs the engine feature `connection_refs`, so only a worker with connections on claims it, and the api refuses to start with the flag on while a live worker lacks it.
+- Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
+- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
+- Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
+
+Part three:
+
+- `POST /connections/{name}/check` with `{"url": "..."}` (secrets:manage, no API key) sends one GET to `url` with the current version's credential, rendered as a step would send it. The url's origin must be one the current version allows; a disabled connection, an `hmac` one or a url off its origins is 422 `connection_check_refused` and nothing is sent. An unknown name is 404.
+- The call goes through the SSRF guard with no allowlist, so a check reaches only public addresses; it has a 5 s budget, follows no redirect and reads at most 64 KiB of the body, which is never returned, logged or kept.
+- A 2xx records `ok`; anything else records `failing` with `last_error` set to `HTTP <status>`, the transport's code (`upstream_timeout`, `upstream_network`, `destination_blocked`, ...) or `credentials_unreadable`. Both set `last_checked_at`. A check that finishes after a new version was stored, or after a disable, records nothing on the connection and says `recorded: false`.
+- Every check that gets past the refusals writes one audit row, `connection_checked`, with the version, the origin, the outcome, the response status and the error code; never the credential, the url's path or the body. A refused check sends nothing and writes no row. A check url with user info is a 400.
+- `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
@@ -2329,6 +2388,16 @@ Depends on REQ-210. Decisions D-900, D-901.
 - With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
+
+### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
+Depends on REQ-448. Decision D-1194.
+
+- A test database seeded with two organizations of two workspaces each, every workspace holding a workflow, a run waiting on an approval, its job and step, and each org an `org_settings` row, proves the schema and repositories hold one org's data away from another's.
+- The second org and its workspaces are plain inserts. Each new workspace gets its own default project, and `migrate` then has nothing to apply, so a deployment that allows a second org needs no migration. v2 has no "one org" setting to switch: nothing in the api creates an org, so the limit is that path, not the schema.
+- The api role, with its transaction set to any of the four workspaces, reads only that workspace's workflows, runs, jobs, steps, approvals, project and workspace row, and only its own org and that org's settings.
+- The api role can't insert a workflow into another org's workspace or a setting into another org, and its updates to another org's run, approval or setting touch no row.
+- The scoped repositories on the api role return only their workspace's workflows, runs and approvals, find nothing by another org's ids, and the hierarchy repository reports the workspace's own org. With the repository filter dropped, row-level security alone still returns only that workspace.
+- The worker role still sees every workspace in every org, since it claims across them.
 
 ### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
 Depends on REQ-448. Decision D-1180.
@@ -2402,7 +2471,16 @@ Part four, the api route (D-814):
 - It takes part two's filters with the same rules or stricter ones (`from` and `to` in UTC only, `step_seq` up to 999,999,999), so a query it accepts the gateway accepts too; a bad query is 400 `invalid_request` and never reaches the gateway. It forwards the query with the admin token as a bearer, and the default limit, 50, explicitly.
 - A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
 
-Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+Part five, the console page (D-1187):
+
+- A signed-in session in production with `RELAY_AI_GATEWAY` on gets an "AI requests" nav link and the page `#/ai/requests`. With the flag off or under graded there is no link, and the page says the log is off and calls nothing. Until the flags are read there is no link and the page shows it is loading, calling nothing else. A token tab gets no link, and the page asks for a session and calls nothing, so a token tab's calls stay v1's.
+- The page lists the gateway's calls newest first: time, route (with the route reason when the gateway chose it), connection, model, status with its error code, tokens, cost in dollars from `cost_micros` without losing digits, fallback with attempts, cache, latency, and the run step. The run step links to `#/runs/{run_id}?step={step_seq}`, and the trace id links to every call in that trace.
+- Filters live in the URL: route, connection, model, status, fallback, a time range, run id, step and trace. A value in the URL that the api would refuse is dropped, as is a step without a run. In the form, a status outside 100 to 599 or a malformed run id is refused before any call. The trace link keeps only the time range. "Clear filters" drops them all.
+- Load more follows `next_cursor` with the same filters and the same window start. A failed page says so and keeps the loaded rows.
+- The page says that the log holds no prompt or answer text, and that a step's messages are on its attempts in the run, kept as long as the run is. The call never sends a stored bearer token.
+- A 403 says the sign-in can't read the log; any other failure shows the api's error.
+
+The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
@@ -2468,3 +2546,33 @@ Part two, delivery over the api (D-1192):
 - A delivered waitpoint is `received` with the payload, and its job is due now. `name` follows the node's `event` rule and `key` is 1 to 256 characters. The payload is a JSON object of at most 64 KiB; anything else is a 400.
 - Both routes take the `runs:trigger` action, so an API key needs `runs:write` and a person needs editor; a per-workflow grant doesn't reach them. Each delivery appends an audit row (area `runs`, `event_delivered` or `waitpoint_completed`) with the run, node and event, never the payload.
 - Under graded, or without the extension catalog, neither route exists (404), and the graded `apps/api/openapi.json` is unchanged. The routes and `waitpoint_not_pending` are in `apps/api/openapi.production.json` and the SDK.
+
+## v2 G6 approval extensions
+
+### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
+
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Expiry is part three.
+
+- The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
+- A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0056_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
+- A run follows the newest version created no later than the run, compared in the database, so a policy changed while a run waits doesn't reach that run. With no such version the gate is v1's.
+- With named approvers, anyone else, an API key and the demo token get 403 `forbidden` ("Only this gate's named approvers can decide it").
+- With `required_approvals` above 1, approve needs a signed-in person (403 otherwise). Each approve stores one vote per person (`approval_votes`); until the count reaches the requirement the answer is 200 with the approval still `pending` and the run `waiting_approval`, audited as `vote_recorded`. The approve that reaches it decides the gate as before. A person voting twice gets 409 `approval_already_decided`. A reject by an allowed decider decides the gate at once.
+- Every vote and decision takes the run's job lock first (lock order jobs → approvals → runs, D-067), so two last votes at once decide the gate once and the loser's vote rolls back. No-self-approval (REQ-214) is checked before a vote is stored.
+- Part two: a policy version can carry `form_schema`, in the `usage.input_schema` grammar (REQ-620) with the same 8 KB cap; anything else is 422 `invalid_input_schema` and stores nothing. Migration `0057_approval_forms.sql` adds the column and `approval_answers`.
+- Under a version with a form, approve and reject need `form`. A missing form, or one that doesn't match, is 422 `input_invalid` with the first failing field as `form.<field>`, and stores no vote, answer or decision. A `form` sent to a gate whose version has none is 400. With the flag off the decision body has no `form` at all.
+- Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
+### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
+
+Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
+
+- A workflow may declare `guards: { "ai_input": "record" | "block" }`. Under production, publish and validate accept the field only with `RELAY_AI_INPUT_GUARD` on and otherwise refuse it as `invalid_guards`, a production-only code. A workflow without the field runs exactly as before.
+- The untrusted input of an `ai` step is the text each `{{…}}` in its `prompt` looked up, never the author's own prompt text. A looked-up object or array is checked string by string, keys included. The planner checks it with fixed rules (no model call): `instruction_override`, `secret_request`, `hidden_instructions` (HTML comments, zero-width and direction-control characters) and `template_injection`. The rules are the general ones from the triage corpus (REQ-546); the corpus's dev cases for those rules are flagged and its controls are not.
+- The verdict is stored on the step attempt as `{kind: "input_guard", policy, flagged, score, rules}`, where `score` is the number of rules matched. It never quotes the input. Every attempt of a guarded `ai` step gets one, flagged or not.
+- `record` calls the model as usual. `block` fails a flagged step as permanent `ai_input_flagged`, naming the matched rules. The model is not called and no tokens are spent.
+- A run whose snapshot declares `guards.ai_input` needs the `ai_input_guard` engine feature. Every worker of this version declares it, and the api refuses to start with `RELAY_AI_INPUT_GUARD` on while a live worker lacks it.
+- In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
+- With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
+- Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.

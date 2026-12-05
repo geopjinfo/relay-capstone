@@ -207,10 +207,22 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionFormRequest,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
 } from './approvals.js';
+export {
+  ApprovalAnswer,
+  ApprovalPolicy,
+  ApprovalPolicyList,
+  ApprovalPolicyParams,
+  ApprovalVote,
+  ApprovalVotes,
+  MAX_POLICY_APPROVERS,
+  MAX_REQUIRED_APPROVALS,
+  PutApprovalPolicyRequest,
+} from './approval-policies.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -218,6 +230,14 @@ export {
   CompileRequest,
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
+export {
+  HEALTH_CHECKS,
+  HEALTH_STATUSES,
+  SystemHealthCheck,
+  HealthCheckName,
+  SystemHealth,
+  HealthStatus,
+} from './health.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -317,6 +337,7 @@ export {
 } from './settings.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
+  InputGuard,
   ProductionRunResponse,
   ProductionStep,
   RecoverRequest,
@@ -341,6 +362,27 @@ export {
   WorkflowProjectWrite,
   Workspace,
 } from './hierarchy.js';
+export {
+  CheckConnectionRequest,
+  CONNECTION_ORIGINS_MAX,
+  CONNECTION_SECRET_MAX,
+  CONNECTION_SHAPES,
+  CONNECTION_STATUSES,
+  CONNECTION_TYPES,
+  Connection,
+  ConnectionCheck,
+  ConnectionList,
+  ConnectionName,
+  ConnectionOrigin,
+  ConnectionParams,
+  ConnectionStatus,
+  ConnectionSummary,
+  ConnectionType,
+  ConnectionUsage,
+  ConnectionVersion,
+  normalizeOrigin,
+  PutConnectionRequest,
+} from './connections.js';
 export {
   CompleteWaitpointRequest,
   DeliveredWaitpoint,

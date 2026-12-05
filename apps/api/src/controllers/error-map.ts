@@ -32,7 +32,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_usage: 422,
   invalid_input_schema: 422,
   invalid_on_failure: 422,
+  invalid_guards: 422,
   invalid_redaction: 422,
+  invalid_connection_ref: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -60,6 +62,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
+  connection_secrets_required: 422,
+  connection_missing: 422,
+  connection_check_refused: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -103,6 +108,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: usage.input_schema uses a keyword or size outside the input_schema grammar, does not compile, or its root is not an object (REQ-620)',
   invalid_on_failure:
     'Publish: on_failure with RELAY_FAILURE_ROUTING off, naming the workflow itself, or on an on_failure workflow (REQ-238)',
+  invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
   invalid_redaction:
     'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',
@@ -154,6 +160,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off',
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
+  invalid_connection_ref:
+    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
+  connection_check_refused:
+    'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
+  connection_missing:
+    'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
+  connection_secrets_required:
+    'Put of a connection without `secrets` where it has no earlier version of the same type to keep them from (REQ-460, production profile)',
   secrets_unavailable:
     "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',

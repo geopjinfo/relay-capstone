@@ -24,7 +24,7 @@ type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
   { label: 'Workspace', pages: ['admin', 'projects'] },
-  { label: 'Access', pages: ['members', 'api-keys'] },
+  { label: 'Access', pages: ['members', 'api-keys', 'security'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
@@ -64,7 +64,15 @@ const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
 // Projects show only where the api serves them, so other deployments keep their links as they were.
-function AdminNav({ writable, projects }: { writable: boolean; projects: boolean }): JSX.Element {
+function AdminNav({
+  writable,
+  production,
+  projects,
+}: {
+  writable: boolean;
+  production: boolean;
+  projects: boolean;
+}): JSX.Element {
   return (
     <nav
       aria-label="Admin"
@@ -75,7 +83,9 @@ function AdminNav({ writable, projects }: { writable: boolean; projects: boolean
           <h2 className="m-0 px-2 label-caps">{label}</h2>
           <ul className="m-0 list-none p-0" role="list">
             {pages
-              .filter((page) => writable || !isManagementPage(page))
+              .filter((page) =>
+                page === 'security' ? production && writable : writable || !isManagementPage(page),
+              )
               .filter((page) => projects || page !== 'projects')
               .map((page) => (
                 <li key={page}>
@@ -179,6 +189,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
+      page === 'security' ||
       page === 'members' ||
       isManagementPage(page)
     ) {
@@ -264,7 +275,11 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'limits':
         if (graded) return <p>Runtime settings are unavailable in this version.</p>;
         if (!writable) return <p>Only admins and owners can view runtime settings.</p>;
-        return <RuntimeSettingsPage />;
+        return <RuntimeSettingsPage key="limits" section="limits" />;
+      case 'security':
+        if (graded) return <p>Security settings are unavailable in this version.</p>;
+        if (!writable) return <p>Only admins and owners can view security settings.</p>;
+        return <RuntimeSettingsPage key="security" section="security" />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
       case 'features':
@@ -279,6 +294,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
       <AdminNav
         writable={writable}
+        production={verified?.boot.profile === 'production'}
         projects={
           verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
         }

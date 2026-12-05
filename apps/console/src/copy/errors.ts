@@ -120,6 +120,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Use an allowed address, or ask an admin to allow this one.',
     action: 'workflow',
   },
+  ai_input_flagged: {
+    title: "The AI step's input matched the workflow's injection guard, so the step was blocked.",
+    safe: 'The model was not called and nothing was sent.',
+    next: 'Open the step to see which rules matched, check the input that triggered the run, then re-run with clean input.',
+    action: 'step',
+  },
   code_error: {
     title: "A code step's program failed or returned something its output schema does not allow.",
     safe: 'The code runs in a sandbox with no network, so it sent nothing.',
@@ -154,6 +160,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     title: 'A step needed a secret that has been revoked.',
     safe: 'Nothing was sent.',
     next: 'Add a new version of the secret, then re-run.',
+    action: 'workflow',
+  },
+  connection_disabled: {
+    title: 'A step used a connection that an admin has disabled.',
+    safe: 'Nothing was sent.',
+    next: 'Enable the connection, or point the step at another one, then re-run.',
+    action: 'workflow',
+  },
+  connection_unusable: {
+    title: "A step used a connection in a place it can't fill.",
+    safe: 'Nothing was sent.',
+    next: 'Open the step to see which header and connection type disagree, fix the workflow, then re-run.',
     action: 'workflow',
   },
   approval_rejected: {

@@ -146,6 +146,7 @@ describe('profile and flag registry', () => {
       ['RELAY_WEBHOOKS', false, 'default'],
       ['RELAY_RECOVERY', false, 'default'],
       ['RELAY_FAILURE_ROUTING', false, 'default'],
+      ['RELAY_AI_INPUT_GUARD', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -173,6 +174,26 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-287: approval policies are opt-in in production and refused under graded', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_APPROVAL_POLICIES')).toBe(
+      false,
+    );
+    expect(issuesOf({ RELAY_APPROVAL_POLICIES: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_APPROVAL_POLICIES' }),
+    ]);
+
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_APPROVAL_POLICIES: 'true' }, 'api');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');
@@ -181,6 +202,17 @@ describe('profile and flag registry', () => {
     expect(enabled.ok && flagOn(enabled.flags, 'RELAY_FAILURE_ROUTING')).toBe(true);
     expect(issuesOf({ RELAY_FAILURE_ROUTING: 'true' })).toEqual([
       expect.objectContaining({ path: 'RELAY_FAILURE_ROUTING' }),
+    ]);
+  });
+
+  it('REQ-499: the input guard is opt-in for the production api and forced off under graded', () => {
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_AI_INPUT_GUARD: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_AI_INPUT_GUARD')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_AI_INPUT_GUARD')).toBe(true);
+    expect(issuesOf({ RELAY_AI_INPUT_GUARD: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_AI_INPUT_GUARD' }),
     ]);
   });
 

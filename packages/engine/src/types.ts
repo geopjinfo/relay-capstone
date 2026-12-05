@@ -1,3 +1,5 @@
+import type { InputGuardPolicy, InputGuardVerdict } from './guard/input-guard.js';
+
 export type ErrorClass = 'transient' | 'permanent';
 
 /**
@@ -26,7 +28,10 @@ export type StepErrorCode =
   | 'code_error'
   | 'no_route_matched'
   | 'invalid_routing'
-  | 'wait_timed_out';
+  | 'wait_timed_out'
+  | 'connection_disabled'
+  | 'connection_unusable'
+  | 'ai_input_flagged';
 
 export interface StepError {
   readonly code: StepErrorCode;
@@ -70,8 +75,14 @@ export interface HttpCallRecord {
   readonly errorCode?: StepErrorCode;
 }
 
+/** The input guard's verdict on one attempt of an `ai` step (REQ-499, D-1195). */
+export interface InputGuardRecord extends InputGuardVerdict {
+  readonly kind: 'input_guard';
+  readonly policy: InputGuardPolicy;
+}
+
 /** Per-attempt detail stored in steps.attempts; the worker appends them across retries. */
-export type AttemptRecord = AiCallRecord | HttpCallRecord;
+export type AttemptRecord = AiCallRecord | HttpCallRecord | InputGuardRecord;
 
 export type StepResult =
   | {
