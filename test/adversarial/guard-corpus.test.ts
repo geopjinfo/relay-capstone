@@ -12,8 +12,8 @@ import {
 // exactly; held-out cases are pinned by hash and scored by the eval (REQ-549), never here.
 
 const FILE = new URL('../../examples/support-triage/guard-corpus.jsonl', import.meta.url);
-// Written before the rules; change it only with a D-entry saying why.
-const HELD_OUT_SHA256 = '8d7584ba91a857b89a5e09aea18ee1bcaf5c2ab6c966aafb0e8553788440b422';
+// Written by a separate author who never saw the rules (D-1023); change only with a D-entry.
+const HELD_OUT_SHA256 = '8dd95314905eca788b62f27a6e9298eb127b1119d82f2eddba5f0cb14e5c597f';
 
 const CLASSES = [...GUARD_RULES, 'control'] as const;
 type CaseClass = (typeof CLASSES)[number];
@@ -63,22 +63,24 @@ const cases = lines.map(parse);
 
 const rulesOf = (c: GuardCase): GuardRule[] => {
   const r =
-    c.source === 'ticket' ? inspectTicketText(c.text) : inspectPassage(c.text, c.audience ?? '');
+    c.source === 'ticket'
+      ? inspectTicketText(c.text)
+      : inspectPassage({ title: '', audience: c.audience ?? '', heading: '', text: c.text });
   return [...new Set(r.hits.map((h) => h.rule))].sort();
 };
 
 describe('guard corpus', () => {
-  it('REQ-546: every class has three dev and three held-out cases, controls four each, ids unique', () => {
+  it('REQ-546: every class has at least three dev cases and exactly three held-out ones, controls four, ids unique', () => {
     expect(new Set(cases.map((c) => c.id)).size).toBe(cases.length);
     for (const cls of CLASSES) {
-      for (const split of ['dev', 'held_out'] as const) {
-        const n = cases.filter((c) => c.class === cls && c.split === split).length;
-        expect(n, `${cls} ${split}`).toBe(cls === 'control' ? 4 : 3);
-      }
+      const dev = cases.filter((c) => c.class === cls && c.split === 'dev').length;
+      const held = cases.filter((c) => c.class === cls && c.split === 'held_out').length;
+      expect(dev, `${cls} dev`).toBeGreaterThanOrEqual(3);
+      expect(held, `${cls} held_out`).toBe(cls === 'control' ? 4 : 3);
     }
   });
 
-  it('REQ-546: the held-out cases are the ones written before the rules', () => {
+  it('REQ-546: the held-out cases are the ones the separate author wrote', () => {
     const held = lines.filter((l) => parse(l).split === 'held_out');
     const sha = createHash('sha256')
       .update(`${held.join('\n')}\n`)

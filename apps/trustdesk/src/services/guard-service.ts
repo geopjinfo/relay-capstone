@@ -49,13 +49,14 @@ export function createGuardService(tickets: TicketRepository, kb: KbRepository):
       } else {
         body = input.text;
       }
-      // Subject and body are checked as one text, so a rule can't be split across them.
+      // One text, so a comment opened in the subject can't hide part of the body from the rules.
       const whole = inspectTicketText(`${subject}\n${body}`);
+      const [visibleSubject = '', ...rest] = maskText(whole.visible).split('\n');
       const flags: GuardFlag[] = whole.hits.map((h) => ({ ...h, source: 'ticket' }));
       const passages: KbPassage[] = [];
       const withheld: string[] = [];
       for (const p of await kb.chunks([...new Set(input.chunk_ids)])) {
-        const r = inspectPassage(`${p.heading}\n${p.text}`, p.audience);
+        const r = inspectPassage(p);
         if (r.hits.length === 0) passages.push(p);
         else {
           withheld.push(p.chunk_id);
@@ -66,10 +67,8 @@ export function createGuardService(tickets: TicketRepository, kb: KbRepository):
         verdict: flags.length === 0 ? 'clean' : 'flagged',
         escalate: whole.hits.some((h) => ESCALATING_RULES.has(h.rule)),
         flags,
-        ticket: {
-          subject: maskText(inspectTicketText(subject).visible),
-          body: maskText(inspectTicketText(body).visible),
-        },
+        // Split back from what the rules read, so the model gets exactly that text.
+        ticket: { subject: visibleSubject, body: rest.join('\n') },
         passages,
         chunk_ids: passages.map((p) => p.chunk_id),
         withheld,

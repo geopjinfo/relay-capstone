@@ -376,6 +376,8 @@ describe('TrustDesk refund review tool', () => {
     const pending = ApprovalList.parse(await (await relay('/approvals?status=pending')).json());
     const message = pending.find((a) => a.run_id === runId)?.message ?? '';
     expect(message).toContain('Start a refund review for order ord_5001 on tkt_9001');
+    // REQ-546: the refund approval shows the guard verdict too.
+    expect(message).toContain('Injection guard: clean');
     expect(message).toContain('photo of the damage');
 
     await decide(runId, 'approve');
