@@ -8,7 +8,7 @@ export interface EmailMessage {
 }
 
 export interface EmailSendOptions {
-  /** `{run_id}:{step_seq}`: the provider's idempotency key. */
+  /** `{run_id}:{step_seq}`: the provider's idempotency key, or the SMTP Message-ID's local part. */
   readonly idempotencyKey: string;
   /** The step's `credential` secret, opened just before the send; null when it names none. */
   readonly credential: string | null;
@@ -18,14 +18,14 @@ export interface EmailSendOptions {
 export interface EmailReceipt {
   /** The provider's id for the message, as it would show in its dashboard or logs. */
   readonly messageId: string;
-  /** The transport's status for the send, such as the HTTP status. */
+  /** The transport's status for the send: an HTTP status, or an SMTP reply code. */
   readonly status: number;
   /** The provider answered from its idempotency cache. */
   readonly replayed: boolean;
 }
 
 /**
- * The engine's port for sending email (REQ-626). An adapter resolves with a receipt or
+ * The engine's port for sending email (REQ-626, REQ-627). An adapter resolves with a receipt or
  * throws UpstreamError with its class: transient for what a retry can fix (a timeout, 429, a
  * provider 5xx), permanent otherwise. A transport owns its destination, so a step can't send the
  * credential anywhere else.

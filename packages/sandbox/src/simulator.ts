@@ -318,19 +318,13 @@ function simulatedEmailTransport(
   return {
     name: 'simulated',
     send(message, options) {
-      // A real transport refuses a send with no key, so the simulation shouldn't pass one.
-      if (options.credential === null) {
-        throw new UpstreamError(
-          'invalid_request',
-          'permanent',
-          'the email transport needs an api key: give the step credential: {"$secret": "NAME"}',
-        );
-      }
       sent.current.push({
         method: 'POST',
         url: `${SIMULATED_WORLD_URL}/email`,
-        // The credential arrives as its secret mark, so the builder sees which key would go.
-        headers: { authorization: `Bearer ${options.credential}` },
+        // The credential arrives as its secret mark, so the builder sees which key would go. None
+        // is fine: an SMTP server that takes no login needs none (REQ-627).
+        headers:
+          options.credential === null ? {} : { authorization: `Bearer ${options.credential}` },
         body: {
           from: message.from,
           to: message.to,

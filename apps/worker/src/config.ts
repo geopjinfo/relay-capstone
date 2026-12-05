@@ -16,6 +16,9 @@ import type { DatabasePoolConfig } from '@relay/db';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
+/** Compose passes an unset optional variable as `${X:-}`, an empty string: read it as unset. */
+const optionalBlankIsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 const url = z.url();
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
@@ -166,14 +169,31 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
     // REQ-626: how send_email steps go out. none fails every send_email step permanently.
-    RELAY_EMAIL_TRANSPORT: z.enum(['none', 'resend']).default('none'),
+    RELAY_EMAIL_TRANSPORT: z.enum(['none', 'resend', 'smtp']).default('none'),
+    // REQ-627: smtp://[user@]host[:port] or smtps://…; the password is the node's credential.
+    RELAY_SMTP_URL: optionalBlankIsUnset(
+      z.string().refine((v) => {
+        const u = URL.parse(v);
+        return (
+          u !== null &&
+          (u.protocol === 'smtp:' || u.protocol === 'smtps:') &&
+          u.hostname !== '' &&
+          u.password === '' &&
+          (u.pathname === '' || u.pathname === '/') &&
+          u.search === ''
+        );
+      }, 'must be smtp://[user@]host[:port] or smtps://…, with no password'),
+    ),
+    RELAY_SMTP_REQUIRE_TLS: bool.default(true),
+    RELAY_SMTP_TIMEOUT_MS: int(1_000, 120_000).default(10_000),
     // The only sender a step can use, such as `Support <support@example.com>`.
-    RELAY_EMAIL_FROM: z
-      .string()
-      .min(3)
-      .max(320)
-      .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line')
-      .optional(),
+    RELAY_EMAIL_FROM: optionalBlankIsUnset(
+      z
+        .string()
+        .min(3)
+        .max(320)
+        .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line'),
+    ),
     // The bearer key goes here, so only https, or http to a loopback test double.
     RELAY_RESEND_URL: url
       .refine((v) => {
@@ -227,6 +247,28 @@ export const WORKER_ENV_SCHEMA = z
     }
     if (env.RETRY_CAP_MS < env.RETRY_BASE_MS)
       issue('RETRY_CAP_MS', 'must be at least RETRY_BASE_MS');
+    if (env.RELAY_EMAIL_TRANSPORT === 'smtp' && env.RELAY_SMTP_URL === undefined) {
+      issue('RELAY_SMTP_URL', 'is required when RELAY_EMAIL_TRANSPORT is smtp');
+    }
+    if (
+      env.RELAY_SMTP_URL !== undefined &&
+      !env.RELAY_SMTP_REQUIRE_TLS &&
+      // Read as the transport reads it, so the two never disagree on whether there's a user.
+      URL.parse(env.RELAY_SMTP_URL)?.protocol === 'smtp:' &&
+      URL.parse(env.RELAY_SMTP_URL)?.username !== ''
+    ) {
+      // AUTH over a connection that never upgraded sends the password in clear (REQ-627).
+      issue(
+        'RELAY_SMTP_REQUIRE_TLS',
+        'must stay true while RELAY_SMTP_URL names a user over smtp://',
+      );
+    }
+    if (
+      env.RELAY_SMTP_URL !== undefined &&
+      !percentDecodes(URL.parse(env.RELAY_SMTP_URL)?.username)
+    ) {
+      issue('RELAY_SMTP_URL', 'has a user name with a broken percent escape');
+    }
     if (env.RELAY_EMAIL_TRANSPORT !== 'none' && env.RELAY_EMAIL_FROM === undefined) {
       issue('RELAY_EMAIL_FROM', 'is required when RELAY_EMAIL_TRANSPORT is not none');
     }
@@ -258,6 +300,17 @@ export const WORKER_ENV_SCHEMA = z
       issue('AI_PROVIDER_ROUTING', 'needs an openrouter.ai AI_BASE_URL');
     }
   });
+
+/** Whether a URL's user name decodes; the transport decodes it the same way at startup. */
+function percentDecodes(raw: string | undefined): boolean {
+  if (raw === undefined) return true;
+  try {
+    decodeURIComponent(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
 function floatingOpenRouterModel(model: string): boolean {
@@ -335,9 +388,14 @@ export interface WorkerConfig {
   readonly secrets: LocalKeks | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
-    readonly transport: 'none' | 'resend';
+    readonly transport: 'none' | 'resend' | 'smtp';
     readonly from: string | null;
     readonly resendUrl: string;
+    readonly smtp: {
+      readonly url: string | null;
+      readonly requireTls: boolean;
+      readonly timeoutMs: number;
+    };
     readonly allowedDomains: readonly string[];
   };
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
@@ -520,6 +578,11 @@ export function loadWorkerConfig(
       transport: e.RELAY_EMAIL_TRANSPORT,
       from: e.RELAY_EMAIL_FROM ?? null,
       resendUrl: e.RELAY_RESEND_URL,
+      smtp: {
+        url: e.RELAY_SMTP_URL ?? null,
+        requireTls: e.RELAY_SMTP_REQUIRE_TLS,
+        timeoutMs: e.RELAY_SMTP_TIMEOUT_MS,
+      },
       allowedDomains: e.RELAY_EMAIL_ALLOWED_DOMAINS,
     },
   });
