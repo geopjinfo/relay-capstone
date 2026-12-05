@@ -20,6 +20,9 @@ const LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
   hook_workflow: 'Hooks per workflow',
   api_key: 'Requests per API key',
+  session_idle_minutes: 'Session idle timeout (minutes)',
+  session_absolute_hours: 'Maximum session lifetime (hours)',
+  require_totp_for_admins: 'Require TOTP for admins and owners',
 };
 
 const SOURCES: Record<WorkspaceSetting['source'], string> = {
@@ -36,7 +39,7 @@ const BOOT_NAMES: Record<BootSetting['key'], string> = {
 
 const PANEL = 'rounded-control border border-border bg-surface p-3';
 
-function LimitEditor({
+function SettingEditor({
   setting,
   busy,
   save,
@@ -62,24 +65,46 @@ function LimitEditor({
     >
       <label htmlFor={id}>New value</label>
       <p id={`${id}-range`} className="m-0 text-fg-muted">
-        Whole number from {bounds.min.toLocaleString()} to {bounds.max.toLocaleString()}
+        {setting.key === 'require_totp_for_admins' ? (
+          'Admins and owners without Relay TOTP will need to enrol before they can use the workspace.'
+        ) : (
+          <>
+            Whole number from {bounds.min.toLocaleString()} to {bounds.max.toLocaleString()}
+          </>
+        )}
       </p>
       <div className="flex flex-wrap gap-2">
-        <input
-          id={id}
-          aria-describedby={`${id}-range`}
-          className="w-36 rounded-control border border-border-strong bg-surface px-2 py-1"
-          type="number"
-          required
-          min={bounds.min}
-          max={bounds.max}
-          step={1}
-          value={value}
-          disabled={busy}
-          onChange={(event) => {
-            setValue(event.currentTarget.value);
-          }}
-        />
+        {setting.key === 'require_totp_for_admins' ? (
+          <select
+            id={id}
+            aria-describedby={`${id}-range`}
+            className="rounded-control border border-border-strong bg-surface px-2 py-1"
+            value={value}
+            disabled={busy}
+            onChange={(event) => {
+              setValue(event.currentTarget.value);
+            }}
+          >
+            <option value="0">Off</option>
+            <option value="1">On</option>
+          </select>
+        ) : (
+          <input
+            id={id}
+            aria-describedby={`${id}-range`}
+            className="w-36 rounded-control border border-border-strong bg-surface px-2 py-1"
+            type="number"
+            required
+            min={bounds.min}
+            max={bounds.max}
+            step={1}
+            value={value}
+            disabled={busy}
+            onChange={(event) => {
+              setValue(event.currentTarget.value);
+            }}
+          />
+        )}
         <Button type="submit" variant="secondary" disabled={!canSave}>
           Save
         </Button>
@@ -88,7 +113,7 @@ function LimitEditor({
   );
 }
 
-export function RuntimeSettingsPage(): JSX.Element {
+export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security' }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
   const queryKey = queryKeys.runtimeSettings();
@@ -139,9 +164,16 @@ export function RuntimeSettingsPage(): JSX.Element {
       )}
       {save.isSuccess && save.data !== 'conflict' && <p role="status">Setting saved.</p>}
       {settings.data
-        .filter((setting) => setting.scope === 'workspace')
+        .filter(
+          (setting): setting is WorkspaceSetting =>
+            setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
+        )
         .map((setting) => {
-          const title = `limit-${setting.key}`;
+          const title = `setting-${setting.key}`;
+          // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
+          const fromOrg = setting.source === 'org';
+          const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
+          const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
           return (
             <article key={setting.key} aria-labelledby={title} className={PANEL}>
               <h2 id={title} className="mt-0">
@@ -149,18 +181,20 @@ export function RuntimeSettingsPage(): JSX.Element {
               </h2>
               <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
                 <dt>Current value</dt>
-                <dd className="m-0 font-mono">{setting.value}</dd>
+                <dd className="m-0 font-mono">
+                  {setting.key === 'require_totp_for_admins'
+                    ? setting.value === 1
+                      ? 'On'
+                      : 'Off'
+                    : setting.value}
+                </dd>
                 <dt>Source</dt>
                 <dd className="m-0">{SOURCES[setting.source]}</dd>
                 <dt>Changed by</dt>
-                <dd className="m-0 wrap-anywhere">{setting.changed_by ?? '—'}</dd>
+                <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
                 <dt>Changed at</dt>
                 <dd className="m-0">
-                  {setting.changed_at === null ? (
-                    '—'
-                  ) : (
-                    <time dateTime={setting.changed_at}>{setting.changed_at}</time>
-                  )}
+                  {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
                 </dd>
               </dl>
               {setting.source === 'env' ? (
@@ -175,7 +209,7 @@ export function RuntimeSettingsPage(): JSX.Element {
                     : 'Read-only'}
                 </p>
               ) : (
-                <LimitEditor
+                <SettingEditor
                   key={`${String(setting.version)}-${String(setting.value)}`}
                   setting={setting}
                   busy={busy}
@@ -187,25 +221,27 @@ export function RuntimeSettingsPage(): JSX.Element {
             </article>
           );
         })}
-      <section aria-labelledby="boot-limits-title" className={PANEL}>
-        <h2 id="boot-limits-title" className="mt-0">
-          Boot settings
-        </h2>
-        <p>Read-only. Changes require an API restart.</p>
-        <dl className="m-0 grid gap-2">
-          {settings.data
-            .filter((setting) => setting.scope === 'boot')
-            .map((setting) => (
-              <div key={setting.key}>
-                <dt>
-                  <code className="wrap-anywhere">{BOOT_NAMES[setting.key]}</code>
-                </dt>
-                <dd className="m-0">{setting.value}</dd>
-                <dd className="m-0 text-fg-muted">{SOURCES[setting.source]}</dd>
-              </div>
-            ))}
-        </dl>
-      </section>
+      {section === 'limits' && (
+        <section aria-labelledby="boot-limits-title" className={PANEL}>
+          <h2 id="boot-limits-title" className="mt-0">
+            Boot settings
+          </h2>
+          <p>Read-only. Changes require an API restart.</p>
+          <dl className="m-0 grid gap-2">
+            {settings.data
+              .filter((setting) => setting.scope === 'boot')
+              .map((setting) => (
+                <div key={setting.key}>
+                  <dt>
+                    <code className="wrap-anywhere">{BOOT_NAMES[setting.key]}</code>
+                  </dt>
+                  <dd className="m-0">{setting.value}</dd>
+                  <dd className="m-0 text-fg-muted">{SOURCES[setting.source]}</dd>
+                </div>
+              ))}
+          </dl>
+        </section>
+      )}
     </div>
   );
 }

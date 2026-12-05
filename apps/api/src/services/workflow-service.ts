@@ -201,7 +201,14 @@ export async function updateDefinitionIn(
   if (stored === null) return notFound(id);
   const restored = restoreRedacted(definition, stored.definition);
   if (!restored.ok) return placeholder(restored.path, restored.reason);
-  const res = await repos.workflows.update(id, restored.definition, {
+  // An edit that leaves the block out keeps the stored masking, so a client that doesn't know the
+  // field can't silently turn it off; sending `{}` is how it is cleared (REQ-571).
+  const kept = stored.definition.redaction;
+  const next =
+    restored.definition.redaction === undefined && kept !== undefined
+      ? { ...restored.definition, redaction: kept }
+      : restored.definition;
+  const res = await repos.workflows.update(id, next, {
     keepPublished: opts.liveEdit,
   });
   if (res.kind === 'not_found') return notFound(id);
@@ -229,6 +236,8 @@ export function createWorkflowService(deps: {
   readonly pageKey: (createdAt: string, id: string) => PageKey | null;
   /** RELAY_SECRETS: publish checks `{"$secret": ...}` references (REQ-223) and allows signing (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: publish checks `{"$connection": ...}` references (REQ-460). */
+  readonly connections?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_LIVE_EDIT (REQ-220); off keeps D-024. */
@@ -243,6 +252,23 @@ export function createWorkflowService(deps: {
   readonly priority?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
+  /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
+  readonly aiInputGuard?: boolean;
+  /**
+   * False under the graded profile: a `guards` block is refused as the unknown key v1 saw it, so
+   * the graded contract, codes included, stays v1's (REQ-085, REQ-499).
+   */
+  readonly guardsField?: boolean;
+  /**
+   * Masking a new workflow gets when its definition has no `redaction` block of its own; production
+   * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
+   */
+  readonly defaultRedaction?: { readonly patterns: readonly string[] } | undefined;
+  /**
+   * False under the graded profile: a `redaction` block is refused as the unknown key v1 saw it,
+   * so the graded contract, codes included, stays v1's (REQ-085, REQ-571).
+   */
+  readonly redaction?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
@@ -254,6 +280,26 @@ export function createWorkflowService(deps: {
   readonly codeCheck?: (source: string, language: CodeLanguage) => Promise<string | null>;
 }): WorkflowService {
   const { uow, catalog } = deps;
+  const guardsRefused = (definition: WorkflowDefinition) =>
+    deps.guardsField === false && definition.guards !== undefined
+      ? fail('invalid_request', 'guards is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.guards',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
+  const redactionRefused = (definition: WorkflowDefinition) =>
+    deps.redaction === false && definition.redaction !== undefined
+      ? fail('invalid_request', 'redaction is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.redaction',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
 
   // Publish's warning says a node is reachable without its approval; the builder also needs
   // the run that does it, so the canvas can light that path (REQ-312).
@@ -266,11 +312,13 @@ export function createWorkflowService(deps: {
   };
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
+    connections: deps.connections === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
+    aiInputGuard: deps.aiInputGuard === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,
@@ -508,13 +556,22 @@ export function createWorkflowService(deps: {
 
     create: (definition, log, source) =>
       uow.transaction(async (repos) => {
+        const refused = guardsRefused(definition);
+        if (refused !== undefined) return refused;
+        const masked = redactionRefused(definition);
+        if (masked !== undefined) return masked;
         // A taken id is a 409 whatever the body holds.
         if ((await repos.workflows.get(definition.id)) !== null) {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
         }
         const restored = restoreRedacted(definition, null);
         if (!restored.ok) return placeholder(restored.path, restored.reason);
-        const res = await repos.workflows.create(restored.definition);
+        const fresh = deps.defaultRedaction;
+        const res = await repos.workflows.create(
+          fresh === undefined || restored.definition.redaction !== undefined
+            ? restored.definition
+            : { ...restored.definition, redaction: { patterns: [...fresh.patterns] } },
+        );
         if (res.kind === 'duplicate') {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
         }
@@ -528,6 +585,10 @@ export function createWorkflowService(deps: {
       }),
 
     update: async (id, definition, log, source) => {
+      const refused = guardsRefused(definition);
+      if (refused !== undefined) return refused;
+      const masked = redactionRefused(definition);
+      if (masked !== undefined) return masked;
       // A pure input check, so it costs no transaction or pool connection.
       if (definition.id !== id) {
         return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [

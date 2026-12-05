@@ -110,6 +110,116 @@ describe('worker config', () => {
     ).toBe('model-2026-01-01');
   });
 
+  it('REQ-288: OpenRouter routing, reasoning effort and seed parse, and only with AI_PROVIDER=direct', () => {
+    const direct = {
+      ...BASE,
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://openrouter.ai/api/v1',
+      AI_MODEL: 'openai/gpt-6-luna',
+    };
+    expect(loadWorkerConfig(direct).ai).toMatchObject({
+      routing: null,
+      reasoningEffort: null,
+      seed: null,
+    });
+    const on = loadWorkerConfig({
+      ...direct,
+      AI_PROVIDER_ROUTING:
+        '{"only":["openai"],"allow_fallbacks":false,"require_parameters":true,"data_collection":"deny","zdr":true}',
+      AI_REASONING_EFFORT: 'none',
+      AI_SEED: '7',
+    });
+    expect(on.ai).toMatchObject({
+      routing: {
+        only: ['openai'],
+        allow_fallbacks: false,
+        require_parameters: true,
+        data_collection: 'deny',
+        zdr: true,
+      },
+      reasoningEffort: 'none',
+      seed: 7,
+    });
+    // A typo or a value outside OpenRouter's shape fails at start, naming the variable.
+    for (const bad of ['not json', '[]', '{"allow_fallback":false}', '{"data_collection":"maybe"}'])
+      expect(errorFor({ ...direct, AI_PROVIDER_ROUTING: bad }).variables, bad).toEqual([
+        'AI_PROVIDER_ROUTING',
+      ]);
+    expect(errorFor({ ...direct, AI_REASONING_EFFORT: 'turbo' }).variables).toEqual([
+      'AI_REASONING_EFFORT',
+    ]);
+    // A misspelt key is named, never a value.
+    expect(
+      errorFor({ ...direct, AI_PROVIDER_ROUTING: '{"allow_fallback":false}' }).message,
+    ).toContain('unknown allow_fallback');
+    // Prism-lite answers 400 to these fields and the mock ignores them.
+    const routingJson = '{"only":["openai"]}';
+    for (const provider of ['prism', 'mock'])
+      expect(
+        errorFor({
+          ...BASE,
+          AI_PROVIDER: provider,
+          AI_PROVIDER_ROUTING: routingJson,
+          AI_REASONING_EFFORT: 'none',
+          AI_SEED: '1',
+        }).variables,
+        provider,
+      ).toEqual(['AI_PROVIDER_ROUTING', 'AI_REASONING_EFFORT', 'AI_SEED']);
+    // `provider` is OpenRouter's field: OpenAI itself would 400 every call.
+    expect(
+      errorFor({
+        ...direct,
+        AI_BASE_URL: 'https://api.openai.com/v1',
+        AI_PROVIDER_ROUTING: routingJson,
+      }).variables,
+    ).toEqual(['AI_PROVIDER_ROUTING']);
+    // A base URL without a scheme is reported against AI_BASE_URL, not thrown.
+    expect(
+      errorFor({ ...direct, AI_BASE_URL: 'openrouter.ai/api/v1', AI_PROVIDER_ROUTING: routingJson })
+        .variables,
+    ).toEqual(['AI_BASE_URL']);
+    // A blank line in .env means unset, under any provider.
+    const blank = { AI_PROVIDER_ROUTING: ' ', AI_REASONING_EFFORT: '', AI_SEED: '' };
+    expect(loadWorkerConfig({ ...BASE, ...blank }).ai).toMatchObject({
+      routing: null,
+      reasoningEffort: null,
+      seed: null,
+    });
+    expect(loadWorkerConfig({ ...direct, ...blank }).ai.seed).toBeNull();
+  });
+
+  it('REQ-288: with AI_PROVIDER=direct, OpenRouter auto-routing and floating variants are refused', () => {
+    for (const model of [
+      'openrouter/auto',
+      '~openai/gpt-mini-latest',
+      'openai/gpt-6-luna:free',
+      'openai/gpt-6-luna:nitro',
+      'openai/gpt-6-luna:floor',
+    ])
+      expect(
+        errorFor({ ...BASE, AI_PROVIDER: 'direct', AI_MODEL: model }).variables,
+        model,
+      ).toEqual(['AI_MODEL']);
+    // The mock and Prism-lite aliases are not checked.
+    expect(loadWorkerConfig({ ...BASE, AI_MODEL: 'openrouter/auto' }).ai.model).toBe(
+      'openrouter/auto',
+    );
+  });
+
+  it('REQ-288: the OpenRouter checks ignore case in the model and a trailing dot in the host', () => {
+    const direct = {
+      ...BASE,
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://OpenRouter.ai./api/v1',
+      AI_MODEL: 'openai/gpt-6-luna',
+      AI_PROVIDER_ROUTING: '{"only":["openai"]}',
+    };
+    expect(loadWorkerConfig(direct).ai.routing).toEqual({ only: ['openai'] });
+    for (const model of ['OpenRouter/Auto', 'openai/gpt-6-luna:Free', 'openai/gpt-6-luna:NITRO']) {
+      expect(errorFor({ ...direct, AI_MODEL: model }).variables, model).toEqual(['AI_MODEL']);
+    }
+  });
+
   it('REQ-070: every worker variable has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
@@ -371,6 +481,25 @@ describe('worker config', () => {
     });
     expect(noGuard.variables).toEqual(['RELAY_WEBHOOKS']);
     expect(noGuard.message).toContain('needs RELAY_SSRF_GUARD=true');
+  });
+});
+
+describe('worker connections config (REQ-460)', () => {
+  it('REQ-460: the worker refuses connections without the secrets store, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_CONNECTIONS: 'true' }).message).toContain(
+      'needs RELAY_SECRETS=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_CONNECTIONS: 'true' }).variables).toEqual([
+      'RELAY_CONNECTIONS',
+    ]);
+    const c = loadWorkerConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_CONNECTIONS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_CONNECTIONS')).toMatchObject({ value: true });
   });
 });
 

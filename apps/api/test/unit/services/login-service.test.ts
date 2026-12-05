@@ -39,6 +39,7 @@ function setup(
   };
   const unused = (): Promise<never> => Promise.reject(new Error('not used by these tests'));
   const users: UserRepository = {
+    hasTotp: unused,
     findLoginCandidate: () => {
       calls.findLoginCandidate += 1;
       return Promise.resolve(null);

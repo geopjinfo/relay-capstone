@@ -6,6 +6,13 @@ import type {
   CreateWebhookRequest,
   DiscoveredWorkflow,
   DiscoveryPage,
+  Project,
+  ProjectCreate,
+  ProjectGrant,
+  ProjectGrantRole,
+  ProjectGrants,
+  Projects,
+  ProjectUpdate,
   PutSecretRequest,
   Sample,
   SampleCreateRequest,
@@ -83,17 +90,31 @@ export async function getWorkflow(
 
 export const WORKFLOW_PAGE_SIZE = 50;
 
+/** A project to list workflows from (REQ-451), and whether its nested projects count too. */
+export interface WorkflowFolder {
+  projectId: string;
+  nested: boolean;
+}
+
 /** One page of workflows, newest first (REQ-225, REQ-250); `limit` asks for the paged reply. */
 export async function listWorkflowPage(
   client: ApiClient,
   cursor: string | null,
   signal?: AbortSignal,
+  folder?: WorkflowFolder,
 ): Promise<WorkflowPage> {
   const query = new URLSearchParams({ limit: String(WORKFLOW_PAGE_SIZE) });
   if (cursor !== null) query.set('cursor', cursor);
-  return (
-    await client.request<WorkflowPage>(`/workflows?${query.toString()}`, signal ? { signal } : {})
-  ).body;
+  if (folder !== undefined) {
+    query.set('project_id', folder.projectId);
+    if (folder.nested) query.set('include_subprojects', 'true');
+  }
+  // The project filter is session-only (REQ-448), so it never goes out with a token.
+  const options = {
+    ...(signal ? { signal } : {}),
+    ...(folder === undefined ? {} : { cookieOnly: true }),
+  };
+  return (await client.request<WorkflowPage>(`/workflows?${query.toString()}`, options)).body;
 }
 
 /**
@@ -707,4 +728,71 @@ export async function redeliverWebhook(
     `/webhooks/${seg(id)}/deliveries/${seg(deliveryId)}/redeliver`,
     { method: 'POST' },
   );
+}
+
+// Projects are session-only routes (REQ-448, REQ-451), so these never send a bearer token.
+export async function listProjects(client: ApiClient, signal: AbortSignal): Promise<Project[]> {
+  return (await client.request<Projects>('/projects', { signal, cookieOnly: true })).body.projects;
+}
+
+export async function createProject(client: ApiClient, body: ProjectCreate): Promise<Project> {
+  return (await client.request<Project>('/projects', { method: 'POST', body, cookieOnly: true }))
+    .body;
+}
+
+export async function updateProject(
+  client: ApiClient,
+  id: string,
+  body: ProjectUpdate,
+): Promise<Project> {
+  return (
+    await client.request<Project>(`/projects/${seg(id)}`, {
+      method: 'PATCH',
+      body,
+      cookieOnly: true,
+    })
+  ).body;
+}
+
+export async function deleteProject(client: ApiClient, id: string): Promise<void> {
+  await client.request<undefined>(`/projects/${seg(id)}`, { method: 'DELETE', cookieOnly: true });
+}
+
+export async function listProjectGrants(
+  client: ApiClient,
+  projectId: string,
+  signal: AbortSignal,
+): Promise<ProjectGrant[]> {
+  return (
+    await client.request<ProjectGrants>(`/projects/${seg(projectId)}/grants`, {
+      signal,
+      cookieOnly: true,
+    })
+  ).body.grants;
+}
+
+export async function setProjectGrant(
+  client: ApiClient,
+  projectId: string,
+  userId: string,
+  role: ProjectGrantRole,
+): Promise<ProjectGrant> {
+  return (
+    await client.request<ProjectGrant>(`/projects/${seg(projectId)}/grants/${seg(userId)}`, {
+      method: 'PUT',
+      body: { role },
+      cookieOnly: true,
+    })
+  ).body;
+}
+
+export async function removeProjectGrant(
+  client: ApiClient,
+  projectId: string,
+  userId: string,
+): Promise<void> {
+  await client.request<undefined>(`/projects/${seg(projectId)}/grants/${seg(userId)}`, {
+    method: 'DELETE',
+    cookieOnly: true,
+  });
 }

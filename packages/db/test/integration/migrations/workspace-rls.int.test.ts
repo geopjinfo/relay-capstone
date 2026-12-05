@@ -27,6 +27,7 @@ const TENANT_TABLES = [
   'steps',
   'approvals',
   'jobs',
+  'project_grants',
   'projects',
   'api_keys',
   'workspace_memberships',
@@ -52,6 +53,15 @@ const TENANT_TABLES = [
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
+  // Connections (REQ-460).
+  'connections',
+  'connection_versions',
+  // wait_event waitpoints (REQ-284).
+  'waitpoints',
+  // Approval policies and votes (REQ-287).
+  'approval_policies',
+  'approval_votes',
+  'approval_answers',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -85,6 +95,11 @@ async function gate(runId: string, approvalId: string, workspace: string): Promi
     `INSERT INTO approvals (id, run_id, node_id, step_seq, message, workspace_id)
      VALUES ($1, $2, 'gate', 1, 'm', $3)`,
     [approvalId, runId, workspace],
+  );
+  await db.pool.query(
+    `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at)
+     VALUES ($1, $2, $3, 'gate', 1, 'customer.reply', 'k', now() + interval '1 hour')`,
+    [approvalId.replace(/^apr_/, 'wpt_'), runId, workspace],
   );
 }
 
@@ -163,6 +178,23 @@ beforeAll(async () => {
      VALUES ('ws_default', $1, 'k-home', $3, $2), ('ws_other', $4, 'k-other', $3, $5)`,
     [homeWf, homeRun, keyHash, otherWf, otherRun],
   );
+  // An approval policy and a vote in each workspace (REQ-287).
+  await db.pool.query(
+    `INSERT INTO approval_policies
+       (workspace_id, workflow_id, node_id, version, required_approvals, created_by)
+     VALUES ('ws_default', $1, 'gate', 1, 2, 'usr_x'), ('ws_other', $2, 'gate', 1, 2, 'usr_x')`,
+    [homeWf, otherWf],
+  );
+  await db.pool.query(
+    `INSERT INTO approval_votes (approval_id, workspace_id, user_id, role)
+     VALUES ('apr_home', 'ws_default', 'usr_x', 'approver'),
+            ('apr_other', 'ws_other', 'usr_x', 'approver')`,
+  );
+  await db.pool.query(
+    `INSERT INTO approval_answers (approval_id, workspace_id, author, decision, policy_version, answers)
+     VALUES ('apr_home', 'ws_default', 'usr_x', 'approved', 1, '{}'),
+            ('apr_other', 'ws_other', 'usr_x', 'approved', 1, '{}')`,
+  );
   // A schedule in each workspace (REQ-233), so the scheduler's claim sees only its own.
   await db.pool.query(
     `INSERT INTO schedules (workspace_id, workflow_id, cron, next_fire_at)
@@ -234,6 +266,18 @@ beforeAll(async () => {
       `INSERT INTO secrets (workspace_id, name, version, ciphertext) VALUES ($1, 'TOKEN', 1, '\\x00')`,
       [ws],
     );
+    // One connection with one sealed version in each workspace (REQ-460), in one statement so the
+    // deferred pointer from the connection to its version holds at commit.
+    await db.pool.query(
+      `WITH c AS (
+         INSERT INTO connections (workspace_id, name, type, current_version)
+         VALUES ($1, 'CRM', 'bearer', 1)
+       )
+       INSERT INTO connection_versions
+         (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
+       VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
+      [ws],
+    );
     // A webhook endpoint and one delivery in each workspace (REQ-237).
     const n = ws === 'ws_default' ? '1' : '2';
     await db.pool.query(
@@ -265,6 +309,12 @@ beforeAll(async () => {
     `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
+  );
+  // A project grant in each workspace (REQ-451).
+  await db.pool.query(
+    `INSERT INTO project_grants (workspace_id, project_id, user_id, role, created_by)
+     VALUES ('ws_default', 'prj_home', 'usr_rls_home', 'viewer', 'usr_rls_home'),
+            ('ws_other', 'prj_other', 'usr_rls_other', 'viewer', 'usr_rls_other')`,
   );
   // An audit event and a seal in each workspace (REQ-215).
   await db.pool.query(
@@ -354,6 +404,25 @@ describe('workspace row-level security', () => {
         c.query(
           `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
          VALUES ('ws_other', 'api_key', '3', 1, 'admin')`,
+        ),
+      );
+    });
+  });
+
+  it("REQ-460: in one workspace, the api sees only its own connections and can't add a version to another's", async () => {
+    await asApi('ws_default', async (c) => {
+      const own = await c.query<{ workspace_id: string }>(
+        'SELECT workspace_id FROM connection_versions',
+      );
+      expect(own.rows).toEqual([{ workspace_id: 'ws_default' }]);
+      const moved = await c.query(
+        "UPDATE connections SET status = 'disabled' WHERE workspace_id = 'ws_other'",
+      );
+      expect(moved.rowCount).toBe(0);
+      await expectRlsDenied(
+        c.query(
+          `INSERT INTO connection_versions (workspace_id, name, version, type, config, allowed_origins, secrets_from)
+           VALUES ('ws_other', 'CRM', 2, 'bearer', '{}', ARRAY['https://evil.example:443'], 1)`,
         ),
       );
     });
@@ -488,6 +557,24 @@ describe('workspace row-level security', () => {
         await client.query('ROLLBACK');
         client.release();
       }
+    }
+  });
+
+  it("REQ-460: the worker reads every workspace's connections to resolve a pinned version, and writes neither table", async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      const read = await client.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM connection_versions v JOIN connections c USING (workspace_id, name)',
+      );
+      expect(read.rows[0]?.n).toBe(2);
+      await expect(
+        client.query("UPDATE connections SET status = 'disabled'"),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
     }
   });
 

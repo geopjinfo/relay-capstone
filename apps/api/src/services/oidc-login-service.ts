@@ -1,4 +1,10 @@
-import type { AuditRepository, SessionRepository, UnitOfWork, UserRepository } from '@relay/db';
+import type {
+  AccessRepository,
+  AuditRepository,
+  SessionRepository,
+  UnitOfWork,
+  UserRepository,
+} from '@relay/db';
 import {
   OidcRejectedError,
   OidcUnavailableError,
@@ -6,6 +12,7 @@ import {
   type OidcProvider,
 } from '../lib/oidc-client.js';
 import type { OidcFlow } from '../lib/oidc-flow.js';
+import { roleAllows } from '../lib/permissions.js';
 import {
   createAuthSampler,
   createRefusalWriter,
@@ -21,12 +28,13 @@ import { openSession, type SessionLifetimes, type SignedIn } from './login-servi
 /**
  * Why a sign-in through the provider didn't finish. The console shows one line for each; the
  * detail goes to the log only.
- *  - `unavailable`: the provider's metadata or keys couldn't be fetched.
+ *  - `unavailable`: the settings lookup failed or the provider's metadata or keys couldn't be fetched.
  *  - `failed`: no flow cookie, a state, nonce or signature check failed, or the code was refused.
  *  - `no_account`: the account proved itself but no enabled Relay user matches it.
  *  - `mfa_required`: the provider didn't show a second factor and RELAY_OIDC_MFA is `amr`.
  */
-export type OidcFailureReason = 'unavailable' | 'failed' | 'no_account' | 'mfa_required';
+export type OidcFailureReason =
+  'unavailable' | 'failed' | 'no_account' | 'mfa_required' | 'totp_enrolment_required';
 
 export type OidcOutcome =
   | { readonly ok: true; readonly signedIn: SignedIn; readonly linked: boolean }
@@ -74,10 +82,13 @@ export function createOidcLoginService(deps: {
   readonly provider: OidcProvider;
   readonly uow: UnitOfWork<{
     readonly users: UserRepository;
+    readonly access: Pick<AccessRepository, 'accessOf'>;
     readonly sessions: SessionRepository;
     readonly audit: Pick<AuditRepository, 'append'>;
   }>;
   readonly lifetimes: SessionLifetimes;
+  readonly lifetimesFor?: () => Promise<SessionLifetimes>;
+  readonly requireTotpForAdmins?: () => Promise<boolean>;
   readonly now?: () => number;
   readonly sampler?: AuthSampler;
   /** Shared with shutdown, which waits for these rows (D-303). */
@@ -90,6 +101,7 @@ export function createOidcLoginService(deps: {
   readonly requireMfa?: boolean;
 }): OidcLoginService {
   const now = deps.now ?? Date.now;
+  const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
   const write = createRefusalWriter({
     uow: deps.uow,
     sampler: deps.sampler ?? createAuthSampler(DEFAULT_AUTH_SAMPLER),
@@ -108,8 +120,14 @@ export function createOidcLoginService(deps: {
   };
   return {
     async start() {
+      let lifetimes: SessionLifetimes;
       try {
-        const { url, flow } = await deps.provider.begin();
+        lifetimes = await lifetimesFor();
+      } catch {
+        return { ok: false, reason: 'unavailable', detail: 'session settings lookup failed' };
+      }
+      try {
+        const { url, flow } = await deps.provider.begin(lifetimes.absoluteSeconds);
         return { ok: true, url, flow };
       } catch (err) {
         if (err instanceof OidcUnavailableError) {
@@ -127,9 +145,14 @@ export function createOidcLoginService(deps: {
   // The sign-in itself; finish() above adds the refusal's audit row.
   async function finish(attempt: Parameters<OidcLoginService['finish']>[0]): Promise<OidcOutcome> {
     if (attempt.flow === null) return refuse('failed', 'no sign-in in progress');
+    const lifetimes = await lifetimesFor();
     let account: OidcAccount;
     try {
-      account = await deps.provider.finish(attempt.callbackQuery, attempt.flow);
+      account = await deps.provider.finish(
+        attempt.callbackQuery,
+        attempt.flow,
+        lifetimes.absoluteSeconds,
+      );
     } catch (err) {
       if (err instanceof OidcUnavailableError) return refuse('unavailable', describe(err));
       if (err instanceof OidcRejectedError) return refuse('failed', describe(err));
@@ -140,9 +163,10 @@ export function createOidcLoginService(deps: {
     if (deps.requireMfa !== false && !account.mfa) {
       return refuse('mfa_required', 'the ID token shows no second factor (amr)');
     }
-    return deps.uow.transaction(async ({ users, sessions, audit }) => {
-      let user = await users.findByIdentity(account.issuer, account.subject);
-      let linked = false;
+    const requireTotp = (await deps.requireTotpForAdmins?.()) ?? false;
+    return deps.uow.transaction(async ({ users, sessions, audit, access }) => {
+      const linkedUser = await users.findByIdentity(account.issuer, account.subject);
+      let user = linkedUser;
       if (user === null) {
         if (account.email === null || !account.emailVerified) {
           return refuse('no_account', 'unlinked account without a verified email');
@@ -161,24 +185,36 @@ export function createOidcLoginService(deps: {
             candidate.id,
           );
         }
-        if (!(await users.linkIdentity(candidate.id, account.issuer, account.subject))) {
-          // Another sign-in may have just made this same link; anything else is a clash.
-          const holder = await users.findByIdentity(account.issuer, account.subject);
-          if (holder?.id !== candidate.id) {
-            return refuse(
-              'no_account',
-              'user is linked to another account at this provider',
-              candidate.id,
-            );
-          }
-        } else {
-          linked = true;
-        }
         user = candidate;
       }
       if (user.disabledAt !== null) return refuse('no_account', 'user is disabled', user.id);
+      if (requireTotp) {
+        const member = await access.accessOf(user.id);
+        if (
+          member !== null &&
+          roleAllows(member.role, 'settings:manage') &&
+          !(await users.hasTotp(user.id))
+        ) {
+          return refuse('totp_enrolment_required', 'workspace policy requires Relay TOTP', user.id);
+        }
+      }
+      let linked = false;
+      if (linkedUser === null) {
+        linked = await users.linkIdentity(user.id, account.issuer, account.subject);
+        if (!linked) {
+          // Another sign-in may have just made this same link; anything else is a clash.
+          const holder = await users.findByIdentity(account.issuer, account.subject);
+          if (holder?.id !== user.id) {
+            return refuse(
+              'no_account',
+              'user is linked to another account at this provider',
+              user.id,
+            );
+          }
+        }
+      }
       const signedIn = await openSession(sessions, user, 'oidc', {
-        lifetimes: deps.lifetimes,
+        lifetimes,
         nowMs: now(),
         userAgent: attempt.userAgent,
         ...(account.emailVerified && account.email?.toLowerCase() === user.email.toLowerCase()

@@ -15,6 +15,7 @@ import {
   createDb,
   createPool,
   createRepositories,
+  createConnectionReader,
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
@@ -43,7 +44,9 @@ import {
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
+  extensionStepFeatures,
   recoveryCeilingFeature,
+  waitEventExecutor,
   type AiProvider,
   type SideEffectClient,
 } from '@relay/engine';
@@ -55,6 +58,10 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
+import {
+  createConnectionResolver,
+  type ConnectionResolver,
+} from './services/connection-resolver.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -88,21 +95,28 @@ export function guardedDispatcher(
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
  * so `priority_credit` is always declared (REQ-265). Every worker can read failure routing
- * snapshots, so it also declares `failure_routing` (REQ-238).
+ * snapshots, so it also declares `failure_routing` (REQ-238), and every worker's ai executor
+ * applies the input guard, so it declares `ai_input_guard` (REQ-499).
  */
 export function declaredFeatures(on: {
   readonly secrets: boolean;
+  readonly connections?: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
+  /** The node types this worker's extension catalog lists; each adds its step feature (D-1222, D-1193). */
+  readonly extensionNodeTypes?: readonly string[];
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
+    ...(on.connections === true ? (['connection_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
+    'ai_input_guard',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
+    ...extensionStepFeatures(on.extensionNodeTypes ?? []),
   ];
 }
 
@@ -143,6 +157,9 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('match_input') === true
       ? { match_input: createMatchInputExecutor() }
       : {}),
+    ...(deps.extensionNodeTypes?.includes('wait_event') === true
+      ? { wait_event: waitEventExecutor }
+      : {}),
   };
 }
 
@@ -170,6 +187,22 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? null
       : createSecretResolver({
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
+  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
+  // header values open at step time.
+  const connections: ConnectionResolver | null =
+    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
+      ? null
+      : createConnectionResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              connectionReads: createConnectionReader(ex),
+            }),
+            hooks,
+          ),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
 
@@ -221,6 +254,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       maxResponseBytes: config.ai.maxResponseBytes,
       structuredOutput: config.ai.structuredOutput,
       stepHeaders: config.ai.stepHeaders,
+      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
+      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
+      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
     }),
   );
   const executors = workerExecutors(config, {
@@ -238,6 +274,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     retry,
     metrics,
     ...(secrets === null ? {} : { secrets }),
+    ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
   });
   const features = declaredFeatures({
@@ -245,7 +282,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? { recoveryStepCeiling: config.engine.maxStepsCeiling }
       : {}),
     secrets: secrets !== null,
+    connections: connections !== null,
     enforceLimits: config.enforceLimits,
+    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

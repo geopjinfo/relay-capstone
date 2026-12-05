@@ -183,6 +183,53 @@ describe('trigger service', () => {
   const handlerSnapshot = { ...workflow.definition, trigger: { type: 'on_failure' } } as const;
   const servingHandler = { ...workflow, version: 2, definition: handlerSnapshot };
 
+  it('REQ-460: a failure handler run pins its connections from the repositories it is given, or is refused', async () => {
+    const usesCrm: TriggerTarget = {
+      ...servingHandler,
+      definition: {
+        ...handlerSnapshot,
+        nodes: [
+          {
+            id: 'n',
+            type: 'http_request',
+            params: {
+              method: 'POST',
+              url: 'https://crm.example.test/hook',
+              headers: { Authorization: { $connection: 'crm' } },
+            },
+            next: null,
+          },
+        ],
+      },
+    };
+    const route = async (current: Map<string, number>) => {
+      const f = fakeUow([], usesCrm);
+      const res = await createTriggerService({ uow: f.uow, connections: true, ...ids }).failureIn(
+        {
+          ...f.repos,
+          runs: { ...f.repos.runs, findFailureHandlerRunId: () => Promise.resolve(null) },
+          connections: { currentVersions: () => Promise.resolve(current) },
+        },
+        {
+          runId: 'run_failed',
+          workflowId: 'wf_source',
+          handlerId: usesCrm.id,
+          errorCode: 'timeout',
+          nodeId: null,
+          failedAt: new Date(0),
+        },
+        log,
+      );
+      return { res, created: f.created };
+    };
+    const pinned = await route(new Map([['crm', 4]]));
+    expect(pinned.res).toMatchObject({ ok: true });
+    expect(pinned.created.map((r) => r.connectionPins)).toEqual([{ crm: 4 }]);
+    const missing = await route(new Map());
+    expect(missing.res).toMatchObject({ ok: false, error: { code: 'connection_missing' } });
+    expect(missing.created).toEqual([]);
+  });
+
   it.each(['original', 'current'] as const)(
     'REQ-238: %s checks the original run trigger before re-running a handler version',
     async (version) => {

@@ -1,4 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useCallback, useSyncExternalStore } from 'react';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The feature-flags entry point uses Zod Mini under the console CSP.
 import { FlagsResponse } from '@relay/contract/feature-flags';
 import type { RelayProfile } from '@relay/contract';
@@ -16,13 +17,43 @@ export function useProfile(): RelayProfile | null {
 }
 
 export function useBootFlags(): FlagsResponse | undefined {
+  return useBootFlagsQuery().data;
+}
+
+/** The same read, for a page that must tell "not read yet" from "couldn't read". */
+export function useBootFlagsQuery(): UseQueryResult<FlagsResponse> {
   const { client } = useApi();
-  const settings = useQuery({
+  return useQuery({
     queryKey: queryKeys.flags(),
     queryFn: async ({ signal }) => FlagsResponse.parse((await getFlags(client, signal)).body),
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  return settings.data;
+}
+
+/** The api serves the gateway's log only in production with `RELAY_AI_GATEWAY` on (REQ-419). */
+export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_AI_GATEWAY' && value)
+  );
+}
+
+/**
+ * Whether the shell shows the AI request log's nav link. It reads the flags the signed-in
+ * shell's badge already fetched, straight from the cache: no observer, so a token tab asks
+ * nothing and a cleared cache stays empty. Kept here, in the first load, so the page's own code
+ * stays in its lazy chunk.
+ */
+export function useAiRequestsNav(signedIn: boolean): boolean {
+  const queryClient = useQueryClient();
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  const boot = useSyncExternalStore(subscribe, () =>
+    queryClient.getQueryData<FlagsResponse>(queryKeys.flags()),
+  );
+  return signedIn && aiGatewayEnabled(boot);
 }

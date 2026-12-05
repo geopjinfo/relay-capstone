@@ -28,6 +28,8 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
     changed_at: null,
     org_value: null,
     org_version: 0,
+    org_changed_by: null,
+    org_changed_at: null,
   },
 });
 
@@ -58,7 +60,7 @@ beforeEach(() => {
       },
       access: {
         workspaceId: 'home',
-        accessOf: () => Promise.resolve({ role: 'admin', grants: new Map() }),
+        accessOf: () => Promise.resolve({ role: 'admin', grants: new Map(), caps: new Map() }),
         workflowOf: () => Promise.resolve(null),
       },
     },

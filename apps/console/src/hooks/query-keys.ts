@@ -18,6 +18,12 @@ export const queryKeys = {
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,
+  /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
+  folderPages: (projectId: string, nested: boolean) =>
+    ['workflow-pages', 'folder', projectId, nested] as const,
+  projects: () => ['projects'] as const,
+  /** Under projects, so a tree refresh also rereads any open access list. */
+  projectGrants: (projectId: string) => ['projects', 'grants', projectId] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,
@@ -69,4 +75,5 @@ export const queryKeys = {
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,
+  aiRequests: (query: string) => ['ai', 'requests', query] as const,
 };

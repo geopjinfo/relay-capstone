@@ -92,6 +92,8 @@ export function createLeaseService(
     const error = maxReclaimsError(settings.maxReclaims, lastError);
     // Lock order under the claimed job row (D-067): runs was taken by the claim, then steps.
     await repos.steps.closeOpen(lease, 'failed', error);
+    // After runs here, unlike the usual order: safe, every waitpoint writer holds the job row first.
+    await repos.waitpoints.closeOpen(lease);
     await repos.runs.advance(lease, { status: 'failed', error });
     await repos.jobs.finish(lease);
     return true;

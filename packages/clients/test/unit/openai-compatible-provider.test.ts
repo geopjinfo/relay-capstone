@@ -8,6 +8,7 @@ import {
   DEADLINE_HEADER,
   OpenAiCompatibleProvider,
   strictCompatible,
+  type OpenAiCompatibleConfig,
 } from '../../src/ai/openai-compatible-provider.js';
 
 const signal = new AbortController().signal;
@@ -32,11 +33,7 @@ const completion = {
 };
 let agent: MockAgent | undefined;
 
-function provider(
-  baseUrl = 'http://llm.test/v1/',
-  structuredOutput?: boolean,
-  stepHeaders?: boolean,
-) {
+function provider(baseUrl = 'http://llm.test/v1/', extra: Partial<OpenAiCompatibleConfig> = {}) {
   agent = new MockAgent();
   agent.disableNetConnect();
   return {
@@ -46,8 +43,7 @@ function provider(
       apiKey: 'test-key-placeholder',
       maxResponseBytes: 64 * 1024,
       dispatcher: agent,
-      ...(structuredOutput === undefined ? {} : { structuredOutput }),
-      ...(stepHeaders === undefined ? {} : { stepHeaders }),
+      ...extra,
     }),
   };
 }
@@ -243,7 +239,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
     expect(createHash('sha256').update(raw).digest('hex')).toBe(
       '0dab13f952bfde58633da597caecd436edf68bb9e0250015fc50b0097f8e6a3f',
     );
-    const off = provider(undefined, false);
+    const off = provider(undefined, { structuredOutput: false });
     expect(await wireBody(off.ai, off.pool, triage)).toBe(raw);
   });
 
@@ -259,7 +255,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       required: ['category', 'priority', 'summary'],
       additionalProperties: false,
     };
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: strictable }));
     expect(body).toEqual({
       model: 'mock-llm',
@@ -282,7 +278,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       required: ['tags'],
       additionalProperties: false,
     };
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const body = bodyOf(await wireBody(ai, pool, { ...triage, outputSchema: loose }));
     expect(body['response_format']).toEqual({
       type: 'json_schema',
@@ -291,7 +287,7 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
   });
 
   it('REQ-428: a request without a schema keeps the plain body even with structured output on', async () => {
-    const { pool, ai } = provider(undefined, true);
+    const { pool, ai } = provider(undefined, { structuredOutput: true });
     const plain: AiRequest = {
       model: triage.model,
       messages: triage.messages,
@@ -346,6 +342,119 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
   });
 });
 
+describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
+  const routing = {
+    only: ['openai'],
+    allow_fallbacks: false,
+    require_parameters: true,
+    data_collection: 'deny',
+  } as const;
+
+  it('REQ-288: routing, reasoning effort and seed go in the body only when configured', async () => {
+    const { pool, ai } = provider(undefined, {
+      routing,
+      reasoningEffort: 'none',
+      seed: 7,
+    });
+    const body = bodyOf(await wireBody(ai, pool, request));
+    expect(body).toEqual({
+      model: 'alpha-small',
+      messages: request.messages,
+      temperature: 0,
+      max_tokens: 1024,
+      provider: routing,
+      reasoning_effort: 'none',
+      seed: 7,
+    });
+    const plain = provider();
+    expect(Object.keys(bodyOf(await wireBody(plain.ai, plain.pool, request)))).toEqual([
+      'model',
+      'messages',
+      'temperature',
+      'max_tokens',
+    ]);
+  });
+
+  it('REQ-288: an error body on HTTP 200 is upstream_http classed by its code, not an invalid reply', async () => {
+    const { pool, ai } = provider();
+    const cases = [
+      { code: 502, cls: 'transient', status: 502 },
+      { code: 429, cls: 'transient', status: 429 },
+      { code: 400, cls: 'permanent', status: 400 },
+      { code: 'server_error', cls: 'transient', status: undefined },
+    ] as const;
+    for (const c of cases) {
+      pool
+        .intercept({ path: '/v1/chat/completions', method: 'POST' })
+        .reply(200, { error: { code: c.code, message: 'Provider returned error' } }, json);
+    }
+    for (const c of cases) {
+      const err: unknown = await ai.complete(request, signal).catch((e: unknown) => e);
+      expect(String(err)).toContain('Provider returned error');
+      expect(err).toMatchObject({ code: 'upstream_http', class: c.cls });
+      expect(err).toHaveProperty('status', c.status);
+    }
+  });
+
+  it('REQ-288: an error on HTTP 200 in an odd shape is still upstream_http, classed by its code', async () => {
+    const { pool, ai } = provider();
+    const bodies = [
+      { error: { code: 400, message: { detail: 'not text' } } },
+      { error: { code: 502 } },
+      { error: { code: { nested: true }, message: 'x'.repeat(500) } },
+    ];
+    for (const body of bodies) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(200, body, json);
+    }
+    const errs: unknown[] = [];
+    for (let i = 0; i < bodies.length; i += 1) {
+      errs.push(await ai.complete(request, signal).catch((e: unknown) => e));
+    }
+    expect(errs[0]).toMatchObject({ code: 'upstream_http', class: 'permanent', status: 400 });
+    expect(errs[1]).toMatchObject({ code: 'upstream_http', class: 'transient', status: 502 });
+    expect(errs[2]).toMatchObject({ code: 'upstream_http', class: 'transient' });
+    expect(String(errs[2])).toMatch(/\(no code\): x{200}$/);
+  });
+
+  it('REQ-288: the upstream provider and usage.cost are copied to the call meta', async () => {
+    const { pool, ai } = provider();
+    pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(
+      200,
+      {
+        ...completion,
+        provider: 'OpenAI',
+        usage: { ...completion.usage, cost: 0.000_042_5 },
+      },
+      json,
+    );
+    const reply = await ai.complete(request, signal);
+    expect(reply.meta).toEqual({ upstream_provider: 'OpenAI', usage_cost_usd: '0.0000425' });
+  });
+
+  it('REQ-288: a valid completion that also carries an error key is still a reply', async () => {
+    const { pool, ai } = provider();
+    pool
+      .intercept({ path: '/v1/chat/completions', method: 'POST' })
+      .reply(200, { ...completion, error: { code: 502, message: 'stale' } }, json);
+    expect((await ai.complete(request, signal)).text).toBe('{"ok":true}');
+  });
+
+  it('REQ-288: odd provider or cost values are left out of meta, and a tiny cost stays a plain decimal', async () => {
+    const { pool, ai } = provider();
+    const bodies = [
+      { ...completion, provider: 42, usage: { ...completion.usage, cost: -1 } },
+      { ...completion, provider: '', usage: { ...completion.usage, cost: '0.1' } },
+      { ...completion, usage: { ...completion.usage, cost: 5e-7 } },
+    ];
+    for (const body of bodies) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(200, body, json);
+    }
+    expect((await ai.complete(request, signal)).meta).toBeUndefined();
+    expect((await ai.complete(request, signal)).meta).toBeUndefined();
+    expect((await ai.complete(request, signal)).meta).toEqual({ usage_cost_usd: '0.0000005' });
+  });
+});
+
 describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
   const linked: AiRequest = { ...request, stepKey: 'run_7:3', traceId: 'trace-7' };
 
@@ -364,7 +473,7 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
   }
 
   it('REQ-419: with step headers on, the step key goes out as Idempotency-Key and the trace id as X-Relay-Trace-Id', async () => {
-    const { pool, ai } = provider(undefined, undefined, true);
+    const { pool, ai } = provider(undefined, { stepHeaders: true });
     const { headers, raw } = await headersOf(ai, pool);
     expect(headers['idempotency-key']).toBe('run_7:3');
     expect(headers['x-relay-trace-id']).toBe('trace-7');
@@ -374,7 +483,7 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
 
   it('REQ-419: with step headers off, which graded forces, neither header is sent', async () => {
     for (const flag of [undefined, false]) {
-      const off = provider(undefined, undefined, flag);
+      const off = provider(undefined, flag === undefined ? {} : { stepHeaders: flag });
       const { headers, raw } = await headersOf(off.ai, off.pool);
       expect(headers['idempotency-key']).toBeUndefined();
       expect(headers['x-relay-trace-id']).toBeUndefined();
@@ -391,7 +500,7 @@ describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
   });
 
   it('REQ-419: a request without a trace id sends the key alone', async () => {
-    const { pool, ai } = provider(undefined, undefined, true);
+    const { pool, ai } = provider(undefined, { stepHeaders: true });
     let seen: Record<string, string> = {};
     pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
       seen = Object.fromEntries(

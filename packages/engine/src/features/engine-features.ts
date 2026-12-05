@@ -1,4 +1,8 @@
-import { FAILURE_TRIGGER } from '../catalog/catalog.js';
+import {
+  FAILURE_TRIGGER,
+  isExtensionNodeType,
+  type ExtensionNodeType,
+} from '../catalog/catalog.js';
 import type { WorkflowDefinition } from '../definition/definition.js';
 
 /**
@@ -14,7 +18,14 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `priority_credit` (REQ-265, D-404) is needed by a run whose job carries priority credit, and
  * guards the api's start with RELAY_PRIORITY on: a worker whose claim ignores `jobs.priority_ms`
  * would take a high run's delay or retry early. `failure_routing` guards RELAY_FAILURE_ROUTING
- * and is needed by runs with an `on_failure` field or trigger (REQ-238).
+ * and is needed by runs with an `on_failure` field or trigger (REQ-238). `code_step` is needed by a
+ * run whose snapshot holds a `code` node and guards RELAY_EXT_CATALOG: only a worker whose
+ * extension catalog lists `code` can run one (REQ-497, D-1222). `match_input_step` and
+ * `wait_event_step` do the same for the other extension nodes (D-1193), so a worker built before a
+ * node type existed never claims a run that holds one.
+ * `connection_refs` is needed by a run that pinned connections (REQ-460).
+ * `ai_input_guard` is needed by a run whose snapshot declares `guards.ai_input` and guards
+ * RELAY_AI_INPUT_GUARD: an older worker would run its ai steps unchecked (REQ-499, D-1195).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -22,6 +33,11 @@ export const ENGINE_FEATURES = [
   'priority_credit',
   'failure_routing',
   'failed_run_recovery',
+  'code_step',
+  'match_input_step',
+  'wait_event_step',
+  'connection_refs',
+  'ai_input_guard',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -43,16 +59,38 @@ export const recoveryCeilingFeature = (ceiling: number): string =>
 
 export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 
+/** The feature a run needs, and a worker declares, for each extension step type (D-1222, D-1193). */
+export const EXTENSION_STEP_FEATURES: Readonly<Record<ExtensionNodeType, EngineFeature>> =
+  Object.freeze({
+    code: 'code_step',
+    match_input: 'match_input_step',
+    wait_event: 'wait_event_step',
+  });
+
+/** The step features for these node types, ignoring pack types; a worker declares these. */
+export function extensionStepFeatures(nodeTypes: readonly string[]): EngineFeature[] {
+  const features = new Set<EngineFeature>();
+  for (const type of nodeTypes) {
+    if (isExtensionNodeType(type)) features.add(EXTENSION_STEP_FEATURES[type]);
+  }
+  return [...features].sort();
+}
+
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
-  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'>;
+  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
+    readonly nodes?: readonly { readonly type: string }[];
+  };
   readonly triggerType?: string;
   readonly recovery?: boolean;
 }): EngineFeature[] {
   const needs: EngineFeature[] = [];
   if (run.recovery === true) needs.push('failed_run_recovery');
+  needs.push(...extensionStepFeatures(run.snapshot?.nodes?.map((node) => node.type) ?? []));
+  if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||
@@ -63,6 +101,9 @@ export function requiredFeatures(run: {
   if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
+  }
+  if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
+    needs.push('connection_refs');
   }
   return needs.sort();
 }

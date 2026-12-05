@@ -84,14 +84,44 @@ export {
   type SecretRefValue,
 } from './secrets/secret-ref.js';
 export {
+  CONNECTION_REF_KEY,
+  connectionSecretRef,
+  connectionKeySites,
+  connectionRefAllowedAt,
+  definitionConnectionNames,
+  hasConnectionKey,
+  isConnectionRef,
+  materializeConnections,
+  nodeConnectionRefs,
+  type ConnectionRefSite,
+  type ConnectionRefValue,
+} from './secrets/connection-ref.js';
+export {
+  parseCredentials,
+  renderHeader,
+  requestOrigin,
+  type OpenedConnection,
+  type RenderedHeader,
+} from './secrets/connection-header.js';
+export {
   CLAIM_PROTOCOL,
   ENGINE_FEATURES,
   PRESENCE_FRESH_SECONDS,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
   requiredFeatures,
+  EXTENSION_STEP_FEATURES,
+  extensionStepFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
+export {
+  INPUT_GUARD_POLICIES,
+  INPUT_GUARD_RULES,
+  inspectUntrusted,
+  type InputGuardPolicy,
+  type InputGuardRule,
+  type InputGuardVerdict,
+} from './guard/input-guard.js';
 export {
   canonicalTimeZone,
   checkCron,
@@ -106,6 +136,7 @@ export {
   type TemplateError,
   type TemplateScope,
 } from './templates/resolve.js';
+export { DEFAULT_REDACTION } from './templates/redaction.js';
 export {
   assertRunTransition,
   assertStepTransition,
@@ -133,6 +164,7 @@ export type {
   AiCallRecord,
   AttemptRecord,
   HttpCallRecord,
+  InputGuardRecord,
   ErrorClass,
   StepError,
   StepErrorCode,
@@ -161,6 +193,14 @@ export {
 export { urlEncodersFor } from './templates/url-encoding.js';
 export type { ValueEncoder } from './templates/resolve.js';
 export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
+export {
+  EVENT_NAME_PATTERN,
+  MAX_WAIT_KEY_LENGTH,
+  resumeWaitEvent,
+  runWaitEvent,
+  waitEventExecutor,
+  type WaitpointOutcome,
+} from './executors/wait-event.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export {
   gateAllows,

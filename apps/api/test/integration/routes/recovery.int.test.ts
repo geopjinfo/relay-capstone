@@ -339,7 +339,7 @@ describe('failed-run recovery', () => {
     ).toBe(0);
   });
 
-  it('REQ-581: a run holding a code step is recoverable only when the api loads the extension catalog', async () => {
+  it('REQ-581: a run holding a code step is recoverable only with the extension catalog and a worker declaring code_step', async () => {
     const withCode = await startRecoveryApi({ env: { ...environment, RELAY_EXT_CATALOG: 'true' } });
     try {
       const make = async (pool: typeof api.tdb.pool) => {
@@ -375,7 +375,17 @@ describe('failed-run recovery', () => {
             await h.app.inject({ method: 'GET', url: `/runs/${source}/recover`, headers: AUTH })
           ).json(),
         );
-      expect(await preview(withCode, await make(withCode.tdb.pool))).toMatchObject({
+      const source = await make(withCode.tdb.pool);
+      // The fixture's worker can't run code steps, so no live worker could run the child (D-1222).
+      expect(await preview(withCode, source)).toEqual({
+        outcome: 'ineligible',
+        reason: 'worker_step_ceiling_unverified',
+      });
+      await withCode.tdb.pool.query(
+        `UPDATE worker_presence SET features = features || '{code_step}'::text[]
+         WHERE owner = 'recovery-test-worker'`,
+      );
+      expect(await preview(withCode, source)).toMatchObject({
         outcome: 'eligible',
         restart: { node_id: 'retry', step_seq: 2 },
         carried_step_count: 1,
@@ -575,6 +585,42 @@ describe('failed-run recovery', () => {
           secret_pins: { TOKEN: 7 },
           same_snapshot: true,
           required_features: [...recoveryFeatures, 'secret_refs'],
+        },
+      ]);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-460: connection pins come from the source, and the child needs connection_refs', async () => {
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = array_append(features, 'connection_refs')",
+      );
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET connection_pins = '{"crm":3}', definition_snapshot =
+             jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$connection":"crm"}}')
+         WHERE id = $1`,
+        [source],
+      );
+      const result = await h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: AUTH,
+        payload: { confirm: true },
+      });
+      expect(result.statusCode, result.body).toBe(202);
+      const child = RecoveryChild.parse(result.json()).run_id;
+      const { rows } = await h.tdb.pool.query(
+        'SELECT connection_pins, required_features FROM runs WHERE id = $1',
+        [child],
+      );
+      expect(rows).toEqual([
+        {
+          connection_pins: { crm: 3 },
+          required_features: ['connection_refs', ...recoveryFeatures],
         },
       ]);
     } finally {

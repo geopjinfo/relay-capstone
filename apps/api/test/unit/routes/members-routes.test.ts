@@ -29,7 +29,7 @@ it('REQ-435: all four workspace writes document the required CSRF header', async
       },
       access: {
         workspaceId: 'home',
-        accessOf: () => Promise.resolve({ role: 'admin', grants: new Map() }),
+        accessOf: () => Promise.resolve({ role: 'admin', grants: new Map(), caps: new Map() }),
         workflowOf: () => Promise.resolve(null),
       },
     },

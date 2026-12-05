@@ -61,6 +61,10 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
+    // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
+    approval_policies: ['INSERT', 'SELECT'],
+    approval_votes: ['INSERT', 'SELECT'],
+    approval_answers: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],
@@ -69,11 +73,17 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // stopped; never deleted.
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
+    // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
+    // through column grants (checked below).
+    connection_versions: ['INSERT', 'SELECT'],
+    connections: ['INSERT', 'SELECT'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
+    // UPDATE only on role and created_by, a column grant (checked below; REQ-451).
+    project_grants: ['DELETE', 'INSERT', 'SELECT'],
     projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -98,6 +108,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The first OIDC sign-in links the account (REQ-211); a link is never changed or removed.
     user_identities: ['INSERT', 'SELECT'],
     users: ['SELECT'],
+    // Event delivery and cancel settle waitpoints (REQ-284); the worker opens them.
+    waitpoints: ['SELECT', 'UPDATE'],
     // Endpoints and their deliveries (REQ-237): the api manages both and derives deliveries.
     webhook_deliveries: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     webhook_endpoints: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -127,11 +139,16 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
     audit_seals: ['INSERT', 'SELECT'],
+    // Read only, to resolve a pinned connection version at step time (REQ-460).
+    connection_versions: ['SELECT'],
+    connections: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).
     secrets: ['SELECT'],
     steps: ['INSERT', 'SELECT', 'UPDATE'],
+    // Opens a wait_event's waitpoint (REQ-284); settling it is a column grant (checked below).
+    waitpoints: ['INSERT', 'SELECT'],
     // The sender reads both and deletes finished deliveries past retention; its outcome and
     // auto-disable writes are column grants (REQ-237).
     webhook_deliveries: ['DELETE', 'SELECT'],
@@ -147,6 +164,7 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     jobs: ['DELETE', 'SELECT'],
     runs: ['DELETE', 'SELECT'],
     steps: ['DELETE', 'SELECT'],
+    waitpoints: ['DELETE', 'SELECT'],
     webhook_deliveries: ['DELETE', 'SELECT'],
   },
 };
@@ -182,9 +200,18 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('secrets', 'sessions', 'user_credentials', 'workspace_memberships') ORDER BY 1, 2`,
+         AND table_name IN ('connections', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+       ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'type', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
+      { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
@@ -193,6 +220,13 @@ describe('database roles', () => {
       { table_name: 'workspace_memberships', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'workspace_memberships', column_name: 'updated_at', privilege_type: 'UPDATE' },
     ]);
+    // The worker settles a waitpoint and can't move its binding, key or deadline (REQ-284).
+    const settle = await db.pool.query<{ column_name: string }>(
+      `SELECT column_name FROM information_schema.role_column_grants
+       WHERE grantee = 'relay_worker' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
+         AND table_name = 'waitpoints' ORDER BY 1`,
+    );
+    expect(settle.rows.map((r) => r.column_name)).toEqual(['settled_at', 'status']);
     // The api names every audit column but id, occurred_at and tx_id, which keep their defaults.
     const audit = await db.pool.query<{ column_name: string }>(
       `SELECT column_name FROM information_schema.role_column_grants
@@ -245,6 +279,50 @@ describe('database roles', () => {
     });
   });
 
+  it('REQ-284: the worker opens a pending waitpoint and may time it out or close it, but never mark it received', async () => {
+    const runId = await gateStep();
+    const insert = `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, status, payload, deadline_at, settled_at)
+      VALUES ($1, $2, 'ws_default', 'gate', 1, 'customer.reply', 'k', $3, $4, now() + interval '1 hour', $5)`;
+    await allowed('relay_worker', insert, ['wpt_w1', runId, 'pending', null, null]);
+    const policy = await denied('relay_worker', insert, [
+      'wpt_w2',
+      runId,
+      'received',
+      '{}',
+      new Date(),
+    ]);
+    expect(policy).toContain('row-level security');
+    await db.pool.query(insert, ['wpt_w3', runId, 'pending', null, null]);
+    await denied(
+      'relay_worker',
+      `UPDATE waitpoints SET status = 'received', payload = '{}', settled_at = now() WHERE id = 'wpt_w3'`,
+    );
+    await denied('relay_worker', `DELETE FROM waitpoints WHERE id = 'wpt_w3'`);
+    await denied(
+      'relay_worker',
+      `UPDATE waitpoints SET deadline_at = now() + interval '1 day' WHERE id = 'wpt_w3'`,
+    );
+    await allowed(
+      'relay_worker',
+      `UPDATE waitpoints SET status = 'timed_out', settled_at = now() WHERE id = 'wpt_w3'`,
+    );
+    await db.pool.query(insert, ['wpt_w4', await gateStep(), 'pending', null, null]);
+    await as('relay_worker', async (c) => {
+      const res = await c.query(
+        `UPDATE waitpoints SET status = 'closed', settled_at = now() WHERE id = 'wpt_w4'`,
+      );
+      expect(res.rowCount).toBe(1);
+    });
+    // A settled row is out of the worker's reach: its update matches nothing.
+    await db.pool.query(
+      `UPDATE waitpoints SET status = 'timed_out', settled_at = now() WHERE id = 'wpt_w3'`,
+    );
+    await as('relay_worker', async (c) => {
+      const res = await c.query(`UPDATE waitpoints SET status = 'closed' WHERE id = 'wpt_w3'`);
+      expect(res.rowCount).toBe(0);
+    });
+  });
+
   it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets and schedules", async () => {
     for (const table of [
       'api_keys',
@@ -271,11 +349,14 @@ describe('database roles', () => {
       'user_identities',
       'secrets',
       'workspace_keys',
+      'connections',
+      'connection_versions',
     ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
     await denied('relay_api', `UPDATE secrets SET ciphertext = '\\x00'`);
+    await denied('relay_api', `UPDATE connection_versions SET ciphertext = '\\x00'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);
@@ -302,6 +383,20 @@ describe('database roles', () => {
     });
     await denied('relay_purge', `UPDATE runs SET status = 'failed' WHERE id = $1`, [runId]);
     await denied('relay_purge', 'SELECT 1 FROM workflows LIMIT 1');
+  });
+
+  it('REQ-284: purge deletes a run and its waitpoints go with it', async () => {
+    const runId = await gateStep();
+    await db.pool.query(
+      `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at)
+       VALUES ('wpt_p1', $1, 'ws_default', 'gate', 1, 'customer.reply', 'k', now() + interval '1 hour')`,
+      [runId],
+    );
+    await as('relay_purge', async (c) => {
+      await c.query('DELETE FROM runs WHERE id = $1', [runId]);
+      const left = await c.query(`SELECT 1 FROM waitpoints WHERE run_id = $1`, [runId]);
+      expect(left.rowCount).toBe(0);
+    });
   });
 
   it('REQ-230: purge deletes a run that was re-run; the re-run stays and forgets it', async () => {

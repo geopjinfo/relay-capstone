@@ -1,5 +1,6 @@
 import type { RunState, StepRecord } from '@relay/db';
 import {
+  definitionConnectionNames,
   definitionSecretNames,
   isNodeType,
   stepSpec,
@@ -27,6 +28,7 @@ type Source = Pick<
   | 'error'
   | 'workflowVersion'
   | 'secretPins'
+  | 'connectionPins'
   | 'recoveryContinuation'
 >;
 
@@ -85,6 +87,11 @@ export function planRecovery(
   if (run.workflowVersion == null) return recoveryRefusal('missing_workflow_version');
   if (definitionSecretNames(run.snapshot).some((name) => !Object.hasOwn(run.secretPins, name))) {
     return recoveryRefusal('missing_secret_pin');
+  }
+  // A recovered run sends what the source pinned (REQ-460); without a pin it would send nothing.
+  const connectionPins = run.connectionPins ?? {};
+  if (definitionConnectionNames(run.snapshot).some((n) => !Object.hasOwn(connectionPins, n))) {
+    return recoveryRefusal('missing_connection_pin');
   }
   if (failed.idempotencyKey !== null && failed.dispatchState !== 'no_effect') {
     return recoveryRefusal('unknown_dispatch_outcome');

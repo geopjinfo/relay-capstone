@@ -11,7 +11,6 @@ import { lazy, Suspense, type JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
-import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
 import {
@@ -19,6 +18,7 @@ import {
   parseApprovalFilter,
   type ApprovalsSearchText,
 } from './approval-filter.js';
+import type { AiRequestsSearchText } from './ai-request-filter.js';
 import { auditFilterSearch, parseAuditFilter, type AuditSearchText } from './audit-filter.js';
 import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
@@ -39,6 +39,11 @@ const AuditPage = lazy(async () => {
   return { default: module.AuditPage };
 });
 
+const AiRequestsPage = lazy(async () => {
+  const module = await import('../routes/ai-requests-page.js');
+  return { default: module.AiRequestsPage };
+});
+
 const ApprovalsInbox = lazy(async () => {
   const module = await import('../routes/approvals-inbox.js');
   return { default: module.ApprovalsInbox };
@@ -55,14 +60,20 @@ const WorkflowsExplorer = lazy(async () => {
 });
 
 /** A token tab keeps v1's list; a signed-in session gets the v2 one (REQ-250). */
-function WorkflowsRoute(): JSX.Element {
+function WorkflowsRoute(props: WorkflowsSearch): JSX.Element {
   const signedIn = useSignedIn();
   if (!signedIn) return <WorkflowsPage />;
   return (
     <Suspense fallback={<Loading />}>
-      <WorkflowsExplorer />
+      <WorkflowsExplorer project={props.project} nested={props.nested === '1'} />
     </Suspense>
   );
+}
+
+/** `#/workflows?project=…&nested=1`: the list inside one project, and its nested ones (REQ-451). */
+export interface WorkflowsSearch {
+  project?: string | undefined;
+  nested?: string | undefined;
 }
 
 const OverviewPage = lazy(async () => {
@@ -133,7 +144,18 @@ const indexRoute = createRoute({
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows',
-  component: WorkflowsRoute,
+  validateSearch: (search: Record<string, unknown>): WorkflowsSearch => {
+    return { project: text(search['project']), nested: text(search['nested']) };
+  },
+  component: function WorkflowsListRoute(): JSX.Element {
+    const search = workflowsRoute.useSearch();
+    return <WorkflowsRoute {...search} />;
+  },
+});
+
+const WorkflowDetailPage = lazy(async () => {
+  const module = await import('../routes/workflow-detail-page.js');
+  return { default: module.WorkflowDetailPage };
 });
 
 const workflowRoute = createRoute({
@@ -141,7 +163,11 @@ const workflowRoute = createRoute({
   path: 'workflows/$workflowId',
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
-    return <WorkflowDetailPage key={workflowId} workflowId={workflowId} />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
   },
 });
 
@@ -352,6 +378,52 @@ const auditRoute = createRoute({
   },
 });
 
+/** `#/ai/requests?…`: the AI gateway's request log (REQ-419), its filters in the URL. */
+export type AiRequestsSearch = AiRequestsSearchText;
+
+const AI_REQUEST_KEYS = [
+  'route',
+  'connection',
+  'model',
+  'status',
+  'fallback',
+  'range',
+  'run',
+  'step',
+  'trace',
+] as const;
+
+const aiRequestsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/requests',
+  validateSearch: (search: Record<string, unknown>): AiRequestsSearch =>
+    Object.fromEntries(AI_REQUEST_KEYS.map((key) => [key, text(search[key])])),
+  component: function AiRequestsRoute(): JSX.Element {
+    const search = aiRequestsRoute.useSearch();
+    const navigate = aiRequestsRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-requests-title">
+          <h1 id="ai-requests-title">AI requests</h1>
+          <p>The AI request log needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    // The page parses the filters itself, so their rules load with its chunk.
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiRequestsPage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
   return { default: module.AppearancePage };
@@ -424,7 +496,22 @@ const signInRoute = createRoute({
   },
 });
 
+const SupportDeskGate = lazy(() => import('../routes/support-desk-gate.js'));
+
+const supportDeskRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'showcases/support',
+  component: function SupportDeskRoute(): JSX.Element {
+    return (
+      <Suspense fallback={<Loading />}>
+        <SupportDeskGate />
+      </Suspense>
+    );
+  },
+});
+
 export const routeTree = rootRoute.addChildren([
+  supportDeskRoute,
   indexRoute,
   workflowsRoute,
   workflowRoute,
@@ -434,6 +521,7 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   approvalCardRoute,
   auditRoute,
+  aiRequestsRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

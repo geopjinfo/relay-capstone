@@ -17,13 +17,14 @@ import { SchedulesPage } from './schedules-page.js';
 import { SecretsPage } from './secrets-page.js';
 import { WorkspaceSetupLink } from './setup-context.js';
 import { MembersPage } from './members-page.js';
+import { ProjectsPage } from './projects-page.js';
 import { MemberRoleGuidance } from './settings-page.js';
 
 type AdminPageId = 'admin' | AdminSectionId;
 
 const GROUPS: ReadonlyArray<{ label: string; pages: readonly AdminPageId[] }> = [
-  { label: 'Workspace', pages: ['admin'] },
-  { label: 'Access', pages: ['members', 'api-keys'] },
+  { label: 'Workspace', pages: ['admin', 'projects'] },
+  { label: 'Access', pages: ['members', 'api-keys', 'security'] },
   { label: 'Automation', pages: ['secrets', 'inbound-webhooks', 'outbound-webhooks', 'schedules'] },
   { label: 'Data', pages: ['data'] },
   { label: 'Limits', pages: ['limits'] },
@@ -62,7 +63,16 @@ function bootFlagEnabled(boot: FlagsResponse, flag: FlagName): boolean {
 const NAV_LINK =
   'block min-h-8 rounded-control border-l-2 border-transparent px-2 py-1 text-fg no-underline hover:bg-hover aria-[current=page]:border-primary aria-[current=page]:bg-subtle aria-[current=page]:font-semibold';
 
-function AdminNav({ writable }: { writable: boolean }): JSX.Element {
+// Projects show only where the api serves them, so other deployments keep their links as they were.
+function AdminNav({
+  writable,
+  production,
+  projects,
+}: {
+  writable: boolean;
+  production: boolean;
+  projects: boolean;
+}): JSX.Element {
   return (
     <nav
       aria-label="Admin"
@@ -73,7 +83,10 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
           <h2 className="m-0 px-2 label-caps">{label}</h2>
           <ul className="m-0 list-none p-0" role="list">
             {pages
-              .filter((page) => writable || !isManagementPage(page))
+              .filter((page) =>
+                page === 'security' ? production && writable : writable || !isManagementPage(page),
+              )
+              .filter((page) => projects || page !== 'projects')
               .map((page) => (
                 <li key={page}>
                   {page === 'admin' ? (
@@ -171,10 +184,12 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
   function content(): JSX.Element | null {
     if (
       page === 'admin' ||
+      page === 'projects' ||
       page === 'system' ||
       page === 'features' ||
       page === 'data' ||
       page === 'limits' ||
+      page === 'security' ||
       page === 'members' ||
       isManagementPage(page)
     ) {
@@ -220,6 +235,16 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
             </dl>
           </>
         );
+      case 'projects':
+        if (graded) return <p>Projects are available in production.</p>;
+        if (verified === undefined || !bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS'))
+          return (
+            <p>
+              Projects are disabled for this deployment. Enable{' '}
+              <code>RELAY_WORKSPACE_PROJECTS</code> on the api, then restart it.
+            </p>
+          );
+        return <ProjectsPage writable={writable} />;
       case 'members':
         if (graded) return <MemberRoleGuidance />;
         return writable ? <MembersPage /> : <p>Only admins and owners can manage members.</p>;
@@ -250,7 +275,11 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       case 'limits':
         if (graded) return <p>Runtime settings are unavailable in this version.</p>;
         if (!writable) return <p>Only admins and owners can view runtime settings.</p>;
-        return <RuntimeSettingsPage />;
+        return <RuntimeSettingsPage key="limits" section="limits" />;
+      case 'security':
+        if (graded) return <p>Security settings are unavailable in this version.</p>;
+        if (!writable) return <p>Only admins and owners can view security settings.</p>;
+        return <RuntimeSettingsPage key="security" section="security" />;
       case 'system':
         return verified === undefined ? null : <SystemSettings boot={verified.boot} />;
       case 'features':
@@ -263,7 +292,13 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
 
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[12rem_minmax(0,1fr)] lg:items-start">
-      <AdminNav writable={writable} />
+      <AdminNav
+        writable={writable}
+        production={verified?.boot.profile === 'production'}
+        projects={
+          verified !== undefined && bootFlagEnabled(verified.boot, 'RELAY_WORKSPACE_PROJECTS')
+        }
+      />
       <section aria-labelledby="admin-title" className="grid min-w-0 max-w-3xl gap-3">
         <h1 id="admin-title" ref={heading} tabIndex={-1} className="m-0">
           {SETTINGS_PAGES[page]}

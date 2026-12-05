@@ -33,6 +33,8 @@ export function routeOf(
       return { name: 'runs', workflowId: text(search['workflowId']) ?? null };
     case '/runs/$runId':
       return { name: 'run', runId: params['runId'] ?? '' };
+    case '/showcases/support':
+      return { name: 'support_desk' };
     case '/approvals':
       return { name: 'approvals' };
     case '/approve/$approvalId':
@@ -49,6 +51,8 @@ export function routeOf(
       break;
     case '/settings/audit':
       return { name: 'audit' };
+    case '/ai/requests':
+      return { name: 'ai_requests' };
     case '/sign-in':
       return { name: 'sign_in', error: text(search['error']) ?? null };
     case null:

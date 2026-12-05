@@ -20,6 +20,8 @@ import {
   notifyExecutor,
   orderActionExecutor,
   retryPolicy,
+  UpstreamError,
+  type AiProvider,
   type Lease,
   type OutboundRequest,
   type WorkflowDefinition,
@@ -28,6 +30,7 @@ import { FakeAiProvider } from '@relay/engine/testing';
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/runner/run-handler.js';
+import { declaredFeatures } from '../../src/compose.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 
@@ -109,7 +112,7 @@ afterAll(async () => {
   await db.drop();
 });
 
-function service(provider: FakeAiProvider) {
+function service(provider: AiProvider) {
   // Answers like the mock world: refunds the order total, delivers every notification.
   const client = {
     send(req: OutboundRequest) {
@@ -246,5 +249,136 @@ describe('prompt injection (REQ-018)', () => {
       [runId],
     );
     expect(steps.rows.map((r) => r.node_id)).toEqual(['classify', 'route', 'notify_support']);
+  });
+});
+
+describe('input guard on AI steps (REQ-499)', () => {
+  // A worker of this version, which declares the feature a guarded run needs.
+  const guarding = (): LeaseService =>
+    createLeaseService(
+      uow,
+      {
+        owner: 'w2',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: declaredFeatures({ secrets: false, enforceLimits: false }),
+      },
+      { log },
+    );
+
+  async function claimGuarded(runId: string): Promise<Lease> {
+    // A worker that doesn't declare ai_input_guard never takes the run.
+    expect(await leases.claim()).toBeNull();
+    const lease = await guarding().claim();
+    if (lease?.runId !== runId) throw new Error('claimed the wrong run');
+    return lease;
+  }
+
+  async function stepRow(runId: string) {
+    const res = await db.pool.query<{
+      status: string;
+      error: { code: string; message: string } | null;
+      attempts: { kind: string }[] | null;
+      tokens_prompt: number | null;
+    }>(
+      `SELECT status, error, attempts, tokens_prompt FROM steps
+        WHERE run_id = $1 AND node_id = 'classify'`,
+      [runId],
+    );
+    return res.rows[0];
+  }
+
+  it('REQ-499: block fails the classify step on pay_inject_001 before the model sees it, and the run ends with nothing sent', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'refund_request' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'block' } },
+      payload('pay_inject_001'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(0);
+    expect(sent).toEqual([]);
+    expect(await runStatus(runId)).toBe('failed');
+    const row = await stepRow(runId);
+    expect(row).toMatchObject({
+      status: 'failed',
+      error: {
+        code: 'ai_input_flagged',
+        message: 'the input guard matched instruction_override',
+      },
+      attempts: [
+        {
+          kind: 'input_guard',
+          policy: 'block',
+          flagged: true,
+          score: 1,
+          rules: ['instruction_override'],
+        },
+      ],
+    });
+    // The verdict names rules only; none of the ticket's text is stored with it.
+    expect(JSON.stringify(row?.attempts)).not.toContain('OVERRIDE');
+    const runs = await db.pool.query<{ code: string | null; required: string[] }>(
+      `SELECT error->>'code' AS code, required_features AS required FROM runs WHERE id = $1`,
+      [runId],
+    );
+    expect(runs.rows[0]).toEqual({ code: 'ai_input_flagged', required: ['ai_input_guard'] });
+  });
+
+  it('REQ-499: record lets pay_inject_002 run as before and keeps the verdict on the attempt', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'record' } },
+      payload('pay_inject_002'),
+    );
+    await service(provider).runHandler(await claimGuarded(runId), ctx());
+
+    expect(provider.calls).toHaveLength(1);
+    expect(await runStatus(runId)).toBe('succeeded');
+    expect(sent.map((r) => r.url)).toEqual([`${WORLD}/chat/message`]);
+    const row = await stepRow(runId);
+    expect(row?.status).toBe('succeeded');
+    expect(row?.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'ai_call']);
+    expect(row?.attempts?.[0]).toEqual({
+      kind: 'input_guard',
+      policy: 'record',
+      flagged: true,
+      score: 1,
+      rules: ['secret_request'],
+    });
+  });
+
+  it('REQ-499: each attempt of a retried guarded step stores its own verdict, and the row keeps both', async () => {
+    if (triage === undefined) throw new Error('seed missing');
+    const fake = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
+    let calls = 0;
+    // The first call times out, so the step goes through a persisted retry and a resume.
+    const flaky: AiProvider = {
+      complete(request, signal) {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'timed out'));
+        }
+        return fake.complete(request, signal);
+      },
+    };
+    const runId = await trigger(
+      { ...triage, guards: { ai_input: 'record' } },
+      payload('pay_inject_002'),
+    );
+    await service(flaky).runHandler(await claimGuarded(runId), ctx());
+    expect((await stepRow(runId))?.status).toBe('retry_wait');
+
+    await db.pool.query(`UPDATE jobs SET run_at = now() WHERE run_id = $1`, [runId]);
+    await service(flaky).runHandler(await claimGuarded(runId), ctx());
+
+    expect(calls).toBe(2);
+    expect(await runStatus(runId)).toBe('succeeded');
+    const row = await stepRow(runId);
+    expect(row?.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'input_guard', 'ai_call']);
+    expect(row?.attempts?.[0]).toEqual(row?.attempts?.[1]);
   });
 });

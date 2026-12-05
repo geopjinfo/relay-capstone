@@ -76,12 +76,12 @@ export function createRecoveryRepository(
       const result = await sql<{ id: string }>`
         INSERT INTO runs (id, workflow_id, definition_snapshot, status, trigger_type, input,
           current_node_id, steps_executed, ai_tokens_used, trace_id, trace_parent, workspace_id,
-          secret_pins, triggered_by_user_id, workflow_version, required_features, recovery_of,
+          secret_pins, connection_pins, triggered_by_user_id, workflow_version, required_features, recovery_of,
           recovery_failure_of, recovery_continuation)
         SELECT ${opts.childId}, src.workflow_id, src.definition_snapshot, 'queued',
           CASE WHEN src.trigger_type = 'on_failure' THEN src.trigger_type ELSE 'manual' END,
           src.input, ${opts.currentNode}, ${opts.carried}, src.ai_tokens_used, ${opts.traceId},
-          ${opts.traceParent}, src.workspace_id, src.secret_pins, ${opts.userId}, src.workflow_version,
+          ${opts.traceParent}, src.workspace_id, src.secret_pins, src.connection_pins, ${opts.userId}, src.workflow_version,
           ${opts.requiredFeatures}::text[], src.id, coalesce(src.recovery_failure_of, src.failure_of),
           ${opts.continuation === null ? null : JSON.stringify(opts.continuation)}::jsonb
         FROM runs src

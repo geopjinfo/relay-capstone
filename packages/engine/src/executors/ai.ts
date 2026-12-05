@@ -4,7 +4,7 @@ import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
-import type { AiCallRecord, StepResult, TokenUsage } from '../types.js';
+import type { AiCallRecord, InputGuardRecord, StepResult, TokenUsage } from '../types.js';
 import { nextOf, type ExecutionContext, type NodeExecutor } from './executor.js';
 import { upstreamFailure } from './upstream-failure.js';
 
@@ -144,7 +144,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
     return validate;
   }
 
-  return {
+  const unguarded: NodeExecutor = {
     type: 'ai',
     async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
       const prompt = step.input['prompt'];
@@ -258,4 +258,35 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
     },
   };
+  return guarded(unguarded);
+}
+
+/** Applies the planner's input guard verdict, when the workflow has one (REQ-499, D-1195). */
+function guarded(inner: NodeExecutor): NodeExecutor {
+  return {
+    type: inner.type,
+    async execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult> {
+      const { guard } = step;
+      if (guard === undefined) return inner.execute(step, ctx);
+      // Blocked before the model sees it, so a flagged input spends nothing.
+      if (guard.flagged && guard.policy === 'block') {
+        return {
+          kind: 'failed',
+          class: 'permanent',
+          error: {
+            code: 'ai_input_flagged',
+            message: `the input guard matched ${guard.rules.join(', ')}`,
+          },
+          attempts: [guard],
+        };
+      }
+      return withGuard(await inner.execute(step, ctx), guard);
+    },
+  };
+}
+
+/** The verdict leads the attempt's records, before its model calls. */
+function withGuard(result: StepResult, guard: InputGuardRecord): StepResult {
+  if (result.kind !== 'succeeded' && result.kind !== 'failed') return result;
+  return { ...result, attempts: [guard, ...(result.attempts ?? [])] };
 }
