@@ -1038,7 +1038,7 @@ pnpm chaos:faults --out faults.json
 
 `--only postgres-restart,disk-full` picks scenarios, `--runs` sets the wave size (8 by default, 2 to 40) and `--keep` leaves the stack up for a look at the logs (`docker compose -p relay-faults logs worker`). Take it down afterwards with `docker compose -p relay-faults -f compose.yaml -f compose.faults.yaml down -v`.
 
-In the drill stack two workers reach Postgres through Toxiproxy, then PgBouncer, then Toxiproxy again, and open their `LISTEN` session through a proxy of its own; they reach the mock world through Toxiproxy. Postgres keeps its data on a 192 MB tmpfs and runs under a restart loop, so a restart or a full disk keeps the container and its data. Each scenario sends a wave of auto-approved expenses with a 1.5 s mock latency and lands the fault while sends are in flight:
+In the drill stack two workers reach Postgres through Toxiproxy, then PgBouncer, then Toxiproxy again, and open their `LISTEN` session through a proxy of its own; they reach the mock world through Toxiproxy. Postgres keeps its data on a 192 MB tmpfs and runs under a restart loop, so a restart or a full disk keeps the container and its data. PgBouncer retries a failed server login after 1 s (D-1004), not its 15 s default. Each scenario sends a wave of auto-approved expenses with a 1.5 s mock latency and lands the fault while sends are in flight:
 
 | Scenario | Fault | Bound from the heal |
 |---|---|---|

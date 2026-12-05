@@ -2667,6 +2667,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** the requirement is "finish or fail cleanly, no duplicate sends, recovery within a stated time". Without the evidence check a fault that never landed, such as a toxic on the wrong proxy, would pass silently. The bounds sit above the 20 s lease plus retries with room for a slow host, and in E-018 the restart, connection-cut and full-disk scenarios recover in about one lease (18.7 to 20.1 s).
 - **Trade-off:** recovery after a cut connection is bounded by the lease, not by the reconnect, so these scenarios take about 19 s. Retrying a failed checkpoint on a fresh connection before giving up the lease would shorten that, but it changes the worker's fencing path and is left as a follow-up.
 
+## D-1004 The fault drill's PgBouncer retries a failed server login after 1 s
+- **Date:** 2026-12-05
+- **Decision:** `compose.faults.yaml` sets `SERVER_LOGIN_RETRY=1` on the drill's PgBouncer, the value REQ-646 recommends for production PgBouncer.
+- **Why:** with the 15 s default, PgBouncer refuses new server connections for up to 15 s after a login fails during a Postgres restart, so the drill measured PgBouncer's back-off instead of Relay's recovery. With the worker handing its lease back after a database failure (REQ-646), the restart scenario drops to about 4 s with this setting (E-018 follow-up).
+- **Trade-off:** a Postgres that stays down gets a login attempt every second from each pool, which is noise in its log but cheap. Production PgBouncer settings stay the operator's call.
+
 ## D-1030 The NL compiler reads an active catalog view; validation stays the pack's
 - **Date:** 2026-12-05
 - **Decision:** REQ-560 adds `ActiveCatalog` to `packages/nl-compiler`: the pack catalog plus the extension catalog the api loaded, if any. The digest, the prompt's approval rule, the referee's type check and the scorer's `approvalDominates` all read it. Sensitivity comes from each spec's `requires_approval`, never from a type name. Publish validation keeps running on the pack catalog, as `POST /workflows` does, so an extension node is offered to the model but refused by the referee until the engine validates and executes extension types. `pnpm eval:nl` stays on the pack catalog, because the pack eval cases measure the graded catalog. Imported operations aren't built. When they are, they join this view as specs and need no change to the compiler.
