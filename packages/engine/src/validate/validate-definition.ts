@@ -8,6 +8,10 @@ import type {
 } from '../catalog/catalog.js';
 import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catalog.js';
 import { stepSpec } from '../catalog/step-spec.js';
+import {
+  checkMatchInputParams,
+  MATCH_INPUT_MAX_CASES_PER_DEFINITION,
+} from '../executors/match-input.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
@@ -720,6 +724,7 @@ export function validateDefinition(
   }
 
   const seenIds = new Set<string>();
+  let matchCases = 0;
   def.nodes.forEach((node, index) => {
     const base = `nodes.${String(index)}`;
     if (seenIds.has(node.id)) {
@@ -734,6 +739,22 @@ export function validateDefinition(
     const spec = stepSpec(catalog, options.extension, node.type);
     if (spec !== undefined) {
       checkParams(node, spec, base, issues, options);
+      const routing = node.params?.['routing'];
+      // checkParams already reported a missing or non-object routing; this checks its insides.
+      if (spec.type === 'match_input' && isJsonObject(routing)) {
+        matchCases += Array.isArray(routing['cases']) ? routing['cases'].length : 0;
+        if (matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION) {
+          issues.error(
+            'invalid_param_type',
+            `${base}.params.routing.cases`,
+            `a workflow's match_input nodes list at most ${String(MATCH_INPUT_MAX_CASES_PER_DEFINITION)} cases in all`,
+          );
+        } else {
+          for (const problem of checkMatchInputParams(routing)) {
+            issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+          }
+        }
+      }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);

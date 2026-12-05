@@ -34,6 +34,7 @@ import {
 import {
   aiExecutor,
   codeExecutor,
+  createMatchInputExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -196,6 +197,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(catalogs.extension?.nodeTypes.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+    ...(catalogs.extension?.nodeTypes.includes('match_input') === true
+      ? { match_input: createMatchInputExecutor() }
       : {}),
   } as const satisfies ExecutorRegistry;
 
