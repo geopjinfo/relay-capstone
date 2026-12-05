@@ -222,10 +222,18 @@ export function StepForm(props: {
   issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
 }): JSX.Element {
   const { node, catalog } = props;
-  const other = props.issues?.other ?? [];
   const nameId = useId();
   const entry = catalog.state === 'ready' ? catalog.node : undefined;
   const fields = entry === undefined ? [] : formFields(entry);
+  // A finding on a param the form doesn't draw (catalog not loaded, or a param it doesn't list)
+  // still has to show somewhere.
+  const drawn = new Set(fields.map((f) => f.key));
+  const other = [
+    ...[...(props.issues?.fields ?? new Map<string, readonly Issue[]>())]
+      .filter(([key]) => !drawn.has(key))
+      .flatMap(([, issues]) => issues),
+    ...(props.issues?.other ?? []),
+  ];
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   return (
     <section aria-labelledby={`${nameId}-title`} className="grid gap-3">

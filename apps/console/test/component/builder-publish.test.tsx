@@ -180,6 +180,39 @@ describe('builder checks and publish', () => {
     expect(within(issues()).getByText('1 to fix before publishing.')).toBeInTheDocument();
   });
 
+  it('REQ-323: findings off the drawn fields are listed under the form', async () => {
+    const { canvas, user } = await openBuilder(() =>
+      json(200, {
+        ...CLEAN,
+        valid: false,
+        errors: [
+          {
+            code: 'unknown_param',
+            path: `nodes.${String(REFUND)}.params.amount_usd`,
+            node_id: 'issue_refund',
+            field: 'amount_usd',
+            message: 'amount_usd is not a param of this step',
+          },
+          {
+            code: 'unknown_node',
+            path: `nodes.${String(REFUND)}.next`,
+            node_id: 'issue_refund',
+            field: 'next',
+            message: 'next names no step',
+          },
+        ],
+      }),
+    );
+    await waitFor(() => {
+      expect(card(canvas, 'issue_refund')).toHaveTextContent('2 to fix');
+    });
+    card(canvas, 'issue_refund').focus();
+    await user.keyboard('{Enter}');
+    const list = await screen.findByRole('region', { name: 'Issues on this step' });
+    expect(list).toHaveTextContent('To fix: amount_usd is not a param of this step (amount_usd)');
+    expect(list).toHaveTextContent('To fix: next names no step (next)');
+  });
+
   it('REQ-323: the Issues drawer groups findings and takes you to a step', async () => {
     const { user } = await openBuilder(() =>
       json(200, { ...PATH_WARNING, errors: ACTION_ERROR.errors, valid: false }),
@@ -216,6 +249,9 @@ describe('builder checks and publish', () => {
       expect(card(canvas, 'approval')).toBeInTheDocument();
     });
     expect(screen.getByRole('status')).toHaveTextContent('Added approval before issue_refund.');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Step approval' })).toHaveFocus();
+    });
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => {
       expect(canvas.querySelector('[data-id="approval"]')).toBeNull();
@@ -235,6 +271,19 @@ describe('builder checks and publish', () => {
     ).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
     expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
+  });
+
+  it('REQ-323: publish waits while the latest edit is still being checked', async () => {
+    const { canvas, user, validations } = await openBuilder(() => json(200, ACTION_ERROR));
+    await within(issues()).findByText('1 to fix before publishing.');
+    await deleteStep(user, canvas);
+    // Opened inside the 400 ms: the answer on screen is about the previous definition.
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(validations()).toHaveLength(1);
+    expect(within(dialog).getByText('Checking the latest edit…')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: 'Blocks publish' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
   });
 
   it('REQ-323: publishing an edit shows warnings, the diff and the narration, then saves and publishes', async () => {
@@ -311,7 +360,7 @@ describe('builder checks and publish', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
     expect(
       await within(dialog).findByText(
-        "Your edits are saved as the draft, but they aren't published.",
+        /Your edits are saved as the draft, but they aren't published\. Until a publish succeeds, this workflow is a draft and refuses triggers and hooks\./,
       ),
     ).toBeVisible();
     // The save now is the baseline, so trying again only publishes.

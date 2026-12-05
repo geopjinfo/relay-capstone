@@ -498,6 +498,8 @@ export function BuilderEditor(props: {
             `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
             result.id === undefined ? undefined : [result.id],
           );
+          // The fix's button goes once the approval is in.
+          toHeading();
         }}
       />
       <Narration definition={definition} names={typeNames} />

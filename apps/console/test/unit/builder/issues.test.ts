@@ -139,8 +139,16 @@ describe('builder issues', () => {
     expect(approvalEdge(ungated, approvalIssue(['issue_refund']))).toBeNull();
     const entryFirst = { ...ungated, entry: 'issue_refund' };
     expect(approvalEdge(entryFirst, approvalIssue(['issue_refund']))).toEqual({ trigger: true });
-    // A path that no longer matches the definition offers no fix.
+    // A path that no longer matches the definition, at any hop, offers no fix.
     expect(approvalEdge(ungated, approvalIssue(['classify', 'issue_refund']))).toBeNull();
+    expect(approvalEdge(ungated, approvalIssue(['route', 'issue_refund']))).toBeNull();
+    const gatedEarly = {
+      ...ungated,
+      nodes: ungated.nodes.map((n) => (n.id === 'classify' ? { ...n, next: 'refund_gate' } : n)),
+    };
+    expect(
+      approvalEdge(gatedEarly, approvalIssue(['classify', 'route', 'issue_refund'])),
+    ).toBeNull();
     expect(approvalEdge(ungated, { ...approvalIssue([]), path_node_ids: undefined })).toBeNull();
   });
 

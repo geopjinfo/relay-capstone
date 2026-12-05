@@ -52,32 +52,37 @@ export function PublishDialog(props: {
   const queryClient = useQueryClient();
   const publish = useVersionAction(workflowId);
   const [state, setState] = useState<
-    { kind: 'idle' | 'sending' } | { kind: 'failed'; error: unknown; saved: boolean }
+    | { kind: 'idle' | 'sending' }
+    | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
   >({ kind: 'idle' });
   const changes = useMemo(
     () => jsonDiff(byStep(props.saved), byStep(definition)).filter((r) => r.changed),
     [props.saved, definition],
   );
   const block = publishBlock(checks, definition);
-  const errors = checks.issues.filter((i) => i.severity === 'error');
-  const warnings = checks.issues.filter((i) => i.severity === 'warning');
-  const lint = checks.issues.length - errors.length - warnings.length;
+  // Findings about an earlier edit would mislead here, so only the check of this one is listed.
+  const current = checks.checked === definition ? checks.issues : [];
+  const errors = current.filter((i) => i.severity === 'error');
+  const warnings = current.filter((i) => i.severity === 'warning');
+  const lint = current.length - errors.length - warnings.length;
 
   const send = async (): Promise<void> => {
     setState({ kind: 'sending' });
     let saved = false;
+    let offline = false;
     try {
       if (changes.length > 0) {
         const workflow = await updateWorkflow(client, workflowId, definition);
         queryClient.setQueryData(queryKeys.workflow(workflowId), workflow);
         saved = true;
+        offline = workflow.status === 'draft';
         props.onSaved(definition);
       }
       const workflow = await publish.mutateAsync({ kind: 'publish' });
       setState({ kind: 'idle' });
       props.onPublished(workflow);
     } catch (error) {
-      setState({ kind: 'failed', error, saved });
+      setState({ kind: 'failed', error, saved, offline });
     }
   };
 
@@ -90,6 +95,8 @@ export function PublishDialog(props: {
       submitDisabled={block !== null || state.kind === 'sending'}
       returnFocus
       onCancel={() => {
+        // The save and publish can't be called back once sent; the dialog stays to say how they end.
+        if (state.kind === 'sending') return;
         setState({ kind: 'idle' });
         props.onCancel();
       }}
@@ -151,6 +158,8 @@ export function PublishDialog(props: {
           {state.saved && (
             <p className="m-0 text-sm font-medium">
               Your edits are saved as the draft, but they aren&apos;t published.
+              {state.offline &&
+                ' Until a publish succeeds, this workflow is a draft and refuses triggers and hooks.'}
             </p>
           )}
           <ErrorBanner error={state.error} />

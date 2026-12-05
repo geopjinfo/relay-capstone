@@ -38,7 +38,11 @@ export function issuesOf(res: ValidateResponse): Issue[] {
   // that adds or drops another issue.
   const seen = new Map<string, number>();
   return all.map((issue) => {
-    const base = `${issue.severity}:${issue.code}:${issue.path}`;
+    // By node id rather than `nodes.N`, since deleting an earlier step shifts every index.
+    const base =
+      issue.node_id === null
+        ? `${issue.severity}:${issue.code}:${issue.path}`
+        : `${issue.severity}:${issue.code}:${issue.node_id}:${issue.field ?? ''}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return { ...issue, key: n === 0 ? base : `${base}#${String(n)}` };
@@ -107,15 +111,20 @@ export function decorate(
  */
 export function approvalEdge(definition: WorkflowDefinition, issue: Issue): EdgeRef | null {
   const ids = issue.path_node_ids ?? [];
-  const target = ids.at(-1);
-  if (target === undefined) return null;
-  if (ids.length === 1) return definition.entry === target ? { trigger: true } : null;
-  const from = ids.at(-2);
-  const matches = definition.nodes.filter((n) => n.id === from);
-  const node = matches[0];
-  if (from === undefined || node === undefined || matches.length > 1) return null;
-  const port = portsOf(node).find((p) => node[p] === target);
-  return port === undefined ? null : { from, port };
+  if (ids.length === 0 || definition.entry !== ids[0]) return null;
+  let edge: EdgeRef = { trigger: true };
+  // Every hop must still be an edge: an approval added by hand earlier on the run means the
+  // warning is stale, and a second approval would be redundant.
+  for (let i = 1; i < ids.length; i++) {
+    const from = ids[i - 1];
+    const matches = definition.nodes.filter((n) => n.id === from);
+    const node = matches[0];
+    if (from === undefined || node === undefined || matches.length > 1) return null;
+    const port = portsOf(node).find((p) => node[p] === ids[i]);
+    if (port === undefined) return null;
+    edge = { from, port };
+  }
+  return edge;
 }
 
 export function addApprovalBefore(
