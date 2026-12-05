@@ -1994,10 +1994,17 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Tab never leaves the step picker, the data picker or the publish dialog, and Escape returns focus to the button that opened each.
 - Every keyboard flow runs with motion on (neither the system nor the in-app setting cuts it) and ends with no CSP violation, page error or console error.
 - Axe reports no WCAG 2.2 A or AA violation in light or dark on the opened builder, the Issues list with the approval path shown, a selected step's settings, the step picker, the data picker and the publish dialog.
-- A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard stays within 300 ms and each key press in a settings field within 500 ms, measured as the longest input event to the next paint (Event Timing). These are regression ceilings (E-022); typing under 200 ms belongs to REQ-326.
+- A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard and each key press in a settings field stay within 200 ms, measured as the longest input event to the next paint (Event Timing, E-022), and the first Steps list row is at most 40 Tab presses from the top of the page (REQ-326).
 
-Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328), and the key-press ceiling drops to 200 ms with large-flow rendering (REQ-326).
+Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
+
+### REQ-326 Large flows, part one (v2 Should, G7b)
+- An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn; an edit that changes one card replaces that card only, and the others and the edges stay the same objects. Cards dragged by hand keep their places through such edits.
+- In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).
+- The "+" on each edge is out of the Tab order; a step's "Add a step on …" actions and the Steps list's "Add step after …" do the same from the keyboard. A condition card's fold buttons are in the Tab order only while the card holds the stop.
+- At 200 steps, key presses in a settings field and keyboard selection stay under 200 ms, and the Steps list is reachable within 40 Tab presses (REQ-332's size test).
+- Not in part one: search, groups, notes and drawing only the visible cards (`onlyRenderVisibleElements`).
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.

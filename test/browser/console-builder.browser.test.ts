@@ -458,11 +458,13 @@ declare global {
   }
 }
 
-// Ceilings, not targets: measured at 150 to 300 ms a key press and 70 to 130 ms a selection
-// (EXPERIMENTS E-022). Bringing typing under 200 ms is REQ-326's job (D-1161).
+// The INP "good" line. Measured at 30 to 70 ms a key press and 70 to 110 ms a selection since
+// REQ-326, from 150 to 300 ms a key press before it (EXPERIMENTS E-022, D-1240).
 const OPEN_MS = 3_000;
-const SELECT_MS = 300;
-const KEY_MS = 500;
+const SELECT_MS = 200;
+const KEY_MS = 200;
+// The canvas is one stop, so the Steps list is a few dozen presses in, not 400 (REQ-326).
+const TABS_TO_STEPS = 40;
 
 /** The longest input event (keydown to the next paint) the interaction caused, in ms. */
 async function slowest(page: Page, act: () => Promise<void>): Promise<number> {
@@ -513,8 +515,7 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
           for (const e of list.getEntries()) window.__events?.push(e.duration);
         }).observe(init);
       });
-      // Reaching the list by Tab means 400-odd canvas stops first, so focus goes there directly.
-      await page.locator('[data-step-row]').first().focus();
+      await tabTo(page, /^button "App or API s1 notify"/, TABS_TO_STEPS);
       const first = await slowest(page, async () => {
         await press(page, 'Enter');
         await page.getByRole('heading', { level: 2, name: 'Step s1' }).waitFor();
@@ -538,6 +539,7 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
       await expect
         .poll(() => page.getByRole('textbox', { name: /^Message/ }).inputValue())
         .toBe('Step s200 then done');
+      await expectKeyboardOnly(page);
       await expectClean(opened);
     } finally {
       await page.close();

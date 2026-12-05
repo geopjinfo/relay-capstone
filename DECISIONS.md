@@ -2787,3 +2787,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** on the cloud runner a key press at 200 steps costs 150 to 300 ms, because each edit rebuilds and redraws all 202 canvas cards; selection costs 70 to 130 ms. A 200 ms typing target would fail today, and making it pass is REQ-326's work (visible-only rendering), not a test's. The canvas also puts about 400 tab stops (an add button per edge and a card per step) ahead of the Steps list, so tabbing there would measure the walk, not the builder.
 - **Trade-off:** a slowdown under the ceiling goes unnoticed until it crosses it. REQ-326 should tighten the key-press ceiling to 200 ms and give the canvas a single tab stop.
 
+## D-1240 The builder keeps the drawn graph when an edit changes no card
+- **Date:** 2026-12-05
+- **Decision:** the builder builds the graph from the definition on every edit as before, then `keepUnchanged` (`apps/console/src/builder/stable-graph.ts`) compares it with the last one drawn: no change gives back the same graph object, and a change reuses every card and edge that is deeply equal. The canvas lays out and resets positions only when its graph object changes, so a settings edit costs no layout and no card redraw.
+- **Why:** at 200 steps each key press in a step's settings took 150 to 300 ms (E-022), because every edit made a new graph, ran dagre and redrew all 202 cards, though no card shows the setting typed. Comparing the built graph, rather than keying on the fields `buildGraph` reads today, can't go stale when a card starts showing a new field.
+- **Trade-off:** a deep compare of every card and edge on each edit, about a millisecond at 200 steps. Dragged cards now keep their places through settings edits; any edit that changes a card still lays the canvas out again and puts them back, as before.
+
+## D-1241 The builder canvas is one Tab stop with arrow-key focus
+- **Date:** 2026-12-05
+- **Decision:** in edit mode one card holds the canvas's tab stop (roving tabindex through React Flow's `domAttributes`): the trigger first, then the last card focused while it is drawn, else the selected step. The arrow keys move focus in reading order, Home and End to the ends; on a selected card they still move the card, as React Flow does. The "+" on every edge is `tabindex=-1`, and a condition card's fold buttons are tabbable only on the card holding the stop.
+- **Why:** at 200 steps the canvas put about 400 tab stops ahead of the Steps list (a card per step, a "+" per edge), so a keyboard user walked the whole graph to reach anything after it. Every "+" has a keyboard twin: the selected step's "Add a step on …" and the Steps list's "Add step after …".
+- **Trade-off:** reading order is by position, so after a card is dragged the arrow keys follow where it sits, not the run order (the Steps list keeps run order). A card that is selected must be let go (Escape) before the arrow keys move focus again. The read-only graph on run pages keeps a stop per card; its cards are links to steps.
+
