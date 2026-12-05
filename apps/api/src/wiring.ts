@@ -491,10 +491,9 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
-        // The served workspace supplies the policy for the API's shared session table.
         sessions: {
-          deleteExpiredForPolicy: (idle, absolute) =>
-            deleteExpiredSessionsForPolicy(ex, idle, absolute),
+          deleteExpiredForPolicy: (orgId, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
         },
       }),
       hooks,

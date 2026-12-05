@@ -252,6 +252,80 @@ it('REQ-436: raising the absolute limit cannot revive a session that expired whi
   expect(response.statusCode).toBe(401);
 });
 
+it('REQ-436: tightening and raising an org policy preserves other orgs’ sessions', async () => {
+  const owner = await signIn('owner', 'owner');
+  const otherOrgOnly = await signIn('viewer');
+  const bothOrgs = await signIn('viewer');
+  const orgId = 'org_session_policy_other';
+  const workspaceId = 'ws_session_policy_other';
+  await h.db.insertInto('organizations').values({ id: orgId, name: 'Other org' }).execute();
+  await h.db
+    .insertInto('workspaces')
+    .values({ id: workspaceId, org_id: orgId, name: 'Other workspace' })
+    .execute();
+  for (const { id } of [otherOrgOnly, bothOrgs]) {
+    await h.db
+      .insertInto('org_memberships')
+      .values({ org_id: orgId, user_id: id, role: 'member' })
+      .execute();
+    await h.db
+      .insertInto('workspace_memberships')
+      .values({ workspace_id: workspaceId, user_id: id, role: 'viewer' })
+      .execute();
+  }
+  await h.db
+    .deleteFrom('workspace_memberships')
+    .where('workspace_id', '=', DEFAULT_WORKSPACE_ID)
+    .where('user_id', '=', otherOrgOnly.id)
+    .execute();
+  await h.db
+    .deleteFrom('org_memberships')
+    .where('org_id', '=', DEFAULT_ORG_ID)
+    .where('user_id', '=', otherOrgOnly.id)
+    .execute();
+
+  const key = 'session_idle_minutes';
+  const change = (version: number, value: number | null) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${key}`,
+      headers: owner.headers,
+      payload: { version, value },
+    });
+  // Clear the workspace override so it inherits the org policy being tested.
+  expect(
+    (await put(key, await currentVersion(key, owner.headers), null, owner.headers)).statusCode,
+  ).toBe(200);
+  const age = (userIds: string[]) =>
+    h.db
+      .updateTable('sessions')
+      .set({ last_seen_at: sql<Date>`now() - interval '6 minutes'` })
+      .where('user_id', 'in', userIds)
+      .execute();
+  const remaining = () =>
+    h.db
+      .selectFrom('sessions')
+      .select('user_id')
+      .where('user_id', 'in', [otherOrgOnly.id, bothOrgs.id])
+      .execute();
+
+  await age([otherOrgOnly.id, bothOrgs.id]);
+  expect((await change(0, 5)).statusCode).toBe(200);
+  expect(await remaining()).toEqual([{ user_id: otherOrgOnly.id }]);
+  expect((await change(1, 30)).statusCode).toBe(200);
+  expect(await remaining()).toEqual([{ user_id: otherOrgOnly.id }]);
+  expect((await h.app.inject({ url: '/auth/session', headers: bothOrgs.headers })).statusCode).toBe(
+    401,
+  );
+  expect((await change(2, null)).statusCode).toBe(200);
+  // Later tests in this file assert the exact org audit trail, so drop the rows this one wrote.
+  await h.db
+    .deleteFrom('audit_events')
+    .where('action', '=', 'org_setting_changed')
+    .where('target_id', '=', key)
+    .execute();
+});
+
 it('REQ-446: only keys with settings:manage can read and write runtime settings', async () => {
   const owner = await signIn('owner');
   async function issue(scope: ApiKeyScope) {

@@ -68,6 +68,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
                 const previous = lockHeld;
                 lockHeld = lock;
                 await previous;
+                return 'org_home';
               },
             },
             audit: { append },
@@ -117,7 +118,7 @@ describe('runtime settings', () => {
       idleSeconds: 1_800,
       absoluteSeconds: 3_600,
     });
-    expect(f.deleteExpiredForPolicy).toHaveBeenLastCalledWith(1_800, 3_600);
+    expect(f.deleteExpiredForPolicy).toHaveBeenLastCalledWith('org_home', 1_800, 3_600);
 
     await expect(f.putLimit('session_absolute_hours', 0, 2)).resolves.toMatchObject({ ok: true });
     await expect(f.putLimit('session_idle_minutes', 2, 90)).resolves.toMatchObject({ ok: true });
@@ -206,10 +207,10 @@ describe('runtime settings', () => {
     await f.putLimit('session_idle_minutes', 0, 5);
     await f.putLimit('session_idle_minutes', 1, 30);
     expect(f.deleteExpiredForPolicy.mock.calls).toEqual([
-      [1_800, 3_600],
-      [1_800, 3_600],
-      [300, 43_200],
-      [300, 43_200],
+      ['org_home', 1_800, 3_600],
+      ['org_home', 1_800, 3_600],
+      ['org_home', 300, 43_200],
+      ['org_home', 300, 43_200],
     ]);
     expect(f.deleteExpiredForPolicy.mock.invocationCallOrder).toHaveLength(4);
     for (const [index, order] of f.deleteExpiredForPolicy.mock.invocationCallOrder.entries()) {

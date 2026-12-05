@@ -151,11 +151,21 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
 /** Run in the settings transaction so a policy increase cannot restore an ended session. */
 export async function deleteExpiredSessionsForPolicy(
   db: Kysely<Database>,
+  orgId: string,
   idleSeconds: number,
   absoluteSeconds: number,
 ): Promise<void> {
   await db
     .deleteFrom('sessions')
+    .where(
+      'user_id',
+      'in',
+      db
+        .selectFrom('workspace_memberships as membership')
+        .innerJoin('workspaces as workspace', 'workspace.id', 'membership.workspace_id')
+        .select('membership.user_id')
+        .where('workspace.org_id', '=', orgId),
+    )
     .where((eb) =>
       eb.or([
         eb(

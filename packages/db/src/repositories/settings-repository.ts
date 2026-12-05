@@ -13,8 +13,8 @@ type Changed = { before: StoredSetting | undefined; after: StoredSetting } | und
 export interface SettingsRepository {
   get(key: string): Promise<StoredSetting | undefined>;
   list(): Promise<StoredSetting[]>;
-  /** Serialize org and workspace writes to either session limit. */
-  lockSessionPolicy(): Promise<void>;
+  /** Serialize org and workspace writes to either session limit and return the locked org. */
+  lockSessionPolicy(): Promise<string>;
   listLevels(): Promise<{ workspace: StoredSetting[]; org: StoredSetting[] }>;
   put(key: string, version: number, value: SettingValue, actor: string): Promise<Changed>;
   /** The workspace's org settings (REQ-450). */
@@ -60,10 +60,14 @@ export function createSettingsRepository(
       };
     },
     async lockSessionPolicy() {
-      await sql`select pg_advisory_xact_lock(
-        hashtext('relay.session_policy'),
-        hashtext(coalesce((${scopedOrg}), ${scope.workspaceId}))
-      )`.execute(db);
+      const row = await scopedOrg
+        .select(
+          sql`pg_advisory_xact_lock(hashtextextended('relay.session_policy:' || org_id, 0))`.as(
+            'lock',
+          ),
+        )
+        .executeTakeFirstOrThrow();
+      return row.org_id;
     },
     async put(key, version, value, actor) {
       const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };

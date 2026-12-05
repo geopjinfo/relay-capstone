@@ -44,7 +44,11 @@ export function createSettingsService(deps: {
     settings: SettingsRepository;
     audit: Pick<AuditRepository, 'append'>;
     sessions: {
-      deleteExpiredForPolicy(idleSeconds: number, absoluteSeconds: number): Promise<void>;
+      deleteExpiredForPolicy(
+        orgId: string,
+        idleSeconds: number,
+        absoluteSeconds: number,
+      ): Promise<void>;
     };
   }>;
 }) {
@@ -183,7 +187,8 @@ export function createSettingsService(deps: {
           return fail('forbidden', 'An organization owner or admin is required');
       }
       const changesLimits = key === 'session_idle_minutes' || key === 'session_absolute_hours';
-      if (def.section === 'security') await settings.lockSessionPolicy();
+      const policyOrgId =
+        def.section === 'security' ? await settings.lockSessionPolicy() : undefined;
       const rows = await settings.listLevels();
       if (level === 'workspace') {
         const org = rows.org.find((row) => row.key === key);
@@ -231,9 +236,10 @@ export function createSettingsService(deps: {
         },
       });
       const updated = await settings.listLevels();
-      if (expiryPolicy !== undefined) {
+      if (expiryPolicy !== undefined && policyOrgId !== undefined) {
         // Use the database clock late in the transaction so a looser policy cannot revive sessions.
         await sessions.deleteExpiredForPolicy(
+          policyOrgId,
           expiryPolicy.idleSeconds,
           expiryPolicy.absoluteSeconds,
         );
