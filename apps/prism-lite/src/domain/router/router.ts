@@ -36,7 +36,8 @@ export function scorePrompt(text: string, weights: RouterWeights = ROUTER_WEIGHT
     alias,
     score,
     drivers,
-    reason: `${alias} score=${score.toFixed(2)} drivers=${drivers.join(',') || 'none'}`,
+    // Floored, so the shown score never rounds across the threshold: 0.4996 is fast, shown 0.49.
+    reason: `${alias} score=${(Math.floor(score * 100) / 100).toFixed(2)} drivers=${drivers.join(',') || 'none'}`,
   };
 }
 

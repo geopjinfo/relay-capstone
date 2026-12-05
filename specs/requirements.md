@@ -1696,10 +1696,10 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 
 ### REQ-527 Prism `auto` router (v2 Must, G13)
 - `model: "auto"` asks Prism-lite to choose `fast` or `smart` itself. Only a `showcase` key whose allowlist names `auto` may use it; a `relay` key gets 403 `model_not_allowed` even if its allowlist names `auto`, before any hold, rate slot or upstream call, so Relay's model choice is never a classifier's.
-- The classifier is deterministic: nine hand-written features of the user turns (the system prompt is ignored), each scaled to about 0..1, under a logistic model whose weights are checked in. No library, no randomness, no network.
+- The classifier is deterministic: nine hand-written features of the latest user turn (earlier turns and the system prompt are ignored), each scaled to about 0..1, under a logistic model whose weights are checked in. No library, no randomness, no network.
 - The weights come from `pnpm prism:fit:routing`, plain gradient descent from zero on `apps/prism-lite/data/routing/train.jsonl`, our own labelled set with short-but-hard and long-but-trivial cases. A test refits and requires the result to equal the checked-in weights, which also name the training file's hash.
 - The chosen alias must also be on the key's allowlist, else 403 `model_not_allowed` naming the alias and that `auto` chose it.
-- Every reply after a decision, a refusal included, carries `x-prism-route-reason: <alias> score=<0.00..1.00> drivers=<feature>:<high|low>[,...]`. The gateway logs `auto route` with the request id, key id, alias, score and reason, never the prompt. The request row keeps `auto` as its alias; its `model` column shows where the call went. A `route_reason` column comes with REQ-529.
+- Every reply the gateway forms after a decision, a refusal included, carries `x-prism-route-reason: <alias> score=<0.00..1.00> drivers=<feature>:<high|low>[,...]`; the score is floored to two places so it never reads across the 0.50 threshold. An internal 500 carries no `x-prism-*` header, as before. The gateway logs `auto route` with the request id, key id, alias, score and reason, never the prompt. The request row keeps `auto` as its alias; its `model` column shows where the call went. A `route_reason` column comes with REQ-529.
 - The exact-match cache (REQ-280) keys an `auto` call under the alias it chose.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)

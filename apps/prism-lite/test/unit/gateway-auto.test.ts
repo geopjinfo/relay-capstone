@@ -125,6 +125,15 @@ describe('REQ-527: model auto in the gateway', () => {
     expect([upstream.calls.length, meter.admits.length]).toEqual([0, 0]);
   });
 
+  it('REQ-527: a call that names its alias gets no route header and no routing log', async () => {
+    const { gateway, upstream, infos } = setup(SHOWCASE);
+    const reply = await gateway.chat(request(HARD, { model: 'fast' }));
+    expect(reply.status).toBe(200);
+    expect(reply.headers['x-prism-route-reason']).toBeUndefined();
+    expect(upstream.calls[0]?.target.model).toBe('alpha-small');
+    expect(infos).toHaveLength(0);
+  });
+
   it('REQ-527: a cached answer for auto is the one stored under the alias it chose', async () => {
     const { gateway, upstream } = setup(SHOWCASE, [ok('first')]);
     const opts = { cacheAllowed: true };

@@ -19,14 +19,13 @@ export type Features = Readonly<Record<FeatureName, number>>;
 
 // Words that ask for judgment, a proof or a design. Matched on word starts, case-insensitive.
 const REASONING =
-  /\b(prove|proof|derive|why|explain|design|architect|trade-?offs?|compare|analy[sz]e|evaluate|critique|optimi[sz]e|complexity|debug|root cause|race|deadlock|concurren|invariant|algorithm|implement|refactor|recommend|justify|diagnos|hypothes|strategy|plan|edge cases?|failure modes?|consisten|idempoten|scal)/gi;
+  /\b(prove|proof|derive|why|explain|design|architect|trade-?offs?|compare|analy[sz]e|evaluate|critique|optimi[sz]e|complexity|debug|root cause|race|deadlock|concurren|invariant|algorithm|implement|refactor|recommend|justify|diagnos|hypothes|strateg|plan\b|plans\b|edge cases?|failure modes?|consisten|idempoten|scal(e|es|ing|able|ability)\b)/gi;
 
 // Mechanical asks: the answer is a transformation or a lookup, not a judgment.
 const TRIVIAL =
-  /\b(translate|spell|fix (the )?typos?|fix the spelling|uppercase|lowercase|title case|convert|reformat|sort|extract|pull out|remove|count|rename|list|number each|shorten|summari[sz]e|rewrite|turn (this|these)|put (the|these)|make (this|every)|define|synonym|what is|what's|what does|who wrote|which|how many|how do you say)/gi;
+  /\b(translate|spell|fix (the )?typos?|fix the spelling|uppercase|lowercase|title case|convert|reformat|sort|extract|pull out|remove|count\b|rename|list\b|number each|shorten|summari[sz]e|rewrite|turn (this|these)|put (the|these)|make (this|every)|define|synonym|what is|what's|what does|who wrote|which|how many|how do you say)/gi;
 
-const CODE =
-  /```|=>|[{};]\s*$|\b(function|const|let|def|class|return|async|await|SELECT|INSERT)\b/gim;
+const CODE = /```|=>|[{};]\s*$|\b(function|const|def|async|await|SELECT|INSERT)\b/gim;
 const MATH =
   /[∫∑√^=]|\b(integral|derivative|gradient|probability|theorem|matrix|equation|log\(|O\(|prime)/gi;
 const CONSTRAINT =
@@ -37,24 +36,28 @@ const cap = (n: number, max: number): number => Math.min(n, max) / max;
 const logScale = (n: number, max: number): number => Math.min(Math.log1p(n) / Math.log1p(max), 1);
 
 /**
- * The instruction is the first paragraph; anything after a blank line is pasted material. A
- * long paste under a one-line ask is the long-but-trivial case the brief's eval sets as a trap.
+ * The instruction is the first paragraph, ending at a blank line or after a line that ends in a
+ * colon; the rest is pasted material. A long paste under a one-line ask is the long-but-trivial
+ * case the brief's eval sets as a trap. A short greeting paragraph is skipped first, so "Hi,"
+ * isn't read as the whole ask.
  */
 function split(text: string): { instruction: string; payload: string } {
-  const at = text.search(/\n\s*\n/);
-  return at === -1
-    ? { instruction: text, payload: '' }
-    : { instruction: text.slice(0, at), payload: text.slice(at) };
+  const greeting = /^[^\n]{0,30}[,!]\s*\n\s*\n/.exec(text);
+  const body = greeting === null ? text : text.slice(greeting[0].length);
+  const at = body.search(/\n\s*\n|:[ \t]*\n/);
+  if (at === -1) return { instruction: body, payload: '' };
+  const cut = body[at] === ':' ? at + 1 : at;
+  return { instruction: body.slice(0, cut), payload: body.slice(cut) };
 }
 
-/** The user's turns joined: the system prompt describes the app, not this request. */
+/**
+ * The latest user turn: it is the ask being answered now. Earlier turns and the system prompt
+ * describe the conversation and the app, and would make every long chat look hard.
+ */
 export function promptText(
   messages: readonly { readonly role?: string; readonly content: string }[],
 ): string {
-  return messages
-    .filter((m) => m.role === undefined || m.role === 'user')
-    .map((m) => m.content)
-    .join('\n\n');
+  return messages.filter((m) => m.role === undefined || m.role === 'user').at(-1)?.content ?? '';
 }
 
 export function extractFeatures(text: string): Features {

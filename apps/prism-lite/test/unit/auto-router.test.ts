@@ -3,12 +3,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseRoutingCases } from '../../src/domain/router/dataset.js';
 import { extractFeatures, promptText } from '../../src/domain/router/features.js';
-import { fitRouter } from '../../src/domain/router/fit.js';
+import { fitRouter, type RouterWeights } from '../../src/domain/router/fit.js';
 import { routeAuto, scorePrompt } from '../../src/domain/router/router.js';
 import { ROUTER_WEIGHTS } from '../../src/domain/router/weights.js';
 
 const TRAIN_PATH = 'data/routing/train.jsonl';
-const trainText = readFileSync(new URL(`../../${TRAIN_PATH}`, import.meta.url), 'utf8');
+const trainText = readFileSync(new URL(`../../${TRAIN_PATH}`, import.meta.url), 'utf8').replace(
+  /\r\n/g,
+  '\n',
+);
 const train = parseRoutingCases(trainText, TRAIN_PATH);
 
 const HARD = 'Explain why two-phase commit blocks when the coordinator fails.';
@@ -76,6 +79,54 @@ describe('REQ-527: auto router', () => {
     ];
     expect(promptText(msgs)).toBe(EASY);
     expect(routeAuto(msgs).alias).toBe('fast');
+  });
+
+  it('REQ-527: a multi-turn chat is routed on its latest user turn', () => {
+    const msgs = [
+      { role: 'user', content: EASY },
+      { role: 'assistant', content: 'Canberra.' },
+      { role: 'user', content: HARD },
+    ];
+    expect(promptText(msgs)).toBe(HARD);
+    expect(routeAuto(msgs).alias).toBe('smart');
+    expect(routeAuto([{ role: 'system', content: HARD }]).alias).toBe('fast');
+  });
+
+  it('REQ-527: an ask ending in a colon, or after a greeting, is still read as the ask', () => {
+    expect(scorePrompt(`Sort these lines alphabetically:\n${PASTE}`).alias).toBe('fast');
+    expect(extractFeatures(`Hi there,\n\n${HARD}`)).toEqual(extractFeatures(HARD));
+  });
+
+  it('REQ-527: a hostile prompt at the body limit scores in well under a second', () => {
+    const mib = 1_048_576;
+    for (const unit of ['why ', '{ ', ' \n', 'a:\n', 'Hi,\n\n', 'prove(']) {
+      const started = performance.now();
+      scorePrompt(unit.repeat(Math.ceil(mib / unit.length)));
+      expect(performance.now() - started).toBeLessThan(1_000);
+    }
+  });
+
+  it('REQ-527: the shown score never rounds across the threshold', () => {
+    const F = ROUTER_WEIGHTS.features;
+    const off = <T extends object>(p: T): T => ({ ...p, weight: 0 });
+    const flat = (bias: number): RouterWeights => ({
+      ...ROUTER_WEIGHTS,
+      bias,
+      features: {
+        length: off(F.length),
+        instruction_length: off(F.instruction_length),
+        payload_share: off(F.payload_share),
+        reasoning_terms: off(F.reasoning_terms),
+        trivial_terms: off(F.trivial_terms),
+        code: off(F.code),
+        math: off(F.math),
+        constraints: off(F.constraints),
+        questions: off(F.questions),
+      },
+    });
+    const logit = (p: number): number => Math.log(p / (1 - p));
+    expect(scorePrompt(EASY, flat(logit(0.4996))).reason).toMatch(/^fast score=0\.49 /);
+    expect(scorePrompt(EASY, flat(logit(0.5))).reason).toMatch(/^smart score=0\.50 /);
   });
 
   it('REQ-527: a bad training line is reported with its line number, all at once', () => {

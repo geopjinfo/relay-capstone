@@ -246,6 +246,18 @@ describe('gateway over HTTP with the pack mocks', () => {
     expect(logged.rows).toEqual([{ alias: 'auto', model: 'alpha-large' }]);
   });
 
+  it('REQ-527: a relay key asking for auto is a 403 with no route, hold or upstream attempt', async () => {
+    const { key, vk } = await newKey({ allowedModels: ['auto', 'fast', 'smart'] });
+    const res = await call(key, { model: 'auto' });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ error: { code: 'model_not_allowed' } });
+    expect(res.headers['x-prism-route-reason']).toBeUndefined();
+    expect(await rowsFor(vk.id)).toMatchObject([
+      { provider: null, status: 403, error_code: 'model_not_allowed' },
+    ]);
+    expect(await usage(db.pool, vk.id)).toBeUndefined();
+  });
+
   it('REQ-520: a relay key asking to stream gets a 400 with no upstream call, hold or log row', async () => {
     const { key, vk } = await newKey();
     expect(vk.policy).toMatchObject({ origin: 'relay', stream: false });
