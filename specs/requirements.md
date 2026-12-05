@@ -1744,6 +1744,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
+### REQ-560 Compiler on the active catalog (v2 Must, G13)
+- The compiler, its referee and the eval scorer read one active catalog view (`activeCatalog` in `packages/nl-compiler`): the pack catalog always, then the extension catalog when `RELAY_EXT_CATALOG` loaded one (REQ-207). Imported operations join through the same view when they exist (D-1030).
+- The prompt's catalog digest lists every active node type with its flags, params and edges, pack types first in catalog order. An extension type, which carries no prose, gets a fixed note. Triggers still come from the pack, since the referee stamps only pack trigger types.
+- With the pack alone, as under graded, the digest and the system prompt are byte-identical to before REQ-560, and a test pins both by SHA-256, so `PROMPT_VERSION` stays `nl-compiler-v1`.
+- The prompt's approval rule names every active type whose spec sets `requires_approval`.
+- The eval scorer's `approvalDominates(definition, catalog)` treats any node whose catalog spec sets `requires_approval` as sensitive, pack or extension, rather than `order_action` by name. It is the same source the referee's publish check uses.
+- The referee treats any active type as known, so an extension type is never reported as invented. Publish validation still decides whether a draft can publish, and its `invalid_node_type` passes through for an extension type the validator doesn't take, so a draft that publish would refuse is never accepted.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)

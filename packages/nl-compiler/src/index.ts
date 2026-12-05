@@ -5,6 +5,7 @@ export {
   type CompileDeps,
   type CompileResult,
 } from './compile.js';
+export { activeCatalog, type ActiveCatalog, type CatalogInput } from './active-catalog.js';
 export { catalogDigest } from './digest.js';
 export {
   judge,
