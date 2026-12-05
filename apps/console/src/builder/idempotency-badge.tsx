@@ -10,7 +10,7 @@ import {
   type StepIdempotency,
 } from '@relay/contract/idempotency';
 import { useApi } from '../api/api-context.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { useBootFlags } from '../hooks/use-profile.js';
 
 type Declared = ReadonlyMap<string, IdempotencySupport>;
 
@@ -42,12 +42,16 @@ function parseDeclarations(body: unknown): Declared {
 }
 
 /**
- * Each connection's declared support (REQ-480). Only production has connections. Any failure
+ * Each connection's declared support (REQ-480), read only where connections are on. Any failure
  * reads as "nobody declared anything", which can only lower a badge, never raise one.
  */
 export function useConnectionDeclarations(): Declared {
   const { client } = useApi();
-  const on = useProfile() === 'production';
+  // Only production with RELAY_CONNECTIONS serves the route; asking elsewhere is a needless 404.
+  const boot = useBootFlags();
+  const on =
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_CONNECTIONS' && value);
   const query = useQuery({
     queryKey: DECLARATIONS_KEY,
     enabled: on,

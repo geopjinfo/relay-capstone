@@ -49,6 +49,19 @@ async function openBuilder(
       [`GET /workflows/${WF}`]: () => json(200, workflow),
       'GET /catalog': () => json(200, { nodes: [], triggers: [] }),
       'POST /workflows/validate': () => json(200, CLEAN),
+      'GET /ops/flags': () =>
+        json(200, {
+          profile: 'production',
+          flags: [
+            {
+              name: 'RELAY_CONNECTIONS',
+              value: true,
+              source: 'env',
+              graded: 'forced_off',
+              description: 'connections',
+            },
+          ],
+        }),
       ...extra,
     },
   });
@@ -89,6 +102,16 @@ describe('idempotency support badge (REQ-480)', () => {
       await within(card(canvas, 'notify_support')).findByText('May repeat, not known'),
     ).toBeVisible();
     expect(calls.some((c) => c.path === '/catalog/connections')).toBe(true);
+  });
+
+  it('REQ-480: with RELAY_CONNECTIONS off the builder never asks for declarations', async () => {
+    const { canvas, calls } = await openBuilder(withConnectionStep(), {
+      'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+    });
+    expect(
+      await within(card(canvas, 'notify_support')).findByText('May repeat, not known'),
+    ).toBeVisible();
+    expect(calls.some((c) => c.path === '/catalog/connections')).toBe(false);
   });
 
   it('REQ-480: a vendor preset decides a literal Slack URL', async () => {
