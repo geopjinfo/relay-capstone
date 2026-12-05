@@ -23,6 +23,10 @@ const STACK_BYTES = 512 * 1024;
 // may reach twice the limit, since a growing string or buffer briefly holds its old and new copy.
 const WASM_HEADROOM_BYTES = 32 * 1024 * 1024;
 const WASM_PAGE_BYTES = 64 * 1024;
+// The module declares at most 2 GB of memory; an import asking for more fails to link.
+const WASM_MAX_PAGES = 32_768;
+// A heap this close to its ceiling means the failure was an allocation, whatever QuickJS called it.
+const HEAP_FULL_SLACK_BYTES = 4 * 1024 * 1024;
 
 const port = parentPort;
 if (port === null) throw new Error('The code sandbox guest must run in a worker thread');
@@ -160,10 +164,15 @@ async function run(job: GuestJob): Promise<GuestReply> {
   }
   // setMemoryLimit alone let ArrayBuffer storage grow the WASM heap to 2 GB (D-959), so the heap
   // itself gets a ceiling: past it, allocation fails inside QuickJS as out of memory.
-  const wasmMemory = new WebAssembly.Memory({
-    initial: 256,
-    maximum: Math.ceil((2 * job.limits.memoryBytes + WASM_HEADROOM_BYTES) / WASM_PAGE_BYTES),
-  });
+  const maxPages = Math.min(
+    WASM_MAX_PAGES,
+    Math.ceil((2 * job.limits.memoryBytes + WASM_HEADROOM_BYTES) / WASM_PAGE_BYTES),
+  );
+  const wasmMemory = new WebAssembly.Memory({ initial: 256, maximum: maxPages });
+  // QuickJS's counter can't see allocator overhead, so many small objects can fill the heap
+  // before its 64 MB limit trips; the failure then surfaces as a bare thrown null.
+  const heapFull = (): boolean =>
+    wasmMemory.buffer.byteLength >= maxPages * WASM_PAGE_BYTES - HEAP_FULL_SLACK_BYTES;
   const base: unknown = releaseSync.default;
   if (!isSyncVariant(base)) throw new Error('the QuickJS release-sync build is not where expected');
   const quickjs = await newQuickJSWASMModuleFromVariant(newVariant(base, { wasmMemory }));
@@ -192,10 +201,11 @@ async function run(job: GuestJob): Promise<GuestReply> {
   });
   // A long native call isn't interrupted, so a step can pass the deadline and then throw; an
   // out-of-memory error still names memory, the limit it actually hit.
-  const fail = (error: CodeError): GuestReply =>
-    error.reason !== 'memory_limit' && (timedOut || performance.now() > deadline)
-      ? overTime()
-      : { ok: false, error };
+  const outOfMemory = codeError('memory_limit', 'The step ran out of memory');
+  const fail = (error: CodeError): GuestReply => {
+    if (error.reason === 'memory_limit' || heapFull()) return { ok: false, error: outOfMemory };
+    return timedOut || performance.now() > deadline ? overTime() : { ok: false, error };
+  };
 
   // The host's stop timer starts here, so start-up under load can't count against the step.
   send({ type: 'started' });

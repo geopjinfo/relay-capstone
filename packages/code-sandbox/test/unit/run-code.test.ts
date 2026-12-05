@@ -106,6 +106,29 @@ describe('runCode', () => {
   );
 
   it(
+    'REQ-497: many small objects filling the heap are a memory_limit, not a thrown null',
+    { timeout: SLOW },
+    async () => {
+      const error = errorOf(await run('const keep = []; for (;;) keep.push({ a: [1, 2, 3] });'));
+      expect(error).toMatchObject({
+        reason: 'memory_limit',
+        message: 'The step ran out of memory',
+      });
+    },
+  );
+
+  it(
+    'REQ-497: the highest memory limit a caller may set still runs a step',
+    { timeout: SLOW },
+    async () => {
+      expect(await run('return 1;', {}, { limits: { memoryBytes: 1024 * 1024 * 1024 } })).toEqual({
+        ok: true,
+        output: 1,
+      });
+    },
+  );
+
+  it(
     'REQ-497: ends a step stuck in native work within its limit plus the grace',
     { timeout: SLOW },
     async () => {

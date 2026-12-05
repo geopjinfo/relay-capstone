@@ -202,10 +202,10 @@ describe('code step in the simulator', () => {
     'REQ-497: a step that loops or hoards memory fails inside its limits and the api keeps serving',
     { timeout: 30_000 },
     async () => {
-      for (const source of [
-        'while (true) {}',
-        'const keep = []; for (;;) keep.push(new ArrayBuffer(1 << 20));',
-      ]) {
+      for (const [source, reason] of [
+        ['while (true) {}', 'time_limit'],
+        ['const keep = []; for (;;) keep.push(new ArrayBuffer(1 << 20));', 'memory_limit'],
+      ] as const) {
         const end = events(
           (
             await simulate(withCode, {
@@ -214,14 +214,25 @@ describe('code step in the simulator', () => {
             })
           ).body,
         ).at(-1);
+        expect(end?.type === 'end' ? end.error?.message : undefined, source).toMatch(
+          new RegExp(`^${reason}:`),
+        );
         expect(end, source).toMatchObject({
           type: 'end',
           status: 'failed',
           error: { code: 'code_error' },
         });
       }
-      const after = await validate(withCode, codeWorkflow('return { total: 1 };'));
-      expect(after.valid).toBe(true);
+      // A later simulation on the same api still runs its code step.
+      const after = events(
+        (
+          await simulate(withCode, {
+            definition: codeWorkflow('return { total: 1 };'),
+            trigger: { body: { items: [] } },
+          })
+        ).body,
+      ).at(-1);
+      expect(after).toMatchObject({ type: 'end', status: 'succeeded' });
     },
   );
 
