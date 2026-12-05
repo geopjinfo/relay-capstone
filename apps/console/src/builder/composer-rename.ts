@@ -1,5 +1,5 @@
 import type { WorkflowDefinition } from '@relay/contract';
-import { templateParts } from './template-parts.js';
+import { readRef, templateParts } from './template-parts.js';
 
 /**
  * Reference-safe renames for an AI step's answers (REQ-321): what other steps read from the step
@@ -19,15 +19,29 @@ function mapObject(value: object, f: Rewrite): Record<string, unknown> {
   return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, mapStrings(v, f)]));
 }
 
+function renamePath(path: string, id: string, from: string, to: string): string | null {
+  const ref = readRef(path);
+  if (ref.kind !== 'node' || ref.nodeId !== id || ref.field[0] !== from) return null;
+  return ['nodes', id, 'output', to, ...ref.field.slice(1)].join('.');
+}
+
+// A composer fence names its input; it moves with the reference, so the prompt still reads back.
+const FENCE_OPEN = /(<data tag="[a-z0-9]{12}" from=")([^"\n]*)(">)/g;
+
 /** `text` with each reference to `nodes.<id>.output.<from>…` moved to `<to>`; the rest as typed. */
 export function renameInText(text: string, id: string, from: string, to: string): string {
   if (!text.includes('{{')) return text;
   return templateParts(text)
     .map((p) => {
-      if (p.kind === 'text') return p.text;
-      const { ref } = p;
-      if (ref.kind !== 'node' || ref.nodeId !== id || ref.field[0] !== from) return p.raw;
-      return `{{${['nodes', id, 'output', to, ...ref.field.slice(1)].join('.')}}}`;
+      if (p.kind === 'text') {
+        return p.text.replace(FENCE_OPEN, (whole, open: string, path: string, close: string) => {
+          const moved = renamePath(path, id, from, to);
+          return moved === null ? whole : `${open}${moved}${close}`;
+        });
+      }
+      if (p.ref.kind === 'not_data') return p.raw;
+      const moved = renamePath(p.ref.path, id, from, to);
+      return moved === null ? p.raw : `{{${moved}}}`;
     })
     .join('');
 }

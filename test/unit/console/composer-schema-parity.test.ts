@@ -28,7 +28,20 @@ function rng(seed: number): () => number {
 
 const KINDS: readonly AnswerKind[] = ['text', 'choice', 'number', 'integer', 'yes_no'];
 // Words that are awkward in JSON Schema or JSON: quotes, colons, unicode, keyword-like values.
-const WORDS = ['refund', 'a: b', 'say "hi"', 'ünïcode', 'enum', '$ref', '- x', 'Choices:', '0'];
+const WORDS = [
+  'refund',
+  'a: b',
+  'a',
+  'say "hi"',
+  'ünïcode',
+  'enum',
+  '$ref',
+  '- x',
+  'Choices:',
+  '0',
+  'constructor',
+  '__proto__',
+];
 
 function randomAnswers(seed: number): Answer[] {
   const r = rng(seed);

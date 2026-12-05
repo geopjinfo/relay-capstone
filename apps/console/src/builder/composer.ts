@@ -1,4 +1,4 @@
-import { readRef, templateParts } from './template-parts.js';
+import { readRef } from './template-parts.js';
 
 /**
  * The "Ask AI" composer's model (REQ-321). It writes the plain `prompt` and `output_schema` the
@@ -87,9 +87,11 @@ export function instructionsProblem(text: string): string | null {
   if (text.length > COMPOSER_LIMITS.instructions) {
     return `Keep the instructions under ${String(COMPOSER_LIMITS.instructions)} characters.`;
   }
-  if (templateParts(text).some((p) => p.kind === 'ref')) {
+  // Any `{{` counts: a lone one would pair with the first input's `}}` and swallow the fence.
+  if (text.includes('{{')) {
     return 'Data in the instructions isn’t fenced from them. Add it as an input instead.';
   }
+  if (text.includes(NOTICE)) return 'The instructions can’t repeat the untrusted-data notice.';
   return null;
 }
 
@@ -101,8 +103,9 @@ export function instructionsProblem(text: string): string | null {
 export function parsePrompt(prompt: string, fallbackTag: string): PromptParts | null {
   const at = prompt.lastIndexOf(NOTICE);
   if (at === -1) {
-    return instructionsProblem(prompt) === null
-      ? { instructions: prompt.trim(), inputs: [], tag: fallbackTag }
+    // Byte for byte like the rest: composing trims, so a prompt with spaces around it isn't ours.
+    return instructionsProblem(prompt) === null && prompt === prompt.trim()
+      ? { instructions: prompt, inputs: [], tag: fallbackTag }
       : null;
   }
   const instructions = prompt.slice(0, at).trim();
@@ -118,10 +121,17 @@ export function parsePrompt(prompt: string, fallbackTag: string): PromptParts | 
   return composePrompt(parts) === prompt ? parts : null;
 }
 
+/** What a choice means; own keys only, so a choice named `constructor` reads nothing inherited. */
+export const meaningOf = (answer: Pick<Answer, 'meanings'>, option: string): string =>
+  Object.hasOwn(answer.meanings, option) ? (answer.meanings[option] ?? '') : '';
+
+// The choice is written as a JSON string, so where it ends is never in doubt ("a: b" and "a").
+const CHOICE_LINE = /^- ("(?:[^"\\]|\\.)*"): (.*)$/;
+
 function describe(answer: Answer): string {
   const lines = answer.options
-    .filter((o) => oneLine(answer.meanings[o] ?? '') !== '')
-    .map((o) => `- ${o}: ${oneLine(answer.meanings[o] ?? '')}`);
+    .filter((o) => oneLine(meaningOf(answer, o)) !== '')
+    .map((o) => `- ${JSON.stringify(o)}: ${oneLine(meaningOf(answer, o))}`);
   const own = answer.description.trim();
   if (lines.length === 0) return own;
   const choices = [CHOICES, ...lines].join('\n');
@@ -240,17 +250,19 @@ function answerOf(key: string, prop: Record<string, unknown>, required: boolean)
     const head = `${CHOICES}\n- `;
     const gap = text.indexOf(`\n\n${head}`);
     const split = text.startsWith(head) ? 0 : gap === -1 ? -1 : gap + 2;
-    const meanings: Record<string, string> = {};
+    const read: [string, string][] = [];
     let description = text;
     if (split !== -1) {
-      const lines = text.slice(split + CHOICES.length + 1).split('\n');
-      for (const line of lines) {
-        const option = options.find((o) => line.startsWith(`- ${o}: `));
-        if (option !== undefined) meanings[option] = line.slice(option.length + 4);
+      for (const line of text.slice(split + CHOICES.length + 1).split('\n')) {
+        const m = CHOICE_LINE.exec(line);
+        const option: unknown = m?.[1] === undefined ? undefined : JSON.parse(m[1]);
+        if (typeof option === 'string' && options.includes(option))
+          read.push([option, m?.[2] ?? '']);
       }
       description = text.slice(0, Math.max(0, split - 2));
     }
-    return { ...base, kind: 'choice', options, meanings, description };
+    // fromEntries defines own properties, so even a choice named `__proto__` stays a plain key.
+    return { ...base, kind: 'choice', options, meanings: Object.fromEntries(read), description };
   }
   if (type === 'boolean') return { ...base, kind: 'yes_no' };
   if (type === 'string') {
