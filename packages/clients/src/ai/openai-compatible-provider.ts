@@ -141,7 +141,8 @@ const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 
 // OpenRouter can answer 200 with only an error in the body when the upstream failed (REQ-288).
 const errorOn200Schema = z.object({
-  error: z.object({ code: z.union([z.number(), z.string()]).optional(), message: z.string() }),
+  // Loose on purpose: a failure report in an odd shape is still a failure, not a bad completion.
+  error: z.object({ code: z.unknown().optional(), message: z.unknown().optional() }),
 });
 
 // Read beside the completion, never required: only OpenRouter sends them.
@@ -239,13 +240,16 @@ export class OpenAiCompatibleProvider implements AiProvider {
     const failed = errorOn200Schema.safeParse(res.body);
     if (failed.success && !completionSchema.safeParse(res.body).success) {
       const { code, message } = failed.data.error;
+      const status = typeof code === 'number' && Number.isInteger(code) ? code : undefined;
+      const label = typeof code === 'number' || typeof code === 'string' ? String(code) : 'no code';
+      const text = typeof message === 'string' ? message.slice(0, 200) : 'no message';
       throw new UpstreamError(
         // The upstream behind the router answered with this status, so it is reported as one.
         'upstream_http',
         // A numeric code is an HTTP status; anything else is an upstream hiccup worth a retry.
-        typeof code === 'number' ? classifyHttpStatus(code) : 'transient',
-        `model provider answered 200 with an error (${String(code ?? 'no code')}): ${message.slice(0, 200)}`,
-        typeof code === 'number' ? { status: code } : {},
+        status === undefined ? 'transient' : classifyHttpStatus(status),
+        `model provider answered 200 with an error (${label.slice(0, 40)}): ${text}`,
+        status === undefined ? {} : { status },
       );
     }
     const parsed = completionSchema.safeParse(res.body);

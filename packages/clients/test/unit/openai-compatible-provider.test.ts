@@ -396,6 +396,26 @@ describe('OpenAiCompatibleProvider on OpenRouter (REQ-288)', () => {
     }
   });
 
+  it('REQ-288: an error on HTTP 200 in an odd shape is still upstream_http, classed by its code', async () => {
+    const { pool, ai } = provider();
+    const bodies = [
+      { error: { code: 400, message: { detail: 'not text' } } },
+      { error: { code: 502 } },
+      { error: { code: { nested: true }, message: 'x'.repeat(500) } },
+    ];
+    for (const body of bodies) {
+      pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(200, body, json);
+    }
+    const errs: unknown[] = [];
+    for (let i = 0; i < bodies.length; i += 1) {
+      errs.push(await ai.complete(request, signal).catch((e: unknown) => e));
+    }
+    expect(errs[0]).toMatchObject({ code: 'upstream_http', class: 'permanent', status: 400 });
+    expect(errs[1]).toMatchObject({ code: 'upstream_http', class: 'transient', status: 502 });
+    expect(errs[2]).toMatchObject({ code: 'upstream_http', class: 'transient' });
+    expect(String(errs[2])).toMatch(/\(no code\): x{200}$/);
+  });
+
   it('REQ-288: the upstream provider and usage.cost are copied to the call meta', async () => {
     const { pool, ai } = provider();
     pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply(

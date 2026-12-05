@@ -218,7 +218,8 @@ export const WORKER_ENV_SCHEMA = z
       env.AI_PROVIDER_ROUTING !== null &&
       // A bad URL is already reported against AI_BASE_URL; parsing it here would throw.
       URL.canParse(env.AI_BASE_URL) &&
-      new URL(env.AI_BASE_URL).hostname !== 'openrouter.ai'
+      // A trailing dot is the same host, so it must not refuse a correct URL.
+      new URL(env.AI_BASE_URL).hostname.replace(/\.$/, '') !== 'openrouter.ai'
     ) {
       // `provider` is OpenRouter's own field; OpenAI and others answer 400 to it on every call.
       issue('AI_PROVIDER_ROUTING', 'needs an openrouter.ai AI_BASE_URL');
@@ -227,7 +228,8 @@ export const WORKER_ENV_SCHEMA = z
 
 /** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
 function floatingOpenRouterModel(model: string): boolean {
-  return model === 'openrouter/auto' || model.startsWith('~') || /:(free|nitro|floor)$/.test(model);
+  const m = model.toLowerCase();
+  return m === 'openrouter/auto' || m.startsWith('~') || /:(free|nitro|floor)$/.test(m);
 }
 
 export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];

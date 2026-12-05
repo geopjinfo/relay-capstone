@@ -206,6 +206,20 @@ describe('worker config', () => {
     );
   });
 
+  it('REQ-288: the OpenRouter checks ignore case in the model and a trailing dot in the host', () => {
+    const direct = {
+      ...BASE,
+      AI_PROVIDER: 'direct',
+      AI_BASE_URL: 'https://OpenRouter.ai./api/v1',
+      AI_MODEL: 'openai/gpt-6-luna',
+      AI_PROVIDER_ROUTING: '{"only":["openai"]}',
+    };
+    expect(loadWorkerConfig(direct).ai.routing).toEqual({ only: ['openai'] });
+    for (const model of ['OpenRouter/Auto', 'openai/gpt-6-luna:Free', 'openai/gpt-6-luna:NITRO']) {
+      expect(errorFor({ ...direct, AI_MODEL: model }).variables, model).toEqual(['AI_MODEL']);
+    }
+  });
+
   it('REQ-070: every worker variable has a line in .env.example', () => {
     const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
     const keys = new Set([...example.matchAll(/^#? ?([A-Z][A-Z0-9_]*)=/gm)].map((m) => m[1]));
