@@ -55,7 +55,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
             </dd>
           </>
         )}
-        {step.approval_id !== null && (
+        {step.approval_id !== null && (step.status === 'waiting' || !simple) && (
           <>
             <dt className={TERM}>Approval</dt>
             <dd className={VALUE}>
@@ -65,8 +65,6 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
                 >
                   {simple ? 'Pending approval' : `Pending approval ${step.approval_id}`}
                 </a>
-              ) : simple ? (
-                'Decided'
               ) : (
                 <span className="font-mono text-xs">{step.approval_id}</span>
               )}
@@ -74,7 +72,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
           </>
         )}
       </dl>
-      <TechnicalDetails>
+      <TechnicalDetails about={`step ${String(step.step_seq)}`}>
         <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
           <dt className={TERM}>Attempt</dt>
           <dd className={VALUE}>{step.attempt}</dd>
@@ -122,7 +120,7 @@ function InputOutput(props: { step: Step }): JSX.Element {
   const { step } = props;
   const seq = String(step.step_seq);
   return (
-    <TechnicalDetails>
+    <TechnicalDetails about="input and output">
       <InputOutputJson step={step} seq={seq} />
     </TechnicalDetails>
   );
@@ -202,7 +200,7 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
                 {step.attempts.length} attempt{step.attempts.length === 1 ? '' : 's'}.
               </p>
             )}
-            <TechnicalDetails>
+            <TechnicalDetails about="attempts">
               {http.length > 0 && <HttpAttempts attempts={http} />}
               {ai.length > 0 && http.length === 0 && (
                 <p className="m-0 text-sm">
@@ -221,7 +219,7 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
               </p>
             )}
             {ai.length > 0 && (
-              <TechnicalDetails>
+              <TechnicalDetails about="model calls">
                 <AiAttempts attempts={ai} stepSeq={step.step_seq} />
               </TechnicalDetails>
             )}

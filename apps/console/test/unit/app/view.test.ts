@@ -60,7 +60,7 @@ describe('Simple and Developer view (REQ-359)', () => {
     expect(isViewShortcut(key({ key: 'E' }))).toBe(false);
   });
 
-  it('REQ-359: Shift+D is ignored with Ctrl, Alt or Meta, on a repeat, or while typing', () => {
+  it('REQ-359: Shift+D is ignored with Ctrl, Alt or Meta, on a repeat, once handled, or while typing', () => {
     expect(isViewShortcut(key({ ctrlKey: true }))).toBe(false);
     expect(isViewShortcut(key({ altKey: true }))).toBe(false);
     expect(isViewShortcut(key({ metaKey: true }))).toBe(false);
@@ -76,6 +76,13 @@ describe('Simple and Developer view (REQ-359)', () => {
     ]) {
       expect(isViewShortcut(key({}, field))).toBe(false);
     }
+    const bare = document.createElement('div');
+    bare.setAttribute('contenteditable', '');
+    document.body.append(bare);
+    expect(isViewShortcut(key({}, bare))).toBe(false);
+    const handled = key({ cancelable: true });
+    handled.preventDefault();
+    expect(isViewShortcut(handled)).toBe(false);
     const checkbox = document.createElement('input');
     checkbox.type = 'checkbox';
     expect(isViewShortcut(key({}, checkbox))).toBe(true);

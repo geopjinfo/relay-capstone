@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
-import { savePreference } from '../../src/app/settings.js';
+import { followPreferencesFromOtherTabs, savePreference } from '../../src/app/settings.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
@@ -69,7 +69,7 @@ const routes = { 'GET /runs/run_1': () => json(200, run) };
 const inspector = () => screen.getByRole('region', { name: /^Step 2: fulfil/ });
 const disclosure = (scope: HTMLElement) =>
   within(scope)
-    .getAllByText('Technical details')
+    .getAllByText(/^Technical details/)
     .map((summary) => summary.closest('details'));
 
 afterEach(() => {
@@ -81,9 +81,10 @@ describe('Simple view on the run page (REQ-359)', () => {
   it('REQ-359: the Developer view shows ids, keys and codes in place', async () => {
     renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
     expect(await screen.findByRole('heading', { name: /^Run run_1/, level: 1 })).toBeVisible();
-    expect(screen.queryByText('Technical details')).not.toBeInTheDocument();
     const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
     expect(within(step).getByText('run_1:fulfil')).toBeVisible();
+    for (const summary of within(step).getAllByText(/^Technical details/))
+      expect(summary).not.toBeVisible();
     expect(within(step).getByRole('note', { name: 'Step error' })).toHaveTextContent(
       'upstream_http: order_action answered 503',
     );
@@ -98,7 +99,7 @@ describe('Simple view on the run page (REQ-359)', () => {
     renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
     expect(await screen.findByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
     for (const details of disclosure(document.body)) expect(details).not.toHaveAttribute('open');
-    expect(screen.getByText('wf_slow_fulfillment', { selector: 'span' })).not.toBeVisible();
+    expect(screen.getByText('wf_slow_fulfillment', { selector: 'dd' })).not.toBeVisible();
     expect(screen.getByRole('group', { name: 'Trigger input' })).not.toBeVisible();
 
     const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
@@ -118,7 +119,7 @@ describe('Simple view on the run page (REQ-359)', () => {
     expect(within(step).getByText('2 attempts.')).toBeVisible();
     const attempts = table.closest('details');
     if (attempts === null) throw new Error('the attempts sit outside a disclosure');
-    await user.click(within(attempts).getByText('Technical details'));
+    await user.click(within(attempts).getByText(/^Technical details/));
     expect(table).toBeVisible();
     expect(await axeViolations(document.body)).toEqual([]);
   });
@@ -144,12 +145,40 @@ describe('Shift+D (REQ-359)', () => {
     expect(document.documentElement).toHaveAttribute('data-view', 'simple');
     expect(window.localStorage.getItem('relay.appearance.view')).toBe('simple');
     expect(within(inspector()).getByText('run_1:fulfil')).not.toBeVisible();
-    expect(
-      await screen.findByText('Simple view', { selector: '[aria-live] *, [aria-live]' }),
-    ).toBeInTheDocument();
+    const said = (text: string) =>
+      screen.findByText(text, { selector: '[aria-live] *, [aria-live]' });
+    expect(await said('Simple view')).toBeInTheDocument();
     await user.keyboard('{Shift>}D{/Shift}');
     expect(document.documentElement).toHaveAttribute('data-view', 'developer');
     expect(within(inspector()).getByText('run_1:fulfil')).toBeVisible();
+    // A quick second switch is said at once, not held back by the announcer's 5 s gap.
+    expect(await said('Developer view')).toBeInTheDocument();
+  });
+
+  it('REQ-359: switching views keeps focus on the control the reader is on', async () => {
+    const user = userEvent.setup();
+    renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
+    const summary = await screen.findByText('Trigger input', { selector: 'summary' });
+    summary.focus();
+    await user.keyboard('{Shift>}D{/Shift}');
+    expect(document.documentElement).toHaveAttribute('data-view', 'simple');
+    expect(summary).toHaveFocus();
+  });
+
+  it('REQ-359: an open run page follows a view chosen in another tab', async () => {
+    renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
+    const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
+    expect(within(step).getByText('run_1:fulfil')).toBeVisible();
+    const stop = followPreferencesFromOtherTabs(window);
+    window.localStorage.setItem('relay.appearance.view', 'simple');
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: 'relay.appearance.view', newValue: 'simple' }),
+      );
+    });
+    expect(within(step).getByText('run_1:fulfil')).not.toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
+    stop();
   });
 
   it('REQ-359: typing a capital D in a field does not switch the view', async () => {
@@ -180,7 +209,7 @@ describe('Shift+D (REQ-359)', () => {
     savePreference('view', 'simple');
     renderConsole({ hash: '#/runs/run_1?step=2', routes });
     expect(await screen.findByRole('heading', { name: 'Run run_1', level: 1 })).toBeVisible();
-    expect(screen.queryByText('Technical details')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Technical details/)).not.toBeInTheDocument();
     await user.keyboard('{Shift>}D{/Shift}');
     expect(document.documentElement).toHaveAttribute('data-view', 'simple');
   });

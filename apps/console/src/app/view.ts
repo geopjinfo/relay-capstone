@@ -40,7 +40,11 @@ const KEYLESS_INPUTS = new Set([
 
 function takesText(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target.closest('[contenteditable="true"]') !== null) return true;
+  if (
+    target.isContentEditable ||
+    target.closest('[contenteditable]:not([contenteditable="false"])')
+  )
+    return true;
   if (target instanceof HTMLInputElement) return !KEYLESS_INPUTS.has(target.type);
   return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
@@ -48,6 +52,7 @@ function takesText(target: EventTarget | null): boolean {
 /** `Shift+D`, held alone, outside anything that takes typed text (REQ-359). */
 export function isViewShortcut(event: KeyboardEvent): boolean {
   return (
+    !event.defaultPrevented &&
     event.shiftKey &&
     !event.ctrlKey &&
     !event.altKey &&
