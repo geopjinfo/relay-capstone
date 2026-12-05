@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { ErrorBody, FlagsResponse } from '@relay/contract';
+import { ErrorBody, FlagsResponse, SystemHealth } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
-import type { OpsController } from '../controllers/ops-controller.js';
+import type { HealthController, OpsController } from '../controllers/ops-controller.js';
 import { sendResult } from './send-result.js';
 
 export const HealthResponse = z.strictObject({ status: z.literal('ok') });
@@ -41,6 +41,37 @@ export function opsFlagsRoutes(controller: OpsController): RouteRegistrar {
         },
       },
       async (_req, reply) => sendResult(reply, controller.flags()),
+    );
+  };
+}
+
+/**
+ * System health (REQ-375, D-1262): production only, behind the platform hook. Instance-wide
+ * counts and versions for `relay doctor` and the console; no workspace data beyond the
+ * caller's own retention backlog.
+ */
+export function opsHealthRoutes(controller: HealthController): RouteRegistrar {
+  return (app) => {
+    app.get(
+      '/ops/health',
+      {
+        schema: {
+          tags: ['ops'],
+          description:
+            'Checks the clock against the database, leases, the due queue, run retention, ' +
+            'migrations and the live workers. Each check is ok, warn, fail or off; the top ' +
+            'status is the worst of them.',
+          response: {
+            200: SystemHealth,
+            401: ErrorBody,
+            403: ErrorBody,
+            429: ErrorBody,
+            500: ErrorBody,
+            503: ErrorBody,
+          },
+        },
+      },
+      async (_req, reply) => sendResult(reply, await controller.health()),
     );
   };
 }

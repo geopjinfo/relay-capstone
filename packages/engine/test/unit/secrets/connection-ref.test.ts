@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import { loadCatalog } from '../../../src/catalog/load-catalog.js';
+import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
+import {
+  connectionSecretRef,
+  definitionConnectionNames,
+  isConnectionRef,
+  materializeConnections,
+  nodeConnectionRefs,
+} from '../../../src/secrets/connection-ref.js';
+import { validateDefinition } from '../../../src/validate/validate-definition.js';
+import { readPackJson } from '../../support/pack-data.js';
+
+const catalog = loadCatalog(readPackJson('node_catalog.json'));
+
+function withNodes(nodes: Record<string, unknown>[]): WorkflowDefinition {
+  const result = parseDefinition({
+    id: 'wf_conn_refs',
+    name: 'Connection refs',
+    trigger: { type: 'manual' },
+    entry: nodes[0]?.['id'],
+    limits: { max_steps: 5 },
+    nodes,
+  });
+  if (!result.ok) throw new Error(JSON.stringify(result.issues));
+  return result.definition;
+}
+
+const call = (params: Record<string, unknown>, id = 'call', next: string | null = null) =>
+  withNodes([
+    {
+      id,
+      next,
+      type: 'http_request',
+      params: { method: 'POST', url: 'https://x.test/a', ...params },
+    },
+  ]);
+
+const issues = (def: WorkflowDefinition, connections = true) => {
+  const res = validateDefinition(def, catalog, { connections });
+  return res.ok ? [] : res.errors.map((e) => [e.code, e.path]);
+};
+
+describe('connection references', () => {
+  it('REQ-460: a reference is exactly {"$connection": NAME} with a valid name', () => {
+    expect(isConnectionRef({ $connection: 'crm' })).toBe(true);
+    for (const bad of [
+      { $connection: '' },
+      { $connection: '9crm' },
+      { $connection: 'crm', extra: 1 },
+      { $connection: 3 },
+      { $connection: 'a'.repeat(65) },
+      ['$connection'],
+      null,
+      'crm',
+    ]) {
+      expect(isConnectionRef(bad)).toBe(false);
+    }
+  });
+
+  it('REQ-460: publish accepts a reference as an http_request header value with a literal origin', () => {
+    expect(issues(call({ headers: { Authorization: { $connection: 'crm' } } }))).toEqual([]);
+  });
+
+  it('REQ-460: publish refuses a reference anywhere but a header value', () => {
+    const def = call({
+      headers: { Authorization: 'x' },
+      body: { token: { $connection: 'crm' } },
+    });
+    expect(issues(def)).toEqual([['invalid_connection_ref', 'nodes.0.params.body.token']]);
+    const notify = withNodes([
+      {
+        id: 'n',
+        next: null,
+        type: 'notify',
+        params: { channel: 'chat', message: 'hi', to: { $connection: 'crm' } },
+      },
+    ]);
+    expect(issues(notify).map(([code]) => code)).toContain('invalid_connection_ref');
+  });
+
+  it('REQ-460: publish refuses a malformed reference', () => {
+    expect(issues(call({ headers: { Authorization: { $connection: 'crm', also: 1 } } }))).toEqual([
+      ['invalid_connection_ref', 'nodes.0.params.headers.Authorization'],
+    ]);
+  });
+
+  it('REQ-460: publish refuses a reference when the url origin is templated', () => {
+    const def = withNodes([
+      {
+        id: 'call',
+        next: null,
+        type: 'http_request',
+        params: {
+          method: 'POST',
+          url: '{{trigger.body.host}}/a',
+          headers: { Authorization: { $connection: 'crm' } },
+        },
+      },
+    ]);
+    expect(issues(def)).toContainEqual(['invalid_connection_ref', 'nodes.0.params.url']);
+  });
+
+  it('REQ-460: with connections off, a $connection object is ordinary data', () => {
+    const def = call({ body: { token: { $connection: 'crm', also: 1 } } });
+    expect(issues(def, false)).toEqual([]);
+  });
+
+  it('REQ-460: refs come from the definition, sorted and once each', () => {
+    const def = withNodes([
+      {
+        id: 'a',
+        next: 'b',
+        type: 'http_request',
+        params: {
+          method: 'GET',
+          url: 'https://x.test',
+          headers: { Authorization: { $connection: 'zeta' } },
+        },
+      },
+      {
+        id: 'b',
+        next: null,
+        type: 'http_request',
+        params: {
+          method: 'GET',
+          url: 'https://x.test',
+          headers: { Authorization: { $connection: 'alpha' }, 'X-Key': { $connection: 'zeta' } },
+          body: { not: { $connection: 'body_only' } },
+        },
+      },
+    ]);
+    expect(definitionConnectionNames(def)).toEqual(['alpha', 'zeta']);
+    const node = def.nodes[1];
+    if (node === undefined) throw new Error('missing node');
+    expect(nodeConnectionRefs(node)).toEqual([
+      { header: 'Authorization', name: 'alpha' },
+      { header: 'X-Key', name: 'zeta' },
+    ]);
+  });
+
+  it('REQ-460: materializing replaces only headers that still hold the same reference, without mutating the input', () => {
+    const input = {
+      url: 'https://x.test',
+      headers: { Authorization: { $connection: 'crm' }, 'X-Key': 'templated' },
+    };
+    const out = materializeConnections(
+      input,
+      [
+        { header: 'Authorization', name: 'crm' },
+        { header: 'X-Key', name: 'crm' },
+      ],
+      new Map([
+        ['Authorization', 'Bearer t'],
+        ['X-Key', 'k'],
+      ]),
+    );
+    expect(out['headers']).toEqual({ Authorization: 'Bearer t', 'X-Key': 'templated' });
+    expect(input.headers.Authorization).toEqual({ $connection: 'crm' });
+  });
+
+  it('REQ-460: a connection seals under a name no secret can have', () => {
+    expect(connectionSecretRef('ws_1', 'crm', 3)).toEqual({
+      workspaceId: 'ws_1',
+      name: 'connection:crm',
+      version: 3,
+    });
+  });
+});

@@ -66,6 +66,8 @@ export interface RunsTable {
   workspace_id: Defaulted<string>;
   /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
   secret_pins: ColumnType<unknown, string | undefined, string>;
+  /** Connection name to the version this run uses (REQ-460); `{}` when it references none. */
+  connection_pins: ColumnType<unknown, string | undefined, string>;
   /** Engine features the claiming worker must declare (REQ-223b, D-313); `{}` when none. */
   required_features: Defaulted<string[]>;
   /** The schedule occurrence a `schedule` run fired for (REQ-233); null for other runs. */
@@ -315,6 +317,37 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
+export type ConnectionTypeColumn = 'bearer' | 'api_key' | 'basic' | 'hmac';
+export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
+
+/** A connection's current state (REQ-460); its versions hold settings and credentials. */
+export interface ConnectionsTable {
+  workspace_id: string;
+  name: string;
+  type: ConnectionTypeColumn;
+  status: Defaulted<ConnectionStatusColumn>;
+  current_version: number;
+  last_checked_at: Timestamp | null;
+  last_error: string | null;
+  created_at: CreatedAt;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One version of a connection; `ciphertext` is set only where `secrets_from = version`. */
+export interface ConnectionVersionsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  type: ConnectionTypeColumn;
+  config: ColumnType<Record<string, string>, string, never>;
+  allowed_origins: ColumnType<string[], string[], never>;
+  secrets_from: number;
+  ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  sealed: ColumnType<boolean, never, never>;
+  borrows_sealed: ColumnType<boolean, never, never>;
+  created_at: CreatedAt;
+}
+
 /** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
 export interface TriggerIdempotencyKeysTable {
   workspace_id: string;
@@ -547,6 +580,40 @@ export interface WorkspaceRetentionTable {
   updated_at: Defaulted<Date>;
 }
 
+/** A versioned approval policy for one gate node (REQ-287); rows are append-only. */
+export interface ApprovalPoliciesTable {
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  version: number;
+  required_approvals: number;
+  approver_user_ids: Defaulted<string[]>;
+  created_by: string;
+  created_at: Generated<Date>;
+  form_schema: ColumnType<unknown, string | null | undefined, never>;
+}
+
+/** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
+export interface ApprovalAnswersTable {
+  approval_id: string;
+  workspace_id: string;
+  author: string;
+  decision: 'approved' | 'rejected';
+  policy_version: number;
+  answers: Json;
+  answered_at: Generated<Date>;
+}
+
+/** One person's approve vote on a gate that needs more than one (REQ-287). */
+export interface ApprovalVotesTable {
+  approval_id: string;
+  workspace_id: string;
+  user_id: string;
+  role: WorkspaceRoleColumn;
+  comment: string | null;
+  voted_at: Generated<Date>;
+}
+
 interface WorkspaceSettingsTable {
   workspace_id: string;
   key: string;
@@ -568,6 +635,9 @@ interface OrgSettingsTable {
 
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
+  approval_policies: ApprovalPoliciesTable;
+  approval_votes: ApprovalVotesTable;
+  approval_answers: ApprovalAnswersTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
@@ -588,6 +658,8 @@ export interface Database {
   workspace_invites: WorkspaceInvitesTable;
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
+  connections: ConnectionsTable;
+  connection_versions: ConnectionVersionsTable;
   workflow_grants: WorkflowGrantsTable;
   project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;

@@ -156,6 +156,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Add a new version of the secret, then re-run.',
     action: 'workflow',
   },
+  connection_disabled: {
+    title: 'A step used a connection that an admin has disabled.',
+    safe: 'Nothing was sent.',
+    next: 'Enable the connection, or point the step at another one, then re-run.',
+    action: 'workflow',
+  },
+  connection_unusable: {
+    title: "A step used a connection in a place it can't fill.",
+    safe: 'Nothing was sent.',
+    next: 'Open the step to see which header and connection type disagree, fix the workflow, then re-run.',
+    action: 'workflow',
+  },
   approval_rejected: {
     title: 'Someone rejected the approval, so the run stopped.',
     safe: 'Steps after the approval did not run. The decision is recorded with who made it.',
