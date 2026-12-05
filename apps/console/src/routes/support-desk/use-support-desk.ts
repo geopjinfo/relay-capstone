@@ -67,8 +67,9 @@ export function useTickets(cursor: string | undefined) {
 }
 
 /**
- * Starts triage for a ticket, once at a time across the page. The idempotency key is saved
- * before the call, so a retry after a lost response reuses it (REQ-548).
+ * Starts triage for a ticket, one at a time: the lock is keyed in the query client, so it holds
+ * across remounts. The idempotency key is saved before the call, so a retry after a lost response
+ * reuses it (REQ-548).
  */
 export function useTriage() {
   const { client } = useApi();
