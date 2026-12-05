@@ -102,4 +102,44 @@ describe('send_email in the simulator (REQ-626)', () => {
     if (result.ok) return;
     expect(result.refusal.details[0]).toMatchObject({ code: 'invalid_node_type' });
   });
+
+  it('REQ-463: the simulator records each file it would fetch and the html, and fetches nothing', async () => {
+    const base = request('ana@example.com');
+    const node = base.definition.nodes[0];
+    if (node === undefined) throw new Error('no node');
+    const rich = SimulateRequest.parse({
+      ...base,
+      definition: {
+        ...base.definition,
+        nodes: [
+          {
+            ...node,
+            params: {
+              ...node.params,
+              html: '<p>Hi {{trigger.body.name}}</p>',
+              attachments: { 'invoice.pdf': 'https://files.example.com/inv/1.pdf' },
+            },
+          },
+        ],
+      },
+      trigger: { body: { name: '<b>Ana</b>' } },
+    });
+    const result = await simulateRequest(catalogs.pack, rich, options);
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(result.events[0]).toMatchObject({
+      status: 'succeeded',
+      output: { attachments: [{ filename: 'invoice.pdf', bytes: 0 }] },
+      sent: [
+        { method: 'GET', url: 'https://files.example.com/inv/1.pdf', headers: {} },
+        {
+          method: 'POST',
+          url: 'https://mock-world.simulated/email',
+          body: {
+            html: '<p>Hi &lt;b&gt;Ana&lt;/b&gt;</p>',
+            attachments: [{ filename: 'invoice.pdf', bytes: 0 }],
+          },
+        },
+      ],
+    });
+  });
 });

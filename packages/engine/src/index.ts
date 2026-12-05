@@ -203,7 +203,15 @@ export {
   sendEmailExecutor,
   type SendEmailDeps,
 } from './executors/send-email.js';
+export {
+  SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+  SEND_EMAIL_ATTACHMENTS_MAX,
+  SEND_EMAIL_HTML_MAX,
+  sendEmailParamProblems,
+  usesSendEmailRich,
+} from './executors/send-email-params.js';
 export type {
+  EmailAttachment,
   EmailMessage,
   EmailReceipt,
   EmailSendOptions,

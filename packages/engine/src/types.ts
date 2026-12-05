@@ -34,7 +34,8 @@ export type StepErrorCode =
   | 'ai_input_flagged'
   | 'invalid_email'
   | 'recipient_not_allowed'
-  | 'email_unavailable';
+  | 'email_unavailable'
+  | 'invalid_attachment';
 
 export interface StepError {
   readonly code: StepErrorCode;

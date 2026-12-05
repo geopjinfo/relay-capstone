@@ -2471,6 +2471,18 @@ Part one (link and identity):
 
 Part two (interactions) and part three (the message and the console link page) follow on this branch's successors.
 
+### REQ-463 Email node and channel, part two: HTML body and attachments (v2 Must, G10, size M)
+
+Depends on REQ-626 and REQ-627. Decision D-1342. Part one (email notification channels) is its own change.
+
+- With `RELAY_EXT_CATALOG` on, `send_email` takes two more optional params. `html` (templatable) is an HTML body sent beside `text`, which stays required for mail clients that show only text. Every value a template puts into `html` is HTML-escaped (`&`, `<`, `>`, `"` and `'`), so run data and model output show as text and can't add markup; the author's own markup is sent as written. An `html` over 200,000 characters after templates fails the step permanently with `invalid_email`.
+- `attachments` is an object of up to 10 entries, each a file name and the http or https URL the worker fetches the file from (templatable, so a URL can come from run data; names can't). Publish refuses, as 422 `invalid_param_type` at `nodes.<i>.params.attachments`, more than 10 entries, a name that is empty, over 255 characters, `.` or `..`, or holds a slash, a backslash or a control character, a value that isn't a string, and a literal value that isn't an http or https URL.
+- Before sending, the worker fetches each URL with a GET through its outbound client: the SSRF guard, `HTTP_TIMEOUT_MS` and no redirects apply, and nothing else is sent with it (no key, no credential). The files together may be at most 10 MiB; reading stops past it and the step fails permanently with `invalid_attachment` naming the file. A templated URL that isn't http or https, or that resolves to nothing usable, fails the same way. A fetch that fails keeps its class, so a timeout or a 5xx is retried with the same step key, and its error names the file. Nothing is sent until every file is in hand.
+- Resend gets `html` and each file as base64 `content` with its name; SMTP gets `html` and each file as a part with its name. Both infer the content type from the name. The step's output adds `attachments: [{filename, bytes}]` when it had any; file contents are never stored.
+- A run whose snapshot has a `send_email` with `html` or `attachments` needs the new engine feature `send_email_rich`, which a worker declares with `send_email_step`; the api's start guard maps it to `RELAY_EXT_CATALOG`. An older worker never claims such a run, so it can't drop the HTML or the files.
+- The builder's simulator records each would-fetch as an outbound GET and each file as zero bytes, and fetches and sends nothing.
+- Known limits: a file is fetched again on every attempt, so a URL whose content changes between attempts sends what the last fetch got (Resend refuses a reused key with a different body, permanently). A templated URL is stored in the step's resolved input like any other value, so a signed URL should be short-lived. Escaping keeps a value from adding markup, not from being a `javascript:` link inside an author's `href`.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)

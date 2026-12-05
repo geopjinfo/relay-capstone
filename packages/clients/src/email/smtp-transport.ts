@@ -27,9 +27,12 @@ export interface SmtpMail {
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  readonly html?: string;
+  /** Bytes the worker already fetched; nodemailer infers each type from the name (REQ-463). */
+  readonly attachments?: { readonly filename: string; readonly content: Buffer }[];
   readonly replyTo?: string;
   readonly messageId: string;
-  /** Plain text only: nothing in a message may read a file or fetch a URL. */
+  /** Nothing in a message may read a file or fetch a URL: attachments arrive as bytes. */
   readonly disableFileAccess: true;
   readonly disableUrlAccess: true;
   /** nodemailer drops the connection and rejects with EABORT when this fires, mid-send too. */
@@ -256,6 +259,15 @@ export class SmtpTransport implements EmailTransport {
         to: message.to,
         subject: message.subject,
         text: message.text,
+        ...(message.html === undefined ? {} : { html: message.html }),
+        ...(message.attachments === undefined
+          ? {}
+          : {
+              attachments: message.attachments.map((a) => ({
+                filename: a.filename,
+                content: Buffer.from(a.content.buffer, a.content.byteOffset, a.content.byteLength),
+              })),
+            }),
         ...(message.replyTo === undefined ? {} : { replyTo: message.replyTo }),
         messageId,
         disableFileAccess: true,

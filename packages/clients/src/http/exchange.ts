@@ -20,12 +20,14 @@ export interface ExchangeRequest {
   readonly json?: unknown;
   /** A JSON body already serialised, sent byte for byte (a signed body must not be re-encoded). */
   readonly rawJson?: string;
+  /** A 2xx's body comes back as its bytes, whatever its content type (REQ-463). */
+  readonly binary?: boolean;
 }
 
 export interface ExchangeResponse {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
-  /** Parsed JSON when the content-type is application/json, the text otherwise. */
+  /** Parsed JSON when the content-type is application/json, the text otherwise; a Uint8Array for a binary 2xx. */
   readonly body: unknown;
   /** True when a JSON content-type came with a body that doesn't parse; `body` is then the text. */
   readonly unparsedJson: boolean;
@@ -119,11 +121,11 @@ function discard(body: Dispatcher.ResponseData['body']): void {
   body.destroy();
 }
 
-/** The body as text, or undefined once it passes the cap; a bigger body is never kept in part. */
+/** The body's bytes, or undefined once it passes the cap; a bigger body is never kept in part. */
 async function readCapped(
   body: Dispatcher.ResponseData['body'],
   max: number,
-): Promise<string | undefined> {
+): Promise<Buffer | undefined> {
   const chunks: Buffer[] = [];
   let total = 0;
   for await (const chunk of body) {
@@ -135,7 +137,7 @@ async function readCapped(
     }
     chunks.push(buf);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 function isJson(contentType: string | undefined): boolean {
@@ -171,7 +173,9 @@ export async function exchange(
   const signal = AbortSignal.any([opts.signal, timeout]);
   // Header names are case-insensitive; lowercasing first means a definition's own Accept or
   // Content-Type replaces the default instead of going out as a second header.
-  const headers: Record<string, string> = { accept: 'application/json' };
+  const headers: Record<string, string> = {
+    accept: req.binary === true ? '*/*' : 'application/json',
+  };
   for (const [k, v] of Object.entries(req.headers)) headers[k.toLowerCase()] = v;
   if (req.json !== undefined || req.rawJson !== undefined) {
     headers['content-type'] = 'application/json';
@@ -188,16 +192,22 @@ export async function exchange(
     const status = res.statusCode;
     const resHeaders = flatHeaders(res.headers);
     const declared = Number(resHeaders['content-length']);
-    let text: string | undefined;
+    let bytes: Buffer | undefined;
     if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
       discard(res.body);
     } else {
-      text = await readCapped(res.body, opts.maxResponseBytes);
+      bytes = await readCapped(res.body, opts.maxResponseBytes);
     }
-    if (text === undefined) {
+    if (bytes === undefined) {
       // Callers decide: a non-2xx keeps its own class, so a gateway's big 502 page still retries (D-086).
       return { status, headers: resHeaders, body: null, unparsedJson: false, tooLarge: true };
     }
+    if (req.binary === true && status >= 200 && status <= 299) {
+      // A plain Uint8Array view, so callers never depend on Buffer.
+      const body = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      return { status, headers: resHeaders, body, unparsedJson: false, tooLarge: false };
+    }
+    const text = bytes.toString('utf8');
     if (!isJson(resHeaders['content-type'])) {
       return { status, headers: resHeaders, body: text, unparsedJson: false, tooLarge: false };
     }

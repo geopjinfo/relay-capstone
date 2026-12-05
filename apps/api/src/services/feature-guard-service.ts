@@ -21,6 +21,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   ai_input_guard: 'RELAY_AI_INPUT_GUARD',
   ai_input_guard_approval: 'RELAY_AI_INPUT_GUARD',
   http_request_params: 'RELAY_CONNECTIONS',
+  send_email_rich: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

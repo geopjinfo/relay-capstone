@@ -168,6 +168,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Ask an operator to set up email on every worker, then re-run.',
     action: 'none',
   },
+  invalid_attachment: {
+    title:
+      "An email step's attachment has a bad name or URL, or the files are over 10 MiB together.",
+    safe: 'Nothing was sent.',
+    next: 'Fix the attachment in the workflow, or send smaller files, then re-run.',
+    action: 'workflow',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',

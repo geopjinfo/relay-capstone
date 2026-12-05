@@ -43,6 +43,7 @@ import {
   delayExecutor,
   httpRequestExecutor,
   loadCatalogs,
+  SEND_EMAIL_ATTACHMENT_BYTES_MAX,
   sendEmailExecutor,
   notifyExecutor,
   orderActionExecutor,
@@ -124,6 +125,8 @@ export function declaredFeatures(on: {
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
     ...extensionStepFeatures(on.extensionNodeTypes ?? []),
+    // Every worker that runs send_email from REQ-463 on sends its html and attachments.
+    ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
 }
 
@@ -132,6 +135,11 @@ export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
   deps: {
     readonly client: SideEffectClient;
+    /**
+     * Fetches send_email attachments: the same guard and timeout as `client`, with the 10 MiB
+     * attachment budget as its cap (REQ-463). Falls back to `client` and its smaller cap.
+     */
+    readonly attachmentClient?: SideEffectClient;
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
@@ -174,6 +182,7 @@ export function workerExecutors(
             transport: emailTransport(config, client),
             from: config.email.from,
             allowedDomains: config.email.allowedDomains,
+            attachmentClient: deps.attachmentClient ?? client,
           }),
         }
       : {}),
@@ -262,6 +271,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
+  // UPSTREAM_MAX_RESPONSE_BYTES only lowers per call, so attachments get their own cap (D-1342).
+  const attachmentHttp = new HttpSideEffectClient({
+    timeoutMs: config.mockWorld.timeoutMs,
+    maxResponseBytes: SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+    ...(guard === null ? {} : { dispatcher: guard }),
+  });
+  const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
   const provider = tracedAiProvider(
@@ -278,6 +294,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   );
   const executors = workerExecutors(config, {
     client,
+    attachmentClient,
     provider,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
