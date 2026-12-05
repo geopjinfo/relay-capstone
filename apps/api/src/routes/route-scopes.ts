@@ -97,6 +97,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /bulk-actions/cancel': on('runs:cancel', 'runs'),
   'POST /bulk-actions/rerun': on('runs:trigger', 'runs'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
+  // Delivering an event moves a waiting run on, as a trigger starts one (REQ-284, D-1192). A
+  // delivery by name can reach many workflows, so only the workspace action counts.
+  'POST /wait-events': on('runs:trigger'),
+  'POST /waitpoints/:waitpointId/complete': on('runs:trigger'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel', 'runs'),
   'GET /workspace/setup': on('setup:read'),
   'PUT /workspace/setup': on('setup:manage'),
