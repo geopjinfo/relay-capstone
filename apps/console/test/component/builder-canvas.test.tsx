@@ -338,6 +338,11 @@ describe('edge semantics in the builder (REQ-512)', () => {
       }),
     ).toBeInTheDocument();
     expect(within(canvas).queryByRole('button', { name: /rejected/i })).toBeNull();
+    // An edge is SVG, so it's no HTMLElement for the helper.
+    const stub = container.querySelector('.react-flow__edge.graph-edge-stub');
+    expect(stub).not.toBeNull();
+    expect(stub).not.toHaveClass('selectable');
+    expect(stub).not.toHaveAttribute('tabindex');
     const pill = element(container, '.graph-stop').closest('.react-flow__node');
     expect(pill).not.toHaveClass('draggable');
     expect(pill).not.toHaveClass('selectable');

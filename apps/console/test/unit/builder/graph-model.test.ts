@@ -300,3 +300,20 @@ describe('edge semantics (REQ-512)', () => {
     expect(new Set(stubs.map((e) => e.target)).size).toBe(2);
   });
 });
+
+describe('edge semantics on loops (REQ-512)', () => {
+  it('REQ-512: an approval that loops back keeps Approved on its loop label', () => {
+    const looped = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'refund_gate' ? { ...n, next: 'classify' } : n)),
+    };
+    const graph = buildGraph(looped);
+    const back = edge(graph, 'refund_gate', 'classify');
+    expect(back?.data?.back).toBe(true);
+    expect(back?.label).toBe(
+      `Approved: loop, the run stops at ${String(triage.limits.max_steps)} steps`,
+    );
+    expect(back?.ariaLabel).toBe('refund_gate to classify, approved, loops back');
+    expect(graph.edges.filter((e) => e.data?.stub === true)).toHaveLength(1);
+  });
+});

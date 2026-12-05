@@ -477,6 +477,9 @@ export function buildGraph(
       markerEnd: { type: MarkerType.ArrowClosed },
       label: 'Rejected',
       ariaLabel: `${node.id} rejected, the run stops`,
+      // A click on it would clear the step selection for something no edit can act on.
+      selectable: false,
+      focusable: false,
       className: 'graph-edge graph-edge-stub',
       data: { back: false, taken: false, stub: true },
     });
