@@ -259,6 +259,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Outbound webhooks console (REQ-440): a test send is announced through the console's live region every time, even twice on one row, and the "queued" note goes away once the endpoint is disabled, Undo included.
 - Outbound webhooks (REQ-440): the masked read-back URL of a chat channel is refused whatever the case of its escapes or a trailing slash, a PATCH to an unknown endpoint is a 404 before the URL is judged, and the contract publishes `WebhookTestPayload`, the body a test send delivers to a standard endpoint.
 - Runtime limits credits an inherited setting to the org admin who set it (REQ-450, D-1230): setting reads add `org_changed_by` and `org_changed_at`, and the console shows the author and time of the level in effect.
 - Two console tests no longer race the first fetch of a run: the REQ-359 Simple view test waits for the step inspector, and the REQ-352 summary chip test waits until "running" is shown before the poll changes the status. Both pages render their heading before the run arrives, so under load the tests read too early.
