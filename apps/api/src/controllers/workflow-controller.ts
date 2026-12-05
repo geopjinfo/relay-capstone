@@ -49,7 +49,7 @@ export interface WorkflowController {
     actor: Actor | undefined,
     clientIp: string,
   ): Res<Workflow>;
-  validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
+  validate(body: WorkflowDefinition): Promise<HttpResult<ValidateResponse>>;
 }
 
 export function createWorkflowController(service: WorkflowService): WorkflowController {
@@ -102,8 +102,8 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         ? { status: SUCCESS_STATUS.updateWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
     },
-    validate(body) {
-      const { errors, warnings, lint } = service.validate(body);
+    async validate(body) {
+      const { errors, warnings, lint } = await service.validate(body);
       return {
         status: SUCCESS_STATUS.validateWorkflow,
         body: {

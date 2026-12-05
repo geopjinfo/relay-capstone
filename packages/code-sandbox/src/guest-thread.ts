@@ -13,6 +13,7 @@ import {
   type GuestMessage,
   type GuestReply,
 } from './protocol.js';
+import { prepareSource } from './prepare-source.js';
 
 // QuickJS needs some native stack of its own; deep recursion fails as a thrown RangeError.
 const STACK_BYTES = 512 * 1024;
@@ -34,8 +35,14 @@ function isCount(value: unknown): value is number {
 /** The host builds the job, but the thread boundary is still a boundary: check it once. */
 function parseJob(data: unknown): GuestJob {
   if (!isRecord(data)) throw new Error('code sandbox job is not an object');
-  const { source, inputJson, seed, limits } = data;
-  if (typeof source !== 'string' || typeof inputJson !== 'string' || !isRecord(limits)) {
+  const { source, language, checkOnly, inputJson, seed, limits } = data;
+  if (
+    typeof source !== 'string' ||
+    (language !== 'javascript' && language !== 'typescript') ||
+    typeof checkOnly !== 'boolean' ||
+    typeof inputJson !== 'string' ||
+    !isRecord(limits)
+  ) {
     throw new Error('code sandbox job is malformed');
   }
   const { memoryBytes, timeMs, outputBytes } = limits;
@@ -55,7 +62,14 @@ function parseJob(data: unknown): GuestJob {
     }
     parsedSeed = { clock: seed.clock, random: seed.random };
   }
-  return { source, inputJson, seed: parsedSeed, limits: { memoryBytes, timeMs, outputBytes } };
+  return {
+    source,
+    language,
+    checkOnly,
+    inputJson,
+    seed: parsedSeed,
+    limits: { memoryBytes, timeMs, outputBytes },
+  };
 }
 
 /**
@@ -115,6 +129,10 @@ function describeError(context: QuickJSContext, handle: QuickJSHandle, stage: St
 }
 
 async function run(job: GuestJob): Promise<GuestReply> {
+  // Node's type stripper can break for the rest of its process on hostile input, so it runs
+  // here, in a thread that ends with this call, never in the api or worker thread (D-957).
+  const prepared = prepareSource(job.source, job.language);
+  if (!prepared.ok) return prepared;
   if (job.seed !== null) {
     // The WASM build reads the wall clock through this realm's Date.now, and this thread runs
     // nothing else, so pinning it here pins every clock read the guest can make.
@@ -147,9 +165,12 @@ async function run(job: GuestJob): Promise<GuestReply> {
     ok: false,
     error: codeError('time_limit', `The step ran past its ${String(job.limits.timeMs)} ms limit`),
   });
-  // A long native call isn't interrupted, so a step can pass the deadline and then throw.
+  // A long native call isn't interrupted, so a step can pass the deadline and then throw; an
+  // out-of-memory error still names memory, the limit it actually hit.
   const fail = (error: CodeError): GuestReply =>
-    timedOut || performance.now() > deadline ? overTime() : { ok: false, error };
+    error.reason !== 'memory_limit' && (timedOut || performance.now() > deadline)
+      ? overTime()
+      : { ok: false, error };
 
   // The host's stop timer starts here, so start-up under load can't count against the step.
   send({ type: 'started' });
@@ -164,8 +185,10 @@ async function run(job: GuestJob): Promise<GuestReply> {
     context.newString(job.inputJson),
   );
   if (input.error !== undefined) return fail(describeError(context, input.error, 'run'));
-  const fn = context.evalCode(job.source, 'step.js');
+  const fn = context.evalCode(prepared.source, 'step.js');
   if (fn.error !== undefined) return fail(describeError(context, fn.error, 'compile'));
+  // Evaluating the wrapper only creates the function; the step's own code hasn't run.
+  if (job.checkOnly) return { ok: true, outputJson: 'null' };
   const result = context.callFunction(fn.value, context.undefined, input.value);
   if (result.error !== undefined) return fail(describeError(context, result.error, 'run'));
   const text = context.callFunction(finish.value, context.undefined, result.value);

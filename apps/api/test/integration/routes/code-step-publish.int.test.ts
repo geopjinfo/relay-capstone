@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CatalogResponse, ValidateResponse } from '@relay/contract';
+import { CatalogResponse, ErrorBody, ValidateResponse } from '@relay/contract';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
@@ -75,7 +75,36 @@ describe('code step at publish', () => {
     // An enum needs code generation, which type stripping refuses.
     const got = await validate(withCode, codeWorkflow('enum A { B } return { total: 1 };'));
     expect(got.valid).toBe(false);
-    expect(got.errors[0]?.path).toBe('nodes.0.params.source');
+    expect(got.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_param_type', 'nodes.0.params.source'],
+    ]);
+  });
+
+  it('REQ-497: publish refuses a code step that does not compile, as validate does', async () => {
+    const definition = { ...codeWorkflow('return { total: ;', 'javascript'), id: 'wf_code_pub' };
+    const send = (url: string, payload?: unknown) =>
+      withCode.app.inject({
+        method: 'POST',
+        url,
+        headers: JSON_HEADERS,
+        ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+      });
+    expect((await send('/workflows', definition)).statusCode).toBe(201);
+    const res = await send('/workflows/wf_code_pub/publish');
+    expect(res.statusCode).toBe(422);
+    const details = ErrorBody.parse(JSON.parse(res.body)).error.details ?? [];
+    expect(details.map((d) => [d.code, d.path])).toEqual([
+      ['invalid_param_type', 'nodes.0.params.source'],
+    ]);
+  });
+
+  it('REQ-497: hostile TypeScript fails on its own and later TypeScript still compiles', async () => {
+    // Deep enough to break Node's type stripper for the rest of its process (D-957), so it
+    // must never be stripped in the api's own thread.
+    const hostile = 'return ' + '['.repeat(5000) + ']'.repeat(5000) + ';';
+    expect((await validate(withCode, codeWorkflow(hostile))).valid).toBe(false);
+    const after = await validate(withCode, codeWorkflow('return { total: 1 as number };'));
+    expect(after.errors).toEqual([]);
   });
 
   it('REQ-497: the catalog lists the code node only with RELAY_EXT_CATALOG, and publish follows it', async () => {
@@ -87,6 +116,8 @@ describe('code step at publish', () => {
     expect((await catalog(packOnly)).nodes.map((n) => n.type)).not.toContain('code');
     const refused = await validate(packOnly, codeWorkflow('return { total: 1 };'));
     expect(refused.valid).toBe(false);
-    expect(refused.errors[0]?.path).toBe('nodes.0.type');
+    expect(refused.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_node_type', 'nodes.0.type'],
+    ]);
   });
 });

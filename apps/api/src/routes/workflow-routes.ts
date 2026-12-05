@@ -136,7 +136,7 @@ export function workflowValidateRoutes(controller: WorkflowController): RouteReg
           },
         },
       },
-      async (req, reply) => sendResult(reply, controller.validate(req.body)),
+      async (req, reply) => sendResult(reply, await controller.validate(req.body)),
     );
   };
 }

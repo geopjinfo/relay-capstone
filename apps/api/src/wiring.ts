@@ -50,7 +50,7 @@ import {
   type ExtensionCatalog,
   type SecretCipher,
 } from '@relay/engine';
-import { codeSyntaxError } from './lib/code-syntax.js';
+import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -181,6 +181,14 @@ function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
 }
 
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
+/** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
+async function compileCodeStep(
+  source: string,
+  language: 'javascript' | 'typescript',
+): Promise<string | null> {
+  return (await checkCode(source, language))?.message ?? null;
+}
+
 export const READY_PING_TIMEOUT_MS = 1_000;
 
 export interface Wiring {
@@ -439,7 +447,7 @@ export function wireApi(w: Wiring): WiredApi {
     workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
-      ? { extension: w.extension, codeSyntax: codeSyntaxError }
+      ? { extension: w.extension, codeCheck: compileCodeStep }
       : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,

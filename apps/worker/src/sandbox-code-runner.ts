@@ -1,18 +1,16 @@
-import { prepareSource, runCode, type CodeError } from '@relay/code-sandbox';
+import { runCode, type CodeError } from '@relay/code-sandbox';
 import type { CodeRunner, CodeRunOutcome } from '@relay/engine';
 
 function failed(error: CodeError): CodeRunOutcome {
   return { ok: false, reason: error.reason, message: error.message, stack: error.stack };
 }
 
-/** The worker's CodeRunner (REQ-497): each call runs in its own WASM sandbox thread (D-951). */
+/** The engine's code port on the QuickJS sandbox; types are stripped in the step's own thread. */
 export const sandboxCodeRunner: CodeRunner = {
-  async run(request): Promise<CodeRunOutcome> {
-    // Publish compiled it already; this only repeats a pure, millisecond transform.
-    const prepared = prepareSource(request.source, request.language);
-    if (!prepared.ok) return failed(prepared.error);
+  async run(request) {
     const result = await runCode({
-      source: prepared.source,
+      source: request.source,
+      language: request.language,
       input: request.input,
       seed: request.seed,
     });

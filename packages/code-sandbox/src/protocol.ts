@@ -52,7 +52,11 @@ export const TEXT_CAP = 4096;
 
 /** What the host hands the guest thread. `source` is already prepared JavaScript. */
 export interface GuestJob {
+  /** The step's body as written; the guest wraps it and strips its types (D-957). */
   readonly source: string;
+  readonly language: 'javascript' | 'typescript';
+  /** Compile only: the step's code is parsed, never called. */
+  readonly checkOnly: boolean;
   readonly inputJson: string;
   readonly seed: CodeSeed | null;
   readonly limits: CodeLimits;

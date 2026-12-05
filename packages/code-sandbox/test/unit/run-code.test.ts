@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  prepareSource,
+  checkCode,
   runCode,
   MAX_OUTPUT_DEPTH,
   STOP_GRACE_MS,
@@ -14,11 +14,9 @@ const SLOW = 30_000;
 async function run(
   body: string,
   input: JsonValue = {},
-  extra: Omit<Parameters<typeof runCode>[0], 'source' | 'input'> = {},
+  extra: Omit<Parameters<typeof runCode>[0], 'source' | 'input' | 'language'> = {},
 ): Promise<CodeResult> {
-  const prepared = prepareSource(body, 'javascript');
-  if (!prepared.ok) throw new Error(prepared.error.message);
-  return runCode({ source: prepared.source, input, ...extra });
+  return runCode({ source: body, language: 'javascript', input, ...extra });
 }
 
 function errorOf(result: CodeResult) {
@@ -277,20 +275,24 @@ describe('runCode against hostile output and errors', () => {
     async () => {
       const error = errorOf(
         await run(
-          "new Array(5e7).join('x'); throw new Error('boom');",
+          "new Array(1e7).join('x'); throw new Error('boom');",
           {},
           {
-            limits: { timeMs: 100 },
+            limits: { timeMs: 50 },
           },
         ),
       );
-      expect(error.reason).toBe('time_limit');
+      // The guest's own label, not the host backstop's "did not stop" a second later.
+      expect(error).toMatchObject({
+        reason: 'time_limit',
+        message: 'The step ran past its 50 ms limit',
+      });
     },
   );
 
   it('REQ-497: input with no JSON form is a caller error, not a step failure', async () => {
     await expect(
-      runCode({ source: '(function () { return 1; })', input: undefined }),
+      runCode({ source: 'return 1;', language: 'javascript', input: undefined }),
     ).rejects.toThrow(TypeError);
   });
 
@@ -318,22 +320,55 @@ describe('runCode against hostile output and errors', () => {
   );
 });
 
-describe('prepareSource', () => {
+describe('TypeScript steps', () => {
   it('REQ-497: strips TypeScript types and keeps line numbers', { timeout: SLOW }, async () => {
-    const prepared = prepareSource(
-      'interface Item { price: number }\nconst items: Item[] = input.items;\nthrow new Error(String(items.length as number));',
-      'typescript',
-    );
-    if (!prepared.ok) throw new Error(prepared.error.message);
     const error = errorOf(
-      await runCode({ source: prepared.source, input: { items: [{ price: 1 }] } }),
+      await runCode({
+        source:
+          'interface Item { price: number }\nconst items: Item[] = input.items;\nthrow new Error(String(items.length as number));',
+        language: 'typescript',
+        input: { items: [{ price: 1 }] },
+      }),
     );
     expect(error.message).toBe('Error: 1');
     expect(error.stack).toMatch(/step\.js:3/);
   });
 
-  it('REQ-497: refuses TypeScript-only syntax with a code_error', () => {
-    const prepared = prepareSource('enum Color { Red }\nreturn Color.Red;', 'typescript');
-    expect(prepared).toMatchObject({ ok: false, error: { code: 'code_error', reason: 'syntax' } });
+  it('REQ-497: refuses TypeScript-only syntax with a code_error', { timeout: SLOW }, async () => {
+    const result = await runCode({
+      source: 'enum Color { Red }\nreturn Color.Red;',
+      language: 'typescript',
+      input: {},
+    });
+    expect(errorOf(result)).toMatchObject({ code: 'code_error', reason: 'syntax' });
   });
+});
+
+describe('checkCode', () => {
+  it('REQ-497: compiles without running, and names a syntax error', { timeout: SLOW }, async () => {
+    // A loop that never ends proves the body isn't called.
+    expect(await checkCode('while (true) {}', 'javascript')).toBeNull();
+    expect(await checkCode('const n: number = input.n; return { n };', 'typescript')).toBeNull();
+    expect(await checkCode('return { total: ;', 'javascript')).toMatchObject({ reason: 'syntax' });
+    expect(await checkCode('enum A { B } return 1;', 'typescript')).toMatchObject({
+      reason: 'syntax',
+    });
+  });
+
+  it(
+    'REQ-497: deeply nested TypeScript fails on its own and leaves later checks working',
+    { timeout: SLOW },
+    async () => {
+      // Deep enough to break Node's type stripper for the rest of its process (D-957).
+      const hostile = 'return ' + '['.repeat(5000) + ']'.repeat(5000) + ';';
+      expect(await checkCode(hostile, 'typescript')).not.toBeNull();
+      expect(await checkCode('return 1 as number;', 'typescript')).toBeNull();
+      const run = await runCode({
+        source: 'return 2 as number;',
+        language: 'typescript',
+        input: {},
+      });
+      expect(run).toEqual({ ok: true, output: 2 });
+    },
+  );
 });
