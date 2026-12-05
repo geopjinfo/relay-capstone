@@ -38,12 +38,13 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If the job is `ready` with `run_at + priority_ms` in the future, then it's a delay or a retry wait, and it's working as designed: it runs then. `run_at` alone is the due time only when `priority_ms` is 0; a high-priority run's `run_at` is its credit earlier (REQ-265).
 - If the job is `ready` and due but nothing claims it, then no worker is running or polling. Start one: `docker compose up -d worker`.
 - If the job is `leased` and `lease_expires_at` has passed, then the worker died; the next poll of any worker reclaims it. If none does within one poll interval, check the worker is up.
-- If `jobs.last_error` is set, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `internal_error:`, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `database_failure:`, then a checkpoint failed on a database error and the worker handed the run back (REQ-646). Check the database first ("Postgres down"). The run resumes on its own; if the same error keeps coming back on every claim, for example a statement timeout, the reclaim cap ends it `failed` with that error.
 - To stop it now: `POST /runs/<run_id>/cancel`. A leased run gets 202 and ends at the next checkpoint.
 
 ## Lease churn (reclaim storm)
 
-**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` warnings.
+**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` or `run released after a database failure` warnings.
 
 **Check.**
 1. Which runs: `SELECT id, reclaim_count, status FROM runs WHERE reclaim_count > 0 ORDER BY reclaim_count DESC LIMIT 20;`
@@ -52,6 +53,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 4. Lease numbers: `WORKER_HEARTBEAT_MS` must be under half of `WORKER_LEASE_MS` (config refuses otherwise).
 
 **Act.**
+- If the logs show `run released after a database failure`, then the database dropped connections or failed checkpoints and the worker handed those runs back (REQ-646). Go to "Postgres down" and the database's own logs; the runs resume without help.
 - If one run keeps coming back, then it's probably killing its worker or throwing in it. The reclaim cap ends it after 10. Capture its logs first.
 - If every run churns, then the heartbeat isn't landing: the database is slow or the worker is starved (laptop sleep, CPU). Fix that before touching lease numbers.
 - If the worker container keeps restarting, then read the first error in `docker compose logs worker`; a config error names the variable.
@@ -1012,7 +1014,7 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 
 - The api answers 503 `database_unavailable` and `/ready` turns 503, so a proxy using `health_uri /ready` holds traffic until the new primary answers.
 - A run whose worker was between checkpoints only sees its heartbeats fail (`heartbeat failed` in the log). If the switch takes less than `WORKER_LEASE_MS` (20 s by default) the next beat renews the lease and the run carries on; if it takes longer, the lease lapses on the database clock and the next claim resumes the run from its last committed step, exactly as after a worker crash.
-- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed; the worker stops handling the run without releasing it, so the run waits out its lease and the next claim resumes it from whatever committed.
+- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed, so the worker never repeats it. It hands the lease back instead, with a fenced release that counts a reclaim (`run released after a database failure` in the log), as soon as the database answers again, and the next claim resumes the run from whatever committed. If the database stays down for longer than `WORKER_LEASE_MS`, the worker gives up (`release after a database failure gave up; the lease will lapse`) and the run waits out its lease as before (REQ-646).
 - Nothing needs restarting. Check: `SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at < now();` falls to 0 within a lease period, and `relay_lease_reclaims_total` rises by at most the number of runs that were in flight.
 
 **PgBouncer.** Relay works through PgBouncer in **transaction** pooling mode, with these settings:
@@ -1051,6 +1053,11 @@ In the drill stack two workers reach Postgres through Toxiproxy, then PgBouncer,
 A scenario passes when every run is terminal within the bound, a failed run has an error code, every succeeded run sent its email exactly once, the pack's `duplication_check.py` exits 0, no worker exited, and the fault left evidence (a new postmaster start time, a `DatabaseFailureError` from the worker's pool, the added latency in step durations, a reclaim after the partition, a replayed send, the skewed log clock, or `No space left on device` in the Postgres log). Latency, clock skew and the response-path partition must cause no reclaim. Record each release's lines in EXPERIMENTS.md, as E-018 does. Between scenarios the drill cancels any run the last one left open. If a scenario can't put the stack back afterwards, for example Postgres doesn't come back, the rest are reported `not run` with the reason.
 
 If a scenario fails, keep the stack with `--keep` and read the worker and Postgres logs from the injection time. A run left `running` past the bound usually holds an expired lease nobody claimed: check `SELECT run_id, lease_owner, lease_expires_at FROM jobs WHERE state = 'leased';` in the drill database.
+- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Set `server_login_retry` to 1 s. Its 15 s default keeps answering every new client with the last login error for 15 s after Postgres comes back, so a restart that took 2 s holds the worker's lease hand-back (REQ-646) and every new query for 15 s. In the REQ-593 drill, restart recovery fell from 18.4 s to 6.2 s with 1 s (EXPERIMENTS E-019).
+- Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
+
+PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
 
 ## Kubernetes (Helm)
 
