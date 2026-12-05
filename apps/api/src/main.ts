@@ -197,6 +197,7 @@ const app = buildApi(config, {
 // profiles, since the trigger writes run_events in both.
 const feedRepositories = changeFeedRepositories({
   secrets: flagOn(config.flags, 'RELAY_SECRETS'),
+  connections: flagOn(config.flags, 'RELAY_CONNECTIONS'),
 });
 const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({

@@ -1,4 +1,5 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -17,6 +18,7 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
+import { redactionIssues } from '../templates/redaction.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
@@ -28,6 +30,13 @@ import {
   SECRET_REF_PARAMS,
   secretKeySites,
 } from '../secrets/secret-ref.js';
+import {
+  CONNECTION_REF_KEY,
+  connectionKeySites,
+  connectionRefAllowedAt,
+  isConnectionRef,
+  nodeConnectionRefs,
+} from '../secrets/connection-ref.js';
 
 export type PublishErrorCode =
   | 'invalid_trigger_type'
@@ -48,7 +57,9 @@ export type PublishErrorCode =
   | 'invalid_secret_ref'
   | 'invalid_usage'
   | 'invalid_input_schema'
-  | 'invalid_on_failure';
+  | 'invalid_on_failure'
+  | 'invalid_redaction'
+  | 'invalid_connection_ref';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -219,6 +230,15 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
+/** An ai step's masking rules (REQ-571): real paths under the template roots, known patterns. */
+function checkRedaction(def: WorkflowDefinition, issues: IssueList): void {
+  if (def.redaction === undefined) return;
+  const ids = def.nodes.map((n) => n.id);
+  for (const issue of redactionIssues(def.redaction, ids)) {
+    issues.error('invalid_redaction', issue.path, issue.message);
+  }
+}
+
 /** Checks the handler reference independently of its trigger (REQ-238). */
 function checkFailureRouting(
   def: WorkflowDefinition,
@@ -366,6 +386,30 @@ function checkParams(
         continue;
       }
     }
+    if (spec.type === 'wait_event' && p.name === 'timeout_seconds' && typeof value === 'number') {
+      // At least a second: a zero wait would time out before any sender could answer.
+      if (value < 1 || value > MAX_DELAY_SECONDS) {
+        issues.error(
+          'invalid_param_type',
+          path,
+          `param "timeout_seconds" must be between 1 and ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        );
+        continue;
+      }
+    }
+    if (
+      spec.type === 'wait_event' &&
+      p.name === 'event' &&
+      typeof value === 'string' &&
+      !EVENT_NAME_PATTERN.test(value)
+    ) {
+      issues.error(
+        'invalid_param_type',
+        path,
+        'param "event" must be 1 to 128 letters, digits, dots, colons, dashes or underscores, starting with a letter or digit',
+      );
+      continue;
+    }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
       issues.error(
         'invalid_enum_value',
@@ -491,6 +535,35 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
         'invalid_secret_ref',
         at,
         `a secret reference can only be a value in ${where}; it would be sent as written here`,
+      );
+    }
+  }
+}
+
+// With connections on (REQ-460, D-1272), `{"$connection": "NAME"}` is a reference: only an
+// http_request header value, and only on a node whose URL keeps a literal origin, so the worker's
+// check against the connection's allowed origins sees the host the author wrote.
+function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): void {
+  if (nodeConnectionRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+    issues.error(
+      'invalid_connection_ref',
+      `${base}.params.url`,
+      'a node that uses a connection needs a literal http(s) scheme and host in url, with any template only after the path starts',
+    );
+  }
+  for (const { path, value } of connectionKeySites(node.params ?? {})) {
+    const at = `${base}.params.${path.join('.')}`;
+    if (!isConnectionRef(value)) {
+      issues.error(
+        'invalid_connection_ref',
+        at,
+        `a connection reference is {"${CONNECTION_REF_KEY}": "NAME"} and nothing else, NAME a letter then letters, digits or _ (at most 64)`,
+      );
+    } else if (!connectionRefAllowedAt(node.type, path)) {
+      issues.error(
+        'invalid_connection_ref',
+        at,
+        'a connection reference can only be an http_request header value; it would be sent as written here',
       );
     }
   }
@@ -678,6 +751,8 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
 export interface ValidateOptions {
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
+  readonly connections?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_WORKFLOW_USAGE: a definition may carry a `usage` block (REQ-620). */
@@ -780,6 +855,7 @@ export function validateDefinition(
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);
+      if (options.connections === true) checkConnectionRefs(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }
@@ -796,6 +872,7 @@ export function validateDefinition(
 
   checkApprovalPaths(def, catalog, byId, issues);
   checkLimits(def, issues, options.enforcedLimits ?? []);
+  checkRedaction(def, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

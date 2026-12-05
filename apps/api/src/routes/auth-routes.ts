@@ -34,6 +34,8 @@ export function authRoutes(
     readonly local: boolean;
     readonly oidc: OidcController | null;
     readonly events?: SecurityEventSink;
+    /** Checks resolved workspace settings before the sign-in routes start serving. */
+    readonly validateSessionPolicy?: () => Promise<void>;
     /** Waits for writes that outlive their answer, before the database pool closes. */
     readonly onClose?: () => Promise<void>;
   },
@@ -43,7 +45,8 @@ export function authRoutes(
     void root.register((app: RelayFastify, _opts, done) => {
       registerAuth(app, controller, opts.local, opts.events);
       if (opts.oidc !== null) registerOidc(app, opts.oidc);
-      const { onClose } = opts;
+      const { onClose, validateSessionPolicy } = opts;
+      if (validateSessionPolicy !== undefined) app.addHook('onReady', validateSessionPolicy);
       if (onClose !== undefined) app.addHook('onClose', onClose);
       done();
     });

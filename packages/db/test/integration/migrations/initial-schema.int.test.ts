@@ -91,9 +91,14 @@ describe('initial migration', () => {
       '0050_org_settings',
       '0051_webhook_kinds',
       '0052_project_nesting',
-      '0053_approval_policies',
-      '0054_approval_forms',
-      '0055_approval_expiry',
+      '0053_project_grants',
+      '0054_waitpoints',
+      '0055_connections',
+      '0056_approval_policies',
+      '0057_approval_forms',
+      '0058_health_snapshot',
+      '0059_run_connection_pins',
+      '0060_approval_expiry',
     ]);
   });
 

@@ -34,9 +34,14 @@ export interface SessionRepository {
   create(session: NewSession): Promise<SessionRecord>;
   /**
    * The session with this token hash if it can be used now, by the database clock: before its
-   * absolute end, seen within `idleSeconds`, and its user not disabled.
+   * absolute end and optional current absolute limit, seen within `idleSeconds`, and its user
+   * not disabled.
    */
-  findActive(tokenSha256: Buffer, idleSeconds: number): Promise<ActiveSession | null>;
+  findActive(
+    tokenSha256: Buffer,
+    idleSeconds: number,
+    absoluteSeconds?: number,
+  ): Promise<ActiveSession | null>;
   /** Moves `last_seen_at`, at most once per `debounceSeconds`. True when it wrote. */
   touch(id: string, debounceSeconds: number): Promise<boolean>;
   /** Logout and revoke: deleting the row ends the session at once. The row's ids, or null. */
@@ -72,8 +77,8 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
       };
     },
 
-    async findActive(tokenSha256, idleSeconds) {
-      const row = await db
+    async findActive(tokenSha256, idleSeconds, absoluteSeconds) {
+      let query = db
         .selectFrom('sessions as s')
         .innerJoin('users as u', 'u.id', 's.user_id')
         .select([
@@ -91,8 +96,15 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
         .where('s.token_sha256', '=', tokenSha256)
         .where('s.expires_at', '>', sql<Date>`now()`)
         .where('s.last_seen_at', '>', sql<Date>`now() - make_interval(secs => ${idleSeconds})`)
-        .where('u.disabled_at', 'is', null)
-        .executeTakeFirst();
+        .where('u.disabled_at', 'is', null);
+      if (absoluteSeconds !== undefined) {
+        query = query.where(
+          's.created_at',
+          '>',
+          sql<Date>`now() - make_interval(secs => ${absoluteSeconds})`,
+        );
+      }
+      const row = await query.executeTakeFirst();
       if (row === undefined) return null;
       return {
         session: {
@@ -134,4 +146,39 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
       return row === undefined ? null : { sessionId: row.id, userId: row.user_id };
     },
   };
+}
+
+/** Run in the settings transaction so a policy increase cannot restore an ended session. */
+export async function deleteExpiredSessionsForPolicy(
+  db: Kysely<Database>,
+  orgId: string,
+  idleSeconds: number,
+  absoluteSeconds: number,
+): Promise<void> {
+  await db
+    .deleteFrom('sessions')
+    .where(
+      'user_id',
+      'in',
+      db
+        .selectFrom('workspace_memberships as membership')
+        .innerJoin('workspaces as workspace', 'workspace.id', 'membership.workspace_id')
+        .select('membership.user_id')
+        .where('workspace.org_id', '=', orgId),
+    )
+    .where((eb) =>
+      eb.or([
+        eb(
+          'last_seen_at',
+          '<=',
+          sql<Date>`statement_timestamp() - make_interval(secs => ${idleSeconds})`,
+        ),
+        eb(
+          'created_at',
+          '<=',
+          sql<Date>`statement_timestamp() - make_interval(secs => ${absoluteSeconds})`,
+        ),
+      ]),
+    )
+    .execute();
 }

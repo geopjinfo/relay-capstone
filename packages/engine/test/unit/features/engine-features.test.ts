@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ENGINE_FEATURES, requiredFeatures } from '../../../src/features/engine-features.js';
+import { EXTENSION_NODE_TYPES } from '../../../src/catalog/catalog.js';
+import {
+  ENGINE_FEATURES,
+  EXTENSION_STEP_FEATURES,
+  requiredFeatures,
+} from '../../../src/features/engine-features.js';
 
 describe('engine features (REQ-223b)', () => {
   it('REQ-223b: a run with pinned secrets needs secret_refs; one without needs nothing', () => {
@@ -13,6 +18,15 @@ describe('engine features (REQ-223b)', () => {
     expect(requiredFeatures({ priorityCredit: false })).toEqual([]);
     expect(requiredFeatures({ secretPins: { A: 1 }, priorityCredit: true })).toEqual([
       'priority_credit',
+      'secret_refs',
+    ]);
+  });
+
+  it('REQ-460: a run with pinned connections needs connection_refs; an empty pin map needs nothing', () => {
+    expect(requiredFeatures({ connectionPins: { crm: 2 } })).toEqual(['connection_refs']);
+    expect(requiredFeatures({ connectionPins: {} })).toEqual([]);
+    expect(requiredFeatures({ connectionPins: { crm: 1 }, secretPins: { A: 1 } })).toEqual([
+      'connection_refs',
       'secret_refs',
     ]);
   });
@@ -47,5 +61,32 @@ describe('engine features (REQ-223b)', () => {
         secretPins: { A: 1 },
       }),
     ).toEqual(['code_step', 'secret_refs']);
+  });
+
+  it('REQ-284, REQ-623: a run holding wait_event or match_input steps needs each one feature, once', () => {
+    expect(ENGINE_FEATURES).toEqual(
+      expect.arrayContaining(['wait_event_step', 'match_input_step']),
+    );
+    const trigger = { type: 'manual' };
+    const node = (id: string, type: string) => ({ id, type, params: {}, next: null });
+    expect(
+      requiredFeatures({
+        snapshot: { trigger, nodes: [node('a', 'wait_event'), node('b', 'wait_event')] },
+      }),
+    ).toEqual(['wait_event_step']);
+    expect(
+      requiredFeatures({
+        snapshot: {
+          trigger,
+          nodes: [node('a', 'match_input'), node('b', 'code'), node('c', 'wait_event')],
+        },
+      }),
+    ).toEqual(['code_step', 'match_input_step', 'wait_event_step']);
+  });
+
+  it('REQ-284, REQ-623: every extension node type has an engine feature a run can need', () => {
+    for (const type of EXTENSION_NODE_TYPES) {
+      expect(ENGINE_FEATURES).toContain(EXTENSION_STEP_FEATURES[type]);
+    }
   });
 });

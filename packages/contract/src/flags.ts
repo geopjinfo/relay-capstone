@@ -290,6 +290,24 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_SUPPORT_DESK',
+    description: 'Support desk showcase in the console (REQ-548)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_CONNECTIONS',
+    description:
+      'Connections: typed credentials managed at /connections, each bound to the origins an admin allowed; needs RELAY_SECRETS for the sealed credentials (REQ-460)',
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_APPROVAL_POLICIES',
     description:
       'Versioned approval policies per gate: N-of-M votes and named approvers, applied in the decision transaction (REQ-287)',
@@ -333,6 +351,8 @@ export const FLAG_NAMES = [
   'RELAY_FAILURE_ROUTING',
   'RELAY_WORKSPACE_PROJECTS',
   'RELAY_ADMIN_INTEGRATIONS',
+  'RELAY_SUPPORT_DESK',
+  'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];

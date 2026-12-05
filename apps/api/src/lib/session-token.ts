@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { RUN_EVENT_SESSION_HEADER, SESSION_COOKIE } from '@relay/contract';
+import { RUN_EVENT_SESSION_HEADER, SESSION_COOKIE, type WorkspaceRole } from '@relay/contract';
 
 // Session tokens (REQ-211, D-288): 32 random bytes, base64url, so 43 characters. Only the
 // SHA-256 is stored; a stolen database row can't be turned back into a cookie.
@@ -70,12 +70,17 @@ export function clearedSessionCookie(): string {
 }
 
 /** What the platform hook needs from sessions; the service implements it (REQ-211). */
+export const TOTP_ENROLMENT_MESSAGE =
+  'Admins and owners must enrol a Relay authenticator. Contact your operator to set up TOTP, then sign in again.';
+
 export interface SessionVerifier {
   /** The active session with this token hash, with its user, or null. */
   find(tokenSha256: Buffer): Promise<{
     readonly sessionId: string;
     readonly userId: string;
   } | null>;
+  /** Checks the current workspace role before privileged access is granted. */
+  requiresTotpEnrolment?(userId: string, role: WorkspaceRole): Promise<boolean>;
   /** Records activity; debounced and fire-and-forget, so it never fails or slows a request. */
   touch(sessionId: string): void;
 }

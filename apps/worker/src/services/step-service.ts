@@ -12,10 +12,12 @@ import {
   DomainError,
   equalJitterMs,
   isNodeType,
+  nodeConnectionRefs,
   nodeSecretRefs,
   planNextStep,
   resumeApproval,
   resumeDelay,
+  resumeWaitEvent,
   type Catalog,
   type GateRow,
   type Lease,
@@ -29,12 +31,14 @@ import {
   type StepResult,
   type TemplateScope,
   type TokenUsage,
+  type WaitpointOutcome,
 } from '@relay/engine';
 import { withLogFields } from '../observability/log-context.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
+import type { ConnectionResolver } from './connection-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
 export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>;
@@ -57,6 +61,8 @@ export interface StepServiceDeps {
   readonly metrics?: StepMetrics;
   /** Resolves `{"$secret": ...}` references; present only with RELAY_SECRETS on (REQ-223). */
   readonly secrets?: SecretResolver;
+  /** Fills `{"$connection": ...}` header values; present only with RELAY_CONNECTIONS on (REQ-460). */
+  readonly connections?: ConnectionResolver;
   /** RELAY_ENFORCE_LIMITS: an AI step gets the run's remaining `max_ai_tokens` (REQ-234). */
   readonly enforceLimits?: boolean;
 }
@@ -133,6 +139,8 @@ async function endCancelled(
 ): Promise<void> {
   const err = error ?? (await cancelError(repos, lease));
   await repos.steps.closeOpen(lease, 'cancelled', err);
+  // A cancel caught at a checkpoint closes the run's open waitpoint too, so no event lands late.
+  await repos.waitpoints.closeOpen(lease);
   await repos.runs.advance(lease, {
     countStep,
     addTokens,
@@ -193,6 +201,38 @@ async function parkApproval(
   });
   await repos.runs.advance(lease, { countStep: true, status: 'waiting_approval' });
   await repos.jobs.park(lease);
+  return { done: true, inserted: true };
+}
+
+/**
+ * One checkpoint: waiting step, pending waitpoint, job due at the deadline (REQ-284). The run
+ * stays `running`: the status set is the pack's, and a waiting event isn't a person's decision.
+ */
+async function parkWaitEvent(
+  repos: Repositories,
+  lease: Lease,
+  planned: PlannedStep,
+  base: BaseRow,
+  wait: Extract<StepResult, { kind: 'wait_event' }>,
+): Promise<Committed> {
+  const outcome = await repos.steps.write(lease, {
+    ...base,
+    status: 'waiting',
+    resumeAfterMs: wait.timeoutMs,
+  });
+  if (outcome !== 'inserted') {
+    throw new DomainError('unreachable', `wait_event step ${String(planned.stepSeq)} parked twice`);
+  }
+  await repos.waitpoints.insertPending(lease, {
+    id: `wpt_${randomUUID()}`,
+    nodeId: planned.node.id,
+    stepSeq: planned.stepSeq,
+    event: wait.event,
+    key: wait.key,
+    timeoutMs: wait.timeoutMs,
+  });
+  await repos.runs.advance(lease, { countStep: true });
+  await repos.jobs.release(lease, wait.timeoutMs);
   return { done: true, inserted: true };
 }
 
@@ -278,6 +318,7 @@ function cancelledRow(
       return { status: 'failed', error: result.error };
     case 'wait_until':
     case 'wait_approval':
+    case 'wait_event':
       return { status: 'cancelled', error };
   }
 }
@@ -368,6 +409,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
                 message: end.error.message,
               });
             }
+            // An ended run waits for nothing: a later delivery must find no pending waitpoint.
+            await repos.waitpoints.closeOpen(lease);
             await repos.runs.advance(lease, {
               status: end.status,
               error: end.error,
@@ -491,18 +534,20 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         ? parkDelay(repos, lease, planned, base, result.delayMs)
         : result.kind === 'wait_approval'
           ? parkApproval(repos, lease, planned, base, result.message)
-          : result.kind === 'succeeded'
-            ? recordSuccess(repos, lease, base, result, spent)
-            : retryDelayMs !== null
-              ? scheduleRetry(repos, lease, base, result.error, retryDelayMs, spent)
-              : failRun(
-                  repos,
-                  lease,
-                  base,
-                  result.error,
-                  toRunError(result.error, planned.node.id),
-                  spent,
-                );
+          : result.kind === 'wait_event'
+            ? parkWaitEvent(repos, lease, planned, base, result)
+            : result.kind === 'succeeded'
+              ? recordSuccess(repos, lease, base, result, spent)
+              : retryDelayMs !== null
+                ? scheduleRetry(repos, lease, base, result.error, retryDelayMs, spent)
+                : failRun(
+                    repos,
+                    lease,
+                    base,
+                    result.error,
+                    toRunError(result.error, planned.node.id),
+                    spent,
+                  );
 
     const res = await ctx.exclusive(
       () =>
@@ -590,6 +635,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           error: {
             code: 'secret_unavailable',
             message: 'this worker runs with RELAY_SECRETS off and cannot open the pinned secrets',
+          },
+        },
+        elapsedMs: Math.max(0, now() - started),
+        blockedBeforeExecutor: true,
+      };
+    }
+    // Connection credentials go in the same way, after any secrets (REQ-460).
+    if (deps.connections !== undefined) {
+      const materialized = await deps.connections.materialize(p.run, toRun);
+      if (!materialized.ok)
+        return {
+          result: materialized.result,
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
+      toRun = { ...toRun, input: materialized.input };
+    } else if (
+      Object.keys(p.run.connectionPins ?? {}).length > 0 &&
+      nodeConnectionRefs(planned.node).length > 0
+    ) {
+      // Pinned by the api but this worker can't open them: retry rather than send references.
+      return {
+        result: {
+          kind: 'failed',
+          class: 'transient',
+          error: {
+            code: 'secret_unavailable',
+            message:
+              'this worker runs with RELAY_CONNECTIONS off and cannot open the pinned connections',
           },
         },
         elapsedMs: Math.max(0, now() - started),
@@ -698,6 +772,63 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     }
   }
 
+  /**
+   * The wait_event resume read, as its own fenced checkpoint (REQ-284): a pending waitpoint past
+   * its deadline becomes timed_out here, so a late delivery and the timeout can't both win. One
+   * still pending (the job was made due early) parks again until its deadline; a cancel flagged
+   * while the job was leased ends the run. A crash after this commit settles to the same row.
+   */
+  async function settleWaitpoint(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    planned: PlannedStep,
+  ): Promise<
+    | { readonly kind: 'settled'; readonly outcome: WaitpointOutcome }
+    | { readonly kind: 'parked' }
+    | { readonly kind: 'cancelled' }
+  > {
+    const res = await ctx.exclusive(
+      () =>
+        uow.transaction(async (repos) => {
+          await repos.jobs.fence(lease);
+          if (await repos.runs.cancelRequested(lease)) {
+            await endCancelled(repos, lease, false);
+            return { ok: true, kind: 'cancelled' as const };
+          }
+          const read = await repos.waitpoints.settle(lease, planned.stepSeq);
+          if (read === null) {
+            throw new DomainError(
+              'unreachable',
+              `wait_event step ${String(planned.stepSeq)} has no waitpoint`,
+            );
+          }
+          const w = read.waitpoint;
+          if (w.status === 'pending') {
+            await repos.jobs.release(lease, read.msLeft);
+            return { ok: true, kind: 'parked' as const };
+          }
+          if (w.status === 'closed') {
+            throw new DomainError('unreachable', `waitpoint ${w.id} is closed but its run is live`);
+          }
+          const outcome: WaitpointOutcome =
+            w.status === 'received'
+              ? {
+                  status: 'received',
+                  event: w.event,
+                  key: w.key,
+                  payload: w.payload,
+                  receivedAt: w.settledAt ?? w.createdAt,
+                }
+              : { status: 'timed_out', event: w.event, key: w.key };
+          return { ok: true, kind: 'settled' as const, outcome };
+        }),
+      { final: (r) => r.kind !== 'settled' },
+    );
+    if (res.kind === 'cancelled') runEnded(ctx, 'cancelled');
+    if (res.kind === 'parked') ctx.log.info({ status: 'waiting' }, 'wait_event parked again');
+    return res.kind === 'settled' ? { kind: 'settled', outcome: res.outcome } : { kind: res.kind };
+  }
+
   /** One attempt of a planned step: its checkpoints and, for a waiting row, its resume. */
   async function attemptStep(
     lease: Lease,
@@ -707,6 +838,19 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     open: OpenStep | null,
     attempt: number,
   ): Promise<Checkpointed> {
+    if (open?.status === 'waiting' && planned.nodeType === 'wait_event') {
+      const settled = await settleWaitpoint(lease, ctx, planned);
+      if (settled.kind !== 'settled') return { done: true };
+      return commitResult(
+        lease,
+        ctx,
+        p,
+        planned,
+        resumeWaitEvent(planned, settled.outcome),
+        attempt,
+        null,
+      );
+    }
     if (open?.status === 'waiting') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
@@ -895,7 +1039,9 @@ function recordMetrics(
 ): void {
   if (metrics === undefined) return;
   const status =
-    result.kind === 'wait_until' || result.kind === 'wait_approval' ? 'waiting' : result.kind;
+    result.kind === 'wait_until' || result.kind === 'wait_approval' || result.kind === 'wait_event'
+      ? 'waiting'
+      : result.kind;
   if (elapsedMs !== null) metrics.stepFinished(nodeType, status, elapsedMs);
   if (result.kind === 'failed') metrics.attemptFailed(nodeType, result.class);
   if (outcome.retried) metrics.retryScheduled(nodeType);

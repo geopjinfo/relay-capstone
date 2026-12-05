@@ -11,6 +11,7 @@ import {
 import { EXTENSION_CATALOG_FILE, loadCatalog, loadExtensionCatalog } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
+import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
 import { createLogger } from '../../../apps/api/src/observability/logger.js';
 import { createApiMetrics } from '../../../apps/api/src/observability/metrics.js';
 import { readApiVersion } from '../../../apps/api/src/version.js';
@@ -73,6 +74,8 @@ export async function startStack(opts: {
   readonly consoleDir?: string;
   /** More worker env, such as RELAY_PROFILE=production for the SSRF guard (REQ-268). */
   readonly workerEnv?: Readonly<Record<string, string>>;
+  /** More api env, such as RELAY_PROFILE=production with RELAY_EXT_CATALOG (REQ-623). */
+  readonly apiEnv?: Readonly<Record<string, string>>;
   /** Api replicas, each with its own pool and listener as separate processes would have; 1 if absent. */
   readonly apis?: number;
   /** Workers, each with its own id, pool and metrics listener; 1 if absent. */
@@ -87,6 +90,7 @@ export async function startStack(opts: {
     LOG_LEVEL: 'error',
     DATABASE_URL: opts.databaseUrl,
     RELAY_DEMO_TOKEN: STACK_TOKEN,
+    ...opts.apiEnv,
   });
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -151,6 +155,12 @@ export async function startStack(opts: {
           logger,
           state: { draining: false },
           metrics,
+          ...(opts.apiEnv === undefined
+            ? {}
+            : {
+                flags: { profile: config.profile, flags: [...config.flags] },
+                catalogFiles: catalogFilesFor(readPack('node_catalog.json'), extension !== null),
+              }),
         }),
         metrics,
         version: readApiVersion(),

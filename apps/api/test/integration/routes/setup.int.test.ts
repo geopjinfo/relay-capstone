@@ -80,8 +80,15 @@ it('REQ-431: setup survives an API restart and concurrent completion creates one
         write(second.app, headers, payload),
       ]);
       expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
-      const stored = await second.db.selectFrom('workflows').select(['id', 'status']).execute();
+      const stored = await second.db
+        .selectFrom('workflows')
+        .select(['id', 'status', 'definition'])
+        .execute();
       expect(stored).toHaveLength(1);
+      // REQ-571: the starter is created under production, so it masks like any new workflow.
+      expect(stored[0]?.definition).toMatchObject({
+        redaction: { patterns: ['email', 'phone', 'card'] },
+      });
       const done = await second.app.inject({ url: path, headers });
       expect(SetupResponse.parse(done.json())).toMatchObject({
         name: 'Operations',

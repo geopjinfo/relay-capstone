@@ -1,4 +1,11 @@
-import type { KekSealer } from '@relay/clients';
+import { readdirSync } from 'node:fs';
+import {
+  createSsrfGuardedAgent,
+  exchange,
+  type ExchangeOptions,
+  type KekSealer,
+} from '@relay/clients';
+import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
@@ -9,6 +16,7 @@ import {
   createAuditRepository,
   createApprovalPolicyRepository,
   createSecretRepository,
+  createConnectionRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -31,10 +39,14 @@ import {
   toWorkflowPageKey,
   type Database,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
   createPurgeRepository,
+  createHealthRepository,
+  createRetentionRepository,
+  MIGRATIONS_DIR,
   type LoginThrottlePolicy,
   type TriggerType,
 } from '@relay/db';
@@ -42,6 +54,7 @@ import {
   AUDIT_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
+  MAX_WAIT_EVENT_DELIVERIES,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
   type ApiKeyEnv,
@@ -49,12 +62,15 @@ import {
 } from '@relay/contract';
 import {
   DatabaseFailureError,
+  DEFAULT_REDACTION,
+  PRESENCE_FRESH_SECONDS,
   type Catalog,
   type ExtensionCatalog,
   type SecretCipher,
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
+import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -64,7 +80,7 @@ import { createMemoryCache } from './adapters/memory-cache.js';
 import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
-import { createOpsController } from './controllers/ops-controller.js';
+import { createHealthController, createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
@@ -81,7 +97,8 @@ import {
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
-import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
+import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.js';
+import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
 import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
@@ -92,8 +109,11 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
+import { createConnectionService, type ConnectionProbe } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
+import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
+import { connectionRoutes } from './routes/connection-routes.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -112,6 +132,7 @@ import {
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
+import { roleAllows } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
@@ -146,8 +167,11 @@ import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
 import { createRecoveryController } from './controllers/recovery-controller.js';
+import { createWaitpointController } from './controllers/waitpoint-controller.js';
 import { recoveryRoutes } from './routes/recovery-routes.js';
+import { waitpointRoutes } from './routes/waitpoint-routes.js';
 import { createRecoveryService } from './services/recovery-service.js';
+import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
@@ -218,6 +242,11 @@ export interface Wiring {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
+  /**
+   * How a connection check reaches its vendor (REQ-460). Defaults to the SSRF guard with no
+   * allowlist, so a check reaches only public addresses; tests pass their own.
+   */
+  readonly connectionProbe?: ConnectionProbe;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -238,6 +267,8 @@ export interface Wiring {
   readonly apiKeyEnv?: ApiKeyEnv;
   /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
   readonly sessionLifetimes?: SessionLifetimes;
+  /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
+  readonly validateSessionPolicy?: () => Promise<void>;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -278,6 +309,16 @@ export interface Wiring {
   readonly purgeDb?: Kysely<Database>;
   /** Runs a subject erasure takes per call (RELAY_PURGE_BATCH); the default when absent. */
   readonly purgeBatch?: number;
+  /** Migration names System health expects applied (REQ-375); the bundled files when absent. */
+  readonly knownMigrations?: readonly string[];
+}
+
+/** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
+export function bundledMigrations(): string[] {
+  return readdirSync(MIGRATIONS_DIR)
+    .filter((f) => f.endsWith('.sql'))
+    .map((f) => f.slice(0, -'.sql'.length))
+    .sort();
 }
 
 /** Queue admission's default cap (REQ-261, D-400), as RELAY_MAX_READY_JOBS defaults. */
@@ -407,7 +448,10 @@ export function wireRetentionJob(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
-export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
+export function changeFeedRepositories(opts: {
+  readonly secrets: boolean;
+  readonly connections?: boolean;
+}) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
     webhookDerive: createWebhookDeriveRepository(ex),
@@ -418,6 +462,9 @@ export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
       return {
         ...createRepositories(ex, scope),
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
+        ...(opts.connections === true
+          ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
       };
     },
   });
@@ -439,6 +486,38 @@ export type WiredApi = ApiDeps & {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
+/** A connection check's whole budget: connect, send and read the status (REQ-460). */
+const CONNECTION_CHECK_TIMEOUT_MS = 5_000;
+// A check reads the status only; the body is drained up to this and dropped.
+const CONNECTION_CHECK_MAX_BYTES = 65_536;
+
+/**
+ * A connection check's GET (REQ-460, D-1274): through `dispatcher` (the SSRF guard), no
+ * redirects, a 5 s budget, and the body read only to be dropped.
+ */
+export function createConnectionProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionProbe {
+  return async ({ url, headers }) => {
+    try {
+      const res = await exchange(
+        { method: 'GET', url, headers },
+        {
+          timeoutMs,
+          maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
+          signal: new AbortController().signal,
+          dispatcher,
+        },
+      );
+      return { kind: 'response', status: res.status };
+    } catch (err) {
+      if (err instanceof UpstreamError) return { kind: 'failed', code: err.code };
+      throw err;
+    }
+  };
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -449,11 +528,13 @@ export function wireApi(w: Wiring): WiredApi {
   });
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
+  const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const publishFlags = {
     secrets: secretsOn,
+    connections: connectionsOn,
     webhookDedupe: idempotencyKeys,
     workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
@@ -477,6 +558,9 @@ export function wireApi(w: Wiring): WiredApi {
     ...publishFlags,
     liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     enforceLimits,
+    // New production workflows mask emails, phones and cards in AI prompts unless they say otherwise.
+    ...(flags.profile === 'production' ? { defaultRedaction: DEFAULT_REDACTION } : {}),
+    redaction: flags.profile === 'production',
     // Only production serves validate, so graded's start-up never derives the builder catalog.
     ...(flags.profile !== 'production' || w.catalogFiles === undefined
       ? {}
@@ -501,6 +585,10 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        sessions: {
+          deleteExpiredForPolicy: (orgId, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
+        },
       }),
       hooks,
     ),
@@ -517,20 +605,26 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
-  const triggerUow = secretsOn
-    ? createUnitOfWork(
-        w.db,
-        (ex) => ({
-          ...createRepositories(ex, DEFAULT_SCOPE),
-          secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-        }),
-        hooks,
-      )
-    : uow;
+  // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const triggerUow =
+    secretsOn || connectionsOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({
+            ...createRepositories(ex, DEFAULT_SCOPE),
+            ...(secretsOn ? { secrets: createSecretRepository(ex, DEFAULT_SCOPE) } : {}),
+            ...(connectionsOn
+              ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
+              : {}),
+          }),
+          hooks,
+        )
+      : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
+    connections: connectionsOn,
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}
@@ -646,6 +740,35 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // Connections (REQ-460) seal under the secrets store's workspace key; config refuses the flag
+  // without RELAY_SECRETS, so the cipher is there whenever this is on.
+  if (flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher === undefined) {
+    throw new Error('RELAY_CONNECTIONS is on but the api was wired without a secret cipher');
+  }
+  const connectionsRoutes =
+    flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
+      ? [
+          connectionRoutes(
+            createConnectionController(
+              createConnectionService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                cipher: w.secretCipher,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+                probe:
+                  w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
+              }),
+            ),
+          ),
+        ]
+      : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -677,13 +800,29 @@ export function wireApi(w: Wiring): WiredApi {
     throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
+  const production = flags.profile === 'production';
+  const requireTotpForAdmins = async () =>
+    (await settings.runtime('require_totp_for_admins')).value === 1;
+  const lifetimesFor = settings.sessionLimits;
+  const sessionPolicy = production ? { lifetimesFor } : {};
+  const loginUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    hooks,
+  );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
-      findActive: async (hash, idle) => {
+      findActive: async (hash, idle, absolute) => {
         try {
-          return await sessionStore.findActive(hash, idle);
+          return await sessionStore.findActive(hash, idle, absolute);
         } catch (err) {
           if (isDatabaseFailure(err)) {
             throw new DatabaseFailureError('session lookup failed', { cause: err });
@@ -694,6 +833,21 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...sessionPolicy,
+    ...(production
+      ? {
+          async requiresTotpEnrolment(userId, role) {
+            if (!roleAllows(role, 'settings:manage') || !(await requireTotpForAdmins())) {
+              return false;
+            }
+            const { enrolled } = await loginUow.transaction(async ({ users }) => ({
+              ok: true,
+              enrolled: await users.hasTotp(userId),
+            }));
+            return !enrolled;
+          },
+        }
+      : {}),
     logger: w.logger,
   });
   // Roles and grants for every signed-in request (REQ-213), read in the served workspace.
@@ -705,16 +859,6 @@ export function wireApi(w: Wiring): WiredApi {
     ),
     workspaceId: DEFAULT_SCOPE.workspaceId,
   });
-  const loginUow = createUnitOfWork(
-    w.db,
-    (ex) => ({
-      users: createUserRepository(ex),
-      sessions: createSessionRepository(ex),
-      throttle: createLoginThrottleRepository(ex),
-      audit: createAuditRepository(ex),
-    }),
-    hooks,
-  );
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
@@ -722,6 +866,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: loginUow,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
+    ...sessionPolicy,
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
@@ -734,6 +879,12 @@ export function wireApi(w: Wiring): WiredApi {
             createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
+              validateSessionPolicy:
+                w.validateSessionPolicy ??
+                (async () => {
+                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                  validateSessionLimits(idleSeconds, absoluteSeconds);
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:
@@ -744,6 +895,8 @@ export function wireApi(w: Wiring): WiredApi {
                         requireMfa: w.oidcRequireMfa ?? true,
                         uow: loginUow,
                         lifetimes,
+                        ...sessionPolicy,
+                        requireTotpForAdmins,
                         log: w.logger,
                         inFlight: refusals,
                       }),
@@ -758,11 +911,10 @@ export function wireApi(w: Wiring): WiredApi {
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
-  const production = flags.profile === 'production';
   const members = production
     ? createMembersService({
         workspaceId: DEFAULT_SCOPE.workspaceId,
-        idleSeconds: lifetimes.idleSeconds,
+        lifetimesFor,
         uow: createUnitOfWork(
           w.db,
           (ex) => ({
@@ -963,7 +1115,32 @@ export function wireApi(w: Wiring): WiredApi {
         : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
       ...(production
-        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        ? [
+            featuresRoutes(flags.flags),
+            settingsRoutes(createSettingsController(settings)),
+            opsHealthRoutes(
+              createHealthController(
+                createHealthService({
+                  uow: createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      health: createHealthRepository(ex),
+                      retention: createRetentionRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                  knownMigrations: w.knownMigrations ?? bundledMigrations(),
+                  retention: flagOn(flags.flags, 'RELAY_RETENTION')
+                    ? {
+                        batch: w.purgeBatch ?? DEFAULT_PURGE_BATCH,
+                        purgeConfigured: w.purgeDb !== undefined,
+                      }
+                    : null,
+                  freshSeconds: PRESENCE_FRESH_SECONDS,
+                }),
+              ),
+            ),
+          ]
         : []),
       compileRoutes(
         createCompileController(
@@ -996,6 +1173,7 @@ export function wireApi(w: Wiring): WiredApi {
                 (tx) => ({
                   hierarchy: createHierarchyRepository(tx, workspaceId),
                   audit: createAuditRepository(tx, { workspaceId }),
+                  access: createAccessRepository(tx, { workspaceId }),
                 }),
                 { ...hooks, workspaceId },
               ),
@@ -1051,9 +1229,20 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]
         : []),
+      // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
+      ...(production && w.extension?.nodeTypes.includes('wait_event') === true
+        ? [
+            waitpointRoutes(
+              createWaitpointController(
+                createWaitpointService({ uow, maxDeliveries: MAX_WAIT_EVENT_DELIVERIES }),
+              ),
+            ),
+          ]
+        : []),
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...connectionsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),

@@ -8,6 +8,7 @@ import type {
   UnitOfWork,
   UserRepository,
 } from '@relay/db';
+import { RUNTIME_SETTINGS } from '@relay/contract';
 import type { PasswordHasher } from '../lib/password.js';
 import { hashSessionToken, mintSessionToken } from '../lib/session-token.js';
 import { verifyTotp } from '../lib/totp.js';
@@ -70,8 +71,8 @@ export interface SessionLifetimes {
  * or lengthen them (RELAY_SESSION_IDLE_MINUTES, RELAY_SESSION_ABSOLUTE_HOURS).
  */
 export const DEFAULT_SESSION_LIFETIMES: SessionLifetimes = {
-  idleSeconds: 30 * 60,
-  absoluteSeconds: 12 * 60 * 60,
+  idleSeconds: RUNTIME_SETTINGS.session_idle_minutes.default * 60,
+  absoluteSeconds: RUNTIME_SETTINGS.session_absolute_hours.default * 3_600,
 };
 
 export interface SessionDetails {
@@ -130,7 +131,9 @@ export function sessionDetails(
     user,
     method: s.method,
     createdAt: s.createdAt,
-    expiresAt: s.expiresAt,
+    expiresAt: new Date(
+      Math.min(s.expiresAt.getTime(), s.createdAt.getTime() + lifetimes.absoluteSeconds * 1_000),
+    ),
     idleSeconds: lifetimes.idleSeconds,
   };
 }
@@ -193,6 +196,7 @@ export function createLoginService(deps: {
   readonly uow: UnitOfWork<LoginRepositories>;
   readonly hasher: PasswordHasher;
   readonly lifetimes: SessionLifetimes;
+  readonly lifetimesFor?: () => Promise<SessionLifetimes>;
   readonly throttlePolicy: LoginThrottlePolicy;
   /** For tests; Date.now otherwise. */
   readonly now?: () => number;
@@ -206,6 +210,7 @@ export function createLoginService(deps: {
   readonly totp?: TotpVault;
 }): LoginService {
   const vault = deps.totp ?? createTotpVault(null);
+  const lifetimesFor = deps.lifetimesFor ?? (() => Promise.resolve(deps.lifetimes));
   const now = deps.now ?? Date.now;
   const audited = createRefusalWriter({
     uow: deps.uow,
@@ -317,13 +322,14 @@ export function createLoginService(deps: {
       const step = verifyTotp(secret, attempt.code, now());
       if (step === null) return refuse('wrong_code', candidate.id);
       if (step <= candidate.totpLastStep) return refuse('reused_code', candidate.id);
+      const lifetimes = await lifetimesFor();
       const signed = await deps.uow.transaction(async ({ users, sessions, throttle, audit }) => {
         if (!(await users.acceptTotpStep(candidate.id, step))) {
           return fail<SignedIn>('unauthorized', WRONG);
         }
         await throttle.recordSuccess(account);
         const opened = await openSession(sessions, candidate, 'local', {
-          lifetimes: deps.lifetimes,
+          lifetimes,
           nowMs: now(),
           userAgent: attempt.userAgent,
         });
@@ -338,16 +344,19 @@ export function createLoginService(deps: {
       return { ok: true, value: signed.value, accountRef };
     },
 
-    current: (token) =>
-      deps.uow.transaction(async ({ sessions }) => {
+    async current(token) {
+      const lifetimes = await lifetimesFor();
+      return deps.uow.transaction(async ({ sessions }) => {
         const found = await sessions.findActive(
           hashSessionToken(token),
-          deps.lifetimes.idleSeconds,
+          lifetimes.idleSeconds,
+          lifetimes.absoluteSeconds,
         );
         if (found === null) return fail('unauthorized', 'No active session');
         const { id, email, displayName } = found.user;
-        return ok(sessionDetails({ id, email, displayName }, found.session, deps.lifetimes));
-      }),
+        return ok(sessionDetails({ id, email, displayName }, found.session, lifetimes));
+      });
+    },
 
     logout: (token, trail = NO_TRAIL, reason) =>
       deps.uow.transaction(async ({ sessions, audit }) => {

@@ -420,6 +420,7 @@ Built ([SAD.md section 13, CI gates](architecture/SAD.md#13-configuration-and-de
 Release checklist, for every tag:
 - [ ] CI green on the exact commit being tagged.
 - [ ] The drills the change touches were run and recorded (section 4).
+- [ ] `pnpm gate:graded 2>&1 | tee gate.log` passed on that commit, and `node scripts/release-notes.mjs --gate-log gate.log` wrote the notes (it refuses a failed gate or any duplicate above 0, REQ-375).
 - [ ] `CHANGELOG.md` `[Unreleased]` moved under the new version.
 - [ ] Annotated tag (`git tag -a`), created by George.
 - [ ] The previous tag is the rollback target, and its steps still work ([SAD.md 13.1.6](architecture/SAD.md#1316-deployment-and-release)).
