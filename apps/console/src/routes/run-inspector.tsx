@@ -14,6 +14,8 @@ import { SectionBoundary } from '../components/section-boundary.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
+import { TechnicalDetails } from '../components/technical-details.js';
+import { useView } from '../app/view.js';
 import { useRun } from '../hooks/use-runs.js';
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
@@ -33,7 +35,9 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
       <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
         <LiveStatusChip status={run.status} labelled />
         <a href={hrefFor({ name: 'workflow', workflowId: run.workflow_id })}>{run.workflow_name}</a>
-        <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+        <TechnicalDetails>
+          <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
+        </TechnicalDetails>
         {run.rerun_of !== undefined && (
           <span className="text-sm">
             re-run of <a href={hrefFor({ name: 'run', runId: run.rerun_of })}>{run.rerun_of}</a>
@@ -80,6 +84,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
 export function RunInspector(props: { runId: string; step: number | null }): JSX.Element {
   const { runId } = props;
   const run = useRun(runId);
+  const simple = useView() === 'simple';
   // Said through the shared announcer, at most once per 5 s for this run (REQ-253a).
   useAnnounceChange(
     `run:${runId}`,
@@ -105,7 +110,13 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
     <section aria-labelledby="run-title" className="grid gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h1 id="run-title" className="m-0 flex flex-wrap items-baseline gap-2">
-          Run <span className="font-mono text-[0.8em] break-all">{runId}</span>
+          Run
+          {!simple && (
+            <>
+              {' '}
+              <span className="font-mono text-[0.8em] break-all">{runId}</span>
+            </>
+          )}
         </h1>
         {run.data !== undefined && (
           <div className="flex flex-wrap items-start gap-2">
@@ -143,15 +154,22 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
-              <details>
-                <summary>Trigger input</summary>
-                <JsonView value={run.data.input} label="Trigger input" />
-              </details>
-              {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
-              <details>
-                <summary>Definition snapshot</summary>
-                <JsonView value={run.data.definition} label="Definition snapshot" />
-              </details>
+              <TechnicalDetails>
+                {simple && (
+                  <p className="m-0 text-sm">
+                    Run id <span className="font-mono text-xs break-all">{runId}</span>
+                  </p>
+                )}
+                <details>
+                  <summary>Trigger input</summary>
+                  <JsonView value={run.data.input} label="Trigger input" />
+                </details>
+                {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
+                <details>
+                  <summary>Definition snapshot</summary>
+                  <JsonView value={run.data.definition} label="Definition snapshot" />
+                </details>
+              </TechnicalDetails>
             </div>
             {props.step !== null &&
               (step === undefined ? (

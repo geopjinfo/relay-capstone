@@ -2420,6 +2420,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. A writer that skips the workspace lock gets a retryable 40001 on contention instead of waiting.
 
+## D-870 The Simple view tucks technical detail away, and the role default waits for the session role
+- **Date:** 2026-12-05
+- **Decision:** REQ-359 lands in two parts. Part one reads the view through one `useView()` hook fed by a listener on `applyPreference`, so Appearance, `Shift+D` and another tab all re-render open screens. `Shift+D` is mounted only in a signed-in session, saves like Appearance and is announced through the shared polite region; it ignores fields that take typed text and modified or repeated keys. A `TechnicalDetails` component renders its children in place in the Developer view and in a closed "Technical details" disclosure in the Simple view, applied first to the signed-in run page and step inspector. Part two adds the workspace role to the session response and defaults approvers and viewers to Simple, then covers the approvals detail pane.
+- **Why:** the console can't know a member's role today: `GET /auth/session` has none and the members list is admin-only, so the role default needs an auth change, which waits for REQ-436 to land. Tucking detail into a disclosure, rather than removing it, keeps one rendering path per screen and means a Simple-view user who is asked for a run id can still find it.
+- **Trade-off:** until part two, everyone starts in the Developer view unless they pick Simple. The disclosure adds one click for an ops user who needs an id. The v1 token pages and `StepDetail` are left as they are, so the graded markup doesn't move.
+
 ## D-840 The motion preference is applied by the entry module and follows other tabs
 - **Date:** 2026-12-04
 - **Decision:** REQ-348 puts the saved Theme, Motion and View choices on `<html>` from `main.tsx` before `createRoot`, instead of in an `App` effect, and listens for the `storage` event so a choice made in another tab applies at once (an unknown value or cleared storage falls back to System). Appearance's Motion select carries a one-line description of System, Reduced and Full. The Playwright check reads `data-motion` at `DOMContentLoaded` and counts running animations with `document.getAnimations()`.
