@@ -259,6 +259,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Runtime limits credits an inherited setting to the org admin who set it (REQ-450, D-1230): setting reads add `org_changed_by` and `org_changed_at`, and the console shows the author and time of the level in effect.
 - Two console tests no longer race the first fetch of a run: the REQ-359 Simple view test waits for the step inspector, and the REQ-352 summary chip test waits until "running" is shown before the poll changes the status. Both pages render their heading before the run arrives, so under load the tests read too early.
 - TrustDesk integration tests no longer fail the run with an uncaught `57P01` when the test database is force-dropped while a pool socket is still closing.
 - A checkpoint that fails on a database error no longer leaves its run waiting out the whole lease (REQ-646, D-1003): once the database answers, the worker hands the lease back with a fenced release that counts a reclaim, and the run resumes within the reclaim backoff instead of about 20 s. A checkpoint is still never repeated.

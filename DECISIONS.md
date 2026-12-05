@@ -2810,3 +2810,10 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** a separate reviewer read every statement in the project-nesting migration, the trigger, the repository's tree check and the move and delete locks, and signed them off on George's behalf under his standing delegation. It took three rounds. Round one found that a REPEATABLE READ writer could close a loop past the trigger's walk; round two found the same for SERIALIZABLE racing a READ COMMITTED writer. Both were fixed by refusing parent changes above READ COMMITTED (D-1180), and round three reproduced the races against a live Postgres and found them closed.
 - **Why:** the project rules want every SQL and lock change read by hand before merge; the delegation lets a reviewer with a fresh context do that and record it here.
 - **Trade-off:** the reviewer checked the paths in this repository. A superuser who disables triggers (`session_replication_role = replica`) skips the guard, which is ordinary Postgres behaviour and outside the threat model.
+
+## D-1230 A setting read names the author of each level, and the console shows the one in effect
+- **Date:** 2026-12-05
+- **Decision:** REQ-450 reads add `org_changed_by` and `org_changed_at` beside the workspace row's `changed_by` and `changed_at`. Runtime limits shows the pair for the level the value comes from: the org's when `source` is `org`, the workspace row's otherwise.
+- **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
+- **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
+
