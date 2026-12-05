@@ -25,6 +25,8 @@ export function createSandboxService(deps: {
   readonly validation?: ValidateOptions;
   readonly concurrency?: number;
   readonly budget?: SimulationBudget;
+  /** The extension lists `code`: simulations run code steps in the sandbox (REQ-497). */
+  readonly code?: boolean;
 }): SandboxService {
   const limit = deps.concurrency ?? SIMULATION_CONCURRENCY;
   let running = 0;
@@ -51,6 +53,7 @@ export function createSandboxService(deps: {
           (err) => {
             log.error({ err }, 'simulation stopped on an unexpected error');
           },
+          deps.code === true,
         );
         if (!result.ok) return result;
         const events = result.value;

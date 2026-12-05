@@ -1744,6 +1744,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
+### REQ-560 Compiler on the active catalog (v2 Must, G13)
+- The compiler, its referee and the eval scorer read one active catalog view (`activeCatalog` in `packages/nl-compiler`): the pack catalog always, then the extension catalog when `RELAY_EXT_CATALOG` loaded one (REQ-207). Imported operations join through the same view when they exist (D-1030).
+- The prompt's catalog digest lists every active node type with its flags, params and edges, pack types first in catalog order. An extension type, which carries no prose, gets a fixed note. Triggers still come from the pack, since the referee stamps only pack trigger types.
+- With the pack alone, as under graded, the digest and the system prompt are byte-identical to before REQ-560, and a test pins both by SHA-256, so `PROMPT_VERSION` stays `nl-compiler-v1`.
+- The prompt's approval rule names every active type whose spec sets `requires_approval`.
+- The eval scorer's `approvalDominates(definition, catalog)` treats any node whose catalog spec sets `requires_approval` as sensitive, pack or extension, rather than `order_action` by name. It is the same source the referee's publish check uses.
+- The referee treats any active type as known, so an extension type is never reported as invented. Publish validation still decides whether a draft can publish, and its `invalid_node_type` passes through for an extension type the validator doesn't take, so a draft that publish would refuse is never accepted.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)
@@ -1757,6 +1765,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - D-647 defines a synchronous Cache port for the existing process-local catalog, session activity and route permission metadata. Catalog data is built at startup, route lookups retain their GET/HEAD and docs rules, and the bounded activity memo preserves the session touch debounce. Postgres checks session validity on every request.
 - The optional ObjectStore port has an in-memory adapter for exports and large payloads. It stores and returns independent byte copies, replaces an existing key on put, treats delete as idempotent and lists keys in order by optional prefix.
 - Reusable contracts cover cache expiry and invalidation and object put, get, delete and list. ESLint bans adapters in engine and nested domain files and database barrel imports in datasource files. The Postgres wake contract verifies an empty notification payload and callback fan-out.
+
+### REQ-593 Fault-injection suite (v2 Must, G14)
+- `pnpm chaos:faults` runs locally and nightly-local, never in Actions. It starts its own Compose project, `relay-faults`, from `compose.yaml` plus `compose.faults.yaml` on other host ports, so it never touches the dev stack, and removes it at the end unless `--keep` is given.
+- Two workers reach Postgres through Toxiproxy and PgBouncer in transaction mode, with both PgBouncer legs and the direct `LISTEN` connection behind their own proxies, and reach the mock world through Toxiproxy. Images are pinned by tag and digest (D-PROOF, D-1000).
+- Each scenario sends a wave of the pack's auto-approved expense sample with mock world latency, so sends are in flight when the fault lands: Postgres restart, a cut of every PgBouncer connection, latency to Postgres and the mock world, a Postgres partition longer than the lease, a partition of mock world responses so sends land unanswered, worker wall-clock skew of +5 and −5 minutes, and a filled Postgres data disk.
+- Each scenario passes only if every run ends in a terminal state within its stated bound from the heal, a failed run carries an error code, every succeeded run has exactly one executed send, no idempotency key executed twice, the pack's `duplication_check.py` exits 0, no worker exited, any reclaim cap holds and the fault left evidence that it happened.
+- The command prints one line per scenario and a summary, exits 1 on any failure and writes the commit, date and each line to `--out` as JSON. Each release records the results in EXPERIMENTS.md.
 
 ## v2 G7b no-code builder
 
@@ -2130,3 +2145,37 @@ Part four, the api route (D-814):
 - A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
 
 Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+
+### REQ-497 Sandboxed code step (v2 Must, G12, size M)
+
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, a `code` node is publishable, runnable and testable in the simulator.
+
+Part one, the sandbox runtime (D-951, D-952):
+
+- `runCode` runs a step's source as the body of `function (input)` in QuickJS compiled to WebAssembly, in a fresh worker thread per call, and returns the JSON value it returns. The input is a JSON copy of what the step was given; nothing else from the host is reachable.
+- The guest has no network, filesystem, process, module loader, timers or host functions: `fetch`, `require`, `process`, `setTimeout` and `import()` are absent or refused, so calling them fails the step.
+- With no seed, `Date` is not defined and `Math.random` throws. With a seed (`clock` in epoch milliseconds and a 32-bit `random`), every clock read returns `clock` and `Math.random` is a seeded generator, so the same source, input and seed give the same output on every run.
+- Limits default to 64 MB of guest memory, 1 s of execution and 256 KB of serialized output. A loop past the time limit, an allocation past the memory limit or an output past the size limit (counted in UTF-8 bytes) ends the call with a `code_error` naming the limit, and the worker thread is torn down. A step that only ends past its time limit inside one native call is still a `time_limit`. A backstop terminates a thread that doesn't stop within 1 s of its limit, timed from the step's first instruction so a slow thread start doesn't count against it.
+- A thrown error, a syntax error, a promise, `undefined`, a value JSON can't carry or one nested deeper than 64 levels ends the call with a `code_error` that carries the message and the guest stack trace, each capped at 4 KB of UTF-8. A `code_error` is never retried. Nothing the step returns or throws can make `runCode` throw in the host, and a returned key named `__proto__` stays a plain key.
+- For a TypeScript step the guest thread strips the types with Node's `module.stripTypeScriptTypes` (strip mode, so line and column numbers hold) and refuses TypeScript-only syntax such as `enum` with a `code_error`.
+- One call that hits a limit doesn't stop other calls: a test runs a `while (true) {}` call beside a normal one and the normal one finishes.
+
+Part two, the `code` node in the engine (D-954, D-955):
+
+- The extension catalog lists `code` (no side effect, no approval) with params `language` (`javascript` or `typescript`, required), `source` (required, never templated), `input` (object, required, templatable: the values the code gets), `output_schema` (object, required) and `clock` (`none` or `seeded`, optional).
+- Publish accepts a `code` node only when the extension catalog is loaded; without it, which graded forces, a `code` node is `invalid_node_type` as before and every pack check is unchanged. Publish refuses a `source` over 64 KB and one the caller's compile check refuses (`invalid_param_type`), and an `output_schema` that doesn't compile (`invalid_output_schema`). Templates in `input` get publish's template checks.
+- The planner plans a `code` node like any step with no side effect: no idempotency key, and a resume rebuilds it the same way. A string in `input` that is one whole `{{path}}` keeps the looked-up value's JSON type; any other string renders as text, as templates do for pack nodes.
+- The executor sends `source`, `language` and the resolved `input` to a `CodeRunner` port and checks the returned value against `output_schema` with no repair call. A runner failure or a schema miss ends the step `failed` with `code_error`, a permanent code that is never retried, its message naming the reason and its body carrying the reason and the stack or schema errors.
+- With `clock: seeded` the runner gets the run's `created_at` as the clock and a 32-bit seed derived from the step's `{run_id}:{step_seq}`, so every attempt and a reclaimed step get the same seed.
+
+Part three, wiring in the api and worker (D-956, D-957):
+
+- With `RELAY_EXT_CATALOG` on, publish and `POST /workflows/validate` accept a `code` node and refuse source that doesn't parse, or TypeScript the sandbox can't strip, with `invalid_param_type` on `params.source` and the parser's message. With it off, a `code` node is still `invalid_node_type`.
+- With `RELAY_EXT_CATALOG` on, the worker runs a `code` step in the sandbox and hands its output to later nodes; a step that throws fails the run with `code_error` after one attempt, and a seeded step reads the run's `created_at` as its clock.
+- The sandbox labels a failure after its deadline `time_limit` (an out-of-memory error stays `memory_limit`), and a throw from the step's own `toJSON` or `then` `thrown`, never `invalid_output`.
+- Type stripping and the publish compile check run in a sandbox thread, never in the api or worker thread, so a hostile source fails only its own request: a valid TypeScript step still compiles and runs after one. The check compiles without running anything, and one publish checks at most 25 distinct code sources.
+
+Part four, the simulator and the heap cap (D-958, D-959):
+
+- With `RELAY_EXT_CATALOG` on, `POST /sandbox/simulate` runs a `code` step in the same sandbox the worker uses and hands its output to later nodes; a failing step ends the simulation `failed` with `code_error`, and a pinned code step skips the sandbox. With it off, a `code` node is refused with `invalid_node_type`, as publish refuses it.
+- Typed array and ArrayBuffer storage count against a step's memory: the guest's WebAssembly heap is capped (D-959), so a step that hoards buffers ends `memory_limit` and the host process stays bounded, in the worker and the api alike.
