@@ -6,6 +6,7 @@
 // or any duplicate count is above 0; exit 2 on usage errors. It reads files and git only.
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 /** Drills a release needs to have passed; the schedule drill is a skip under graded. */
@@ -59,14 +60,15 @@ export function releaseNotes({ changelog, gateLog, commit }) {
     unreleased(changelog),
     '',
     '### Gate evidence',
-    '`pnpm gate:graded` passed on this commit:',
+    // The log carries no sha, so this says what was checked, not that it ran on this commit.
+    '`pnpm gate:graded` passed in the saved log given to this script:',
     ...evidence,
     '',
   ].join('\n');
   return { ok: true, problems: [], text };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let values;
   try {
     ({ values } = parseArgs({

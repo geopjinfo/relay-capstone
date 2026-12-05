@@ -14,20 +14,18 @@ BEGIN
   EXECUTE format($f$
     CREATE FUNCTION relay_health_snapshot(p_fresh_seconds double precision)
       RETURNS TABLE (
-        db_now timestamptz,
         leased bigint,
         expired bigint,
         oldest_expired_seconds double precision,
         reclaimed bigint,
         due bigint,
         workers jsonb,
-        migrations text[]
+        migrations text[],
+        db_now timestamptz
       )
       LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, %I, pg_temp
     AS $body$
       SELECT
-        -- The statement's own time, not the transaction's, so the api can compare it with its clock.
-        clock_timestamp(),
         (SELECT count(*) FROM jobs WHERE state = 'leased'),
         (SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at <= now()),
         (SELECT extract(epoch FROM now() - min(lease_expires_at))::double precision
@@ -51,7 +49,10 @@ BEGIN
                  WHERE p.owner = j.lease_owner
                    AND p.seen_at > now() - make_interval(secs => p_fresh_seconds))
          ) w),
-        (SELECT coalesce(array_agg(name ORDER BY name), '{}') FROM pgmigrations)
+        (SELECT coalesce(array_agg(name ORDER BY name), '{}') FROM pgmigrations),
+        -- The statement's own time, not the transaction's, for the api to compare with its clock.
+        -- Last, so it's read after the counts above (projected left to right), near the end.
+        clock_timestamp()
     $body$
   $f$, current_schema());
 END

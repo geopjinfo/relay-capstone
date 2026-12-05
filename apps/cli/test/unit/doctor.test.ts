@@ -68,6 +68,7 @@ describe('relay doctor (REQ-375)', () => {
     const graded = healthApi({ error: { code: 'not_found', message: 'Route not found' } }, 404);
     expect((await run(['doctor'], graded.fetch)).code).toBe(EXIT.failed);
     expect((await run(['doctor', 'extra'])).code).toBe(EXIT.usage);
+    expect((await run(['publish', 'wf_x', '--json'])).code).toBe(EXIT.usage);
     expect(USAGE).toContain('doctor');
   });
 });

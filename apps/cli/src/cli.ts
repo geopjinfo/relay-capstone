@@ -251,6 +251,9 @@ export async function runCli(argv: readonly string[], io: CliIo): Promise<ExitCo
         json: { type: 'boolean' },
       },
     });
+    if (command !== 'doctor' && (values.strict === true || values.json === true)) {
+      throw new UsageError('--strict and --json are doctor options');
+    }
     const tailOpts = {
       intervalMs: positiveInt(values.interval, 1000, 'interval'),
       timeoutMs: positiveInt(values.timeout, 600, 'timeout') * 1000,
