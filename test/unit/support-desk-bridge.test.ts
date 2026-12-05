@@ -29,11 +29,14 @@ const masked = {
 };
 let context: unknown = masked;
 
+const href = (url: string | URL | Request) => (url instanceof Request ? url.url : url.toString());
+
 function fixture() {
   context = masked;
   const upstream = vi.fn<typeof fetch>();
-  upstream.mockImplementation(async (url) => {
-    switch (new URL(String(url)).pathname) {
+  upstream.mockImplementation((url) => Promise.resolve(answer(url)));
+  function answer(url: string | URL | Request): Response {
+    switch (new URL(href(url)).pathname) {
       case '/ops/flags':
         return Response.json(flags);
       case '/workflows/wf_trustdesk_triage':
@@ -48,7 +51,7 @@ function fixture() {
       default:
         return new Response(null, { status: 404 });
     }
-  });
+  }
   const readReport = vi.fn<() => Promise<string | null>>().mockResolvedValue(null);
   const handler = createDeskReadHandler({
     relayUrl: new URL('http://relay.local'),
@@ -71,7 +74,7 @@ it('REQ-548: the bridge checks caller access and never exposes the raw ticket en
     tickets: [{ ticket_id: 'tkt_9001', status: 'open' }],
     next_after: null,
   });
-  expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
+  expect(upstream.mock.calls.map(([url]) => href(url))).toEqual([
     'http://relay.local/ops/flags',
     'http://relay.local/workflows/wf_trustdesk_triage',
     'http://trustdesk.local/tickets?after=tkt_9001',

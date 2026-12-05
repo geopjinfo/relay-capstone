@@ -42,7 +42,9 @@ const handle = createDeskReadHandler({
   ...(token === undefined ? {} : { credential: `Bearer ${token}` }),
   upstream: fetch,
   readReport: () => readLatestReport(env.data.TRUSTDESK_EVAL_REPORT),
-  onUnavailable: () => log.warn('support desk resource unavailable'),
+  onUnavailable: () => {
+    log.warn('support desk resource unavailable');
+  },
 });
 
 const server = createServer((req, res) => {
@@ -64,4 +66,6 @@ server.on('error', () => {
   log.error('support desk bridge could not listen');
   process.exitCode = 1;
 });
-server.listen(port, '127.0.0.1', () => log.info({ port }, 'support desk bridge listening'));
+server.listen(port, '127.0.0.1', () => {
+  log.info({ port }, 'support desk bridge listening');
+});
