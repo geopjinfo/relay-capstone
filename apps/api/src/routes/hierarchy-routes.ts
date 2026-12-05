@@ -5,7 +5,9 @@ import {
   NoBody,
   Organization,
   Project,
+  ProjectCreate,
   ProjectParams,
+  ProjectUpdate,
   Projects,
   WorkflowParams,
   WorkflowProjectWrite,
@@ -101,30 +103,41 @@ export function hierarchyRoutes(
       '/projects',
       {
         bodyLimit: SMALL_BODY_BYTES,
-        schema: { ...nameWrite, response: { 201: Project, ...writes } },
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          body: ProjectCreate,
+          response: { 201: Project, ...writes, 409: ErrorBody },
+        },
       },
       async (req, reply) =>
         send(
           req,
           reply,
-          await controller.createProject(actorOf(req), auditSourceFor(req), req.body.name),
+          await controller.createProject(actorOf(req), auditSourceFor(req), req.body),
         ),
     );
     app.patch(
       '/projects/:projectId',
       {
         bodyLimit: SMALL_BODY_BYTES,
-        schema: { ...nameWrite, params: ProjectParams, response: { 200: Project, ...writes } },
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: ProjectParams,
+          body: ProjectUpdate,
+          response: { 200: Project, ...writes, 409: ErrorBody },
+        },
       },
       async (req, reply) =>
         send(
           req,
           reply,
-          await controller.renameProject(
+          await controller.updateProject(
             actorOf(req),
             auditSourceFor(req),
             req.params.projectId,
-            req.body.name,
+            req.body,
           ),
         ),
     );

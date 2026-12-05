@@ -119,6 +119,7 @@ beforeAll(async () => {
   stack = await startStack({
     databaseUrl: db.url,
     mockWorldUrl: world.url,
+    extensionCatalog: true,
     // Production turns the demo token off by default (REQ-276); the test drives the api with it.
     apiEnv: { ...PRODUCTION, RELAY_DEMO_TOKEN_DISABLED: 'false' },
     workerEnv: { ...PRODUCTION, AI_BASE_URL: stub.url },

@@ -85,6 +85,7 @@ export const SUCCESS_STATUS = {
   deleteWebhook: 204,
   listWebhookDeliveries: 200,
   redeliverWebhook: 200,
+  testWebhook: 202,
   login: 200,
   getSession: 200,
   logout: 204,

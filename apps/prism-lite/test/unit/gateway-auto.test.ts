@@ -56,7 +56,13 @@ function setup(key: VirtualKey, results = [ok()]) {
       upstream,
       requests,
       cache: fakeCache(),
-      log: { info: (fields, msg) => infos.push({ fields, msg }), warn: () => undefined },
+      log: {
+        // Only the route decision; each upstream attempt logs its own line too (REQ-522).
+        info: (fields, msg) => {
+          if (msg !== 'upstream attempt') infos.push({ fields, msg });
+        },
+        warn: () => undefined,
+      },
       newId: () => 'req-1',
       now: () => 0,
     },
@@ -96,6 +102,16 @@ describe('REQ-527: model auto in the gateway', () => {
       route_reason: reply.headers['x-prism-route-reason'],
     });
     expect(JSON.stringify(infos)).not.toContain('coordinator');
+  });
+
+  it('REQ-529: the log row keeps the route reason, and a named alias logs none', async () => {
+    const auto = setup(SHOWCASE);
+    const reply = await auto.gateway.chat(request(HARD));
+    expect(auto.requests.rows[0]?.routeReason).toBe(reply.headers['x-prism-route-reason']);
+    expect(auto.requests.rows[0]?.routeReason).toEqual(expect.any(String));
+    const named = setup(SHOWCASE);
+    await named.gateway.chat({ ...request(HARD), model: 'fast' });
+    expect(named.requests.rows[0]?.routeReason).toBeNull();
   });
 
   it('REQ-527: a relay key is refused auto even if it lists it, before any hold or call', async () => {

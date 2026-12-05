@@ -29,9 +29,15 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_DEFAULT_MAX_TOKENS: int().default(1_024),
   PRISM_HOLD_GRACE_MS: int().default(30_000),
   PRISM_SWEEP_MS: int().default(30_000),
+  // REQ-522: full-jitter backoff between a showcase key's retries on one target.
+  PRISM_RETRY_BASE_MS: int(1, 60_000).default(200),
+  PRISM_RETRY_CAP_MS: int(1, 60_000).default(2_000),
   // REQ-280: how long an exact-match cache entry lives; 0 turns the cache off.
   PRISM_CACHE_TTL_SECONDS: int(0, 2_592_000).default(0),
   PRISM_MAX_RESPONSE_BYTES: int().default(1_048_576),
+  // REQ-523: a stream's longest gap between events, and its longest total time.
+  PRISM_STREAM_IDLE_MS: int(100, 300_000).default(15_000),
+  PRISM_STREAM_MAX_MS: int(1_000, 3_600_000).default(300_000),
   // Under the 10 s stop grace period compose gives it.
   PRISM_DRAIN_MS: int(1, 9_000).default(5_000),
   // The migrate step upserts one demo key from these; unset, it seeds nothing.
@@ -70,6 +76,9 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   if (packDir !== undefined && e.RELAY_PROFILE === 'production') {
     throw new ConfigError(['PRISM_PACK_DIR'], 'the seed pack is never loaded under production');
   }
+  if (e.PRISM_RETRY_CAP_MS < e.PRISM_RETRY_BASE_MS) {
+    throw new ConfigError(['PRISM_RETRY_CAP_MS'], 'must be at least PRISM_RETRY_BASE_MS');
+  }
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
@@ -87,6 +96,10 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       defaultMaxTokens: e.PRISM_DEFAULT_MAX_TOKENS,
       holdGraceMs: e.PRISM_HOLD_GRACE_MS,
       cacheTtlMs: e.PRISM_CACHE_TTL_SECONDS * 1_000,
+      streamIdleMs: e.PRISM_STREAM_IDLE_MS,
+      streamMaxMs: e.PRISM_STREAM_MAX_MS,
+      retryBaseMs: e.PRISM_RETRY_BASE_MS,
+      retryCapMs: e.PRISM_RETRY_CAP_MS,
     },
     sweepMs: e.PRISM_SWEEP_MS,
     adminToken: e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN,

@@ -8,8 +8,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   loadSeeds,
 } from '@relay/db';
-import { flagOn } from '@relay/contract';
-import { loadCatalogs } from '@relay/engine';
+import { EXTENSION_CATALOG_FILE, loadCatalog, loadExtensionCatalog } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
 import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
@@ -81,7 +80,11 @@ export async function startStack(opts: {
   readonly apis?: number;
   /** Workers, each with its own id, pool and metrics listener; 1 if absent. */
   readonly workers?: number;
+  /** The extension catalog on, as RELAY_EXT_CATALOG does under production, for api and workers. */
+  readonly extensionCatalog?: boolean;
 }): Promise<InProcessStack> {
+  const extension =
+    opts.extensionCatalog === true ? loadExtensionCatalog(EXTENSION_CATALOG_FILE) : null;
   const config = loadApiConfig({
     NODE_ENV: 'test',
     LOG_LEVEL: 'error',
@@ -122,11 +125,6 @@ export async function startStack(opts: {
       () => closeAll(workerStops),
       () => closeAll(apiStops),
     );
-    // As main.ts: the extension catalog only with RELAY_EXT_CATALOG (REQ-207).
-    const packCatalog = readPack('node_catalog.json');
-    const catalogs = loadCatalogs(packCatalog, {
-      extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
-    });
     const urls: string[] = [];
     for (let i = 0; i < (opts.apis ?? 1); i += 1) {
       // Every replica but the first has its own pool, as a separate process would.
@@ -152,8 +150,8 @@ export async function startStack(opts: {
       const app = buildApi(config, {
         ...wireApi({
           db: apiDb,
-          catalog: catalogs.pack,
-          extension: catalogs.extension,
+          catalog: loadCatalog(readPack('node_catalog.json')),
+          ...(extension === null ? {} : { extension }),
           logger,
           state: { draining: false },
           metrics,
@@ -161,7 +159,7 @@ export async function startStack(opts: {
             ? {}
             : {
                 flags: { profile: config.profile, flags: [...config.flags] },
-                catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+                catalogFiles: catalogFilesFor(readPack('node_catalog.json'), extension !== null),
               }),
         }),
         metrics,
@@ -184,6 +182,8 @@ export async function startStack(opts: {
         MOCK_WORLD_URL: opts.mockWorldUrl,
         AI_MODEL: 'alpha-small',
         AI_API_KEY: 'mock-key',
+        // The worker reads the flag itself: that wiring is what this option exercises.
+        ...(extension === null ? {} : { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' }),
         ...opts.workerEnv,
         // After the caller's env, so every worker keeps its own id.
         WORKER_ID: i === 0 ? 'pack-e2e' : `pack-e2e-${String(i + 1)}`,

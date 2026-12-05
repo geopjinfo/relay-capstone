@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateWebhookRequest, Webhook } from '@relay/contract';
+import type {
+  CreateWebhookRequest,
+  UpdateWebhookRequest,
+  Webhook,
+  WebhookKind,
+} from '@relay/contract';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
 import {
@@ -7,6 +12,7 @@ import {
   deleteWebhook,
   listWebhooks,
   redeliverWebhook,
+  testWebhook,
   rotateWebhookSecret,
   updateWebhook,
 } from '../api/endpoints.js';
@@ -28,13 +34,20 @@ import {
 import { WebhookDeliveries } from './webhook-deliveries.js';
 import { WebhookForm } from './webhook-form.js';
 
+const KIND_LABELS = {
+  standard: 'Signed webhook',
+  slack: 'Slack channel',
+  teams: 'Teams channel',
+} as const satisfies Record<WebhookKind, string>;
+
 type WebhookChange =
   | { kind: 'delete' | 'disable' | 'enable'; id: string }
-  | { kind: 'edit'; id: string; body: CreateWebhookRequest }
-  | { kind: 'redeliver'; id: string; deliveryId: string };
+  | { kind: 'edit'; id: string; body: UpdateWebhookRequest }
+  | { kind: 'redeliver'; id: string; deliveryId: string }
+  | { kind: 'test'; id: string };
 type Issue = { kind: 'create'; body: CreateWebhookRequest } | { kind: 'rotate'; id: string };
 type Confirmation = {
-  command: Exclude<WebhookChange, { kind: 'edit' }> | Extract<Issue, { kind: 'rotate' }>;
+  command: Exclude<WebhookChange, { kind: 'edit' | 'test' }> | Extract<Issue, { kind: 'rotate' }>;
   copy: ConfirmCopy;
 };
 
@@ -73,6 +86,7 @@ function WebhookManagement({
   const [editing, setEditing] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [tested, setTested] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -162,7 +176,14 @@ function WebhookManagement({
           return updateWebhook(client, command.id, command.body);
         case 'redeliver':
           return redeliverWebhook(client, command.id, command.deliveryId);
+        case 'test':
+          return testWebhook(client, command.id);
       }
+    },
+    onError: async () => {
+      // The row may be stale (a test on an endpoint disabled meanwhile), so re-read it.
+      setTested(null);
+      await refresh();
     },
     onSuccess: async (_, command) => {
       if (command.kind === 'edit' && editing === command.id) {
@@ -172,6 +193,7 @@ function WebhookManagement({
         setEditing(null);
       }
       if (command.kind === 'delete' && expanded === command.id) setExpanded(null);
+      setTested(command.kind === 'test' ? command.id : null);
       if (
         command.kind === 'delete' &&
         (document.activeElement === trigger.current || document.activeElement === document.body)
@@ -342,6 +364,7 @@ function WebhookManagement({
         {webhooks.map((webhook) => (
           <li key={webhook.id} className={SETTINGS_CARD}>
             <h2 className="m-0 text-base">{webhook.description || 'Webhook endpoint'}</h2>
+            <p className="m-0">{KIND_LABELS[webhook.kind]}</p>
             <p className="m-0 break-all">{webhook.url}</p>
             <p className="m-0">{webhook.event_types.join(', ')}</p>
             <p className="m-0">
@@ -416,6 +439,17 @@ function WebhookManagement({
               >
                 Delete webhook
               </Button>
+              {webhook.enabled && (
+                <Button
+                  variant="secondary"
+                  aria-disabled={busy}
+                  onClick={() => {
+                    if (!busy) change.mutate({ kind: 'test', id: webhook.id });
+                  }}
+                >
+                  Send test
+                </Button>
+              )}
               <Button
                 ref={expanded === webhook.id ? deliveriesButton : undefined}
                 variant="secondary"
@@ -427,6 +461,11 @@ function WebhookManagement({
                 {expanded === webhook.id ? 'Hide deliveries' : 'View deliveries'}
               </Button>
             </div>
+            {tested === webhook.id && (
+              <p role="status" className="m-0">
+                Test message queued. Check the deliveries in a few seconds.
+              </p>
+            )}
             {editing === webhook.id && (
               <WebhookForm
                 webhook={webhook}
@@ -435,8 +474,10 @@ function WebhookManagement({
                   editButton.current?.focus();
                   setEditing(null);
                 }}
-                onSave={(body) => {
+                onSave={({ url, ...rest }) => {
                   undo.withdraw();
+                  // A chat channel reads back masked, so resending it would replace the real URL.
+                  const body = url === webhook.url ? rest : { url, ...rest };
                   change.mutate({ kind: 'edit', id: webhook.id, body });
                 }}
               />

@@ -401,8 +401,12 @@ function checkCodeSource(
     return;
   }
   const problem = options.codeSyntax?.(source, language) ?? null;
-  if (problem !== null)
-    issues.error('invalid_param_type', path, `source does not compile: ${problem}`);
+  if (problem === null) return;
+  issues.error(
+    'invalid_param_type',
+    path,
+    problem.kind === 'syntax' ? `source does not compile: ${problem.message}` : problem.message,
+  );
 }
 
 function stringsIn(value: unknown): string[] {
@@ -692,7 +696,19 @@ export interface ValidateOptions {
    * Compiles a `code` node's source the way the sandbox will, returning the problem or null. The
    * engine does no I/O and can't load the sandbox, so the caller supplies it (REQ-497).
    */
-  readonly codeSyntax?: (source: string, language: 'javascript' | 'typescript') => string | null;
+  readonly codeSyntax?: (
+    source: string,
+    language: 'javascript' | 'typescript',
+  ) => CodeSourceProblem | null;
+}
+
+/**
+ * Why a code step's source is refused: it doesn't compile, or the caller couldn't check it (a cap
+ * or a failed read), which is never reported as a compile error (D-1221).
+ */
+export interface CodeSourceProblem {
+  readonly kind: 'syntax' | 'unchecked';
+  readonly message: string;
 }
 
 /** A code step's source cap; a workflow is configuration, not a place to ship a library. */

@@ -6,6 +6,7 @@ import {
   type ChatRequest,
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
+import type { VirtualKey } from '../../src/domain/keys.js';
 import type { Upstream } from '../../src/services/ports.js';
 import {
   failed,
@@ -56,7 +57,7 @@ function setup(
     meter,
     upstream,
     requests: log,
-    log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
+    log: { warn: (_f, msg) => warnings.push(msg), info: () => undefined },
     newId: () => 'res-1',
     now: () => clock.t,
   });
@@ -90,7 +91,7 @@ describe('gateway: keys and limits', () => {
       meter: fakeMeter(),
       upstream: scriptedUpstream([]),
       requests: log,
-      log: { info: () => undefined, warn: () => undefined },
+      log: { warn: () => undefined, info: () => undefined },
       newId: () => 'r',
       now: () => 0,
     });
@@ -115,7 +116,7 @@ describe('gateway: keys and limits', () => {
       meter: fakeMeter(),
       upstream: scriptedUpstream([]),
       requests: log,
-      log: { info: () => undefined, warn: () => undefined },
+      log: { warn: () => undefined, info: () => undefined },
       newId: () => 'r',
       now: () => 0,
     });
@@ -391,7 +392,7 @@ describe('gateway: exact-match cache (REQ-280)', () => {
         upstream: up,
         requests: log,
         cache,
-        log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
+        log: { warn: (_f, msg) => warnings.push(msg), info: () => undefined },
         newId: () => 'res-1',
         now: () => 0,
       },
@@ -539,5 +540,162 @@ describe('gateway: exact-match cache (REQ-280)', () => {
     const reply = await gateway.chat(request({ cacheAllowed: true }));
     expect([reply.status, reply.headers['x-prism-cache']]).toEqual([200, 'miss']);
     expect(warnings).toEqual(['cache write failed']);
+  });
+});
+
+describe('gateway: retries with backoff for showcase keys', () => {
+  const SHOWCASE = {
+    ...VKEY,
+    policy: { origin: 'showcase' as const, maxRetries: 2, semanticCache: false, stream: false },
+  };
+  const RETRY: GatewayConfig = { ...CONFIG, retryBaseMs: 100, retryCapMs: 300 };
+
+  function retrySetup(
+    results: Parameters<typeof scriptedUpstream>[0],
+    key: VirtualKey = SHOWCASE,
+    random = 1,
+  ) {
+    const clock = { t: 0 };
+    const up = scriptedUpstream(results, (ms) => (clock.t += ms), 10);
+    const waits: number[] = [];
+    const infos: Record<string, unknown>[] = [];
+    const gateway = createGatewayService(RETRY, {
+      keys: fakeKeys({ [KEY]: key }),
+      meter: fakeMeter(),
+      upstream: up,
+      requests: memoryLog(),
+      log: { warn: () => undefined, info: (f) => infos.push(f) },
+      newId: () => 'res-1',
+      now: () => clock.t,
+      // Just below 1, so a wait is its full cap.
+      random: () => random * 0.999_999,
+      sleep: (ms) => {
+        waits.push(ms);
+        clock.t += ms;
+        return Promise.resolve();
+      },
+    });
+    return { gateway, up, waits, infos };
+  }
+
+  it.each([
+    ['rate_limited', 429],
+    ['unavailable', 503],
+    ['timeout', 408],
+    ['timeout', 0],
+  ] as const)(
+    'REQ-522: retries %s (status %i) on the same target with full-jitter waits, then answers',
+    async (failure, status) => {
+      const { gateway, up, waits } = retrySetup([
+        failed(failure, status),
+        failed(failure, status),
+        ok(),
+      ]);
+      const reply = await gateway.chat(request());
+      expect(reply.status).toBe(200);
+      expect(reply.headers['x-prism-fallback']).toBe('false');
+      expect(up.calls.map((c) => c.target.provider)).toEqual(['alpha', 'alpha', 'alpha']);
+      expect(waits).toEqual([99, 199]);
+    },
+  );
+
+  it('REQ-522: after 1 + max_retries failures on a target it fails over, and retries the next too', async () => {
+    const { gateway, up, waits } = retrySetup([
+      failed('unavailable'),
+      failed('unavailable'),
+      failed('unavailable'),
+      failed('rate_limited', 429),
+      ok(),
+    ]);
+    const reply = await gateway.chat(request());
+    expect(reply.status).toBe(200);
+    expect(reply.headers['x-prism-fallback']).toBe('true');
+    expect(up.calls.map((c) => c.target.provider)).toEqual([
+      'alpha',
+      'alpha',
+      'alpha',
+      'beta',
+      'beta',
+    ]);
+    // No wait before a failover; each target's backoff starts again at the base.
+    expect(waits).toEqual([99, 199, 99]);
+  });
+
+  it('REQ-522: waits are capped and drawn uniformly from zero', async () => {
+    const key = { ...SHOWCASE, policy: { ...SHOWCASE.policy, maxRetries: 4 } };
+    const results = [...Array<ReturnType<typeof failed>>(4).fill(failed('unavailable')), ok()];
+    const high = retrySetup(results, key);
+    expect((await high.gateway.chat(request())).status).toBe(200);
+    expect(high.waits).toEqual([99, 199, 299, 299]);
+    const zero = retrySetup(results, key, 0);
+    await zero.gateway.chat(request());
+    expect(zero.waits).toEqual([0, 0, 0, 0]);
+  });
+
+  it('REQ-522: a rejected request is not retried', async () => {
+    const { gateway, up, waits } = retrySetup([failed('rejected', 400)]);
+    expect((await gateway.chat(request())).status).toBe(422);
+    expect(up.calls).toHaveLength(1);
+    expect(waits).toEqual([]);
+  });
+
+  it('REQ-522: a wait that would leave no room for an attempt is skipped for the next target', async () => {
+    const { gateway, up, waits } = retrySetup([failed('unavailable'), ok()]);
+    const reply = await gateway.chat(request({ deadlineMs: 150 }));
+    expect(reply.status).toBe(200);
+    expect(up.calls.map((c) => c.target.provider)).toEqual(['alpha', 'beta']);
+    expect(waits).toEqual([]);
+  });
+
+  it('REQ-522, REQ-128: a relay key stays one pass even if its row says otherwise', async () => {
+    const relayish = { ...VKEY, policy: { ...VKEY.policy, maxRetries: 3 } };
+    const { gateway, up, waits } = retrySetup([failed('unavailable'), ok()], relayish);
+    expect((await gateway.chat(request())).status).toBe(200);
+    expect(up.calls.map((c) => c.target.provider)).toEqual(['alpha', 'beta']);
+    expect(waits).toEqual([]);
+  });
+
+  it('REQ-522: logs every attempt with its outcome', async () => {
+    const { gateway, infos } = retrySetup([failed('rate_limited', 429), ok()]);
+    await gateway.chat(request());
+    expect(infos).toEqual([
+      expect.objectContaining({
+        request_id: 'res-1',
+        attempt: 1,
+        target_attempt: 1,
+        provider: 'alpha',
+        model: 'alpha-small',
+        outcome: 'rate_limited',
+        upstream_status: 429,
+        latency_ms: 10,
+        backoff_ms: 0,
+      }),
+      expect.objectContaining({
+        attempt: 2,
+        target_attempt: 2,
+        provider: 'alpha',
+        outcome: 'ok',
+        upstream_status: 200,
+        backoff_ms: 99,
+      }),
+    ]);
+    // Never the prompt or the provider's message: only ids, numbers and the outcome class.
+    expect(JSON.stringify(infos)).not.toMatch(/hello there|mock rate_limited/);
+  });
+
+  it('REQ-522: the hold lives long enough for every retry and wait', async () => {
+    const meter = fakeMeter();
+    const gateway = createGatewayService(RETRY, {
+      keys: fakeKeys({ [KEY]: SHOWCASE }),
+      meter,
+      upstream: scriptedUpstream([ok()]),
+      requests: memoryLog(),
+      log: { warn: () => undefined, info: () => undefined },
+      newId: () => 'r',
+      now: () => 0,
+    });
+    await gateway.chat(request());
+    // fast has two targets: 2 * (3 attempts * 1000 ms + 2 waits * 300 ms), plus the grace.
+    expect(meter.admits[0]?.holdForMs).toBe(2 * (3 * 1_000 + 2 * 300) + 30_000);
   });
 });
