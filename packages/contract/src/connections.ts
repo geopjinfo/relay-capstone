@@ -47,7 +47,7 @@ const HeaderCredential = Credential.refine((v) => {
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
  * The worker turns bearer, api_key and basic credentials into a request header when a step names
- * the connection (REQ-460 part two); hmac signs a body, which waits for REQ-465.
+ * the connection (REQ-460 part two); hmac signs the body it sends, in its header (REQ-465).
  */
 export const CONNECTION_SHAPES = {
   bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },

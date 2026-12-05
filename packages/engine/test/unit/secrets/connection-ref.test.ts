@@ -106,6 +106,19 @@ describe('connection references', () => {
     expect(issues(def)).toContainEqual(['invalid_connection_ref', 'nodes.0.params.url']);
   });
 
+  it('REQ-465: publish refuses a second spelling of a header a connection fills', () => {
+    const def = call({
+      headers: { Authorization: { $connection: 'crm' }, authorization: 'Bearer mine' },
+    });
+    expect(issues(def)).toEqual([
+      ['invalid_connection_ref', 'nodes.0.params.headers.authorization'],
+    ]);
+    // Other headers may differ only in case from each other; only a connection's header is owned.
+    expect(
+      issues(call({ headers: { Authorization: { $connection: 'crm' }, 'X-A': '1', 'x-a': '2' } })),
+    ).toEqual([]);
+  });
+
   it('REQ-460: with connections off, a $connection object is ordinary data', () => {
     const def = call({ body: { token: { $connection: 'crm', also: 1 } } });
     expect(issues(def, false)).toEqual([]);

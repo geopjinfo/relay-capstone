@@ -11,6 +11,7 @@ import {
   SecretIntegrityError,
   SecretsUnavailableError,
   type PlannedStep,
+  type RequestSigning,
   type SecretCipher,
   type StepErrorCode,
   type StepResult,
@@ -135,14 +136,27 @@ export function createConnectionResolver(deps: {
           opened.set(name, { type: row.type, config: row.config, secrets });
         }
         const values = new Map<string, string>();
+        let signing: RequestSigning | undefined;
         for (const { header, name } of sites) {
           const c = opened.get(name);
           if (c === undefined) continue;
+          if (c.type === 'hmac') {
+            const sign = signingFor(name, header, c);
+            if (!sign.ok) return failed('connection_unusable', sign.message);
+            if (signing !== undefined)
+              return failed('connection_unusable', 'a step can sign with one hmac connection only');
+            signing = sign.signing;
+            continue;
+          }
           const rendered = renderHeader(name, header, c);
           if (!rendered.ok) return failed('connection_unusable', rendered.message);
           values.set(header, rendered.value);
         }
-        return { ok: true, input: materializeConnections(planned.input, sites, values) };
+        const input = withoutLookalikes(
+          materializeConnections(planned.input, sites, values),
+          sites.map((s) => s.header),
+        );
+        return signing === undefined ? { ok: true, input } : { ok: true, input, signing };
       } catch (err) {
         return failure(err);
       } finally {
@@ -165,4 +179,47 @@ function failure(err: unknown): Materialized {
       'a stored connection does not authenticate; restore it from a backup',
     );
   throw err;
+}
+
+function signingFor(
+  name: string,
+  header: string,
+  c: OpenedConnection,
+): { ok: true; signing: RequestSigning } | { ok: false; message: string } {
+  const want = c.config['header'];
+  const algorithm = c.config['algorithm'];
+  const encoding = c.config['encoding'];
+  const key = c.secrets['secret'];
+  if (
+    want === undefined ||
+    key === undefined ||
+    (algorithm !== 'sha256' && algorithm !== 'sha512') ||
+    (encoding !== 'hex' && encoding !== 'base64')
+  )
+    return { ok: false, message: `connection ${name} is missing a field its type needs` };
+  if (header.toLowerCase() !== want.toLowerCase())
+    return {
+      ok: false,
+      message: `connection ${name} is a hmac credential for the ${want} header, not ${header}`,
+    };
+  return { ok: true, signing: { header: want, algorithm, encoding, key } };
+}
+
+/**
+ * The input with any other header of the same name, in another case, removed: the client sends
+ * header names lower-cased, last one winning, so a lookalike could replace the credential.
+ * Publish refuses such a definition; this holds for a snapshot it never saw.
+ */
+function withoutLookalikes(
+  input: Readonly<Record<string, unknown>>,
+  owned: readonly string[],
+): Readonly<Record<string, unknown>> {
+  const headers = input['headers'];
+  if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) return input;
+  const keep = new Set(owned);
+  const lower = new Set(owned.map((h) => h.toLowerCase()));
+  const next = Object.fromEntries(
+    Object.entries(headers).filter(([k]) => keep.has(k) || !lower.has(k.toLowerCase())),
+  );
+  return { ...input, headers: next };
 }

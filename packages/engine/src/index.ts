@@ -100,6 +100,7 @@ export {
   parseCredentials,
   renderHeader,
   requestOrigin,
+  signBody,
   type OpenedConnection,
   type RenderedHeader,
 } from './secrets/connection-header.js';
@@ -171,7 +172,12 @@ export {
 } from './executors/match-input.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
 export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
-export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
+export {
+  nextOf,
+  type ExecutionContext,
+  type NodeExecutor,
+  type RequestSigning,
+} from './executors/executor.js';
 export { httpRequestExecutor } from './executors/http-request.js';
 export { notifyExecutor } from './executors/notify.js';
 export {

@@ -16,6 +16,20 @@ export interface ExecutionContext {
   readonly traceId?: string;
   /** The run's created_at in epoch ms: a seeded code step's fixed clock, the same on every attempt (REQ-497). */
   readonly runCreatedAtMs?: number;
+  /**
+   * An hmac connection's signing key for this call only (REQ-465). Set by the worker after it
+   * opened the pinned version; never stored, logged or traced.
+   */
+  readonly signing?: RequestSigning;
+}
+
+/** How an `http_request` signs the bytes it sends with an hmac connection (REQ-465, D-1277). */
+export interface RequestSigning {
+  /** The header the signature goes in, as the connection names it. */
+  readonly header: string;
+  readonly algorithm: 'sha256' | 'sha512';
+  readonly encoding: 'hex' | 'base64';
+  readonly key: string;
 }
 
 export interface NodeExecutor {

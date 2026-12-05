@@ -26,6 +26,7 @@ import {
   type StepType,
   type OpenStep,
   type PlannedStep,
+  type RequestSigning,
   type RetryPolicy,
   type StepError,
   type StepResult,
@@ -642,6 +643,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       };
     }
     // Connection credentials go in the same way, after any secrets (REQ-460).
+    let signing: RequestSigning | undefined;
     if (deps.connections !== undefined) {
       const materialized = await deps.connections.materialize(p.run, toRun);
       if (!materialized.ok)
@@ -651,6 +653,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           blockedBeforeExecutor: true,
         };
       toRun = { ...toRun, input: materialized.input };
+      signing = materialized.signing;
     } else if (
       Object.keys(p.run.connectionPins ?? {}).length > 0 &&
       nodeConnectionRefs(planned.node).length > 0
@@ -684,6 +687,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      ...(signing === undefined ? {} : { signing }),
     });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }

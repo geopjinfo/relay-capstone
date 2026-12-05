@@ -157,3 +157,58 @@ describe('http_call attempt records', () => {
     expect(client.requests).toHaveLength(0);
   });
 });
+
+describe('signed http_request (REQ-465)', () => {
+  const signing = {
+    header: 'X-Signature',
+    algorithm: 'sha256',
+    encoding: 'hex',
+    key: 'sign-key',
+  } as const;
+
+  it('REQ-465: sends the exact bytes it signed, and the signature replaces any same-named header', async () => {
+    const { createHmac } = await import('node:crypto');
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    const step = plannedNode({
+      type: 'http_request',
+      params: {
+        method: 'POST',
+        url: `${world}/hooks`,
+        headers: { 'x-signature': 'chosen-by-author', 'X-Other': 'kept' },
+        body: { b: [1, 'two'], a: null },
+      },
+    });
+    const result = await httpRequestExecutor({ client }).execute(step, { ...ctx, signing });
+    expect(result.kind).toBe('succeeded');
+    const [sent] = client.requests;
+    const raw = '{"b":[1,"two"],"a":null}';
+    expect(sent?.rawBody).toBe(raw);
+    expect(sent?.body).toBeUndefined();
+    expect(sent?.headers).toEqual({
+      'X-Other': 'kept',
+      'X-Signature': createHmac('sha256', 'sign-key').update(raw).digest('hex'),
+    });
+  });
+
+  it('REQ-465: a GET signs the empty body and sends none', async () => {
+    const { createHmac } = await import('node:crypto');
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    const step = plannedNode({
+      type: 'http_request',
+      params: { method: 'GET', url: `${world}/items` },
+    });
+    await httpRequestExecutor({ client }).execute(step, { ...ctx, signing });
+    const [sent] = client.requests;
+    expect(sent?.rawBody).toBeUndefined();
+    expect(sent?.body).toBeUndefined();
+    expect(sent?.headers['X-Signature']).toBe(
+      createHmac('sha256', 'sign-key').update('').digest('hex'),
+    );
+  });
+
+  it('REQ-465: without a signing key the request is unchanged', async () => {
+    const client = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    await httpRequestExecutor({ client }).execute(post(), ctx);
+    expect(client.requests[0]?.rawBody).toBeUndefined();
+  });
+});
