@@ -186,4 +186,26 @@ describe('builder graph model', () => {
     expect(data('route')).not.toHaveProperty('name');
     expect(data('classify')).not.toHaveProperty('name');
   });
+
+  it('REQ-321: an AI card lists its answer keys, and only an AI card', () => {
+    const graph = buildGraph(triage);
+    expect(graph.nodes.find((n) => n.id === 'classify')?.data.answers).toEqual([
+      'category',
+      'priority',
+      'summary',
+    ]);
+    expect(graph.nodes.filter((n) => n.data.answers !== undefined).map((n) => n.id)).toEqual([
+      'classify',
+    ]);
+    const odd = (schema: unknown) =>
+      buildGraph({
+        ...triage,
+        nodes: triage.nodes.map((n) =>
+          n.id === 'classify' ? { ...n, params: { prompt: 'x', output_schema: schema } } : n,
+        ),
+      }).nodes.find((n) => n.id === 'classify')?.data.answers;
+    expect(odd({ type: 'object', properties: [] })).toBeUndefined();
+    expect(odd({ type: 'object' })).toBeUndefined();
+    expect(odd('nope')).toBeUndefined();
+  });
 });

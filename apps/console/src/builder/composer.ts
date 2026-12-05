@@ -308,11 +308,18 @@ export function parseSchema(schema: unknown): Answer[] | null {
     if (answer === null) return null;
     answers.push(answer);
   }
-  if (answerProblems(answers).length > 0) return null;
+  // No answers yet is a composer schema too: the panel asks for one rather than falling back.
+  if (answerProblems(answers).some((p) => p.index >= 0) || answers.length > 50) return null;
   // `required` may be left out when nothing is; the composer always writes the list.
   return canonical(composeSchema(answers)) === canonical({ ...schema, required: listed })
     ? answers
     : null;
+}
+
+/** The answers in a step's schema; a step with no schema yet has none. Null: not the composer's. */
+export function answersOf(schema: unknown): Answer[] | null {
+  if (schema === undefined || (isObject(schema) && Object.keys(schema).length === 0)) return [];
+  return parseSchema(schema);
 }
 
 /** A new, empty answer of a kind, keyed `answer`, `answer_2`, … clear of `taken`. */
