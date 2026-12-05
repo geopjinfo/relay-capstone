@@ -25,7 +25,12 @@ export {
   AI_REQUEST_CHARGE,
   AI_REQUEST_PAGE_DEFAULT,
   AI_REQUEST_PAGE_MAX,
+  AiCapture,
+  AiCaptureChange,
+  AiCaptureUpdate,
+  AiRequestContent,
   AiRequestEntry,
+  AiRequestIdParams,
   AiRequestList,
   AiRequestListQuery,
 } from './ai-requests.js';

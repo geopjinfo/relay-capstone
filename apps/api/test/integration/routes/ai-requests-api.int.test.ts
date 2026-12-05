@@ -5,6 +5,7 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AiRequestList,
+  API_KEY_SCOPES,
   CreatedApiKey,
   ErrorBody,
   type AiRequestEntry,
@@ -27,6 +28,20 @@ import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 const ADMIN_TOKEN = `prism-admin-${'x'.repeat(32)}`;
 const JSON_TYPE = { 'content-type': 'application/json' };
 const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
+
+const CONTENT_ID = '0b9e4a52-1c3f-4d6e-9a2b-3c4d5e6f7a8b';
+const CAPTURE_OFF = {
+  enabled: false,
+  retention_days: 7,
+  updated_at: '2026-12-05T10:00:00.000000Z',
+};
+const CAPTURE_ON = { enabled: true, retention_days: 7, updated_at: '2026-12-05T11:00:00.000000Z' };
+const CONTENT = {
+  request_id: CONTENT_ID,
+  created_at: '2026-12-05T09:00:00.000001Z',
+  messages: [{ role: 'user', content: 'refund order 42' }],
+  answer: 'Refund queued.',
+};
 
 const ROW: AiRequestEntry = {
   id: 'req_1',
@@ -57,7 +72,12 @@ const ROW: AiRequestEntry = {
 /** A stand-in for the gateway's admin API: records each call and answers with `reply`. */
 interface FakeGateway {
   readonly url: string;
-  readonly calls: { url: string; authorization: string | undefined }[];
+  readonly calls: {
+    url: string;
+    method: string;
+    authorization: string | undefined;
+    body: string;
+  }[];
   reply: (req: IncomingMessage, res: ServerResponse) => void;
   close(): Promise<void>;
 }
@@ -74,8 +94,17 @@ async function fakeGateway(): Promise<FakeGateway> {
     },
   };
   const server: Server = createServer((req, res) => {
-    fake.calls.push({ url: req.url ?? '', authorization: req.headers.authorization });
-    fake.reply(req, res);
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      fake.calls.push({
+        url: req.url ?? '',
+        method: req.method ?? '',
+        authorization: req.headers.authorization,
+        body: Buffer.concat(chunks).toString(),
+      });
+      fake.reply(req, res);
+    });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
@@ -365,7 +394,279 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
   });
 });
 
+describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', () => {
+  let h: ApiHarness;
+  let gw: FakeGateway;
+  beforeAll(async () => {
+    gw = await fakeGateway();
+    h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        AI_GATEWAY_ADMIN_URL: gw.url,
+        AI_GATEWAY_ADMIN_TOKEN: ADMIN_TOKEN,
+        AI_GATEWAY_TIMEOUT_MS: '300',
+      },
+    });
+  });
+  afterAll(async () => {
+    await h.close();
+    await gw.close();
+  });
+  beforeEach(() => {
+    gw.calls.length = 0;
+    gw.reply = (req, res) => {
+      const url = req.url ?? '';
+      if (url === '/admin/capture' && req.method === 'GET') json(res, 200, CAPTURE_OFF);
+      else if (url === '/admin/capture') json(res, 200, { before: CAPTURE_OFF, after: CAPTURE_ON });
+      else if (url === `/admin/requests/${CONTENT_ID}/content`) json(res, 200, CONTENT);
+      else json(res, 404, { error: { code: 'not_found', message: 'no stored content' } });
+    };
+  });
+
+  const auditRows = async (action: string) =>
+    (
+      await h.tdb.pool.query<{ actor_id: string | null; target_id: string; summary: unknown }>(
+        'SELECT actor_id, target_id, summary FROM audit_events WHERE action = $1 ORDER BY id',
+        [action],
+      )
+    ).rows;
+
+  it('REQ-424: only owners and admins manage capture and read call text; keys get 403, no credential 401', async () => {
+    for (const role of ['viewer', 'approver', 'editor'] as const) {
+      const headers = await member(h, role);
+      for (const [method, url] of [
+        ['GET', '/ai/capture'],
+        ['GET', `/ai/requests/${CONTENT_ID}/content`],
+      ] as const) {
+        expect((await h.app.inject({ method, url, headers })).statusCode, `${role} ${url}`).toBe(
+          403,
+        );
+      }
+      const put = await h.app.inject({
+        method: 'PUT',
+        url: '/ai/capture',
+        headers: { ...headers, ...JSON_TYPE },
+        payload: JSON.stringify({ enabled: true }),
+      });
+      expect(put.statusCode, role).toBe(403);
+    }
+    expect(gw.calls).toEqual([]);
+    for (const role of ['admin', 'owner'] as const) {
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/ai/capture',
+        headers: await member(h, role),
+      });
+      expect(res.statusCode, role).toBe(200);
+      expect(res.headers['cache-control']).toBe('no-store');
+    }
+    // Even a key with every scope can't: capture holds every prompt the workspace sends.
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        name: 'all-scopes',
+        scopes: [...API_KEY_SCOPES],
+      }),
+    });
+    const key = CreatedApiKey.parse(JSON.parse(made.body));
+    const byKey = await h.app.inject({
+      method: 'GET',
+      url: '/ai/capture',
+      headers: { authorization: `Bearer ${key.key}` },
+    });
+    expect(byKey.statusCode).toBe(403);
+    expect((await h.app.inject({ method: 'GET', url: '/ai/capture' })).statusCode).toBe(401);
+  });
+
+  it('REQ-424: a capture change goes to the gateway and leaves one audit row naming who and what', async () => {
+    const admin = await member(h, 'admin');
+    const before = (await auditRows('ai_capture_changed')).length;
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...admin, ...JSON_TYPE },
+      payload: JSON.stringify({ enabled: true }),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ before: CAPTURE_OFF, after: CAPTURE_ON });
+    expect(gw.calls).toEqual([
+      expect.objectContaining({
+        method: 'PUT',
+        url: '/admin/capture',
+        authorization: `Bearer ${ADMIN_TOKEN}`,
+        body: JSON.stringify({ enabled: true }),
+      }),
+    ]);
+    const rows = await auditRows('ai_capture_changed');
+    expect(rows).toHaveLength(before + 1);
+    expect(rows.at(-1)).toMatchObject({
+      target_id: 'default',
+      summary: {
+        before: { enabled: false, retention_days: 7 },
+        after: { enabled: true, retention_days: 7 },
+      },
+    });
+    expect(rows.at(-1)?.actor_id).toMatch(/^usr_/);
+  });
+
+  it.each([
+    ['no field', {}],
+    ['a retention over 90 days', { retention_days: 91 }],
+    ['an unknown field', { enabled: true, store_everything: true }],
+    ['enabled that is not a boolean', { enabled: 'yes' }],
+  ])('REQ-424: refuses a change with %s with 400 and never calls the gateway', async (_n, body) => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify(body),
+    });
+    expect(res.statusCode, res.body).toBe(400);
+    expect(gw.calls).toEqual([]);
+  });
+
+  it('REQ-424: a content read returns the text uncached and records the read, never the text', async () => {
+    const owner = await member(h, 'owner');
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/ai/requests/${CONTENT_ID}/content`,
+      headers: owner,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(res.body)).toEqual(CONTENT);
+    const rows = await auditRows('ai_content_read');
+    expect(rows.at(-1)).toMatchObject({
+      target_id: CONTENT_ID,
+      summary: { messages: 1, answered: true },
+    });
+    expect(JSON.stringify(rows)).not.toContain('refund order 42');
+  });
+
+  it("REQ-424: no stored text is 404, an id that isn't a UUID 400 without a gateway call, and neither is audited", async () => {
+    const before = (await auditRows('ai_content_read')).length;
+    const other = 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f';
+    const missing = await h.app.inject({
+      method: 'GET',
+      url: `/ai/requests/${other}/content`,
+      headers: AUTH,
+    });
+    expect(missing.statusCode, missing.body).toBe(404);
+    expect(errorOf(missing.body).code).toBe('not_found');
+    gw.calls.length = 0;
+    const bad = await h.app.inject({
+      method: 'GET',
+      url: '/ai/requests/..%2Fcapture/content',
+      headers: AUTH,
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(gw.calls).toEqual([]);
+    expect(await auditRows('ai_content_read')).toHaveLength(before);
+  });
+
+  it("REQ-424: the gateway's 400 is the caller's 400 with its message, for a change and for content", async () => {
+    gw.reply = (_req, res) => {
+      json(res, 400, { error: { code: 'invalid_request', message: 'retention out of range' } });
+    };
+    const put = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ retention_days: 30 }),
+    });
+    expect(put.statusCode, put.body).toBe(400);
+    expect(errorOf(put.body)).toMatchObject({ message: 'retention out of range' });
+    const read = await h.app.inject({
+      method: 'GET',
+      url: `/ai/requests/${CONTENT_ID}/content`,
+      headers: AUTH,
+    });
+    expect(read.statusCode).toBe(400);
+  });
+
+  it.each<[string, (req: IncomingMessage, res: ServerResponse) => void]>([
+    [
+      'content with a field the contract does not know',
+      (_req, res) => {
+        json(res, 200, { ...CONTENT, raw_upstream: 'unvetted' });
+      },
+    ],
+    [
+      'a bare 404 from a gateway without the route',
+      (_req, res) => {
+        json(res, 404, { message: 'Route GET:/admin/requests/x/content not found' });
+      },
+    ],
+    [
+      'a 401 for our token',
+      (_req, res) => {
+        json(res, 401, { error: { code: 'unauthorized', message: 'no' } });
+      },
+    ],
+    [
+      'a 503',
+      (_req, res) => {
+        json(res, 503, { error: { code: 'unavailable', message: 'db down' } });
+      },
+    ],
+  ])(
+    'REQ-424: a content read where the gateway answers %s is a 500 and no audit row',
+    async (_n, reply) => {
+      gw.reply = reply;
+      const before = (await auditRows('ai_content_read')).length;
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/ai/requests/${CONTENT_ID}/content`,
+        headers: AUTH,
+      });
+      expect(res.statusCode, res.body).toBe(500);
+      expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      expect(res.body).not.toContain('unvetted');
+      expect(await auditRows('ai_content_read')).toHaveLength(before);
+    },
+  );
+
+  it("REQ-424: a gateway that doesn't answer is a 500 that names nothing, and no change is recorded", async () => {
+    gw.reply = () => {
+      // Never answers; the 300 ms timeout ends the call.
+    };
+    const before = (await auditRows('ai_capture_changed')).length;
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ enabled: true }),
+    });
+    expect(res.statusCode).toBe(500);
+    expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+    expect(await auditRows('ai_capture_changed')).toHaveLength(before);
+  });
+});
+
 describe('AI request log API off', () => {
+  it.each([
+    ['graded', {}],
+    ['production with RELAY_AI_GATEWAY off', { RELAY_PROFILE: 'production' }],
+  ])('REQ-424: under %s the capture and content routes do not exist', async (_name, env) => {
+    const h = await startApi({ env });
+    try {
+      for (const [method, url] of [
+        ['GET', '/ai/capture'],
+        ['PUT', '/ai/capture'],
+        ['GET', `/ai/requests/${CONTENT_ID}/content`],
+      ] as const) {
+        const r = await h.app.inject({ method, url, headers: AUTH });
+        expect(r.statusCode, `${method} ${url}`).toBe(404);
+      }
+    } finally {
+      await h.close();
+    }
+  });
+
   it.each([
     ['graded', {}],
     ['production with RELAY_AI_GATEWAY off', { RELAY_PROFILE: 'production' }],
