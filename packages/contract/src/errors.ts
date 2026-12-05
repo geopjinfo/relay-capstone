@@ -64,6 +64,7 @@ export const API_ERROR_CODES = [
   'connection_secrets_required',
   'input_invalid',
   'connection_missing',
+  'connection_check_refused',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -84,6 +85,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'waitpoint_not_pending',
   'invalid_connection_ref',
   'connection_missing',
+  'connection_check_refused',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

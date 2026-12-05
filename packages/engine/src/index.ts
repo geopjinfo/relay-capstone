@@ -97,6 +97,13 @@ export {
   type ConnectionRefValue,
 } from './secrets/connection-ref.js';
 export {
+  parseCredentials,
+  renderHeader,
+  requestOrigin,
+  type OpenedConnection,
+  type RenderedHeader,
+} from './secrets/connection-header.js';
+export {
   CLAIM_PROTOCOL,
   ENGINE_FEATURES,
   PRESENCE_FRESH_SECONDS,

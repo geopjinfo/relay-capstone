@@ -1,6 +1,9 @@
 import {
+  CheckConnectionRequest,
   Connection,
+  ConnectionCheck,
   ConnectionList,
+  ConnectionUsage,
   ConnectionParams,
   ErrorBody,
   NoBody,
@@ -52,6 +55,34 @@ export function connectionRoutes(controller: ConnectionController): RouteRegistr
         },
       },
       async (req, reply) => sendResult(reply, await controller.get(req.params.name)),
+    );
+    app.get(
+      '/connections/:name/usage',
+      {
+        schema: {
+          tags: ['connections'],
+          params: ConnectionParams,
+          response: { 200: ConnectionUsage, ...reads },
+        },
+      },
+      async (req, reply) => sendResult(reply, await controller.usage(req.params.name)),
+    );
+    // A live call to a vendor with the stored credential: through the SSRF guard, GET only.
+    app.post(
+      '/connections/:name/check',
+      {
+        schema: {
+          tags: ['connections'],
+          params: ConnectionParams,
+          body: CheckConnectionRequest,
+          response: { 200: ConnectionCheck, ...writes, 422: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        sendResult(
+          reply,
+          await controller.check(req.params.name, req.body.url, req.log, auditSourceFor(req)),
+        ),
     );
     for (const [verb, enabled] of [
       ['disable', false],

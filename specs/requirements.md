@@ -2256,7 +2256,7 @@ Depends on REQ-237. Decision D-690.
 
 ### REQ-460 Connections framework (v2 Must, G10, size M, GR)
 
-Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270, D-1271, D-1272 and D-1273. Built in three parts; part one (the model and admin API) and part two (references in definitions, pinning on the run and step-time resolution) are below. Part three (the test button, `last_checked_at`, the org scope and the "used by" list) follows.
+Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 to D-1274. Built in four parts; part one (the model and admin API), part two (references in definitions, pinning on the run and step-time resolution) and part three (the live check and the "used by" list) are below. Part four, the org scope, follows: it needs an org data key.
 
 - The v2 flag `RELAY_CONNECTIONS` (production only, refused under `graded`, off by default) registers `PUT /connections/{name}`, `GET /connections`, `GET /connections/{name}` and `POST /connections/{name}/disable` and `/enable`. It needs `RELAY_SECRETS`: the api refuses to start without it, naming the variable. The routes take `secrets:manage` (admins and owners); no API key can call them. With the flag off the routes aren't there, and the graded route set and `openapi.json` don't change.
 - A connection has a name (the secret name pattern), a type, a status (`unchecked`, `ok`, `failing`, `disabled`) and versions. The types are `bearer` (token), `api_key` (header name; key), `basic` (user name without a colon; password) and `hmac` (header name, `sha256` or `sha512`, `hex` or `base64`; secret). Each type's `config` and `secrets` are checked by a strict schema, and a header the transport or the idempotency contract owns (`Host`, `Content-Length`, `Transfer-Encoding`, `Idempotency-Key`) is refused with 400.
@@ -2276,6 +2276,14 @@ Part two:
 - Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
 - Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
 - Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
+
+Part three:
+
+- `POST /connections/{name}/check` with `{"url": "..."}` (secrets:manage, no API key) sends one GET to `url` with the current version's credential, rendered as a step would send it. The url's origin must be one the current version allows; a disabled connection, an `hmac` one or a url off its origins is 422 `connection_check_refused` and nothing is sent. An unknown name is 404.
+- The call goes through the SSRF guard with no allowlist, so a check reaches only public addresses; it has a 5 s budget, follows no redirect and reads at most 64 KiB of the body, which is never returned, logged or kept.
+- A 2xx records `ok`; anything else records `failing` with `last_error` set to `HTTP <status>`, the transport's code (`upstream_timeout`, `upstream_network`, `destination_blocked`, ...) or `credentials_unreadable`. Both set `last_checked_at`. A check that finishes after a new version was stored, or after a disable, records nothing on the connection and says `recorded: false`.
+- Every check writes one audit row, `connection_checked`, with the version, the origin, the outcome and the response status; never the credential, the url's path or the body.
+- `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
 
 ## v2 G12 developer experience
 

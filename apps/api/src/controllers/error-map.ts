@@ -62,6 +62,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   secret_missing: 422,
   connection_secrets_required: 422,
   connection_missing: 422,
+  connection_check_refused: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -156,6 +157,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
   invalid_connection_ref:
     'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
+  connection_check_refused:
+    'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

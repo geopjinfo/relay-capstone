@@ -342,12 +342,14 @@ export {
   Workspace,
 } from './hierarchy.js';
 export {
+  CheckConnectionRequest,
   CONNECTION_ORIGINS_MAX,
   CONNECTION_SECRET_MAX,
   CONNECTION_SHAPES,
   CONNECTION_STATUSES,
   CONNECTION_TYPES,
   Connection,
+  ConnectionCheck,
   ConnectionList,
   ConnectionName,
   ConnectionOrigin,
@@ -355,6 +357,7 @@ export {
   ConnectionStatus,
   ConnectionSummary,
   ConnectionType,
+  ConnectionUsage,
   ConnectionVersion,
   normalizeOrigin,
   PutConnectionRequest,

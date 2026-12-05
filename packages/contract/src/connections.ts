@@ -175,3 +175,42 @@ export type Connection = z.infer<typeof Connection>;
 
 export const ConnectionList = z.strictObject({ connections: z.array(ConnectionSummary) });
 export type ConnectionList = z.infer<typeof ConnectionList>;
+
+/**
+ * `POST /connections/{name}/check`: one live GET to `url` with the current version's credential
+ * (REQ-460 part three). The url's origin must be one the version allows.
+ */
+export const CheckConnectionRequest = z.strictObject({
+  url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .describe('An http(s) URL on one of the current version’s allowed origins, fetched with GET'),
+});
+export type CheckConnectionRequest = z.infer<typeof CheckConnectionRequest>;
+
+/** What a check found. The response body is never kept or shown; only its status is. */
+export const ConnectionCheck = z.strictObject({
+  name: z.string(),
+  version: z.int().min(1),
+  status: z.enum(['ok', 'failing']),
+  http_status: z.int().nullable().describe('The response status, or null when none came back'),
+  error: z
+    .string()
+    .nullable()
+    .describe('Why the check failed: the status, a timeout, a network error or a refusal'),
+  checked_at: Timestamp,
+  recorded: z
+    .boolean()
+    .describe('False when the connection changed or was disabled while the check ran'),
+});
+export type ConnectionCheck = z.infer<typeof ConnectionCheck>;
+
+/** `GET /connections/{name}/usage`: published workflows whose serving version names it. */
+export const ConnectionUsage = z.strictObject({
+  name: z.string(),
+  workflows: z.array(
+    z.strictObject({ id: z.string(), name: z.string(), version: z.int().min(1).nullable() }),
+  ),
+  truncated: z.boolean().describe('True when more than the 200 shown use it'),
+});
+export type ConnectionUsage = z.infer<typeof ConnectionUsage>;

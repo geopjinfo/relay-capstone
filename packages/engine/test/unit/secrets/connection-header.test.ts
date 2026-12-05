@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderHeader, requestOrigin } from '../../../src/services/connection-resolver.js';
+import { renderHeader, requestOrigin } from '../../../src/secrets/connection-header.js';
 
 describe('connection header rendering (REQ-460)', () => {
   it('REQ-460: a request origin is scheme://host:port with the default port filled in', () => {
@@ -8,6 +8,19 @@ describe('connection header rendering (REQ-460)', () => {
     expect(requestOrigin('https://api.example.test:8443/a')).toBe('https://api.example.test:8443');
     expect(requestOrigin('ftp://api.example.test/a')).toBeNull();
     expect(requestOrigin('not a url')).toBeNull();
+  });
+
+  it('REQ-460: basic encodes a non-ASCII user and password as UTF-8 (RFC 7617)', () => {
+    expect(
+      renderHeader('c', 'Authorization', {
+        type: 'basic',
+        config: { username: 'jos\u00e9' },
+        secrets: { password: '\u20ac' },
+      }),
+    ).toEqual({
+      ok: true,
+      value: `Basic ${Buffer.from('jos\u00e9:\u20ac', 'utf8').toString('base64')}`,
+    });
   });
 
   it('REQ-460: bearer and basic fill only Authorization, whatever its case', () => {

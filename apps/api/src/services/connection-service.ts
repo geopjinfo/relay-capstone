@@ -7,7 +7,15 @@ import type {
   SecretRepository,
   UnitOfWork,
 } from '@relay/db';
-import { connectionSecretRef, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import {
+  connectionSecretRef,
+  parseCredentials,
+  renderHeader,
+  requestOrigin,
+  SecretIntegrityError,
+  SecretsUnavailableError,
+  type SecretCipher,
+} from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -37,6 +45,10 @@ export interface ConnectionService {
   ): Promise<Result<ConnectionDetail>>;
   list(): Promise<Result<readonly ConnectionSummaryView[]>>;
   get(name: string): Promise<Result<ConnectionDetail>>;
+  /** One live GET with the current version's credential; records ok or failing (part three). */
+  check(name: string, url: string, source: AuditSource): Promise<Result<ConnectionCheckView>>;
+  /** Published workflows whose serving version names the connection. */
+  usage(name: string): Promise<Result<ConnectionUsageView>>;
   /** Disabling a disabled connection (or enabling an enabled one) changes and records nothing. */
   setEnabled(
     name: string,
@@ -50,10 +62,43 @@ export interface ConnectionService {
  * nothing here returns or logs one. A write locks the workspace key row, then the connection
  * row, in one transaction, the same order the secrets store uses.
  */
+export interface ConnectionCheckView {
+  readonly name: string;
+  readonly version: number;
+  readonly status: 'ok' | 'failing';
+  readonly httpStatus: number | null;
+  readonly error: string | null;
+  readonly checkedAt: Date;
+  readonly recorded: boolean;
+}
+
+export interface ConnectionUsageView {
+  readonly name: string;
+  readonly workflows: readonly { id: string; name: string; version: number | null }[];
+  readonly truncated: boolean;
+}
+
+/**
+ * The port a check sends through: one GET, the status back, or the transport's error code. The
+ * composition root builds it on the SSRF guard with no redirects and a short budget, and reads
+ * the body only to drop it.
+ */
+export type ConnectionProbe = (req: {
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+}) => Promise<
+  | { readonly kind: 'response'; readonly status: number }
+  | { readonly kind: 'failed'; readonly code: string }
+>;
+
+/** The most workflows a usage answer lists. */
+export const CONNECTION_USAGE_MAX = 200;
+
 export function createConnectionService(deps: {
   readonly uow: UnitOfWork<ConnectionRepositories>;
   readonly cipher: SecretCipher;
   readonly workspaceId: string;
+  readonly probe?: ConnectionProbe;
 }): ConnectionService {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
@@ -162,6 +207,115 @@ export function createConnectionService(deps: {
       deps.uow.transaction(async ({ connections }) => {
         const found = await detail(connections, name);
         return found === null ? notFound(name) : ok(found);
+      }),
+
+    async check(name, url, source) {
+      const probe = deps.probe;
+      if (probe === undefined) throw new Error('connection checks are not wired');
+      const refused = (message: string) => fail('connection_check_refused', message);
+      // Read in one short transaction; nothing opens or sends while it is open.
+      const read = await deps.uow.transaction(async ({ connections, secrets }) => ({
+        ok: true as const,
+        current: await connections.current(name),
+        key: await secrets.readKey(),
+      }));
+      const current = read.current;
+      if (current === null) return notFound(name);
+      if (current.status === 'disabled') return refused(`connection ${name} is disabled`);
+      const origin = requestOrigin(url);
+      if (origin === null || !current.allowedOrigins.includes(origin))
+        return refused(
+          `connection ${name} version ${String(current.version)} doesn't allow ${URL.parse(url)?.host ?? 'that host'}`,
+        );
+      const header = current.type === 'api_key' ? current.config['header'] : 'Authorization';
+      if (header === undefined || current.type === 'hmac')
+        return refused(
+          `connection ${name} is a ${current.type} connection, which a check can't send`,
+        );
+      if (read.key === null) throw new Error(`workspace ${ws} has a connection but no key`);
+      // Bytes that don't open are recorded as a failing check, the way the admin can see it.
+      let value: string | null = null;
+      let httpStatus: number | null = null;
+      let error: string | null = null;
+      let dataKey: Buffer | null = null;
+      try {
+        dataKey = await cipher.unwrap(ws, read.key);
+        const secrets = parseCredentials(
+          cipher.open(
+            dataKey,
+            connectionSecretRef(ws, name, current.sealedVersion),
+            current.ciphertext,
+          ),
+        );
+        if (secrets === null) {
+          error = 'credentials_unreadable';
+        } else {
+          const rendered = renderHeader(name, header, {
+            type: current.type,
+            config: current.config,
+            secrets,
+          });
+          if (!rendered.ok) return refused(rendered.message);
+          value = rendered.value;
+        }
+      } catch (err) {
+        if (err instanceof SecretsUnavailableError)
+          return fail(
+            'secrets_unavailable',
+            'the secrets key service is unavailable; try again later',
+          );
+        if (!(err instanceof SecretIntegrityError)) throw err;
+        error = 'credentials_unreadable';
+      } finally {
+        dataKey?.fill(0);
+      }
+      // The call: guarded, bounded, no redirects; only its status is kept.
+      if (value !== null) {
+        const res = await probe({ url, headers: { [header]: value } });
+        if (res.kind === 'response') {
+          httpStatus = res.status;
+          error = res.status >= 200 && res.status < 300 ? null : `HTTP ${String(res.status)}`;
+        } else {
+          error = res.code;
+        }
+      }
+      return deps.uow.transaction(async ({ connections, audit }) => {
+        const at = await connections.recordCheck(name, current.version, error);
+        // REQ-215: the outcome and where it went; never the credential or the response body.
+        await recordAudit(audit, source, {
+          area: 'secrets',
+          action: 'connection_checked',
+          targetType: 'connection',
+          targetId: name,
+          summary: {
+            version: current.version,
+            origin,
+            status: error === null ? 'ok' : 'failing',
+            http_status: httpStatus,
+            recorded: at !== null,
+          },
+        });
+        return ok({
+          name,
+          version: current.version,
+          status: error === null ? ('ok' as const) : ('failing' as const),
+          httpStatus,
+          error,
+          checkedAt: at ?? new Date(),
+          recorded: at !== null,
+        });
+      });
+    },
+
+    usage: (name) =>
+      deps.uow.transaction(async ({ connections }) => {
+        if ((await connections.get(name)) === null) return notFound(name);
+        const rows = await connections.usedBy(name, CONNECTION_USAGE_MAX + 1);
+        return ok({
+          name,
+          workflows: rows.slice(0, CONNECTION_USAGE_MAX),
+          truncated: rows.length > CONNECTION_USAGE_MAX,
+        });
       }),
 
     setEnabled: (name, enabled, source) =>
