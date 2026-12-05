@@ -1653,6 +1653,18 @@ Depends on REQ-201 and REQ-210. Decision D-649.
 - The API reports the effective value and its source in env, database, default order. The profile and rate limit window appear as read-only boot settings. The graded profile keeps its v1 routes and refuses settings writes.
 - The API rate limiter reads per-address, per-workflow and per-key quotas through the settings service. A committed write invalidates the local cache, and another replica refreshes within the five-second TTL. The console is covered by later requirements.
 
+### REQ-450 Settings inheritance (v2 Must, G9, size S)
+
+Depends on REQ-430 and REQ-448. Decision D-1080.
+
+- Each runtime setting in the registry declares its `levels` (`org`, `workspace`) and `workspace_override`. A value at a level the setting doesn't declare is refused on write and ignored on read.
+- The effective value resolves env first. Where `workspace_override` is true, a workspace value beats the org's; where it is false, an org value binds every workspace and a workspace value applies only while the org has none. Otherwise the default applies. Every read reports `source` as `env`, `workspace`, `org` or `default`, with both levels' values and versions (`workspace_value`, `version`, `org_value`, `org_version`). This replaces REQ-430's `database` source.
+- `hook_ip` is bound by its org value; `hook_workflow` and `api_key` let a workspace override.
+- An org owner or admin, signed in as a workspace admin, sets org values at `PUT /settings/org/{key}` with the observed `org_version`. API keys and the demo token are refused, as is the graded profile. A workspace write to a value its org binds is a 403 and the read shows `readonly: true`.
+- A `null` value at either level clears it at the current version, so the next level applies; rows are kept and versions keep counting. Every org write is audited as `org_setting_changed` in the same transaction.
+- Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
+- Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
