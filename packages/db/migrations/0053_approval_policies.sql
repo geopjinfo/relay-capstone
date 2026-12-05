@@ -14,7 +14,9 @@ CREATE TABLE approval_policies (
   approver_user_ids  text[] NOT NULL DEFAULT '{}'
     CHECK (cardinality(approver_user_ids) <= 50),
   created_by         text NOT NULL,
-  created_at         timestamptz NOT NULL DEFAULT now(),
+  -- The write's own time, not its transaction's start, so a run inserted while the write was
+  -- open can't later find itself under a version that didn't exist when it started.
+  created_at         timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (workspace_id, workflow_id, node_id, version),
   FOREIGN KEY (workflow_id, workspace_id) REFERENCES workflows (id, workspace_id) ON DELETE CASCADE,
   -- Asking for more approvals than named approvers could never pass.

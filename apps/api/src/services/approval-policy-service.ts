@@ -59,7 +59,12 @@ export function createApprovalPolicyService(deps: {
 
     put: (workflowId, nodeId, expected, policy, actor, source) =>
       uow.transaction(async (repos) => {
-        if ((await repos.workflows.get(workflowId)) === null) return missing(workflowId);
+        const workflow = await repos.workflows.get(workflowId);
+        if (workflow === null) return missing(workflowId);
+        // A policy on a typo or a non-gate node would look set while the real gate still
+        // passes on one approve, so only an approval step of the current definition takes one.
+        if (!workflow.definition.nodes.some((n) => n.id === nodeId && n.type === 'approval'))
+          return fail('not_found', `Workflow ${workflowId} has no approval step ${nodeId}`);
         const saved = await repos.policies.put(workflowId, nodeId, expected, policy, actor);
         if (saved === undefined)
           return fail(

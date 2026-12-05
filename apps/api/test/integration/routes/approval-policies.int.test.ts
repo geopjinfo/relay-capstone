@@ -98,6 +98,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         RELAY_LOCAL_LOGIN: 'true',
         RELAY_API_KEYS: 'true',
         RELAY_APPROVAL_POLICIES: 'true',
+        RELAY_NO_SELF_APPROVAL: 'true',
       },
     });
     await h.seed();
@@ -203,7 +204,9 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     const outsider = await decide(other.headers, approvalId, 'approve');
     expect(outsider.statusCode).toBe(403);
     expect(errorOf(outsider.body).message).toBe("Only this gate's named approvers can decide it");
-    expect(await decide(AUTH, approvalId, 'approve').then((r) => r.statusCode)).toBe(403);
+    const demo = await decide(AUTH, approvalId, 'approve');
+    expect(demo.statusCode).toBe(403);
+    expect(errorOf(demo.body).message).toBe("Only this gate's named approvers can decide it");
     const rejected = await decide(named.headers, approvalId, 'reject', { comment: 'no budget' });
     expect(rejected.statusCode, rejected.body).toBe(200);
     expect(DecisionResponse.parse(JSON.parse(rejected.body))).toMatchObject({
@@ -261,6 +264,17 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
       }),
     });
     expect(tooFew.statusCode).toBe(400);
+    // Only an approval step of the workflow takes a policy, so a typo can't look set.
+    for (const node of ['finace_gate', 'approved_notice']) {
+      const wrong = await h.app.inject({
+        method: 'PUT',
+        url: `/workflows/${EXPENSE}/approval-policies/${node}`,
+        headers: { ...AUTH, ...JSON_TYPE },
+        payload: JSON.stringify({ version: 0, required_approvals: 1 }),
+      });
+      expect(wrong.statusCode).toBe(404);
+      expect(errorOf(wrong.body).message).toBe(`Workflow ${EXPENSE} has no approval step ${node}`);
+    }
     expect(
       (
         await h.app.inject({
@@ -271,6 +285,42 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         })
       ).statusCode,
     ).toBe(404);
+  });
+
+  it('REQ-287: the run starter cannot vote, and a cancel leaves votes that no later vote can add to', async () => {
+    const starter = await member(h, 'editor');
+    const voter = await member(h, 'approver');
+    await putPolicy(2);
+    const started = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${EXPENSE}/trigger`,
+      headers: { ...starter.headers, ...JSON_TYPE },
+      payload: JSON.stringify({ input: { employee_email: 'dev1@example.com', amount_usd: 250 } }),
+    });
+    expect(started.statusCode, started.body).toBe(202);
+    const { run_id } = TriggerResponse.parse(JSON.parse(started.body));
+    const approvalId = `apr_pol_self_${String((seq += 1))}`;
+    await pauseAtApproval(h.db, run_id, { approvalId });
+    // No-self-approval is checked before a vote is stored, so nothing counts.
+    const self = await decide(starter.headers, approvalId, 'approve');
+    expect(self.statusCode).toBe(403);
+    expect(errorOf(self.body).message).toBe(
+      'You started this run, so someone else must decide its approval',
+    );
+    expect((await votesOf(approvalId)).votes).toEqual([]);
+
+    expect((await decide(voter.headers, approvalId, 'approve')).statusCode).toBe(200);
+    const cancelled = await h.app.inject({
+      method: 'POST',
+      url: `/runs/${run_id}/cancel`,
+      headers: { ...AUTH, ...JSON_TYPE },
+    });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(await statusOf(approvalId)).toBe('closed');
+    const late = await decide((await member(h, 'approver')).headers, approvalId, 'approve');
+    expect(late.statusCode).toBe(409);
+    expect(errorOf(late.body).code).toBe('approval_already_decided');
+    expect((await votesOf(approvalId)).votes.map((v) => v.user_id)).toEqual([voter.id]);
   });
 
   it('REQ-287: two last votes at once decide the gate once', async () => {

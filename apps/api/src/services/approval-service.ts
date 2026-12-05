@@ -210,6 +210,11 @@ export function createApprovalService(deps: {
             const refused = policyRefusal(policy, decider, decision);
             if (refused !== null) return fail('forbidden', refused);
             if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
+            // Votes rely on the job lock to count, so the same invariant as a decision holds first.
+            if (job?.state !== 'parked')
+              throw new ApprovalInvariantError(
+                `approval ${id} was pending but its job is not parked`,
+              );
             if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
               const counted = await repos.policies.castVote(id, {
                 userId: decider.userId,

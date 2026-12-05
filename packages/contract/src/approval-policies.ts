@@ -14,7 +14,7 @@ const UserId = z.string().min(1).max(100);
  */
 export const PutApprovalPolicyRequest = z
   .strictObject({
-    version: z.int().min(0),
+    version: z.int().min(0).max(2_147_483_646),
     required_approvals: z.int().min(1).max(MAX_REQUIRED_APPROVALS),
     approver_user_ids: z
       .array(UserId)
