@@ -14,6 +14,7 @@ import type { KbController } from './controllers/kb-controller.js';
 import type { PolicyController } from './controllers/policy-controller.js';
 import type { TicketController } from './controllers/ticket-controller.js';
 import type { ToolController } from './controllers/tool-controller.js';
+import type { ShellErrorCode } from './domain/errors.js';
 import { deskRoutes } from './routes/desk-routes.js';
 import { guardRoutes } from './routes/guard-routes.js';
 import { kbRoutes } from './routes/kb-routes.js';
@@ -37,7 +38,9 @@ export interface AppDeps {
 
 export type TrustdeskFastify = ReturnType<typeof buildApp>;
 
-const fail = (code: string, message: string) => ({ error: { code, message } });
+const fail = (code: ShellErrorCode | 'invalid_request', message: string) => ({
+  error: { code, message },
+});
 
 const Health = z.object({ status: z.literal('ok') });
 
