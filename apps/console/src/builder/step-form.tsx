@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
 import { Button } from '../components/button.js';
+import { AskAiComposer, type AnswerRename } from './ask-ai-composer.js';
+import { ConditionForm, type ConditionData } from './condition-form.js';
 import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
 import type { NodeDef } from './edits.js';
@@ -39,6 +41,21 @@ const INPUT = 'w-full rounded-control border px-2 py-1';
 // "Insert data…": a reference dropped outside a JSON string would break the object.
 const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const AI_PARAMS: ReadonlySet<string> = new Set(['prompt', 'output_schema']);
+const CONDITION_PARAMS: ReadonlySet<string> = new Set(['left', 'op', 'right']);
+
+function IssueNotes(props: { issues: readonly Issue[] }): JSX.Element | null {
+  if (props.issues.length === 0) return null;
+  return (
+    <ul className="m-0 grid gap-0.5 pl-4 text-xs">
+      {props.issues.map((i) => (
+        <li key={i.key} className={i.severity === 'error' ? 'text-danger-text' : ''}>
+          {`${i.severity === 'error' ? 'To fix' : 'To check'}: ${i.message}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function initial(field: FormField, value: unknown): { text: string; unit: DurationUnit } {
   if (field.kind !== 'duration') return { text: displayText(field, value), unit: 'minutes' };
@@ -310,28 +327,58 @@ export function StepForm(props: {
   onName: (name: string) => void;
   onParam: (key: string, value: unknown) => void;
   onLeave: () => void;
-  /** The last check's findings on this step: by param, and the rest (REQ-323). */
-  issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
+  /** The last check's findings on this step, by param (REQ-323); the editor lists them all with fixes (REQ-516). */
+  issues?: { fields: ReadonlyMap<string, readonly Issue[]> };
   /** What this step can read, for its templatable fields (REQ-319). */
   data?: FieldData;
+  /** An AI answer or choice renamed with its new schema, as one edit (REQ-321). */
+  onRename?: (rename: AnswerRename, schema: Record<string, unknown>) => void;
+  /** A condition's choices, numeric checks and branch names, for the sentence form (REQ-320). */
+  condition?: ConditionData;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
   const entry = catalog.state === 'ready' ? catalog.node : undefined;
   const fields = entry === undefined ? [] : formFields(entry);
-  // A finding on a param the form doesn't draw (catalog not loaded, or a param it doesn't list)
-  // still has to show somewhere.
-  const drawn = new Set(fields.map((f) => f.key));
-  const other = [
-    ...[...(props.issues?.fields ?? new Map<string, readonly Issue[]>())]
-      .filter(([key]) => !drawn.has(key))
-      .flatMap(([, issues]) => issues),
-    ...(props.issues?.other ?? []),
-  ];
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   // Read defensively, like the rest of the catalog: an older api may not send the list.
   const listed: unknown = entry?.templatable;
   const templatable = Array.isArray(listed) ? listed : [];
+  const fieldFor = (field: FormField, quiet = false): JSX.Element => (
+    <Field
+      key={`${node.id}:${field.key}`}
+      field={field}
+      value={node.params?.[field.key]}
+      onChange={(value) => {
+        props.onParam(field.key, value);
+      }}
+      onLeave={props.onLeave}
+      issues={quiet ? [] : (props.issues?.fields.get(field.key) ?? [])}
+      {...(props.data !== undefined && templatable.includes(field.key) && TEMPLATED.has(field.kind)
+        ? { data: props.data }
+        : {})}
+    />
+  );
+  // The composer takes over an AI step's prompt and schema when the catalog lists both (REQ-321).
+  const composed =
+    node.type === 'ai' &&
+    props.onRename !== undefined &&
+    [...AI_PARAMS].every((k) => fields.some((f) => f.key === k));
+  // A condition reads as a sentence when the catalog lists its three params (REQ-320).
+  const sentence =
+    node.type === 'condition' &&
+    props.condition !== undefined &&
+    [...CONDITION_PARAMS].every((k) => fields.some((f) => f.key === k));
+  const conditionField = (key: string, label?: string): JSX.Element | null => {
+    const field = fields.find((f) => f.key === key);
+    if (field === undefined) return null;
+    return fieldFor(label === undefined ? field : { ...field, label });
+  };
+  // Its findings show once, under the composer, whichever way each part is drawn.
+  const aiField = (key: string): JSX.Element | null => {
+    const field = fields.find((f) => f.key === key);
+    return field === undefined ? null : fieldFor(field, true);
+  };
   return (
     <section aria-labelledby={`${nameId}-title`} className="grid gap-3">
       <h3 id={`${nameId}-title`} className="m-0 text-sm">
@@ -368,36 +415,43 @@ export function StepForm(props: {
           {`The catalog has no ${node.type} step, so its settings can't be shown here.`}
         </p>
       )}
-      {fields.map((field) => (
-        <Field
-          key={`${node.id}:${field.key}`}
-          field={field}
-          value={node.params?.[field.key]}
-          onChange={(value) => {
-            props.onParam(field.key, value);
+      {fields
+        .filter(
+          (f) =>
+            (!composed || !AI_PARAMS.has(f.key)) && (!sentence || !CONDITION_PARAMS.has(f.key)),
+        )
+        .map((f) => fieldFor(f))}
+      {sentence && props.condition !== undefined && (
+        <ConditionForm
+          key={node.id}
+          data={props.condition}
+          right={typeof node.params?.['right'] === 'string' ? node.params['right'] : ''}
+          leftField={conditionField('left')}
+          opField={conditionField('op')}
+          rightField={conditionField(
+            'right',
+            props.condition.choices === null ? undefined : 'Other value',
+          )}
+          onRight={(value) => {
+            props.onParam('right', value);
           }}
           onLeave={props.onLeave}
-          issues={props.issues?.fields.get(field.key) ?? []}
-          {...(props.data !== undefined &&
-          templatable.includes(field.key) &&
-          TEMPLATED.has(field.kind)
-            ? { data: props.data }
-            : {})}
         />
-      ))}
-      {other.length > 0 && (
-        <section aria-labelledby={`${nameId}-issues`} className="grid gap-1 text-sm">
-          <h4 id={`${nameId}-issues`} className="m-0 text-sm">
-            Issues on this step
-          </h4>
-          <ul className="m-0 grid gap-0.5 pl-4 text-xs">
-            {other.map((i) => (
-              <li key={i.key} className={i.severity === 'error' ? 'text-danger-text' : ''}>
-                {`${i.severity === 'error' ? 'To fix' : 'To check'}: ${i.message}${i.field === null ? '' : ` (${i.field})`}`}
-              </li>
-            ))}
-          </ul>
-        </section>
+      )}
+      {composed && props.onRename !== undefined && (
+        <AskAiComposer
+          key={node.id}
+          node={node}
+          {...(props.data === undefined ? {} : { data: props.data })}
+          onParam={props.onParam}
+          onRename={props.onRename}
+          onLeave={props.onLeave}
+          customPrompt={aiField('prompt')}
+          customSchema={aiField('output_schema')}
+          notes={
+            <IssueNotes issues={[...AI_PARAMS].flatMap((k) => props.issues?.fields.get(k) ?? [])} />
+          }
+        />
       )}
       {unlisted.length > 0 && (
         <p className="m-0 text-sm text-danger-text">

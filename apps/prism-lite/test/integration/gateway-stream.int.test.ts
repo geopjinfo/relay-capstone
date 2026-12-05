@@ -46,7 +46,7 @@ beforeAll(async () => {
       upstream,
       streamer: upstream,
       requests: createRequestRepository(db.wide),
-      log: { warn: () => undefined },
+      log: { warn: () => undefined, info: () => undefined },
       newId: randomUUID,
       now: () => performance.now(),
     },

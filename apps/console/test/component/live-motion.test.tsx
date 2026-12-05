@@ -128,6 +128,10 @@ describe('live-state motion', () => {
       routes: { 'GET /runs/run_1': () => json(200, runOf('wf_expense_approval', { status })) },
     });
     await screen.findByRole('heading', { level: 1, name: /Run/ });
+    // The heading renders before the run arrives: change the status only once "running" is shown.
+    await waitFor(() => {
+      expect(spinner()).not.toBeNull();
+    });
     expect(play).not.toHaveBeenCalled();
     status = 'succeeded';
     await act(async () => {

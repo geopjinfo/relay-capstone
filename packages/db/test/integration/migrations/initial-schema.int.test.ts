@@ -88,6 +88,8 @@ describe('initial migration', () => {
       '0047_backfill_workflow_projects',
       '0048_require_workflow_project',
       '0049_validate_workflow_project',
+      '0050_org_settings',
+      '0051_webhook_kinds',
     ]);
   });
 

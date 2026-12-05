@@ -31,7 +31,7 @@ export interface PollLoopDeps {
   readonly logger: Logger;
   /** A number in [0, 1) for wake and poison-release jitter; injectable for tests. */
   readonly random?: () => number;
-  readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost'>;
+  readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost' | 'leaseHandedBack'>;
 }
 
 export interface PollLoop {
@@ -51,6 +51,9 @@ export interface PollLoop {
 }
 
 const DEFAULT_MAX_BACKOFF_MS = 5_000;
+// Retries of the release after a database failure: 100 ms doubling to 2 s, until the lease ends.
+const DB_RELEASE_FIRST_WAIT_MS = 100;
+const DB_RELEASE_MAX_WAIT_MS = 2_000;
 // jobs.last_error and runs.error stay readable, whatever the thrown message holds.
 const MAX_ERROR_MESSAGE = 500;
 
@@ -68,11 +71,15 @@ function errorSummary(err: unknown): { type: string; message: string } {
     : { type: typeof err, message: String(err) };
 }
 
-/** The `jobs.last_error` text for an unexpected runner error. */
-export function poisonMessage(err: unknown): string {
+function lastErrorText(code: string, err: unknown): string {
   const text = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
   // A NUL can't be stored in a text column (22021) and would roll the release back.
-  return `internal_error: ${text.replaceAll('\u0000', '')}`.slice(0, MAX_ERROR_MESSAGE);
+  return `${code}: ${text.replaceAll('\u0000', '')}`.slice(0, MAX_ERROR_MESSAGE);
+}
+
+/** The `jobs.last_error` text for an unexpected runner error. */
+export function poisonMessage(err: unknown): string {
+  return lastErrorText('internal_error', err);
 }
 
 /** Pulls due runs while it has a free slot; idle, it waits `pollMs` between claims. */
@@ -110,6 +117,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       log,
     });
     let poison: { readonly err: unknown } | null = null;
+    let databaseFailure: { readonly err: unknown } | null = null;
     let lost = false;
     try {
       // Lines from code that only has the root logger (the pool, the unit of work) get run_id too.
@@ -125,8 +133,9 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         // Stop or a lost lease aborted the run first; the error is that abort unwinding.
         log.warn({ err }, 'run handler ended after abort');
       } else if (err instanceof DatabaseFailureError) {
-        // Outcome may be unknown: no release, no poison count; the lease lapses (SAD 9b).
+        // The outcome may be unknown, so the checkpoint is never repeated; not a poison run.
         log.error({ err }, 'checkpoint failed on a database error');
+        databaseFailure = { err };
       } else {
         poison = { err };
         deps.metrics?.runnerError();
@@ -137,6 +146,9 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
     }
     // After the heartbeat stopped, so no beat races the release and reads as a lost lease.
     if (poison !== null) await releasePoisoned(lease, poison.err, log);
+    else if (databaseFailure !== null) {
+      await releaseAfterDatabaseFailure(lease, databaseFailure.err, log);
+    }
     // The first abort's reason sticks, so this is true only if the drain cut the handler short.
     else if (controller.signal.reason instanceof DrainDeadlineError && !lost) {
       await releaseOnDrain(lease, log);
@@ -152,6 +164,56 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
       // A final checkpoint committed as the deadline hit: nothing left to hand back.
       if (err instanceof LeaseLostError) return;
       log.warn({ err }, 'release on drain failed; the lease will lapse');
+    }
+  }
+
+  /**
+   * REQ-646, D-1003: hand the lease back in a new transaction so the next claim resumes the run
+   * from what committed, instead of the run waiting out the lease. Retried while the database is
+   * still down, for about one lease from the failure or until the worker stops; then it lapses.
+   */
+  async function releaseAfterDatabaseFailure(
+    lease: Lease,
+    err: unknown,
+    log: Logger,
+  ): Promise<void> {
+    const deadline = Date.now() + leases.settings.leaseMs;
+    const unit = random();
+    for (let wait = DB_RELEASE_FIRST_WAIT_MS; ; wait = Math.min(wait * 2, DB_RELEASE_MAX_WAIT_MS)) {
+      try {
+        const released = await leases.releaseAfterDatabaseFailure(
+          lease,
+          lastErrorText('database_failure', err),
+          (count) => equalJitterMs(reclaimBackoffMs(count, settings.retry), unit),
+        );
+        if (released === null) log.info('lease already gone after a database failure');
+        else {
+          deps.metrics?.leaseHandedBack();
+          log.warn(
+            { reclaim_count: released.reclaimCount, backoff_ms: released.delayMs },
+            'run released after a database failure',
+          );
+        }
+        return;
+      } catch (releaseErr) {
+        if (!(releaseErr instanceof DatabaseFailureError)) {
+          // A bug in the release itself, not the outage: surface it like a poison run.
+          deps.metrics?.runnerError();
+          log.error(
+            { err: releaseErr },
+            'release after a database failure failed; the lease will lapse',
+          );
+          return;
+        }
+        if (isStopping() || Date.now() + wait > deadline) {
+          log.warn(
+            { release_err: errorSummary(releaseErr) },
+            'release after a database failure gave up; the lease will lapse',
+          );
+          return;
+        }
+      }
+      await sleep(wait, undefined, { signal: stopping.signal }).catch(() => undefined);
     }
   }
 

@@ -78,7 +78,7 @@ function setup(
     streamer: custom ?? streamer,
     requests: log,
     cache,
-    log: { warn: (_f, msg) => warnings.push(msg) },
+    log: { warn: (_f, msg) => warnings.push(msg), info: () => undefined },
     newId: () => 'res-1',
     now: () => 0,
   });
@@ -191,6 +191,56 @@ describe('gateway: streaming (REQ-523)', () => {
     expect(reply.headers['x-prism-provider']).toBe('beta');
     expect(reply.headers['x-prism-fallback']).toBe('true');
     expect(streamer.calls.map((c) => c.target.provider)).toEqual(['alpha', 'beta']);
+    await pipe(reply);
+  });
+
+  it('REQ-522: a showcase key retries a target before the first byte, and never after it', async () => {
+    const streamer = scriptedStreamer([
+      failed('rate_limited'),
+      { events: [delta('a')], breakWith: 'unavailable' },
+    ]);
+    const sleeps: number[] = [];
+    const gateway = createGatewayService(CONFIG, {
+      keys: fakeKeys({ [STREAM_KEY]: { ...SVKEY, policy: { ...SVKEY.policy, maxRetries: 2 } } }),
+      meter: fakeMeter(),
+      upstream: scriptedUpstream([]),
+      streamer,
+      requests: memoryLog(),
+      log: { warn: () => undefined, info: () => undefined },
+      newId: () => 'res-1',
+      now: () => 0,
+      random: () => 0.5,
+      sleep: (ms) => {
+        sleeps.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const reply = await gateway.chat(request());
+    expect(reply.headers['x-prism-provider']).toBe('alpha');
+    expect(reply.headers['x-prism-fallback']).toBe('false');
+    const writes = await pipe(reply);
+    expect(writes.at(-1)).toContain('event: error');
+    // One retry on alpha before it opened; the break mid-stream started nothing new.
+    expect(streamer.calls.map((c) => c.target.provider)).toEqual(['alpha', 'alpha']);
+    expect(sleeps).toEqual([100]);
+  });
+
+  it('REQ-527: a showcase key may stream model auto, and the reply names the route', async () => {
+    const streamer = scriptedStreamer([{ events: [delta('a'), usageChunk(1, 1)] }]);
+    const gateway = createGatewayService(CONFIG, {
+      keys: fakeKeys({ [STREAM_KEY]: SVKEY }),
+      meter: fakeMeter(),
+      upstream: scriptedUpstream([]),
+      streamer,
+      requests: memoryLog(),
+      log: { warn: () => undefined, info: () => undefined },
+      newId: () => 'res-1',
+      now: () => 0,
+    });
+    const reply = await gateway.chat(request({ model: 'auto' }));
+    expect(reply.stream).toBeDefined();
+    expect(reply.headers['x-prism-route-reason']).toEqual(expect.any(String));
+    expect(streamer.calls).toHaveLength(1);
     await pipe(reply);
   });
 

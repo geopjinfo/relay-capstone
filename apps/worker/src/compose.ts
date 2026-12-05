@@ -43,6 +43,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
+  type AiProvider,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -52,6 +53,7 @@ import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
+import { withOrderActionCredential } from './services/order-action-credential.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -101,6 +103,43 @@ export function declaredFeatures(on: {
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
   ];
+}
+
+// Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
+export function workerExecutors(
+  config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
+  deps: {
+    readonly client: SideEffectClient;
+    readonly provider: AiProvider;
+    /** The extension catalog's node types; empty under graded. */
+    readonly extensionNodeTypes?: readonly string[];
+  },
+): ExecutorRegistry {
+  const { client } = deps;
+  return {
+    http_request: httpRequestExecutor({ client }),
+    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    order_action: orderActionExecutor({
+      client: withOrderActionCredential(client, {
+        token: config.mockWorld.orderActionToken,
+        baseUrl: config.mockWorld.baseUrl,
+      }),
+      mockWorldUrl: config.mockWorld.baseUrl,
+    }),
+    condition: conditionExecutor,
+    delay: delayExecutor,
+    approval: approvalExecutor,
+    ai: aiExecutor({
+      provider: deps.provider,
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+    }),
+    // Registered only when the extension catalog lists it, so graded never has a code executor.
+    ...(deps.extensionNodeTypes?.includes('code') === true
+      ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+  };
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
@@ -180,24 +219,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       stepHeaders: config.ai.stepHeaders,
     }),
   );
-  const executors = {
-    http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    condition: conditionExecutor,
-    delay: delayExecutor,
-    approval: approvalExecutor,
-    ai: aiExecutor({
-      provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
-    // Registered only when the extension catalog lists it, so graded never has a code executor.
-    ...(catalogs.extension?.nodeTypes.includes('code') === true
-      ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
-      : {}),
-  } as const satisfies ExecutorRegistry;
+  const executors = workerExecutors(config, {
+    client,
+    provider,
+    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+  });
 
   const steps = createStepService({
     uow,

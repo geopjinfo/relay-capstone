@@ -196,6 +196,19 @@ describe('compose.prism.yaml', () => {
     }
   });
 
+  it('REQ-521: only the showcase seeds the bundled pack; the add-on profile seeds none', () => {
+    expect(record(service('prism-migrate').environment)['PRISM_PACK_DIR']).toBe(
+      '/relay/apps/prism-lite/data',
+    );
+    expect(record(service('prism-lite').environment)).not.toHaveProperty('PRISM_PACK_DIR');
+    const addons = record(
+      resolved(['--profile', 'addons'], { RELAY_DEMO_TOKEN: 'x'.repeat(43) }).services,
+    );
+    for (const [name, raw] of Object.entries(addons)) {
+      expect(record(record(raw).environment), name).not.toHaveProperty('PRISM_PACK_DIR');
+    }
+  });
+
   it('REQ-520: publishes on 127.0.0.1 only, on ports compose.yaml never uses', () => {
     const published = (s: Record<string, unknown>) =>
       list(s.ports).map((p) => ({
