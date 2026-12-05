@@ -32,6 +32,7 @@ import {
   toWorkflowPageKey,
   type Database,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
@@ -58,6 +59,7 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
+import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -118,6 +120,7 @@ import {
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
+import { roleAllows } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
@@ -240,6 +243,8 @@ export interface Wiring {
   readonly apiKeyEnv?: ApiKeyEnv;
   /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
   readonly sessionLifetimes?: SessionLifetimes;
+  /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
+  readonly validateSessionPolicy?: () => Promise<void>;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -504,6 +509,10 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        sessions: {
+          deleteExpiredForPolicy: (orgId, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
+        },
       }),
       hooks,
     ),
@@ -707,13 +716,29 @@ export function wireApi(w: Wiring): WiredApi {
     throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
+  const production = flags.profile === 'production';
+  const requireTotpForAdmins = async () =>
+    (await settings.runtime('require_totp_for_admins')).value === 1;
+  const lifetimesFor = settings.sessionLimits;
+  const sessionPolicy = production ? { lifetimesFor } : {};
+  const loginUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    hooks,
+  );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
-      findActive: async (hash, idle) => {
+      findActive: async (hash, idle, absolute) => {
         try {
-          return await sessionStore.findActive(hash, idle);
+          return await sessionStore.findActive(hash, idle, absolute);
         } catch (err) {
           if (isDatabaseFailure(err)) {
             throw new DatabaseFailureError('session lookup failed', { cause: err });
@@ -724,6 +749,21 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...sessionPolicy,
+    ...(production
+      ? {
+          async requiresTotpEnrolment(userId, role) {
+            if (!roleAllows(role, 'settings:manage') || !(await requireTotpForAdmins())) {
+              return false;
+            }
+            const { enrolled } = await loginUow.transaction(async ({ users }) => ({
+              ok: true,
+              enrolled: await users.hasTotp(userId),
+            }));
+            return !enrolled;
+          },
+        }
+      : {}),
     logger: w.logger,
   });
   // Roles and grants for every signed-in request (REQ-213), read in the served workspace.
@@ -735,16 +775,6 @@ export function wireApi(w: Wiring): WiredApi {
     ),
     workspaceId: DEFAULT_SCOPE.workspaceId,
   });
-  const loginUow = createUnitOfWork(
-    w.db,
-    (ex) => ({
-      users: createUserRepository(ex),
-      sessions: createSessionRepository(ex),
-      throttle: createLoginThrottleRepository(ex),
-      audit: createAuditRepository(ex),
-    }),
-    hooks,
-  );
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
@@ -752,6 +782,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: loginUow,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
+    ...sessionPolicy,
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
@@ -764,6 +795,12 @@ export function wireApi(w: Wiring): WiredApi {
             createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
+              validateSessionPolicy:
+                w.validateSessionPolicy ??
+                (async () => {
+                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                  validateSessionLimits(idleSeconds, absoluteSeconds);
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:
@@ -774,6 +811,8 @@ export function wireApi(w: Wiring): WiredApi {
                         requireMfa: w.oidcRequireMfa ?? true,
                         uow: loginUow,
                         lifetimes,
+                        ...sessionPolicy,
+                        requireTotpForAdmins,
                         log: w.logger,
                         inFlight: refusals,
                       }),
@@ -788,11 +827,10 @@ export function wireApi(w: Wiring): WiredApi {
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
-  const production = flags.profile === 'production';
   const members = production
     ? createMembersService({
         workspaceId: DEFAULT_SCOPE.workspaceId,
-        idleSeconds: lifetimes.idleSeconds,
+        lifetimesFor,
         uow: createUnitOfWork(
           w.db,
           (ex) => ({

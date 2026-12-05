@@ -33786,7 +33786,13 @@ export interface paths {
           'x-relay-csrf'?: string;
         };
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins';
         };
         cookie?: never;
       };
@@ -33809,7 +33815,13 @@ export interface paths {
               changed_at: string | null;
               changed_by: string | null;
               /** @enum {string} */
-              key: 'hook_ip' | 'hook_workflow' | 'api_key';
+              key:
+                | 'hook_ip'
+                | 'hook_workflow'
+                | 'api_key'
+                | 'session_idle_minutes'
+                | 'session_absolute_hours'
+                | 'require_totp_for_admins';
               levels: ('org' | 'workspace')[];
               org_changed_at: string | null;
               org_changed_by: string | null;
@@ -35819,7 +35831,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;
@@ -36282,7 +36300,15 @@ export interface paths {
         query?: never;
         header?: never;
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -36299,7 +36325,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;
@@ -36740,7 +36772,7 @@ export interface paths {
         };
       };
     };
-    /** @description Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
+    /** @description Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Security policy writes require an admin session. Other writes also accept an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
     put: {
       parameters: {
         query?: never;
@@ -36749,7 +36781,15 @@ export interface paths {
           'x-relay-csrf'?: string;
         };
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -36773,7 +36813,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;

@@ -9,6 +9,7 @@ import {
   hashSessionToken,
   sessionCookieSent,
   sessionTokenFrom,
+  TOTP_ENROLMENT_MESSAGE,
   type SessionVerifier,
 } from '../lib/session-token.js';
 import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
@@ -239,6 +240,10 @@ async function sessionAuth(
     events?.record(req, 'session_forbidden', { reason: 'not_member' });
     return forbidden(reply, 'You are not a member of this workspace');
   }
+  if (await sessions.requiresTotpEnrolment?.(found.userId, member.role)) {
+    events?.record(req, 'session_forbidden', { reason: 'totp_enrolment_required' });
+    return forbidden(reply, TOTP_ENROLMENT_MESSAGE);
+  }
   const actor: Actor = {
     kind: 'session',
     sessionId: found.sessionId,
@@ -285,7 +290,8 @@ async function sessionAuth(
     const again = await sessions.find(tokenHash);
     if (again === null) return false;
     const now = await access.accessOf(again.userId);
-    if (now === null) return false;
+    if (now === null || (await sessions.requiresTotpEnrolment?.(again.userId, now.role)))
+      return false;
     const fresh: Actor = { ...actor, role: now.role, grants: now.grants, caps: now.caps };
     return decide(fresh, route.action, checked).allowed;
   });

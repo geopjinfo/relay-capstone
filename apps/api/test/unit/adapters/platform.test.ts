@@ -133,3 +133,25 @@ it('REQ-586a: session activity stays debounced while each verification checks Po
   auth.touch('a');
   expect(touch.mock.calls.map(([id]) => id)).toEqual(['a', 'a', 'b', 'c', 'a']);
 });
+
+it('REQ-436: each session verification passes current idle and absolute limits to Postgres', async () => {
+  const findActive = vi.fn<SessionAuthDeps['sessions']['findActive']>().mockResolvedValue(null);
+  const resolve = vi
+    .fn()
+    .mockResolvedValueOnce({ idleSeconds: 1_800, absoluteSeconds: 43_200 })
+    .mockResolvedValueOnce({ idleSeconds: 300, absoluteSeconds: 3_600 });
+  const auth = createSessionAuth({
+    sessions: { findActive, touch: vi.fn() },
+    lastTouch: createMemoryCache(),
+    idleSeconds: 120,
+    lifetimesFor: resolve,
+    logger: { warn: vi.fn() },
+  });
+  const hash = Buffer.alloc(32);
+  await auth.find(hash);
+  await auth.find(hash);
+  expect(findActive.mock.calls).toEqual([
+    [hash, 1_800, 43_200],
+    [hash, 300, 3_600],
+  ]);
+});

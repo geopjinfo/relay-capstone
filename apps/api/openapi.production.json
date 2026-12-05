@@ -7822,7 +7822,14 @@
                         "properties": {
                           "key": {
                             "type": "string",
-                            "enum": ["hook_ip", "hook_workflow", "api_key"]
+                            "enum": [
+                              "hook_ip",
+                              "hook_workflow",
+                              "api_key",
+                              "session_idle_minutes",
+                              "session_absolute_hours",
+                              "require_totp_for_admins"
+                            ]
                           },
                           "scope": { "type": "string", "enum": ["workspace"] },
                           "value": {
@@ -8455,7 +8462,16 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["hook_ip", "hook_workflow", "api_key", "profile", "rate_window_seconds"]
+              "enum": [
+                "hook_ip",
+                "hook_workflow",
+                "api_key",
+                "session_idle_minutes",
+                "session_absolute_hours",
+                "require_totp_for_admins",
+                "profile",
+                "rate_window_seconds"
+              ]
             },
             "in": "path",
             "name": "key",
@@ -8475,7 +8491,14 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "enum": ["hook_ip", "hook_workflow", "api_key"]
+                          "enum": [
+                            "hook_ip",
+                            "hook_workflow",
+                            "api_key",
+                            "session_idle_minutes",
+                            "session_absolute_hours",
+                            "require_totp_for_admins"
+                          ]
                         },
                         "scope": { "type": "string", "enum": ["workspace"] },
                         "value": {
@@ -9096,7 +9119,7 @@
       },
       "put": {
         "tags": ["settings"],
-        "description": "Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1.",
+        "description": "Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Security policy writes require an admin session. Other writes also accept an API key with settings:manage. Cookie sessions require x-relay-csrf: 1.",
         "requestBody": {
           "required": true,
           "content": {
@@ -9126,7 +9149,16 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["hook_ip", "hook_workflow", "api_key", "profile", "rate_window_seconds"]
+              "enum": [
+                "hook_ip",
+                "hook_workflow",
+                "api_key",
+                "session_idle_minutes",
+                "session_absolute_hours",
+                "require_totp_for_admins",
+                "profile",
+                "rate_window_seconds"
+              ]
             },
             "in": "path",
             "name": "key",
@@ -9153,7 +9185,14 @@
                       "properties": {
                         "key": {
                           "type": "string",
-                          "enum": ["hook_ip", "hook_workflow", "api_key"]
+                          "enum": [
+                            "hook_ip",
+                            "hook_workflow",
+                            "api_key",
+                            "session_idle_minutes",
+                            "session_absolute_hours",
+                            "require_totp_for_admins"
+                          ]
                         },
                         "scope": { "type": "string", "enum": ["workspace"] },
                         "value": {
@@ -10006,7 +10045,17 @@
         },
         "parameters": [
           {
-            "schema": { "type": "string", "enum": ["hook_ip", "hook_workflow", "api_key"] },
+            "schema": {
+              "type": "string",
+              "enum": [
+                "hook_ip",
+                "hook_workflow",
+                "api_key",
+                "session_idle_minutes",
+                "session_absolute_hours",
+                "require_totp_for_admins"
+              ]
+            },
             "in": "path",
             "name": "key",
             "required": true
@@ -10028,7 +10077,17 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "key": { "type": "string", "enum": ["hook_ip", "hook_workflow", "api_key"] },
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "hook_ip",
+                        "hook_workflow",
+                        "api_key",
+                        "session_idle_minutes",
+                        "session_absolute_hours",
+                        "require_totp_for_admins"
+                      ]
+                    },
                     "scope": { "type": "string", "enum": ["workspace"] },
                     "value": {
                       "type": "integer",

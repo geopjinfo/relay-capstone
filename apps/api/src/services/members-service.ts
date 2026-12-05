@@ -17,6 +17,7 @@ import { auditSourceOf, type AuditSource, type AuthTrail } from '../lib/audit-so
 import { can, type Actor } from '../lib/permissions.js';
 import { hashSessionToken } from '../lib/session-token.js';
 import { recordAudit } from './audit.js';
+import type { SessionLifetimes } from './login-service.js';
 import { fail, ok, type Result } from './result.js';
 
 type Repos = {
@@ -62,11 +63,11 @@ export interface MembersService {
 export function createMembersService({
   workspaceId,
   uow,
-  idleSeconds,
+  lifetimesFor,
 }: {
   workspaceId: string;
   uow: UnitOfWork<Repos>;
-  idleSeconds: number;
+  lifetimesFor: () => Promise<SessionLifetimes>;
 }): MembersService {
   function manage<T>(
     actor: Actor | undefined,
@@ -172,9 +173,14 @@ export function createMembersService({
         return ok({ id: invite.id, token, expires_at });
       }),
 
-    accept: (sessionToken: string, token: string, trail: AuthTrail) =>
-      uow.transaction(async ({ audit, members, sessions }) => {
-        const active = await sessions.findActive(hashSessionToken(sessionToken), idleSeconds);
+    async accept(sessionToken, token, trail) {
+      const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+      return uow.transaction(async ({ audit, members, sessions }) => {
+        const active = await sessions.findActive(
+          hashSessionToken(sessionToken),
+          idleSeconds,
+          absoluteSeconds,
+        );
         if (active === null) return fail('unauthorized', 'Missing or invalid session');
         const email = active.user.email.toLowerCase();
         const verified = active.verifiedEmail === email;
@@ -206,6 +212,7 @@ export function createMembersService({
           },
         );
         return ok({ user_id, email: active.user.email, role: invite.role });
-      }),
+      });
+    },
   };
 }

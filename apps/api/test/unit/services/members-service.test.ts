@@ -66,7 +66,7 @@ it.each([
     };
     const service = createMembersService({
       workspaceId: 'workspace',
-      idleSeconds: 60,
+      lifetimesFor: () => Promise.resolve({ idleSeconds: 60, absoluteSeconds: 3_600 }),
       uow: { transaction: (run) => run(repos) },
     });
 

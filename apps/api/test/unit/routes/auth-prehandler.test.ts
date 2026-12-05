@@ -298,15 +298,24 @@ describe('platform auth for sessions (REQ-213)', () => {
     return r;
   }
 
-  function buildWith(access: AccessResolver): RelayFastify {
+  function buildWith(
+    access: AccessResolver,
+    verifier = sessions,
+    demoEnabled = false,
+  ): RelayFastify {
     app = buildApi(
-      loadApiConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' }),
+      loadApiConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_DEMO_TOKEN_DISABLED: String(!demoEnabled),
+      }),
       {
         logger: pino({ level: 'silent' }),
         platformRoutes: [routes],
         publicRoutes: [],
         apiKeys: store(new Map()),
-        sessions,
+        sessions: verifier,
         access,
       },
     );
@@ -532,6 +541,37 @@ describe('platform auth for sessions (REQ-213)', () => {
     } finally {
       signedOut = false;
     }
+  });
+
+  it('REQ-436: a promoted session cannot bypass TOTP through an existing stream or a new request', async () => {
+    let role: MemberAccess['role'] = 'viewer';
+    let enrolled = false;
+    const api = buildWith(
+      {
+        ...resolver(null),
+        accessOf: () => Promise.resolve(member(role)),
+      },
+      {
+        ...sessions,
+        requiresTotpEnrolment: (userId, currentRole) =>
+          Promise.resolve(userId === 'usr_1' && currentRole === 'admin' && !enrolled),
+      },
+      true,
+    );
+    const read = () => api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect((await read()).statusCode).toBe(200);
+    const check = takeCheck();
+    role = 'admin';
+    expect(await check()).toBe(false);
+    const denied = await read();
+    expect(denied.statusCode).toBe(403);
+    expect(ErrorBody.parse(denied.json()).error.message).toContain('must enrol');
+    expect(
+      (await api.inject({ method: 'GET', url: '/runs', headers: bearer(TOKEN) })).statusCode,
+    ).toBe(200);
+    enrolled = true;
+    expect(await check()).toBe(true);
+    expect((await read()).statusCode).toBe(200);
   });
 
   it('REQ-213: sessions on without an access resolver is a build error, not an open door', () => {

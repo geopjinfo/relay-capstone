@@ -69,6 +69,8 @@ export interface UserRepository {
    */
   acceptTotpStep(userId: string, step: number): Promise<boolean>;
   get(id: string): Promise<UserRecord | null>;
+  /** Local credentials always contain a raw or sealed TOTP secret. */
+  hasTotp(userId: string): Promise<boolean>;
   /** By email, case-insensitively, saying whether the user has local credentials. */
   findByEmail(email: string): Promise<(UserRecord & { readonly hasLocalLogin: boolean }) | null>;
   /** The user an OIDC account is linked to, or null (REQ-211). */
@@ -140,6 +142,15 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       return toUser(
         await db.selectFrom('users').select(USER_COLUMNS).where('id', '=', id).executeTakeFirst(),
       );
+    },
+
+    async hasTotp(userId) {
+      const row = await db
+        .selectFrom('user_credentials')
+        .select('user_id')
+        .where('user_id', '=', userId)
+        .executeTakeFirst();
+      return row !== undefined;
     },
 
     async findByEmail(email) {
