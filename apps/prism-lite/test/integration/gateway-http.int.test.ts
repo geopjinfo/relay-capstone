@@ -17,6 +17,7 @@ let alpha: MockProvider;
 let beta: MockProvider;
 let app: PrismFastify;
 const warnings: string[] = [];
+const attempts: Readonly<Record<string, unknown>>[] = [];
 
 beforeAll(async () => {
   [db, alpha, beta] = await Promise.all([
@@ -35,7 +36,7 @@ beforeAll(async () => {
         maxResponseBytes: 1_048_576,
       }),
       requests: createRequestRepository(db.wide),
-      log: { warn: (_f, msg) => warnings.push(msg) },
+      log: { warn: (_f, msg) => warnings.push(msg), info: (f) => attempts.push(f) },
       newId: randomUUID,
       now: () => performance.now(),
     },
@@ -51,6 +52,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all([alpha.setMode({}), beta.setMode({})]);
+  attempts.length = 0;
 });
 
 const BODY = {
@@ -141,7 +143,13 @@ describe('gateway over HTTP with the pack mocks', () => {
     const none = await call(undefined);
     expect([none.statusCode, none.json()]).toEqual([
       401,
-      { error: { code: 'invalid_api_key', message: 'invalid API key' } },
+      {
+        error: {
+          code: 'invalid_api_key',
+          type: 'authentication_error',
+          message: 'invalid API key',
+        },
+      },
     ]);
     const smart = await call(key, { model: 'smart' });
     expect(smart.statusCode).toBe(403);
@@ -227,5 +235,94 @@ describe('gateway over HTTP with the pack mocks', () => {
     const res = await call(key, { stream: true });
     expect(res.statusCode).toBe(400);
     expect(warnings).toEqual([]);
+  });
+
+  it('REQ-527: a showcase key asking for auto gets smart for a hard prompt, logged as auto', async () => {
+    const { key, vk } = await newKey({
+      allowedModels: ['auto', 'fast', 'smart'],
+      policy: { origin: 'showcase', maxRetries: 0, semanticCache: false, stream: false },
+    });
+    const hard = 'Explain why two-phase commit blocks when the coordinator fails.';
+    const res = await call(key, { model: 'auto', messages: [{ role: 'user', content: hard }] });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-prism-route-reason']).toMatch(/^smart score=0\.\d\d drivers=/);
+    expect(res.json()).toMatchObject({ model: 'alpha-large' });
+    const logged = await db.pool.query<{ alias: string; model: string }>(
+      'SELECT alias, model FROM prism.requests WHERE key_id = $1',
+      [vk.id],
+    );
+    expect(logged.rows).toEqual([{ alias: 'auto', model: 'alpha-large' }]);
+  });
+
+  it('REQ-527: a relay key asking for auto is a 403 with no route, hold or upstream attempt', async () => {
+    const { key, vk } = await newKey({ allowedModels: ['auto', 'fast', 'smart'] });
+    const res = await call(key, { model: 'auto' });
+    expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ error: { code: 'model_not_allowed' } });
+    expect(res.headers['x-prism-route-reason']).toBeUndefined();
+    expect(await rowsFor(vk.id)).toMatchObject([
+      { provider: null, status: 403, error_code: 'model_not_allowed' },
+    ]);
+    expect(await usage(db.pool, vk.id)).toBeUndefined();
+  });
+
+  it('REQ-520: a relay key asking to stream gets a 400 with no upstream call, hold or log row', async () => {
+    const { key, vk } = await newKey();
+    expect(vk.policy).toMatchObject({ origin: 'relay', stream: false });
+    const res = await call(key, { stream: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+    expect(await rowsFor(vk.id)).toEqual([]);
+    expect(await usage(db.pool, vk.id)).toBeUndefined();
+  });
+});
+
+describe('retries with backoff for showcase keys (REQ-522)', () => {
+  const SHOWCASE = {
+    origin: 'showcase' as const,
+    maxRetries: 2,
+    semanticCache: false,
+    stream: false,
+  };
+  const tried = () => attempts.map((a) => `${String(a['provider'])}:${String(a['outcome'])}`);
+
+  it.each([
+    ['down', { mode: 'down' }, 'unavailable'],
+    ['rate limited', { mode: 'rate_limited' }, 'rate_limited'],
+    ['slow', { latency_ms: 3_000 }, 'timeout'],
+  ])(
+    'REQ-522: with alpha %s, a showcase key tries alpha three times, then beta answers',
+    async (_name, mode, outcome) => {
+      await alpha.setMode(mode);
+      const { key, vk } = await newKey({ policy: SHOWCASE });
+      const res = await call(key);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.headers['x-prism-fallback']).toBe('true');
+      expect(tried()).toEqual([
+        `alpha:${outcome}`,
+        `alpha:${outcome}`,
+        `alpha:${outcome}`,
+        'beta:ok',
+      ]);
+      expect(attempts.map((a) => a['backoff_ms'])).toEqual([
+        0,
+        expect.any(Number),
+        expect.any(Number),
+        0,
+      ]);
+      expect((await rowsFor(vk.id))[0]).toMatchObject({
+        status: 200,
+        provider: 'beta',
+        fallback: true,
+      });
+    },
+    20_000,
+  );
+
+  it('REQ-522, REQ-128: a relay key with alpha down still makes one pass', async () => {
+    await alpha.setMode({ mode: 'down' });
+    const { key } = await newKey();
+    expect((await call(key)).statusCode).toBe(200);
+    expect(tried()).toEqual(['alpha:unavailable', 'beta:ok']);
   });
 });

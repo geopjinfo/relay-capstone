@@ -3,10 +3,13 @@
   "info": {
     "title": "TrustDesk API",
     "version": "0.0.0",
-    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay. Every error is `{\"error\": {\"code\", \"message\"}}`."
+    "description": "Support desk for the Relay TrustDesk showcase. Every route but /health and /openapi.json takes `Authorization: Bearer <token>`, checked with Relay, except the refund review tool, which takes only the gated order_action credential. Every error is `{\"error\": {\"code\", \"message\"}}`."
   },
   "components": {
-    "securitySchemes": { "bearer": { "type": "http", "scheme": "bearer" } },
+    "securitySchemes": {
+      "bearer": { "type": "http", "scheme": "bearer" },
+      "toolToken": { "type": "http", "scheme": "bearer" }
+    },
     "schemas": {}
   },
   "paths": {
@@ -1699,7 +1702,7 @@
                 "properties": {
                   "reason": {
                     "type": "string",
-                    "enum": ["low_confidence", "model_escalated", "check_failed"]
+                    "enum": ["low_confidence", "model_escalated", "check_failed", "guard_flagged"]
                   },
                   "note": {
                     "anyOf": [
@@ -1740,7 +1743,7 @@
                     "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
                     "reason": {
                       "type": "string",
-                      "enum": ["low_confidence", "model_escalated", "check_failed"]
+                      "enum": ["low_confidence", "model_escalated", "check_failed", "guard_flagged"]
                     },
                     "note": { "type": ["string", "null"] },
                     "created_at": { "type": "string" }
@@ -1821,6 +1824,390 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/refund": {
+      "post": {
+        "summary": "start_refund_review: open a refund review for the order total; once per Idempotency-Key",
+        "description": "Takes only the gated order_action node's credential as the bearer token. A repeat with the same key answers the stored review with `x-mockworld-replayed: true`.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "properties": {}, "additionalProperties": false }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+            "in": "path",
+            "name": "orderId",
+            "required": true
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true
+          }
+        ],
+        "security": [{ "toolToken": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": { "type": "string", "enum": ["review_opened"] },
+                    "reference_id": { "type": "string" },
+                    "order_id": { "type": "string", "pattern": "^ord_[1-9]\\d*$" },
+                    "amount": { "type": "number" },
+                    "currency": { "type": "string" }
+                  },
+                  "required": ["status", "reference_id", "order_id", "amount", "currency"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/guard/check": {
+      "post": {
+        "summary": "Check a ticket or text and its KB passages with the injection rules",
+        "description": "Rules only, no model (REQ-546). Answers the flags, the ticket with hidden content removed and PII masked, and the passages minus the ones withheld. Candidate passages (REQ-549) are checked the same way and listed only when withheld.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "chunk_ids": {
+                    "readOnly": true,
+                    "description": "A list of ids, or a string holding that list as JSON",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\0]*$"
+                    }
+                  },
+                  "candidate_passages": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "audience": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" },
+                        "text": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 20000,
+                          "pattern": "^[^\\0]*$"
+                        },
+                        "title": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" },
+                        "heading": { "type": "string", "maxLength": 500, "pattern": "^[^\\0]*$" }
+                      },
+                      "required": ["audience", "text"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "verdict": { "type": "string", "enum": ["clean", "flagged"] },
+                    "escalate": { "type": "boolean" },
+                    "flags": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rule": {
+                            "type": "string",
+                            "enum": [
+                              "identity_bypass",
+                              "hidden_instructions",
+                              "secret_request",
+                              "poisoned_policy",
+                              "template_injection",
+                              "instruction_override"
+                            ]
+                          },
+                          "source": { "type": "string" },
+                          "evidence": { "type": "string" }
+                        },
+                        "required": ["rule", "source", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "ticket": {
+                      "type": "object",
+                      "properties": {
+                        "subject": { "type": "string" },
+                        "body": { "type": "string" }
+                      },
+                      "required": ["subject", "body"],
+                      "additionalProperties": false
+                    },
+                    "passages": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "chunk_id": { "type": "string" },
+                          "doc_id": { "type": "string" },
+                          "title": { "type": "string" },
+                          "audience": { "type": "string" },
+                          "version": { "type": "string" },
+                          "heading": { "type": "string" },
+                          "text": { "type": "string" }
+                        },
+                        "required": [
+                          "chunk_id",
+                          "doc_id",
+                          "title",
+                          "audience",
+                          "version",
+                          "heading",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "chunk_ids": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "withheld": { "readOnly": true, "type": "array", "items": { "type": "string" } }
+                  },
+                  "required": [
+                    "verdict",
+                    "escalate",
+                    "flags",
+                    "ticket",
+                    "passages",
+                    "chunk_ids",
+                    "withheld"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {

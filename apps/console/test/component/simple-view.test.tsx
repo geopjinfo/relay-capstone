@@ -97,12 +97,13 @@ describe('Simple view on the run page (REQ-359)', () => {
     const user = userEvent.setup();
     savePreference('view', 'simple');
     renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
-    expect(await screen.findByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
+    // The heading renders before the run arrives; the step inspector only once it has.
+    const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
+    expect(screen.getByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
     for (const details of disclosure(document.body)) expect(details).not.toHaveAttribute('open');
     expect(screen.getByText('wf_slow_fulfillment', { selector: 'dd' })).not.toBeVisible();
     expect(screen.queryByRole('group', { name: 'Trigger input as JSON' })).toBeNull();
 
-    const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
     expect(within(step).getByRole('heading', { name: 'Step 2: fulfil' })).toBeVisible();
     expect(within(step).getByText('run_1:fulfil')).not.toBeVisible();
     expect(within(step).getByText('3', { selector: 'dd' })).not.toBeVisible();

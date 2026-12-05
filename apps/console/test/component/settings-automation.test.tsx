@@ -25,6 +25,7 @@ const SECRET_VERSION = {
 } satisfies SecretVersion;
 const WEBHOOK = {
   id: 'whk_1',
+  kind: 'standard',
   url: 'https://example.test/events',
   description: 'Deploy receiver',
   event_types: ['run.failed'],
@@ -454,6 +455,188 @@ it('REQ-252: Outbound webhooks validates creation and edits, disables and enable
   await checkConfirmation(user, screen.getByRole('button', { name: 'Disable webhook' }), 'Disable');
   await user.click(await screen.findByRole('button', { name: 'Enable webhook' }));
   expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
+});
+
+it('REQ-440: creates a Slack channel over https only and sends the kind', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'POST /webhooks': () =>
+        json(201, {
+          ...WEBHOOK,
+          kind: 'slack',
+          url: 'https://hooks.slack.com/…',
+          secret: 'whsec_creation_fixture',
+        }),
+    },
+  });
+  await user.selectOptions(await screen.findByLabelText('Send as'), 'Slack message');
+  await user.type(screen.getByLabelText('Endpoint URL'), 'http://hooks.slack.com/services/T/B/x');
+  await user.click(screen.getByLabelText('run.failed'));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('A Slack or Teams URL must use HTTPS.');
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  const url = screen.getByLabelText('Endpoint URL');
+  await user.clear(url);
+  await user.type(url, 'https://hooks.slack.com/services/T/B/x');
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+      '{"url":"https://hooks.slack.com/services/T/B/x","description":"","event_types":["run.failed"],"workflow_id":null,"kind":"slack"}',
+    ]);
+  });
+});
+
+it('REQ-440: creates a Teams channel with its kind', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'POST /webhooks': () =>
+        json(201, {
+          ...WEBHOOK,
+          kind: 'teams',
+          url: 'https://example.webhook.office.com/…',
+          secret: 'whsec_creation_fixture',
+        }),
+    },
+  });
+  await user.selectOptions(await screen.findByLabelText('Send as'), 'Teams message');
+  await user.type(screen.getByLabelText('Endpoint URL'), 'https://example.webhook.office.com/wf/1');
+  await user.click(screen.getByLabelText('run.waiting_approval'));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+      '{"url":"https://example.webhook.office.com/wf/1","description":"","event_types":["run.waiting_approval"],"workflow_id":null,"kind":"teams"}',
+    ]);
+  });
+});
+
+it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test message', async () => {
+  const user = userEvent.setup();
+  const teams = {
+    ...WEBHOOK,
+    kind: 'teams',
+    url: 'https://example.webhook.office.com/…',
+  } satisfies Webhook;
+  const off = {
+    ...WEBHOOK,
+    id: 'whk_2',
+    enabled: false,
+    disabled_reason: 'manual',
+  } satisfies Webhook;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [teams, off] }),
+      'POST /webhooks/whk_1/test': () =>
+        json(202, { ...DELIVERY, event_type: 'notification.test', state: 'pending', attempts: 0 }),
+    },
+  });
+  const channel = (await screen.findByText('Teams channel')).closest('li');
+  const disabled = screen.getByText('Signed webhook').closest('li');
+  if (channel === null || disabled === null) throw new Error('missing rows');
+  expect(within(disabled).queryByRole('button', { name: 'Send test' })).toBeNull();
+  await user.click(within(channel).getByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  expect(edit.queryByLabelText('Send as')).toBeNull();
+  expect(edit.getByLabelText('Endpoint URL')).toHaveAccessibleDescription(
+    /The saved URL stays hidden/,
+  );
+  const typed = edit.getByLabelText('Endpoint URL');
+  await user.clear(typed);
+  await user.type(typed, 'http://example.webhook.office.com/new');
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  expect(edit.getByRole('alert')).toHaveTextContent('A Slack or Teams URL must use HTTPS.');
+  expect(calls.some(({ method }) => method === 'PATCH')).toBe(false);
+  await user.click(edit.getByRole('button', { name: 'Cancel edit' }));
+  const queued = 'Test message queued. Check the deliveries in a few seconds.';
+  const live = document.querySelector('[aria-live="polite"]');
+  await user.click(within(channel).getByRole('button', { name: 'Send test' }));
+  expect(await within(channel).findByText(queued)).toBeInTheDocument();
+  await waitFor(() => {
+    expect(live?.textContent).toBe(queued);
+  });
+  // A second test on the same row is said again, not swallowed as unchanged text.
+  await user.click(within(channel).getByRole('button', { name: 'Send test' }));
+  await waitFor(() => {
+    expect(live?.textContent).toBe(`${queued}\u00a0`);
+  });
+  expect(calls.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual([
+    '/webhooks/whk_1/test',
+    '/webhooks/whk_1/test',
+  ]);
+});
+
+it('REQ-440: the queued note goes once Undo disables the endpoint', async () => {
+  const user = userEvent.setup();
+  const off = { ...WEBHOOK, enabled: false, disabled_reason: 'manual' } satisfies Webhook;
+  let webhook: Webhook = off;
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'PATCH /webhooks/whk_1': ({ body }) => {
+        webhook = body === '{"enabled":false}' ? off : WEBHOOK;
+        return json(200, webhook);
+      },
+      'POST /webhooks/whk_1/test': () =>
+        json(202, { ...DELIVERY, event_type: 'notification.test', state: 'pending', attempts: 0 }),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Enable webhook' }));
+  await user.click(await screen.findByRole('button', { name: 'Send test' }));
+  expect(await screen.findByText(/^Test message queued/, { selector: 'li p' })).toBeVisible();
+  const notices = within(screen.getByRole('region', { name: 'Notifications' }));
+  await user.click(notices.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByRole('button', { name: 'Enable webhook' })).toBeInTheDocument();
+  expect(screen.queryByText(/^Test message queued/, { selector: 'li p' })).toBeNull();
+});
+
+it('REQ-440: a refused test send is shown and the row is read again', async () => {
+  const user = userEvent.setup();
+  let webhook: Webhook = WEBHOOK;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'POST /webhooks/whk_1/test': () => {
+        webhook = { ...WEBHOOK, enabled: false, disabled_reason: 'failing' };
+        return apiError(400, 'invalid_request', 'webhook whk_1 is disabled');
+      },
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Send test' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('webhook whk_1 is disabled');
+  expect(await screen.findByText(/^Disabled after repeated failures/)).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Send test' })).toBeNull();
+  expect(screen.queryByText(/Test message queued/)).toBeNull();
+  expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+});
+
+it('REQ-440: editing a chat channel leaves its masked URL out of the PATCH', async () => {
+  const user = userEvent.setup();
+  const slack = { ...WEBHOOK, kind: 'slack', url: 'https://hooks.slack.com/…' } satisfies Webhook;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [slack] }),
+      'PATCH /webhooks/whk_1': () => json(200, { ...slack, description: 'Ops channel' }),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  await user.clear(edit.getByLabelText('Description (optional)'));
+  await user.type(edit.getByLabelText('Description (optional)'), 'Ops channel');
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'PATCH').map(({ body }) => body)).toEqual([
+      '{"description":"Ops channel","event_types":["run.failed"],"workflow_id":null}',
+    ]);
+  });
 });
 
 it('REQ-467: selects lifecycle events on create and preserves the subscription on edit', async () => {

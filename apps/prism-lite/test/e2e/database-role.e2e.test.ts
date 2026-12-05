@@ -1,8 +1,12 @@
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { expect, it } from 'vitest';
 import { useDbRoleStack } from '../../../../test/e2e/support/db-role-stack.js';
 import { createPrismPool, PRISM_POOL_MAX } from '../../src/database.js';
+import { hashKey } from '../../src/domain/keys.js';
 import { migratePrism } from '../../src/migrate.js';
+import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
 const { api, database, parkedRun, password, urlAs, waitForRun } = useDbRoleStack();
 
@@ -65,6 +69,8 @@ it('REQ-597: refuses startup when a required Prism privilege is missing', async 
       ['SELECT', 'requests'],
       ['SELECT', 'capture_settings'],
       ['INSERT', 'request_bodies'],
+      ['SELECT', 'model_prices'],
+      ['SELECT', 'routes'],
     ] as const) {
       await db.pool.query(`REVOKE ${privilege} ON prism.${table} FROM prism_gateway`);
       try {
@@ -77,6 +83,63 @@ it('REQ-597: refuses startup when a required Prism privilege is missing', async 
     const pool = await createPrismPool(urlAs('prism_gateway'));
     await pool.end();
   } finally {
+    await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
+  }
+}, 30_000);
+
+const APP_DIR = fileURLToPath(new URL('../..', import.meta.url));
+
+/** Runs the real gateway entry point until it exits, or kills it after `ms`. */
+function runGateway(env: Record<string, string>, ms: number) {
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', '--conditions=@relay/source', 'src/main.ts'],
+    {
+      cwd: APP_DIR,
+      env: { PATH: process.env['PATH'] ?? '', ...env },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: ms,
+      killSignal: 'SIGKILL',
+    },
+  );
+  let out = '';
+  child.stdout.on('data', (b: Buffer) => (out += b.toString('utf8')));
+  child.stderr.on('data', (b: Buffer) => (out += b.toString('utf8')));
+  return new Promise<{ code: number | null; signal: string | null; out: string }>((resolve) => {
+    child.once('close', (code, signal) => {
+      resolve({ code, signal, out });
+    });
+  });
+}
+
+it('REQ-521: a production gateway exits before listening while any showcase key exists', async () => {
+  const db = database();
+  await migratePrism({ databaseUrl: db.url });
+  await createKeyRepository(db.pool).upsert({
+    id: 'team-alpha',
+    keyHash: hashKey('prism-team-alpha'),
+    allowedModels: ['fast'],
+    rpmLimit: 60,
+    monthlyBudgetMicros: 1_000_000n,
+    policy: { origin: 'showcase', maxRetries: 2, semanticCache: true, stream: true },
+  });
+  await db.pool.query(`ALTER ROLE prism_gateway LOGIN PASSWORD '${password}'`);
+  try {
+    const gateway = await runGateway(
+      {
+        RELAY_PROFILE: 'production',
+        NODE_ENV: 'production',
+        PRISM_DATABASE_URL: urlAs('prism_gateway'),
+        PRISM_PORT: '18091',
+      },
+      20_000,
+    );
+    expect(gateway.signal, gateway.out).toBeNull();
+    expect(gateway.code, gateway.out).toBe(1);
+    expect(gateway.out).toContain('showcase keys exist in prism.keys');
+    expect(gateway.out).not.toContain('Server listening');
+  } finally {
+    await db.pool.query(`DELETE FROM prism.keys WHERE id = 'team-alpha'`);
     await db.pool.query('ALTER ROLE prism_gateway NOLOGIN PASSWORD NULL');
   }
 }, 30_000);

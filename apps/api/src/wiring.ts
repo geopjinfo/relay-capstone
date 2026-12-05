@@ -10,6 +10,7 @@ import {
   createSecretRepository,
   createHierarchyRepository,
   createRepositories,
+  createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
@@ -45,7 +46,13 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  type Catalog,
+  type ExtensionCatalog,
+  type SecretCipher,
+} from '@relay/engine';
+import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -79,6 +86,7 @@ import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/s
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
+import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -144,6 +152,9 @@ import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
 import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
+import { setupRoutes } from './routes/setup-routes.js';
+import { createSetupService } from './services/setup-service.js';
+import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
@@ -178,12 +189,22 @@ function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
   return metrics === undefined ? {} : { metrics };
 }
 
+/** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
+async function compileCodeStep(
+  source: string,
+  language: 'javascript' | 'typescript',
+): Promise<string | null> {
+  return (await checkCode(source, language))?.message ?? null;
+}
+
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
@@ -416,11 +437,12 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const publishFlags = {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
-    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
+    workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
@@ -434,6 +456,9 @@ export function wireApi(w: Wiring): WiredApi {
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
+    ...(w.extension?.nodeTypes.includes('code') === true
+      ? { extension: w.extension, codeCheck: compileCodeStep }
+      : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,
@@ -497,6 +522,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+    ...(usageOn ? { inputCheck: createInputChecker() } : {}),
     ...(rateLimiter === undefined
       ? {}
       : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
@@ -861,6 +887,7 @@ export function wireApi(w: Wiring): WiredApi {
       opsRoutes(ops),
       webhookRoutes(triggers, {
         signing: secretsOn,
+        inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
         ...eventsDep,
@@ -870,6 +897,25 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
+        ? [
+            setupRoutes(
+              createSetupController(
+                createSetupService(
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
       ...(production
         ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
@@ -887,6 +933,7 @@ export function wireApi(w: Wiring): WiredApi {
         createSandboxController(
           createSandboxService({
             catalog: w.catalog,
+            code: w.extension?.nodeTypes.includes('code') === true,
             ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
             validation: {
               ...publishFlags,
@@ -912,7 +959,11 @@ export function wireApi(w: Wiring): WiredApi {
         flags,
       ),
       workflowRoutes(workflowController, production && workflowProjects),
-      manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
+      manualTriggerRoutes(triggers, {
+        idempotencyKeys,
+        inputCheck: usageOn,
+        admission: admissionOn,
+      }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
@@ -937,6 +988,7 @@ export function wireApi(w: Wiring): WiredApi {
                 createRecoveryService({
                   uow: recoveryUow,
                   catalog: w.catalog,
+                  extension: w.extension ?? null,
                   stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
                   ...(priorityOn
                     ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }

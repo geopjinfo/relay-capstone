@@ -33,6 +33,8 @@ import {
 } from './services/webhook-sender.js';
 import {
   aiExecutor,
+  codeExecutor,
+  createMatchInputExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -42,6 +44,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
+  type AiProvider,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -51,7 +54,9 @@ import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
+import { withOrderActionCredential } from './services/order-action-credential.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
+import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 
@@ -89,6 +94,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
+  /** The extension catalog lists `code`, so this worker can run code steps (D-1222). */
+  readonly codeSteps?: boolean;
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
@@ -98,7 +105,48 @@ export function declaredFeatures(on: {
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
+    ...(on.codeSteps === true ? (['code_step'] as const) : []),
   ];
+}
+
+// Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
+export function workerExecutors(
+  config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
+  deps: {
+    readonly client: SideEffectClient;
+    readonly provider: AiProvider;
+    /** The extension catalog's node types; empty under graded. */
+    readonly extensionNodeTypes?: readonly string[];
+  },
+): ExecutorRegistry {
+  const { client } = deps;
+  return {
+    http_request: httpRequestExecutor({ client }),
+    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    order_action: orderActionExecutor({
+      client: withOrderActionCredential(client, {
+        token: config.mockWorld.orderActionToken,
+        baseUrl: config.mockWorld.baseUrl,
+      }),
+      mockWorldUrl: config.mockWorld.baseUrl,
+    }),
+    condition: conditionExecutor,
+    delay: delayExecutor,
+    approval: approvalExecutor,
+    ai: aiExecutor({
+      provider: deps.provider,
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+    }),
+    // Registered only when the extension catalog lists it, so graded never has a code executor.
+    ...(deps.extensionNodeTypes?.includes('code') === true
+      ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('match_input') === true
+      ? { match_input: createMatchInputExecutor() }
+      : {}),
+  };
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
@@ -176,26 +224,21 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       maxResponseBytes: config.ai.maxResponseBytes,
       structuredOutput: config.ai.structuredOutput,
       stepHeaders: config.ai.stepHeaders,
+      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
+      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
+      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
     }),
   );
-  const executors = {
-    http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    order_action: orderActionExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    condition: conditionExecutor,
-    delay: delayExecutor,
-    approval: approvalExecutor,
-    ai: aiExecutor({
-      provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
-  } as const satisfies ExecutorRegistry;
+  const executors = workerExecutors(config, {
+    client,
+    provider,
+    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+  });
 
   const steps = createStepService({
     uow,
     catalog,
+    extension: catalogs.extension,
     executors,
     stepCeiling: config.engine.maxStepsCeiling,
     retry,
@@ -209,6 +252,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     enforceLimits: config.enforceLimits,
+    codeSteps: catalogs.extension?.nodeTypes.includes('code') === true,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

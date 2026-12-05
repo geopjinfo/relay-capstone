@@ -113,8 +113,8 @@ export interface WorkflowRepository {
   listVersions(workflowId: string, query: VersionPageQuery): Promise<VersionPage>;
   /** One version, or null when the workflow has no such version (REQ-221). */
   getVersion(workflowId: string, version: number): Promise<WorkflowVersionRecord | null>;
-  /** Every workflow, newest first. */
-  list(projectId?: string): Promise<readonly WorkflowRecord[]>;
+  /** Every workflow, newest first; with `withSubprojects`, the project's whole subtree too. */
+  list(projectId?: string, withSubprojects?: boolean): Promise<readonly WorkflowRecord[]>;
   /** `list` keyset paged on (created_at desc, id asc), the same order. */
   listPage(query: WorkflowPageQuery): Promise<WorkflowPage>;
   /**
@@ -149,6 +149,8 @@ export interface WorkflowPageQuery {
   readonly limit: number;
   readonly after?: PageKey;
   readonly projectId?: string;
+  /** With `projectId`: also the workflows in its nested projects (REQ-451). */
+  readonly withSubprojects?: boolean;
 }
 
 export interface WorkflowPage {
@@ -205,6 +207,21 @@ export function createWorkflowRepository(
   const ws = scope?.workspaceId;
   const inWorkspace = (eb: ExpressionBuilder<Database, 'workflows'>) =>
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
+  // The project and, when asked, every project under it. The parent key keeps descendants in the
+  // start project's workspace, and the outer workspace filter holds the workflows to it too.
+  const inProject = (projectId: string, withSubprojects: boolean | undefined) =>
+    withSubprojects === true
+      ? (eb: ExpressionBuilder<Database, 'workflows'>) =>
+          eb(
+            'project_id',
+            'in',
+            sql<string>`(WITH RECURSIVE tree (id) AS (
+              SELECT id FROM projects WHERE id = ${projectId}
+              UNION
+              SELECT p.id FROM projects p JOIN tree ON p.parent_id = tree.id
+            ) SELECT id FROM tree)`,
+          )
+      : (eb: ExpressionBuilder<Database, 'workflows'>) => eb('project_id', '=', projectId);
   return {
     async create(definition) {
       // ON CONFLICT instead of catching 23505: a unique violation would abort the caller's
@@ -355,14 +372,14 @@ export function createWorkflowRepository(
       };
     },
 
-    async list(projectId) {
+    async list(projectId, withSubprojects) {
       let q = db
         .selectFrom('workflows')
         .select(COLUMNS)
         .where(inWorkspace)
         .orderBy('created_at', 'desc')
         .orderBy('id');
-      if (projectId !== undefined) q = q.where('project_id', '=', projectId);
+      if (projectId !== undefined) q = q.where(inProject(projectId, withSubprojects));
       return (await q.execute()).map(toWorkflow);
     },
 
@@ -433,7 +450,9 @@ export function createWorkflowRepository(
         .orderBy('created_at', 'desc')
         .orderBy('id')
         .limit(limit + 1);
-      if (query.projectId !== undefined) q = q.where('project_id', '=', query.projectId);
+      if (query.projectId !== undefined) {
+        q = q.where(inProject(query.projectId, query.withSubprojects));
+      }
       if (after !== undefined) {
         const at = sql<Date>`${after.createdAt}::timestamptz`;
         // Mixed directions, so no row comparison: older, or the same instant and a later id.

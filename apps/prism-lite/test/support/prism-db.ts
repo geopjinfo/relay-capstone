@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import { hashKey, type VirtualKey } from '../../src/domain/keys.js';
+import { hashKey, RELAY_KEY_POLICY, type VirtualKey } from '../../src/domain/keys.js';
 import { migratePrism } from '../../src/migrate.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
@@ -28,6 +28,7 @@ export async function createPrismDb(): Promise<PrismDb> {
         allowedModels: ['fast', 'smart'],
         rpmLimit: 1_000,
         monthlyBudgetMicros: 1_000_000n,
+        policy: RELAY_KEY_POLICY,
         ...over,
       };
       await createKeyRepository(db.pool).upsert({ ...vk, keyHash: hashKey(key) });

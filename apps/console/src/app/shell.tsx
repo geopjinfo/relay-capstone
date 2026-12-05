@@ -13,6 +13,7 @@ import { useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
+import { SetupGate } from '../routes/setup-context.js';
 import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
@@ -225,6 +226,12 @@ export function Shell(): JSX.Element {
       : []),
   ];
 
+  // Keyed by route, so moving to another page clears a caught error.
+  const page = (
+    <PageErrorBoundary key={JSON.stringify(route)}>
+      <Outlet />
+    </PageErrorBoundary>
+  );
   const shell = (
     <AppShell
       nav={nav}
@@ -240,10 +247,13 @@ export function Shell(): JSX.Element {
       user={user}
     >
       {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
-      {/* Keyed by route, so moving to another page clears a caught error. */}
-      <PageErrorBoundary key={JSON.stringify(route)}>
-        <Outlet />
-      </PageErrorBoundary>
+      {signedIn ? (
+        <SetupGate methods={session.methods} session={session.session}>
+          {page}
+        </SetupGate>
+      ) : (
+        page
+      )}
     </AppShell>
   );
   // Adaptive polling, the pause and the announcer are v2's; a token tab polls exactly like v1.

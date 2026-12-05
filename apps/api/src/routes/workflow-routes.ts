@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   DEFAULT_PAGE_SIZE,
   ErrorBody,
@@ -26,6 +27,10 @@ const projectListQuery = WorkflowListQuery.extend({
   project_id: ProjectId.optional().describe(
     'Filter by a project in the active workspace. Requires a session.',
   ),
+  include_subprojects: z
+    .enum(['true', 'false'])
+    .optional()
+    .describe('With project_id: also the workflows in its nested projects (REQ-451).'),
 });
 
 /** Draft and publish lifecycle (AC §1, REQ-002). Platform routes: behind the Bearer check. */
@@ -58,6 +63,10 @@ export function workflowRoutes(
           projectFilters && 'project_id' in req.query && typeof req.query.project_id === 'string'
             ? req.query.project_id
             : undefined;
+        const withSubprojects =
+          projectId !== undefined &&
+          'include_subprojects' in req.query &&
+          req.query.include_subprojects === 'true';
         if (projectId !== undefined && actorOf(req)?.kind !== 'session') {
           return sendResult(
             reply,
@@ -70,7 +79,11 @@ export function workflowRoutes(
         if (limit === undefined && cursor === undefined)
           return sendResult(
             reply,
-            projectId === undefined ? await controller.list() : await controller.list(projectId),
+            projectId === undefined
+              ? await controller.list()
+              : withSubprojects
+                ? await controller.list(projectId, true)
+                : await controller.list(projectId),
           );
         return sendResult(
           reply,
@@ -78,6 +91,7 @@ export function workflowRoutes(
             limit: limit ?? DEFAULT_PAGE_SIZE,
             ...(cursor === undefined ? {} : { cursor }),
             ...(projectId === undefined ? {} : { projectId }),
+            ...(withSubprojects ? { withSubprojects } : {}),
           }),
         );
       },
@@ -170,7 +184,7 @@ export function workflowValidateRoutes(controller: WorkflowController): RouteReg
           },
         },
       },
-      async (req, reply) => sendResult(reply, controller.validate(req.body)),
+      async (req, reply) => sendResult(reply, await controller.validate(req.body)),
     );
   };
 }

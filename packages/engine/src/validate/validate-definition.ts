@@ -1,6 +1,18 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
-import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
+import type {
+  Catalog,
+  ExtensionCatalog,
+  NodeSpec,
+  ParamSpec,
+  StepType,
+} from '../catalog/catalog.js';
 import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catalog.js';
+import { stepSpec } from '../catalog/step-spec.js';
+import {
+  checkMatchInputParams,
+  MATCH_INPUT_MAX_CASES,
+  MATCH_INPUT_MAX_CASES_PER_DEFINITION,
+} from '../executors/match-input.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
@@ -306,7 +318,13 @@ function checkOutputSchema(
   }
 }
 
-function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkParams(
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  base: string,
+  issues: IssueList,
+  options: ValidateOptions,
+): void {
   const params = node.params ?? {};
   for (const name of Object.keys(params)) {
     if (!spec.params.has(name)) {
@@ -356,9 +374,39 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
       );
     }
   }
-  if (spec.type === 'ai' && isJsonObject(params['output_schema'])) {
+  if ((spec.type === 'ai' || spec.type === 'code') && isJsonObject(params['output_schema'])) {
     checkOutputSchema(params['output_schema'], `${base}.params.output_schema`, issues);
   }
+  if (spec.type === 'code') checkCodeSource(params, `${base}.params.source`, issues, options);
+}
+
+/** A code step's program is checked once here, so a run never starts one that can't compile. */
+function checkCodeSource(
+  params: Readonly<Record<string, unknown>>,
+  path: string,
+  issues: IssueList,
+  options: ValidateOptions,
+): void {
+  const source = params['source'];
+  const language = params['language'];
+  if (typeof source !== 'string' || (language !== 'javascript' && language !== 'typescript')) {
+    return; // already reported by the param checks
+  }
+  if (new TextEncoder().encode(source).length > MAX_CODE_SOURCE_BYTES) {
+    issues.error(
+      'invalid_param_type',
+      path,
+      `param "source" must be at most ${String(MAX_CODE_SOURCE_BYTES / 1024)} KB`,
+    );
+    return;
+  }
+  const problem = options.codeSyntax?.(source, language) ?? null;
+  if (problem === null) return;
+  issues.error(
+    'invalid_param_type',
+    path,
+    problem.kind === 'syntax' ? `source does not compile: ${problem.message}` : problem.message,
+  );
 }
 
 function stringsIn(value: unknown): string[] {
@@ -373,7 +421,7 @@ function stringsIn(value: unknown): string[] {
 // fail at run time fails publish instead (the pack validator rejects unknown node refs too).
 function checkTemplates(
   node: NodeDef,
-  spec: NodeSpec,
+  spec: NodeSpec<StepType>,
   base: string,
   nodeIds: ReadonlyMap<string, number>,
   issues: IssueList,
@@ -448,7 +496,12 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   }
 }
 
-function checkEdgeShape(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkEdgeShape(
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  base: string,
+  issues: IssueList,
+): void {
   const branching = spec.branches.length > 0;
   if (branching) {
     if (node.next !== undefined) {
@@ -637,7 +690,29 @@ export interface ValidateOptions {
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
+  /** RELAY_EXT_CATALOG: extension node types publish accepts beside the pack's (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
+  /**
+   * Compiles a `code` node's source the way the sandbox will, returning the problem or null. The
+   * engine does no I/O and can't load the sandbox, so the caller supplies it (REQ-497).
+   */
+  readonly codeSyntax?: (
+    source: string,
+    language: 'javascript' | 'typescript',
+  ) => CodeSourceProblem | null;
 }
+
+/**
+ * Why a code step's source is refused: it doesn't compile, or the caller couldn't check it (a cap
+ * or a failed read), which is never reported as a compile error (D-1221).
+ */
+export interface CodeSourceProblem {
+  readonly kind: 'syntax' | 'unchecked';
+  readonly message: string;
+}
+
+/** A code step's source cap; a workflow is configuration, not a place to ship a library. */
+export const MAX_CODE_SOURCE_BYTES = 64 * 1024;
 
 export type EnforcedLimit = 'timeout_seconds' | 'max_ai_tokens';
 
@@ -666,6 +741,7 @@ export function validateDefinition(
   }
 
   const seenIds = new Set<string>();
+  let matchCases = 0;
   def.nodes.forEach((node, index) => {
     const base = `nodes.${String(index)}`;
     if (seenIds.has(node.id)) {
@@ -677,9 +753,30 @@ export function validateDefinition(
     }
     seenIds.add(node.id);
 
-    if (isNodeType(node.type)) {
-      const spec = catalog.node(node.type);
-      checkParams(node, spec, base, issues);
+    const spec = stepSpec(catalog, options.extension, node.type);
+    if (spec !== undefined) {
+      checkParams(node, spec, base, issues, options);
+      const routing = node.params?.['routing'];
+      // checkParams already reported a missing or non-object routing; this checks its insides.
+      if (spec.type === 'match_input' && isJsonObject(routing)) {
+        const nodeCases = Array.isArray(routing['cases']) ? routing['cases'].length : 0;
+        matchCases += nodeCases;
+        // A node over its own cap gets the per-node message from checkMatchInputParams instead.
+        if (
+          nodeCases <= MATCH_INPUT_MAX_CASES &&
+          matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION
+        ) {
+          issues.error(
+            'invalid_param_type',
+            `${base}.params.routing.cases`,
+            `a workflow's match_input nodes list at most ${String(MATCH_INPUT_MAX_CASES_PER_DEFINITION)} cases in all`,
+          );
+        } else {
+          for (const problem of checkMatchInputParams(routing)) {
+            issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
+          }
+        }
+      }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);

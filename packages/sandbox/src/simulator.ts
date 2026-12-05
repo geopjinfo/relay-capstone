@@ -16,7 +16,11 @@ import {
   resumeDelay,
   UpstreamError,
   classifyHttpStatus,
+  codeExecutor,
+  createMatchInputExecutor,
   type AiProvider,
+  type CodeRunner,
+  type ExtensionCatalog,
   type AiRequest,
   type Catalog,
   type GateRow,
@@ -74,6 +78,14 @@ export interface SimulationInput {
   readonly pins?: Readonly<Record<string, unknown>>;
   /** End after this node's step succeeds ("test up to here"). */
   readonly stopAfter?: string;
+}
+
+/** With the extension catalog on, how a `code` step runs (REQ-497): the real sandbox, as in the worker. */
+export interface SimulatedCode {
+  readonly extension: ExtensionCatalog;
+  readonly runner: CodeRunner;
+  /** A seeded step's clock, standing in for the run's created_at. */
+  readonly runCreatedAtMs: number;
 }
 
 export type SimulationEvent =
@@ -374,6 +386,7 @@ export async function simulate(
   /** Told about an unexpected error, so the caller can log it; the answer still ends cleanly. */
   onError: (err: unknown) => void = () => undefined,
   onEvent: (event: SimulationEvent) => void = () => undefined,
+  code: SimulatedCode | null = null,
 ): Promise<SimulationEvent[]> {
   const events: SimulationEvent[] = [];
   const started = now();
@@ -386,6 +399,10 @@ export async function simulate(
   const outputs: Record<string, { readonly output: unknown }> = {};
   const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
+  const codeStep = code === null ? null : codeExecutor({ runner: code.runner });
+  // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
+  const matchInput =
+    code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
@@ -417,6 +434,7 @@ export async function simulate(
         runId: RUN_ID,
         definition: input.definition,
         catalog,
+        extension: code?.extension ?? null,
         stepsExecuted,
         currentNodeId,
         openStep: null,
@@ -459,6 +477,18 @@ export async function simulate(
           const executor =
             node.type === 'ai' ? ai : executorFor(node.type, planned, input, sent, world);
           result = await executor.execute(withSecretMarks(planned), {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+          });
+        } else if (node.type === 'code' && codeStep !== null && code !== null) {
+          // No secrets or outbound calls: a code step's input goes to the sandbox as resolved.
+          result = await codeStep.execute(planned, {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+            runCreatedAtMs: code.runCreatedAtMs,
+          });
+        } else if (node.type === 'match_input' && matchInput !== null) {
+          result = await matchInput.execute(planned, {
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
           });

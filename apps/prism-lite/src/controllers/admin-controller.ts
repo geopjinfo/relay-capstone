@@ -20,6 +20,7 @@ export interface AdminReply {
 
 export interface AdminController {
   requests(input: AdminInput): Promise<AdminReply>;
+  usage(input: AdminInput): Promise<AdminReply>;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -56,6 +57,25 @@ const Query = z
     path: ['step_seq'],
   });
 
+/** The widest usage window: a quarter, so one report never sums the whole retained log. */
+const USAGE_MAX_DAYS = 92;
+const DAY_MS = 86_400_000;
+
+const UsageParams = z
+  .strictObject({
+    from: Instant,
+    to: Instant,
+    group_by: z.enum(['key', 'model', 'provider']),
+  })
+  .refine((q) => Date.parse(q.from) < Date.parse(q.to), {
+    error: 'to must be after from',
+    path: ['to'],
+  })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= USAGE_MAX_DAYS * DAY_MS, {
+    error: `the window is at most ${String(USAGE_MAX_DAYS)} days`,
+    path: ['to'],
+  });
+
 const fail = (status: number, code: string, message: string): AdminReply => ({
   status,
   body: { error: { code, message } },
@@ -71,6 +91,25 @@ export function createAdminController(token: string, log: RequestLogService): Ad
     header !== undefined && timingSafeEqual(digest(header), expected);
 
   return {
+    async usage(input) {
+      if (!authorized(input.header('authorization')))
+        return fail(401, 'unauthorized', 'missing or invalid admin token');
+      const parsed = UsageParams.safeParse(input.query ?? {});
+      if (!parsed.success)
+        return fail(400, 'invalid_request', parsed.error.issues[0]?.message ?? 'invalid query');
+      const q = parsed.data;
+      try {
+        return {
+          status: 200,
+          body: await log.usage({ from: q.from, to: q.to, groupBy: q.group_by }),
+        };
+      } catch (err) {
+        if (err instanceof PrismError && err.code === 'invalid_request')
+          return fail(400, 'invalid_request', err.message);
+        throw err;
+      }
+    },
+
     async requests(input) {
       if (!authorized(input.header('authorization')))
         return fail(401, 'unauthorized', 'missing or invalid admin token');

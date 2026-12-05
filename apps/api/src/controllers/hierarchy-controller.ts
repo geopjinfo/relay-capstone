@@ -1,3 +1,4 @@
+import type { ProjectCreate, ProjectUpdate } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import type { HierarchyService } from '../services/hierarchy-service.js';
@@ -22,14 +23,24 @@ export function createHierarchyController(service: HierarchyService) {
       response(await service.renameOrganization(actor, source, name), S.renameHierarchy),
     renameWorkspace: async (actor: Actor | undefined, source: AuditSource, name: string) =>
       response(await service.renameWorkspace(actor, source, name), S.renameHierarchy),
-    createProject: async (actor: Actor | undefined, source: AuditSource, name: string) =>
-      response(await service.createProject(actor, source, name), S.createProject),
-    renameProject: async (
+    createProject: async (actor: Actor | undefined, source: AuditSource, body: ProjectCreate) =>
+      response(
+        await service.createProject(actor, source, body.name, body.parent_id),
+        S.createProject,
+      ),
+    updateProject: async (
       actor: Actor | undefined,
       source: AuditSource,
       projectId: string,
-      name: string,
-    ) => response(await service.renameProject(actor, source, projectId, name), S.renameHierarchy),
+      body: ProjectUpdate,
+    ) =>
+      response(
+        await service.updateProject(actor, source, projectId, {
+          ...(body.name === undefined ? {} : { name: body.name }),
+          ...(body.parent_id === undefined ? {} : { parentId: body.parent_id }),
+        }),
+        S.renameHierarchy,
+      ),
     deleteProject: async (actor: Actor | undefined, source: AuditSource, projectId: string) =>
       response(await service.deleteProject(actor, source, projectId), S.deleteProject),
     assignProject: async (

@@ -15,8 +15,12 @@ import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { type ConditionData } from './condition-form.js';
+import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
@@ -35,8 +39,10 @@ import {
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
-import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.js';
+import { nextProblem, type Fix } from './fixes.js';
+import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
+import { StepIssues } from './step-issues.js';
 import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
@@ -160,12 +166,15 @@ export function BuilderEditor(props: {
   // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
+  // Branch names are page state the same way (`branch_labels`, REQ-320).
+  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>({});
   const forget = (ids: readonly string[]): void => {
-    setNames((prev) =>
+    const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
       ids.some((id) => Object.hasOwn(prev, id))
         ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
-        : prev,
-    );
+        : prev;
+    setNames(drop);
+    setBranchNames(drop);
   };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
   // to the same field is its own undo step.
@@ -188,7 +197,10 @@ export function BuilderEditor(props: {
   const checks = useValidation(definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
-  const graph = useMemo(() => buildGraph(definition, overlay, names), [definition, overlay, names]);
+  const graph = useMemo(
+    () => buildGraph(definition, overlay, names, branchNames),
+    [definition, overlay, names, branchNames],
+  );
   const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
   const drawn = useMemo(
     () => decorate(graph, counts, new Set(pathIds ?? [])),
@@ -209,6 +221,23 @@ export function BuilderEditor(props: {
     setHistory((h) => record(h, result.definition));
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
+  };
+  // Bumped to send focus to the Issues heading after a fix there that selects no step.
+  const [issuesFocus, setIssuesFocus] = useState(0);
+  // One fix is one history entry, so one Undo takes it back (REQ-516).
+  const applyFix = (fix: Fix, from: 'step' | 'panel'): void => {
+    const result = fix.apply(definition);
+    if (!result.ok) {
+      // The button stays, and so does focus, beside the status saying why.
+      setStatus(result.message);
+      return;
+    }
+    if (result.added !== undefined) forget(result.added);
+    apply(result, result.said ?? fix.said, result.select);
+    // The fix's button goes with its finding: focus moves to the step it touched, or back to
+    // the list it was in, never to the page.
+    if (result.select !== undefined || from === 'step') toHeading();
+    else setIssuesFocus((n) => n + 1);
   };
   const step = (move: typeof undo, verb: string): void => {
     const next = move(history);
@@ -261,6 +290,26 @@ export function BuilderEditor(props: {
         : {}),
     };
   }, [definition, only, catalog.data, names, samples, stored.failed]);
+  // The selected condition's choices and numeric checks (REQ-320).
+  const conditionData = ((): ConditionData | undefined => {
+    if (only === undefined || only.type !== 'condition') return undefined;
+    const nodes = catalog.data?.nodes ?? [];
+    const numeric = isNumericOp(only.params?.['op']);
+    const id = only.id;
+    return {
+      choices: choicesFor(definition, nodes, only.params?.['left']),
+      numeric: numeric
+        ? {
+            left: numericProblem(definition, nodes, only.params?.['left']),
+            right: numericProblem(definition, nodes, only.params?.['right']),
+          }
+        : null,
+      names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
+      onNames: (next) => {
+        setBranchNames((prev) => ({ ...prev, [id]: next }));
+      },
+    };
+  })();
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -279,6 +328,14 @@ export function BuilderEditor(props: {
     );
   };
 
+  // The new schema and every reference to the old name change together, as one undo step.
+  const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
+    const moved =
+      rename.kind === 'answer'
+        ? renameAnswerRefs(definition, id, rename.from, rename.to)
+        : renameChoiceCompares(definition, id, rename.field, rename.from, rename.to);
+    apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
+  };
   const insert = (edge: EdgeRef, type: string): void => {
     const result = insertStep(definition, edge, { type });
     if (result.id !== undefined) forget([result.id]);
@@ -480,6 +537,19 @@ export function BuilderEditor(props: {
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
+              {...(conditionData === undefined ? {} : { condition: conditionData })}
+              onRename={(rename, schema) => {
+                renameAnswer(only.id, rename, schema);
+              }}
+            />
+            <StepIssues
+              nodeId={only.id}
+              issues={checks.issues}
+              definition={definition}
+              catalog={catalog.data?.nodes ?? []}
+              onFix={(fix) => {
+                applyFix(fix, 'step');
+              }}
             />
             {portsOf(only).map((port) => (
               <WayOut
@@ -544,15 +614,20 @@ export function BuilderEditor(props: {
           toHeading();
         }}
         onShowPath={setShownPath}
-        onAddApproval={(issue) => {
-          const result = addApprovalBefore(definition, issue);
-          if (result.id !== undefined) forget([result.id]);
-          apply(
-            result,
-            `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
-            result.id === undefined ? undefined : [result.id],
-          );
-          // The fix's button goes once the approval is in.
+        catalog={catalog.data?.nodes ?? []}
+        focusHeading={issuesFocus}
+        onFix={(fix) => {
+          applyFix(fix, 'panel');
+        }}
+        onNextProblem={() => {
+          const next = nextProblem(definition, checks.issues, only?.id ?? null);
+          if (next === null) {
+            setStatus('No step has a problem.');
+            return;
+          }
+          setSelected(new Set([next]));
+          const c = counts.get(next);
+          setStatus(c === undefined ? `Step ${next}.` : `Step ${next}: ${countLabel(c)}.`);
           toHeading();
         }}
       />

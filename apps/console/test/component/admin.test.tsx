@@ -502,11 +502,18 @@ const storedLimit = {
   key: 'hook_ip',
   scope: 'workspace',
   value: 450,
-  source: 'database',
+  source: 'workspace',
+  levels: ['org', 'workspace'],
+  workspace_override: true,
   readonly: false,
   version: 4,
+  workspace_value: 450,
   changed_by: 'usr_operator',
   changed_at: '2026-12-04T12:30:00.000Z',
+  org_value: null,
+  org_version: 0,
+  org_changed_by: null,
+  org_changed_at: null,
 };
 
 const limits = [
@@ -532,6 +539,38 @@ const limits = [
 
 const runtimePath = '/settings/runtime';
 
+it('REQ-450: Limits names an organization value and says when a workspace cannot override it', async () => {
+  const bound = {
+    ...storedLimit,
+    value: 200,
+    source: 'org',
+    workspace_override: false,
+    readonly: true,
+    org_value: 200,
+    org_version: 2,
+    org_changed_by: 'usr_org_admin',
+    org_changed_at: '2026-12-05T09:00:00.000Z',
+  };
+  const inherited = { ...storedLimit, key: 'api_key', value: 900, source: 'org', org_value: 900 };
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: { [`GET ${runtimePath}`]: () => json(200, [bound, inherited]) },
+  });
+  const locked = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  expect(locked.getByText('Organization')).toBeInTheDocument();
+  expect(
+    locked.getByText('Set by the organization. Workspaces cannot override it.'),
+  ).toBeInTheDocument();
+  expect(locked.queryByRole('spinbutton')).not.toBeInTheDocument();
+  // The value shown is the org's, so its author and time are too, not the workspace row's.
+  expect(locked.getByText('usr_org_admin')).toBeInTheDocument();
+  expect(locked.queryByText('usr_operator')).not.toBeInTheDocument();
+  expect(locked.getByText(bound.org_changed_at)).toHaveAttribute('datetime', bound.org_changed_at);
+  const open = within(screen.getByRole('article', { name: 'Requests per API key' }));
+  expect(open.getByText('Organization')).toBeInTheDocument();
+  expect(open.getByRole('spinbutton')).toBeEnabled();
+});
+
 it('REQ-434: Workspace overview shows the provisioned workspace identity without an API call', async () => {
   const { calls } = renderSignedIn({ hash: '#/settings/admin' });
   const overview = within(await screen.findByRole('region', { name: 'Admin' }));
@@ -550,7 +589,7 @@ it('REQ-434: Limits shows effective values, provenance and read-only env and boo
   });
   const stored = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
   expect(stored.getByText('450')).toBeInTheDocument();
-  expect(stored.getByText('Database')).toBeInTheDocument();
+  expect(stored.getByText('Workspace')).toBeInTheDocument();
   expect(stored.getByText('usr_operator')).toBeInTheDocument();
   expect(stored.getByText(storedLimit.changed_at)).toHaveAttribute(
     'datetime',
@@ -644,7 +683,7 @@ it('REQ-434: saves the effective default as a workspace override at version 0', 
   await user.click(save);
 
   expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
-  expect(row.getByText('Database')).toBeInTheDocument();
+  expect(row.getByText('Workspace')).toBeInTheDocument();
   expect(row.getByRole('spinbutton')).toHaveValue(600);
   expect(row.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(calls.filter(({ method }) => method === 'PUT')).toMatchObject([

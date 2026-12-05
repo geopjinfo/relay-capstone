@@ -54,14 +54,20 @@ const WorkflowsExplorer = lazy(async () => {
 });
 
 /** A token tab keeps v1's list; a signed-in session gets the v2 one (REQ-250). */
-function WorkflowsRoute(): JSX.Element {
+function WorkflowsRoute(props: WorkflowsSearch): JSX.Element {
   const signedIn = useSignedIn();
   if (!signedIn) return <WorkflowsPage />;
   return (
     <Suspense fallback={<Loading />}>
-      <WorkflowsExplorer />
+      <WorkflowsExplorer project={props.project} nested={props.nested === '1'} />
     </Suspense>
   );
+}
+
+/** `#/workflows?project=…&nested=1`: the list inside one project, and its nested ones (REQ-451). */
+export interface WorkflowsSearch {
+  project?: string | undefined;
+  nested?: string | undefined;
 }
 
 const OverviewPage = lazy(async () => {
@@ -132,7 +138,13 @@ const indexRoute = createRoute({
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows',
-  component: WorkflowsRoute,
+  validateSearch: (search: Record<string, unknown>): WorkflowsSearch => {
+    return { project: text(search['project']), nested: text(search['nested']) };
+  },
+  component: function WorkflowsListRoute(): JSX.Element {
+    const search = workflowsRoute.useSearch();
+    return <WorkflowsRoute {...search} />;
+  },
 });
 
 const WorkflowDetailPage = lazy(async () => {

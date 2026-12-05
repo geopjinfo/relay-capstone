@@ -1,4 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The feature-flags entry point uses Zod Mini under the console CSP.
+import { FlagsResponse } from '@relay/contract/feature-flags';
 import type { RelayProfile } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
 import { getFlags } from '../api/endpoints.js';
@@ -10,13 +12,21 @@ import { queryKeys } from './query-keys.js';
  * must not reach a banner. Only a signed-in session mounts it, so token tabs keep v1's calls.
  */
 export function useProfile(): RelayProfile | null {
+  return useBootFlags()?.profile ?? null;
+}
+
+export function useBootFlags(): FlagsResponse | undefined {
+  return useBootFlagsQuery().data;
+}
+
+/** The same read, for a page that must tell "not read yet" from "couldn't read". */
+export function useBootFlagsQuery(): UseQueryResult<FlagsResponse> {
   const { client } = useApi();
-  const settings = useQuery({
+  return useQuery({
     queryKey: queryKeys.flags(),
-    queryFn: ({ signal }) => getFlags(client, signal),
+    queryFn: async ({ signal }) => FlagsResponse.parse((await getFlags(client, signal)).body),
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  return settings.data?.body.profile ?? null;
 }
