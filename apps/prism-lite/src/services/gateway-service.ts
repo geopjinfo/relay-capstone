@@ -254,7 +254,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     routed: { reason?: string },
   ): string {
     if (req.model !== AUTO_MODEL) return req.model;
-    if (key.policy.origin !== 'showcase' || !key.allowedModels.includes(AUTO_MODEL)) {
+    // A key that may use both tiers may let the router pick between them; the pack's seed keys
+    // name only real aliases, so `auto` can't be required on the list (REQ-521).
+    const allowed = key.allowedModels;
+    const mayRoute =
+      allowed.includes(AUTO_MODEL) || (allowed.includes('fast') && allowed.includes('smart'));
+    if (key.policy.origin !== 'showcase' || !mayRoute) {
       throw new PrismError('model_not_allowed', `model ${AUTO_MODEL} is not allowed for this key`);
     }
     const route = routeAuto(req.messages);
