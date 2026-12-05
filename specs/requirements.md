@@ -1613,6 +1613,12 @@ Part one: the switch, the shortcut and the run pages. The role default and the a
 - Until the captured screenshots land (REQ-398), each screen is a drawing in HTML and CSS with a text description, so it needs no image and no script.
 - Every sentence on the page passes the REQ-307 claims check; "once" appears only as "a service that honours the key acted on it at most once".
 
+### REQ-394 How it works in three steps (v2 Must, G7h)
+- After the proof points, a "How it works in three steps" section shows Build (the builder canvas), Test (the simulator) and Run with approvals (the approval card on a phone), in that order. Each step has a sentence or two and a clip drawn in HTML and CSS, with a text description and a caption naming the console screen. The section says the clips are drawings.
+- Each clip shows only what the console does: the canvas joins trigger, AI, approval and refund steps; the simulator says what "would" happen and that nothing is sent; the phone card asks for Approve and then Confirm approve, with Reject beside it.
+- A clip's frames come in one after another on the clip's own view timeline, so it plays as it scrolls into view and replays when scrolled past again. Nothing plays on its own or loops, frames move only `opacity` and `transform`, and the page still loads no script (REQ-399, D-1060).
+- Under reduced motion, or in a browser without scroll timelines, each clip shows its final frame with every part drawn.
+
 ### REQ-401 Accessibility (v2 Must, G7h)
 - The landing page meets WCAG 2.2 AA: axe-core (the console's pinned version) reports no violation for the 2.0, 2.1 and 2.2 A and AA rules in a real browser, in the light and dark themes, at 1280 px and 375 px, so colour contrast is measured on the rendered page; it runs with reduced motion so no section is faded out by a scroll reveal.
 - The first Tab shows the skip link on screen, and following it puts focus on `main`, past the header. Every link shows the 3 px focus ring (REQ-084).
@@ -1866,6 +1872,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Under a templatable field that holds `{{`, a chip row shows each reference by name ("Input › Order id"), with its state in words: fine, only on some paths, never runs before this step, a step that doesn't exist, or not data. "Show raw" switches the chips to their `{{path}}` text. Each chip has a remove button that takes out exactly that reference.
 - The field stays a native text input or textarea, so paste is plain text only and typing, IME and undo work as everywhere else; the chips sit beside it, never inside it. A templatable JSON param (an http body or headers) gets chips but no "Insert data…" until the insert can place the reference inside a JSON string (D-980).
 - The picker and chips work by keyboard alone and have accessible names that carry the source, field, sample and availability. Automated checks (roles, names, axe) run in jsdom; a manual NVDA and VoiceOver pass is listed in the PR.
+
+### REQ-321 "Ask AI" composer (v2 Must, G7b)
+- An AI step's settings show a composer instead of the raw prompt and schema: instructions, inputs chosen with the data picker (REQ-319), and answer fields. It writes the same `prompt` and `output_schema` params the AI node already runs, so the engine, the api and publish are unchanged.
+- Inputs are auto-fenced: the prompt is the instructions, a fixed notice that the data below is untrusted, then one `<data tag="…" from="path">` block per input holding `{{path}}`. The tag is 12 random characters from the browser's CSPRNG, made once per step and kept across edits, so data can't close its own fence by guessing it (D-1041). `{{...}}` typed into the instructions is refused with "Add it as an input instead".
+- Answers are text (optional longest length), a choice (an enum), a number, a whole number (optional smallest and largest) or yes/no, each with a key, a one-line description and required or not. The schema is a closed object (`additionalProperties: false`) with every required key listed and an `enum` for each choice. A choice's meanings go in the schema description under "Choices:", so the model sees them. Every schema the composer writes passes `compileOutputSchema` (`json-schema.ts`) through publish; a root test checks this on random answers.
+- Keys are lower case letters, digits and `_`, start with a letter and are at most 64 long, so each is a clean template segment. A choice has 1 to 100 distinct, non-blank, one-line values of at most 200 characters.
+- Reopening a step reads the parts back by composing them again and comparing. A prompt or schema the composer didn't write (the seed `classify` prompt, a schema with other keywords) falls back to the custom prompt (the REQ-318 text field with chips) or raw JSON, and nothing is rewritten until the author switches (D-1040).
+- Renames are reference-safe: renaming an answer rewrites every `{{nodes.<id>.output.<old>…}}` in every step's params, nested ones included, and renaming a choice changes a condition's `right` where its `left` is exactly that answer. The rename and the schema change are one undo step (D-1042).
+- The step card lists an AI step's answer keys as chips.
+- Composer parts are page state until the layout sidecar keeps them (`WorkflowUiNode.composer`, REQ-313, REQ-314); the definition alone is enough to reopen the composer.
 
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.

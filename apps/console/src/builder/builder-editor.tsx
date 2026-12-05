@@ -15,7 +15,9 @@ import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
 import { overlayOf } from '../simulator/simulation.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
@@ -298,6 +300,14 @@ export function BuilderEditor(props: {
     );
   };
 
+  // The new schema and every reference to the old name change together, as one undo step.
+  const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
+    const moved =
+      rename.kind === 'answer'
+        ? renameAnswerRefs(definition, id, rename.from, rename.to)
+        : renameChoiceCompares(definition, id, rename.field, rename.from, rename.to);
+    apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
+  };
   const insert = (edge: EdgeRef, type: string): void => {
     const result = insertStep(definition, edge, { type });
     if (result.id !== undefined) forget([result.id]);
@@ -498,6 +508,9 @@ export function BuilderEditor(props: {
               {...(fieldData === undefined ? {} : { data: fieldData })}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
+              }}
+              onRename={(rename, schema) => {
+                renameAnswer(only.id, rename, schema);
               }}
             />
             <StepIssues

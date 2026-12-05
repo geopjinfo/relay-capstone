@@ -20,6 +20,8 @@ beforeAll(async () => {
   db = await createTestDatabase();
   await migrateTrustdesk({ databaseUrl: db.url });
   pool = new pg.Pool({ connectionString: db.url, max: 4 });
+  // db.drop() uses DROP DATABASE WITH (FORCE), which can kill a socket this pool is still closing.
+  pool.on('error', () => undefined);
   const auth = createAuthService(
     { check: () => Promise.resolve('allowed') },
     { cacheMs: 0, maxEntries: 10, now: () => 0 },
