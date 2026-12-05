@@ -2575,3 +2575,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** the console copies the engine's `asNumber` rule and warns on a numeric comparison when a side with no reference isn't a number, or a single reference has known choices and none is a number. Publish lint only knows AI answers; the console also uses trigger and catalog enums and booleans. A root test runs 610 sides through both and requires the same answer wherever lint checks.
 - **Why:** the console can't import the engine, so a copied rule needs a test that holds it to lint. Going past lint is safe because it's a warning: it never blocks publish.
 - **Trade-off:** a free-text field or a template with other text in it gets no warning, since its value is only known at run time.
+
+## D-1112 Branch names are page state shown on the edges
+- **Date:** 2026-12-05
+- **Decision:** "Name for Yes" and "Name for No" are kept per condition step in the builder page and shown as the edge label; the definition doesn't change. They move into the layout sidecar when REQ-314 lands, like the composer parts (REQ-321).
+- **Why:** the pack contract fixes the definition shape, and a name has no run-time meaning. Keeping it out of the definition means publish, narration and run traces are untouched.
+- **Trade-off:** names are lost on reload until the sidecar keeps them.

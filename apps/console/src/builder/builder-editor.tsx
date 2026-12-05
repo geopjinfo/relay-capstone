@@ -19,6 +19,8 @@ import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { type ConditionData } from './condition-form.js';
+import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
@@ -162,12 +164,15 @@ export function BuilderEditor(props: {
   // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
   const [names, setNames] = useState<Readonly<Record<string, string>>>({});
   // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
+  // Branch names are page state the same way (`branch_labels`, REQ-320).
+  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>({});
   const forget = (ids: readonly string[]): void => {
-    setNames((prev) =>
+    const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
       ids.some((id) => Object.hasOwn(prev, id))
         ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
-        : prev,
-    );
+        : prev;
+    setNames(drop);
+    setBranchNames(drop);
   };
   // Bumped when a field loses focus, which choosing another step always does, so a later edit
   // to the same field is its own undo step.
@@ -190,7 +195,10 @@ export function BuilderEditor(props: {
   const checks = useValidation(definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
-  const graph = useMemo(() => buildGraph(definition, overlay, names), [definition, overlay, names]);
+  const graph = useMemo(
+    () => buildGraph(definition, overlay, names, branchNames),
+    [definition, overlay, names, branchNames],
+  );
   const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
   const drawn = useMemo(
     () => decorate(graph, counts, new Set(pathIds ?? [])),
@@ -263,6 +271,26 @@ export function BuilderEditor(props: {
         : {}),
     };
   }, [definition, only, catalog.data, names, samples, stored.failed]);
+  // The selected condition's choices and numeric checks (REQ-320).
+  const conditionData = ((): ConditionData | undefined => {
+    if (only === undefined || only.type !== 'condition') return undefined;
+    const nodes = catalog.data?.nodes ?? [];
+    const numeric = isNumericOp(only.params?.['op']);
+    const id = only.id;
+    return {
+      choices: choicesFor(definition, nodes, only.params?.['left']),
+      numeric: numeric
+        ? {
+            left: numericProblem(definition, nodes, only.params?.['left']),
+            right: numericProblem(definition, nodes, only.params?.['right']),
+          }
+        : null,
+      names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
+      onNames: (next) => {
+        setBranchNames((prev) => ({ ...prev, [id]: next }));
+      },
+    };
+  })();
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -490,6 +518,7 @@ export function BuilderEditor(props: {
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
+              {...(conditionData === undefined ? {} : { condition: conditionData })}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}

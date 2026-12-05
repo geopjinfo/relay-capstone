@@ -1,0 +1,177 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
+import { axeViolations } from '../support/axe.js';
+import { json } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+
+// Shaped as `GET /catalog` derives them (REQ-311), trimmed to what these tests read.
+function entry(
+  type: string,
+  props: Record<string, { type: string; enum?: string[] }>,
+  templatable: string[],
+  fields: NonNullable<CatalogNode['ui']>['fields'],
+  outputParam: string | null = null,
+  required: string[] = [],
+): CatalogNode {
+  return {
+    type,
+    source: 'pack',
+    description: null,
+    side_effect: false,
+    requires_approval: false,
+    branches: [],
+    params_schema: { type: 'object', properties: props, required, additionalProperties: false },
+    templatable,
+    output_schema: null,
+    output_schema_param: outputParam,
+    ui: { name: type, description: '.', icon: 'box', category: 'app', fields },
+  };
+}
+
+const OPS = ['equals', 'not_equals', 'greater_than', 'less_than', 'contains'];
+const NODES: CatalogNode[] = [
+  entry(
+    'ai',
+    { prompt: { type: 'string' }, output_schema: { type: 'object' } },
+    ['prompt'],
+    { prompt: { label: 'Instructions' }, output_schema: { label: 'Answers', widget: 'json' } },
+    'output_schema',
+  ),
+  entry(
+    'condition',
+    { left: { type: 'string' }, op: { type: 'string', enum: OPS }, right: { type: 'string' } },
+    ['left', 'right'],
+    {
+      left: { label: 'Value' },
+      op: {
+        label: 'Comparison',
+        widget: 'select',
+        option_labels: {
+          equals: 'is',
+          not_equals: 'is not',
+          greater_than: 'is more than',
+          less_than: 'is less than',
+          contains: 'contains',
+        },
+      },
+      right: { label: 'Compare with' },
+    },
+    null,
+    ['left', 'op', 'right'],
+  ),
+];
+
+async function openBuilder() {
+  const view = renderSignedIn({
+    hash: `#/workflows/${WF}/builder`,
+    routes: {
+      [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+      'GET /catalog': () => json(200, { nodes: NODES, triggers: [] }),
+      'POST /workflows/validate': () => json(200, { ok: true, errors: [], warnings: [], lint: [] }),
+    },
+  });
+  const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+  await within(canvas).findByText('refund_gate');
+  const user = userEvent.setup();
+  const route = async () => {
+    const found = canvas.querySelector('[data-id="route"]');
+    if (!(found instanceof HTMLElement)) throw new Error('no route card');
+    found.focus();
+    await user.keyboard('{Enter}');
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    await within(form).findByRole('heading', { name: 'If' });
+    return form;
+  };
+  const latest = async (check: (d: WorkflowDefinition) => void) => {
+    await waitFor(
+      () => {
+        const sent = view.calls.filter((c) => c.path === '/workflows/validate').at(-1)?.body;
+        const parsed: unknown = JSON.parse(sent ?? 'null');
+        if (typeof parsed !== 'object' || parsed === null) throw new Error('nothing checked yet');
+        check({ ...workflowFor(WF).definition, ...parsed });
+      },
+      { timeout: 3_000 },
+    );
+  };
+  return { user, route, latest, canvas };
+}
+
+const right = (d: WorkflowDefinition) => d.nodes.find((n) => n.id === 'route')?.params?.['right'];
+
+describe('condition builder', () => {
+  it('REQ-320: a condition reads as a sentence with worded comparisons and the answer’s choices', async () => {
+    const { route } = await openBuilder();
+    const form = await route();
+    expect(within(form).getByRole('textbox', { name: 'Value' })).toHaveValue(
+      '{{nodes.classify.output.category}}',
+    );
+    const op = within(form).getByRole('combobox', { name: 'Comparison' });
+    expect(
+      within(op)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Pick one', 'is', 'is not', 'is more than', 'is less than', 'contains']);
+    const choice = within(form).getByRole('combobox', { name: 'Compare with' });
+    expect(choice).toHaveValue('refund_request');
+    expect(
+      within(choice)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['refund_request', 'complaint', 'question', 'Other value…']);
+    expect(within(form).queryByRole('textbox', { name: 'Other value' })).toBeNull();
+    expect(await axeViolations(form)).toEqual([]);
+  });
+
+  it('REQ-320: picking a choice sets the right side, and Other value takes free text', async () => {
+    const { user, route, latest } = await openBuilder();
+    const form = await route();
+    const choice = within(form).getByRole('combobox', { name: 'Compare with' });
+    await user.selectOptions(choice, 'complaint');
+    await latest((d) => {
+      expect(right(d)).toBe('complaint');
+    });
+    await user.selectOptions(choice, 'Other value…');
+    const other = within(form).getByRole('textbox', { name: 'Other value' });
+    await user.clear(other);
+    await user.type(other, 'escalation');
+    await latest((d) => {
+      expect(right(d)).toBe('escalation');
+    });
+    expect(choice).toHaveValue('\u0000other');
+  });
+
+  it('REQ-320: a numeric comparison on words is warned about inline', async () => {
+    const { user, route } = await openBuilder();
+    const form = await route();
+    expect(within(form).queryByText(/needs two numbers/)).toBeNull();
+    await user.selectOptions(
+      within(form).getByRole('combobox', { name: 'Comparison' }),
+      'greater_than',
+    );
+    expect(within(form).getByText(/needs two numbers/)).toHaveTextContent(
+      'the value: it is one of "refund_request", "complaint", "question", none a number; compare with: "refund_request" isn\'t a number',
+    );
+  });
+
+  it('REQ-320: named branches show their names on the canvas', async () => {
+    const { user, route, canvas } = await openBuilder();
+    const form = await route();
+    await user.type(within(form).getByRole('textbox', { name: 'Name for Yes' }), 'Refund');
+    await user.type(within(form).getByRole('textbox', { name: 'Name for No' }), 'Anything else');
+    await waitFor(() => {
+      expect(within(canvas).getByText('Refund')).toBeInTheDocument();
+    });
+    expect(within(canvas).getByText('Anything else')).toBeInTheDocument();
+    expect(
+      within(canvas).getByRole('button', { name: /^Add a step: route to refund_gate/ }),
+    ).toBeInTheDocument();
+  });
+});

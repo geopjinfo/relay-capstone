@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { AskAiComposer, type AnswerRename } from './ask-ai-composer.js';
+import { ConditionForm, type ConditionData } from './condition-form.js';
 import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
 import type { NodeDef } from './edits.js';
@@ -41,6 +42,7 @@ const INPUT = 'w-full rounded-control border px-2 py-1';
 const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const AI_PARAMS: ReadonlySet<string> = new Set(['prompt', 'output_schema']);
+const CONDITION_PARAMS: ReadonlySet<string> = new Set(['left', 'op', 'right']);
 
 function IssueNotes(props: { issues: readonly Issue[] }): JSX.Element | null {
   if (props.issues.length === 0) return null;
@@ -331,6 +333,8 @@ export function StepForm(props: {
   data?: FieldData;
   /** An AI answer or choice renamed with its new schema, as one edit (REQ-321). */
   onRename?: (rename: AnswerRename, schema: Record<string, unknown>) => void;
+  /** A condition's choices, numeric checks and branch names, for the sentence form (REQ-320). */
+  condition?: ConditionData;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -369,6 +373,16 @@ export function StepForm(props: {
     node.type === 'ai' &&
     props.onRename !== undefined &&
     [...AI_PARAMS].every((k) => fields.some((f) => f.key === k));
+  // A condition reads as a sentence when the catalog lists its three params (REQ-320).
+  const sentence =
+    node.type === 'condition' &&
+    props.condition !== undefined &&
+    [...CONDITION_PARAMS].every((k) => fields.some((f) => f.key === k));
+  const conditionField = (key: string, label?: string): JSX.Element | null => {
+    const field = fields.find((f) => f.key === key);
+    if (field === undefined) return null;
+    return fieldFor(label === undefined ? field : { ...field, label });
+  };
   // Its findings show once, under the composer, whichever way each part is drawn.
   const aiField = (key: string): JSX.Element | null => {
     const field = fields.find((f) => f.key === key);
@@ -410,7 +424,29 @@ export function StepForm(props: {
           {`The catalog has no ${node.type} step, so its settings can't be shown here.`}
         </p>
       )}
-      {fields.filter((f) => !composed || !AI_PARAMS.has(f.key)).map((f) => fieldFor(f))}
+      {fields
+        .filter(
+          (f) =>
+            (!composed || !AI_PARAMS.has(f.key)) && (!sentence || !CONDITION_PARAMS.has(f.key)),
+        )
+        .map((f) => fieldFor(f))}
+      {sentence && props.condition !== undefined && (
+        <ConditionForm
+          key={node.id}
+          data={props.condition}
+          right={typeof node.params?.['right'] === 'string' ? node.params['right'] : ''}
+          leftField={conditionField('left')}
+          opField={conditionField('op')}
+          rightField={conditionField(
+            'right',
+            props.condition.choices === null ? undefined : 'Other value',
+          )}
+          onRight={(value) => {
+            props.onParam('right', value);
+          }}
+          onLeave={props.onLeave}
+        />
+      )}
       {composed && props.onRename !== undefined && (
         <AskAiComposer
           key={node.id}

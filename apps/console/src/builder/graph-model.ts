@@ -230,6 +230,10 @@ export function buildGraph(
   definition: WorkflowDefinition,
   run?: RunOverlay,
   names: Readonly<Record<string, string>> = {},
+  /** A condition's names for its Yes and No ways out (REQ-320), shown on its edges. */
+  branchNames: Readonly<
+    Record<string, { readonly on_true?: string; readonly on_false?: string }>
+  > = {},
 ): Graph {
   const ids = new Set(definition.nodes.map((n) => n.id));
   const missingId = (id: string): string => {
@@ -314,6 +318,11 @@ export function buildGraph(
   const nameOf = (id: string): string =>
     id === TRIGGER_ID ? triggerName : (nodes.find((n) => n.id === id)?.data.label ?? id);
 
+  const branchOf = (source: string, label: 'Yes' | 'No' | undefined): string | undefined => {
+    if (label === undefined || !Object.hasOwn(branchNames, source)) return undefined;
+    const name = branchNames[source]?.[label === 'Yes' ? 'on_true' : 'on_false']?.trim();
+    return name === undefined || name === '' ? undefined : name;
+  };
   const edges: GraphEdge[] = [];
   const missing = new Map<string, string>();
   const addEdge = (source: string, link: Link): void => {
@@ -339,11 +348,9 @@ export function buildGraph(
     const isTaken = taken.has(id);
     // Every pass round a loop is more steps; say where it stops (the step cap, REQ-016).
     const cap = `the run stops at ${String(definition.limits.max_steps)} steps`;
-    const label = !isBack
-      ? link.label
-      : link.label === undefined
-        ? `Loop: ${cap}`
-        : `${link.label}: loop, ${cap}`;
+    const named = branchOf(source, link.label);
+    const shown = named ?? link.label;
+    const label = !isBack ? shown : shown === undefined ? `Loop: ${cap}` : `${shown}: loop, ${cap}`;
     edges.push({
       id,
       source,
@@ -353,7 +360,7 @@ export function buildGraph(
       ...(isBack ? { sourceHandle: BACK_OUT, targetHandle: BACK_IN } : {}),
       ...(label === undefined ? {} : { label }),
       // React Flow's default name would read the internal ids; say it as a person would.
-      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${isBack ? ', loops back' : ''}`,
+      ariaLabel: `${nameOf(source)} to ${targetName}${link.label === undefined ? '' : `, ${link.label}`}${named === undefined ? '' : ` (${named})`}${isBack ? ', loops back' : ''}`,
       className: ['graph-edge', isBack ? 'graph-edge-back' : '', isTaken ? 'graph-edge-taken' : '']
         .filter((c) => c !== '')
         .join(' '),
