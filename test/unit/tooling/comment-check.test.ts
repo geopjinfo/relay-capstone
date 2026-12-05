@@ -48,7 +48,8 @@ describe('comment check (CODING_STANDARDS §14)', () => {
     expect(checkComments(code, 'apps/console/src/x.tsx')).toHaveLength(1);
   });
 
+  // Parses every source file in the repo, which can pass 10 s on a runner busy with coverage.
   it('REQ-651: the repository passes', () => {
     expect(commentCheck(ROOT)).toEqual([]);
-  });
+  }, 60_000);
 });
