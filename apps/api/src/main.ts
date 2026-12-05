@@ -12,8 +12,8 @@ import {
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
 import { loadCatalogs } from '@relay/engine';
-import { activeCatalog, compile, type ActiveCatalog } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
+import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
@@ -25,7 +25,6 @@ import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing, traceDbQuery } from './observability/tracing.js';
-import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
 import { createWebhookDeriver } from './services/webhook-deriver.js';
@@ -51,27 +50,6 @@ function configOrExit(): ApiConfig {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);
   }
-}
-
-/** The NL compiler bound to its model, or nothing when NL_COMPILER_ENABLED is off (REQ-107). */
-function compilerFor(ai: ApiConfig['compilerAi'], catalog: ActiveCatalog): { compile?: CompileFn } {
-  if (ai === null) return {};
-  const provider = new OpenAiCompatibleProvider({
-    baseUrl: ai.baseUrl,
-    apiKey: ai.apiKey,
-    maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
-  });
-  return {
-    compile: (description, identity) =>
-      compile(description, {
-        ai: provider,
-        catalog,
-        model: ai.model,
-        maxTokens: ai.maxTokens,
-        timeoutMs: ai.timeoutMs,
-        identity,
-      }),
-  };
 }
 
 const config = configOrExit();
@@ -195,8 +173,16 @@ const wired = wireApi({
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  // The compiler offers what this profile runs: the pack, plus the extension when loaded (REQ-560).
-  ...compilerFor(config.compilerAi, activeCatalog(catalogs.pack, catalogs.extension)),
+  ...bindCompiler(
+    config.compilerAi,
+    catalogs,
+    (ai) =>
+      new OpenAiCompatibleProvider({
+        baseUrl: ai.baseUrl,
+        apiKey: ai.apiKey,
+        maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
+      }),
+  ),
 });
 const app = buildApi(config, {
   ...wired,

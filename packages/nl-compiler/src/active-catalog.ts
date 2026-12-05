@@ -5,7 +5,11 @@ import { isNodeType, type Catalog, type ExtensionCatalog, type NodeSpec } from '
  * then the extension catalog when RELAY_EXT_CATALOG loaded one (REQ-560). Pack types keep their
  * catalog order and come first, so the graded digest doesn't move.
  */
+// Marks the view, so a pack Catalog that ever gains a `pack` field can't pass for one.
+const ACTIVE: unique symbol = Symbol('ActiveCatalog');
+
 export interface ActiveCatalog {
+  readonly [ACTIVE]: true;
   readonly pack: Catalog;
   readonly extension: ExtensionCatalog | null;
   readonly nodeTypes: readonly string[];
@@ -27,6 +31,7 @@ export function activeCatalog(
     return extension !== null && extTypes.includes(type) ? extension.node(type) : undefined;
   };
   return Object.freeze({
+    [ACTIVE]: true as const,
     pack,
     extension,
     nodeTypes,
@@ -39,5 +44,5 @@ export function activeCatalog(
 export type CatalogInput = Catalog | ActiveCatalog;
 
 export function asActive(input: CatalogInput): ActiveCatalog {
-  return 'pack' in input ? input : activeCatalog(input);
+  return ACTIVE in input ? input : activeCatalog(input);
 }

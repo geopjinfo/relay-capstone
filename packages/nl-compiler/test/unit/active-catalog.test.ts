@@ -95,8 +95,10 @@ describe('digest from the active catalog (REQ-560)', () => {
     const digest = catalogDigest(withExtension);
     const lines = digest.split('\n');
     const at = (t: string): number => lines.findIndex((l) => l.startsWith(`- ${t}`));
-    expect(at('order_action')).toBeGreaterThan(0);
-    expect(at('payout')).toBeGreaterThan(at('order_action'));
+    const packAt = catalog.nodeTypes.map(at);
+    expect(Math.min(...packAt)).toBeGreaterThan(0);
+    expect(at('payout')).toBe(Math.max(...packAt) + 1);
+    expect(at('tag_ticket')).toBe(at('payout') + 1);
     expect(lines[at('payout')]).toContain('[side effect, requires approval]');
     expect(lines[at('payout')]).toContain('payee (string, required, templatable)');
     expect(lines[at('payout')]).toContain('Edges: next.');
@@ -104,9 +106,17 @@ describe('digest from the active catalog (REQ-560)', () => {
     expect(lines[at('tag_ticket')]).not.toContain('requires approval');
   });
 
-  it('REQ-560: the approval rule names every type that requires approval', () => {
+  it('REQ-560: the approval and refusal rules cover every type that requires approval', () => {
     const prompt = systemPrompt(catalogDigest(withExtension), withExtension);
     expect(prompt).toContain('to an order_action or payout must pass an approval node first');
+    expect(prompt).toContain('skip human review for a refund, a replacement or a payout step');
+    // With an extension loaded, payments aren't limited to order_action any more.
+    expect(prompt).toContain('a payment provider no listed type covers');
+    expect(prompt).not.toContain('other than order_action');
+    const payoutOnly = activeCatalog(loaded.pack, loaded.extension);
+    expect(systemPrompt('', { ...payoutOnly, sensitiveTypes: ['payout'] })).toContain(
+      'to a payout must pass',
+    );
   });
 });
 
