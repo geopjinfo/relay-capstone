@@ -37,6 +37,37 @@ export interface Upstream {
   call(req: UpstreamCall): Promise<UpstreamResult>;
 }
 
+export interface UpstreamStreamCall extends UpstreamCall {
+  /** Most time allowed between one event and the next, once the first has arrived. */
+  readonly idleMs: number;
+  /** Most time the whole stream may take, from the request. */
+  readonly maxMs: number;
+  /** The client's own abort, such as a disconnect. */
+  readonly signal: AbortSignal;
+}
+
+/** One SSE data event: the payload as sent, and parsed. */
+export interface StreamEvent {
+  readonly raw: string;
+  readonly data: Readonly<Record<string, unknown>>;
+}
+
+/** Open once the first event arrived: until then a failure can still move to the next target. */
+export type UpstreamStreamResult =
+  | {
+      readonly kind: 'open';
+      readonly first: StreamEvent;
+      /** The later events up to `[DONE]`; throws a StreamFailure if the stream breaks. */
+      readonly rest: AsyncIterable<StreamEvent>;
+      /** Closes the upstream request; safe to call more than once or after the end. */
+      readonly cancel: () => void;
+    }
+  | Extract<UpstreamResult, { kind: 'failed' }>;
+
+export interface StreamingUpstream {
+  stream(req: UpstreamStreamCall): Promise<UpstreamStreamResult>;
+}
+
 export interface KeyStore {
   findByHash(hash: string): Promise<VirtualKey | undefined>;
 }

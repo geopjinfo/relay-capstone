@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
-import { errorBody, PrismError, type PrismErrorCode } from '../domain/errors.js';
+import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
@@ -16,8 +16,11 @@ import type {
   RequestLog,
   RequestRow,
   ResponseCache,
+  StreamEvent,
+  StreamingUpstream,
   Upstream,
   UpstreamFailure,
+  UpstreamStreamResult,
 } from './ports.js';
 
 export interface ChatRequest {
@@ -34,12 +37,33 @@ export interface ChatRequest {
   readonly otelTraceId: string | undefined;
   /** The caller's `x-prism-cache: allow`: this call may be answered from the cache (REQ-280). */
   readonly cacheAllowed?: boolean;
+  /** `stream: true`, which only a key whose policy allows it may ask for (REQ-523). */
+  readonly stream?: boolean;
+  /** Aborts when the client goes away; a stream stops and settles then. */
+  readonly signal?: AbortSignal;
+}
+
+/** Where a stream's SSE text goes; write resolves once the chunk is handed off. */
+export interface StreamSink {
+  write(chunk: string): Promise<void>;
+  /** Drops the client: called when it stops reading, so its buffers and socket go too. */
+  close(): void;
+}
+
+/** The client stopped reading: a write waited longer than the idle limit. */
+class ClientStalled extends Error {}
+
+export interface StreamPipe {
+  /** Writes the stream, then settles and logs the call; resolves once all of that is done. */
+  pipe(sink: StreamSink): Promise<void>;
 }
 
 export interface ChatReply {
   readonly status: number;
   readonly headers: Readonly<Record<string, string>>;
   readonly body: unknown;
+  /** Set on a stream that opened: the body is written through it instead (REQ-523). */
+  readonly stream?: StreamPipe;
 }
 
 export interface GatewayConfig {
@@ -51,12 +75,18 @@ export interface GatewayConfig {
   readonly holdGraceMs: number;
   /** PRISM_CACHE_TTL_SECONDS in ms; 0 (the default) turns the exact-match cache off (REQ-280). */
   readonly cacheTtlMs?: number;
+  /** Longest gap between a stream's events once the first is in (REQ-523). */
+  readonly streamIdleMs?: number;
+  /** Longest a whole stream may take. */
+  readonly streamMaxMs?: number;
   /** Full-jitter backoff before a showcase key's retry n waits up to min(cap, base * 2^n) (REQ-522). */
   readonly retryBaseMs?: number;
   /** The longest wait between retries, however many came before. */
   readonly retryCapMs?: number;
 }
 
+const STREAM_IDLE_MS = 15_000;
+const STREAM_MAX_MS = 300_000;
 const DEFAULT_RETRY_BASE_MS = 200;
 const DEFAULT_RETRY_CAP_MS = 2_000;
 // Worth trying the same target again; a rejected request would be refused again.
@@ -66,6 +96,8 @@ export interface GatewayDeps {
   readonly keys: KeyStore;
   readonly meter: Meter;
   readonly upstream: Upstream;
+  /** Absent, no key can stream. */
+  readonly streamer?: StreamingUpstream;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
@@ -122,6 +154,22 @@ function answerOf(body: unknown): string | null {
   return typeof message.content === 'string' ? message.content : null;
 }
 
+/** The first choice's delta text in a stream chunk, or ''. */
+function deltaText(data: Readonly<Record<string, unknown>>): string {
+  const choices = data['choices'];
+  if (!Array.isArray(choices)) return '';
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null || !('delta' in first)) return '';
+  const d = first.delta;
+  if (typeof d !== 'object' || d === null || !('content' in d)) return '';
+  return typeof d.content === 'string' ? d.content : '';
+}
+
+// Every line of a multi-line payload needs its own data: prefix, or the client loses all but
+// the first; the client joins them back with newlines.
+const sse = (data: string, event?: string): string =>
+  `${event === undefined ? '' : `event: ${event}\n`}data: ${data.replaceAll(/\r\n|\r|\n/g, '\ndata: ')}\n\n`;
+
 function errorReply(err: PrismError): ChatReply {
   return {
     status: err.status,
@@ -132,6 +180,8 @@ function errorReply(err: PrismError): ChatReply {
 }
 
 export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
+  const streamMaxMs = config.streamMaxMs ?? STREAM_MAX_MS;
+  const streamIdleMs = config.streamIdleMs ?? STREAM_IDLE_MS;
   const retryBaseMs = config.retryBaseMs ?? DEFAULT_RETRY_BASE_MS;
   const retryCapMs = config.retryCapMs ?? DEFAULT_RETRY_CAP_MS;
   const random = deps.random ?? Math.random;
@@ -165,9 +215,8 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   }
 
   /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
-  async function capture(row: RequestRow, req: ChatRequest, reply: ChatReply): Promise<void> {
+  async function capture(row: RequestRow, req: ChatRequest, answer: string | null): Promise<void> {
     if (row.keyId === null || !(await capturing())) return;
-    const answer = reply.status === 200 ? answerOf(reply.body) : null;
     try {
       await deps.capture?.write({
         requestId: row.id,
@@ -186,6 +235,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
 
   return {
     async chat(req: ChatRequest): Promise<ChatReply> {
+      // As before REQ-523, a key that can't stream is turned away before any hold or log row.
+      if (req.stream === true && !(await mayAsk(req.apiKey))) {
+        return errorReply(
+          new PrismError('invalid_request', 'streaming is not enabled for this key'),
+        );
+      }
       const started = deps.now();
       const id = deps.newId();
       const row: MutableRow = {
@@ -200,16 +255,16 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         completionTokens: null,
         costMicros: 0n,
         fallback: false,
-        latencyMs: 0,
-        idempotencyKey: req.idempotencyKey ?? null,
-        traceId: req.traceId ?? null,
-        otelTraceId: req.otelTraceId ?? null,
-        cacheHit: false,
         cache: 'bypass',
         routeReason: null,
         attempts: 0,
         chargedMicros: 0n,
         chargeStatus: 'none',
+        latencyMs: 0,
+        idempotencyKey: req.idempotencyKey ?? null,
+        traceId: req.traceId ?? null,
+        otelTraceId: req.otelTraceId ?? null,
+        cacheHit: false,
       };
       const routed: { reason?: string } = {};
       let reply: ChatReply;
@@ -225,18 +280,73 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           throw err;
         }
         reply = errorReply(err);
-        row.errorCode = err.code;
+        // A stream whose client left before the first byte isn't the provider's failure.
+        row.errorCode =
+          req.stream === true && req.signal?.aborted === true ? 'client_closed' : err.code;
       }
       // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
       if (routed.reason !== undefined) {
         reply = { ...reply, headers: { ...reply.headers, 'x-prism-route-reason': routed.reason } };
       }
+      // An open stream logs its own row once it ends.
+      if (reply.stream !== undefined) return reply;
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      if (await writeRow(row)) await capture(row, req, reply);
+      const answer = reply.status === 200 ? answerOf(reply.body) : null;
+      if (await writeRow(row)) await capture(row, req, answer);
       return reply;
     },
   };
+
+  /** False only for a known, enabled key that may not stream: anything else meets the 401. */
+  async function mayAsk(apiKey: string | undefined): Promise<boolean> {
+    const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
+    if (key?.enabled !== true) return true;
+    return key.policy.stream && deps.streamer !== undefined;
+  }
+
+  /**
+   * Tried once more on a throw, then logged; the sweeper expires a hold that never settles.
+   * A retry that finds nothing held reads the reservation: the first commit may have landed with
+   * only its reply lost (REQ-529).
+   */
+  async function settle(
+    row: MutableRow,
+    reservationId: string,
+    charged: bigint,
+    hold: bigint,
+  ): Promise<void> {
+    try {
+      let settled: boolean;
+      let retried = false;
+      try {
+        settled = await deps.meter.settle(reservationId, charged);
+      } catch {
+        retried = true;
+        settled = await deps.meter.settle(reservationId, charged);
+      }
+      if (
+        settled ||
+        (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
+      ) {
+        row.chargeStatus = 'settled';
+        // The meter charges LEAST(actual, hold); the row says the same.
+        row.chargedMicros = charged < hold ? charged : hold;
+      } else {
+        row.chargeStatus = 'expired';
+        deps.log.warn(
+          { reservation_id: reservationId },
+          'late settle: reservation already expired',
+        );
+      }
+    } catch (err) {
+      row.chargeStatus = 'failed';
+      deps.log.warn(
+        { err, reservation_id: reservationId },
+        'settle failed; the sweeper will expire the hold',
+      );
+    }
+  }
 
   /**
    * A lost log row is logged, never turned into an error: the reply may already carry a paid
@@ -315,6 +425,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
+    // Checked again here: the key's policy may have changed since chat()'s first look.
+    if (req.stream === true && !key.policy.stream) {
+      throw new PrismError('invalid_request', 'streaming is not enabled for this key');
+    }
     const alias = resolveAlias(req, key, row.id, routed);
     row.routeReason = routed.reason ?? null;
     const chain = chainFor(alias, deps.catalog?.routes);
@@ -333,6 +447,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
+      req.stream !== true &&
       req.body['temperature'] === 0
         ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
@@ -374,7 +489,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       key,
       reservationId,
       holdMicros: hold,
-      holdForMs: budgetMs + config.holdGraceMs,
+      holdForMs: budgetMs + (req.stream === true ? streamMaxMs : 0) + config.holdGraceMs,
     });
     if (admission.kind === 'rate_limited') {
       throw new PrismError(
@@ -388,8 +503,14 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
 
     let charged = 0n;
+    let handedOver = false;
     try {
       const body = { ...req.body, max_tokens: maxTokens };
+      if (req.stream === true) {
+        const reply = await openStream(req, row, chain, body, budgetMs, started, hold, retries);
+        handedOver = reply.stream !== undefined;
+        return reply;
+      }
       let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
       let attempt = 0;
       chain: for (const [i, target] of chain.entries()) {
@@ -470,42 +591,207 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
       throw last;
     } finally {
-      // A failed call costs nothing; either way the hold is released. A settle that throws is
-      // tried once more, then logged, and the reply still goes back: the sweeper expires the
-      // hold later and the call goes uncharged (D-237).
-      try {
-        let settled: boolean;
-        let retried = false;
-        try {
-          settled = await deps.meter.settle(reservationId, charged);
-        } catch {
-          retried = true;
-          settled = await deps.meter.settle(reservationId, charged);
-        }
-        // A first settle can commit and still lose its reply; the retry then finds no hold.
-        // The reservation's own status tells that apart from a hold the sweeper took.
-        if (
-          settled ||
-          (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
-        ) {
-          row.chargeStatus = 'settled';
-          // The meter caps the charge at the hold (SETTLE_USAGE); the log says what it took.
-          row.chargedMicros = charged < hold ? charged : hold;
-        } else {
-          row.chargeStatus = 'expired';
-          deps.log.warn(
-            { reservation_id: reservationId },
-            'late settle: reservation already expired',
+      // A failed call costs nothing; either way the hold is released (D-237). An open stream
+      // settles when it ends instead.
+      if (!handedOver) await settle(row, reservationId, charged, hold);
+    }
+  }
+
+  /** Tries each target until one opens; failover stops once a stream has its first event. */
+  async function openStream(
+    req: ChatRequest,
+    row: MutableRow,
+    chain: readonly Target[],
+    body: ChatBody,
+    budgetMs: number,
+    started: number,
+    hold: bigint,
+    retries: number,
+  ): Promise<ChatReply> {
+    const streamer = deps.streamer;
+    if (streamer === undefined) throw new PrismError('invalid_request', 'streaming is off');
+    const signal = req.signal ?? new AbortController().signal;
+    let last: PrismError = new PrismError('deadline_exceeded', 'no time left for an attempt');
+    // A showcase key retries a target before the first byte as a plain call would (REQ-522);
+    // once a stream has opened nothing is retried.
+    chain: for (const [i, target] of chain.entries()) {
+      for (let tryNo = 0; tryNo <= retries; tryNo += 1) {
+        if (tryNo > 0) {
+          const backoffMs = Math.floor(
+            random() * Math.min(retryCapMs, retryBaseMs * 2 ** (tryNo - 1)),
           );
+          if (budgetMs - (deps.now() - started) - backoffMs < config.minAttemptMs) break;
+          await sleep(backoffMs);
         }
-      } catch (err) {
-        row.chargeStatus = 'failed';
-        deps.log.warn(
-          { err, reservation_id: reservationId },
-          'settle failed; the sweeper will expire the hold',
+        const timeoutMs = Math.floor(
+          Math.min(config.attemptTimeoutMs, budgetMs - (deps.now() - started)),
         );
+        if (timeoutMs < config.minAttemptMs || signal.aborted) break chain;
+        row.attempts += 1;
+        const result: UpstreamStreamResult = await streamer.stream({
+          target,
+          body,
+          timeoutMs,
+          idleMs: streamIdleMs,
+          maxMs: streamMaxMs,
+          signal,
+        });
+        row.provider = target.provider;
+        row.model = target.model;
+        row.fallback = i > 0;
+        if (result.kind === 'open') {
+          return {
+            status: 200,
+            // The final cost isn't known yet: the header carries the most it can be.
+            headers: prismHeaders(target, i > 0, hold, 'miss'),
+            body: undefined,
+            stream: { pipe: (sink) => pump(req, row, target, result, sink, signal, started, hold) },
+          };
+        }
+        last = new PrismError(
+          FAILURE_CODE[result.failure],
+          `${target.provider}: ${result.message}`,
+        );
+        if (!RETRYABLE.has(result.failure)) break chain;
       }
     }
+    throw last;
+  }
+
+  /** Writes the stream through, then settles and logs it exactly once however it ended. */
+  async function pump(
+    req: ChatRequest,
+    row: MutableRow,
+    target: Target,
+    open: Extract<UpstreamStreamResult, { kind: 'open' }>,
+    sink: StreamSink,
+    signal: AbortSignal,
+    started: number,
+    hold: bigint,
+  ): Promise<void> {
+    let text = '';
+    let usage: { prompt: number; completion: number } | undefined;
+    let errorCode: string | null = null;
+    let surface: unknown;
+    let stalled = false;
+    const take = (e: StreamEvent) => {
+      text += deltaText(e.data);
+      const u = e.data['usage'];
+      if (typeof u === 'object' && u !== null && 'prompt_tokens' in u && 'completion_tokens' in u) {
+        const p = u.prompt_tokens;
+        const c = u.completion_tokens;
+        if (
+          Number.isSafeInteger(p) &&
+          Number.isSafeInteger(c) &&
+          Number(p) >= 0 &&
+          Number(c) >= 0
+        ) {
+          usage = { prompt: Number(p), completion: Number(c) };
+        }
+      }
+    };
+    // A client that stays connected but stops reading would hold the stream, and its charge,
+    // open forever; each write gets the idle limit.
+    const send = async (chunk: string): Promise<void> => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          sink.write(chunk),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new ClientStalled());
+            }, streamIdleMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const errorEvent = (code: string, message: string) =>
+      send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
+    const onAbort = () => {
+      open.cancel();
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    let charged = hold;
+    try {
+      take(open.first);
+      await send(sse(open.first.raw));
+      for await (const e of open.rest) {
+        if (signal.aborted) break;
+        take(e);
+        await send(sse(e.raw));
+      }
+      charged = costOf(target, req, usage, text, hold);
+      if (signal.aborted) {
+        errorCode = 'client_closed';
+      } else {
+        await send(
+          sse(
+            JSON.stringify({
+              prompt_tokens: usage?.prompt ?? estimatePromptTokens(req.messages),
+              completion_tokens: usage?.completion ?? estimatePromptTokens([{ content: text }]),
+              cost_usd: formatUsd(charged),
+              estimated: usage === undefined,
+            }),
+            'prism.usage',
+          ),
+        );
+        await send(sse('[DONE]'));
+      }
+    } catch (err) {
+      charged = costOf(target, req, usage, text, hold);
+      if (signal.aborted) {
+        errorCode = 'client_closed';
+      } else if (err instanceof ClientStalled) {
+        errorCode = 'client_stalled';
+        stalled = true;
+      } else if (err instanceof StreamFailure) {
+        const code = FAILURE_CODE[err.failure];
+        errorCode = code;
+        await errorEvent(code, `${target.provider}: ${err.message}`);
+      } else {
+        // A gateway bug: the call is still settled and logged, then the error goes to the route.
+        errorCode = 'internal';
+        surface = err;
+        await errorEvent('internal', 'internal error');
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+      open.cancel();
+      if (stalled) sink.close();
+      await settle(row, row.id, charged, hold);
+      row.status = 200;
+      row.errorCode = errorCode;
+      row.promptTokens = usage?.prompt ?? null;
+      row.completionTokens = usage?.completion ?? null;
+      row.costMicros = charged;
+      row.latencyMs = Math.max(0, Math.round(deps.now() - started));
+      if (await writeRow(row)) await capture(row, req, text);
+    }
+    if (surface !== undefined) {
+      throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });
+    }
+  }
+
+  /** The provider's usage when it came; otherwise an estimate from what streamed, never past the hold. */
+  function costOf(
+    target: Target,
+    req: ChatRequest,
+    usage: { prompt: number; completion: number } | undefined,
+    text: string,
+    hold: bigint,
+  ): bigint {
+    const c =
+      usage === undefined
+        ? costMicros(
+            target.model,
+            estimatePromptTokens(req.messages),
+            estimatePromptTokens([{ content: text }]),
+            deps.catalog?.prices,
+          )
+        : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
+    return c < hold ? c : hold;
   }
 }
 

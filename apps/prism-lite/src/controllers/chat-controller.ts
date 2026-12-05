@@ -2,29 +2,38 @@ import { z } from 'zod';
 import { errorBody, PrismError } from '../domain/errors.js';
 import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
-// OpenAI-compatible, non-streaming, and only fields whose cost the hold covers (D-237). A
-// field that could multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is
-// a 400, never forwarded: the hold counts message text and max_tokens, nothing else.
-const ChatCompletionRequest = z.strictObject({
-  model: z.string().min(1).max(100),
-  messages: z
-    .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content: z.string() }))
-    .min(1),
-  max_tokens: z.int().positive().optional(),
-  stream: z.literal(false).optional(),
-  n: z.literal(1).optional(),
-  temperature: z.number().min(0).max(2).optional(),
-  top_p: z.number().min(0).max(1).optional(),
-  stop: z.union([z.string(), z.array(z.string()).max(4)]).optional(),
-  presence_penalty: z.number().min(-2).max(2).optional(),
-  frequency_penalty: z.number().min(-2).max(2).optional(),
-  seed: z.int().optional(),
-  user: z.string().max(200).optional(),
-});
+// OpenAI-compatible, and only fields whose cost the hold covers (D-237). A field that could
+// multiply the cost (`n`, tools, `max_completion_tokens`) or isn't listed is a 400, never
+// forwarded: the hold counts message text and max_tokens, nothing else.
+const ChatCompletionRequest = z
+  .strictObject({
+    model: z.string().min(1).max(100),
+    messages: z
+      .array(z.strictObject({ role: z.enum(['system', 'user', 'assistant']), content: z.string() }))
+      .min(1),
+    max_tokens: z.int().positive().optional(),
+    stream: z.boolean().optional(),
+    // Accepted for OpenAI clients that always send it; the gateway asks for usage regardless.
+    stream_options: z.strictObject({ include_usage: z.boolean().optional() }).optional(),
+    n: z.literal(1).optional(),
+    temperature: z.number().min(0).max(2).optional(),
+    top_p: z.number().min(0).max(1).optional(),
+    stop: z.union([z.string(), z.array(z.string()).max(4)]).optional(),
+    presence_penalty: z.number().min(-2).max(2).optional(),
+    frequency_penalty: z.number().min(-2).max(2).optional(),
+    seed: z.int().optional(),
+    user: z.string().max(200).optional(),
+  })
+  .refine((b) => b.stream_options === undefined || b.stream === true, {
+    path: ['stream_options'],
+    error: 'only with stream: true',
+  });
 
 export interface ChatInput {
   readonly body: unknown;
   readonly header: (name: string) => string | undefined;
+  /** Aborts when the client disconnects (REQ-523). */
+  readonly signal?: AbortSignal;
 }
 
 const bearer = (v: string | undefined): string | undefined =>
@@ -55,7 +64,7 @@ export function createChatController(gateway: GatewayService) {
         ];
         const err = new PrismError(
           'invalid_request',
-          `expected a non-streaming chat completion; check ${fields.join(', ')}`,
+          `expected a chat completion request; check ${fields.join(', ')}`,
         );
         return {
           status: err.status,
@@ -63,18 +72,24 @@ export function createChatController(gateway: GatewayService) {
           body: errorBody(err),
         };
       }
-      const { model, messages, max_tokens: maxTokens, ...rest } = parsed.data;
+      const { model, messages, max_tokens: maxTokens, stream, ...rest } = parsed.data;
+      // The upstream client sets the stream fields itself (REQ-523).
+      const forward = Object.fromEntries(
+        Object.entries(rest).filter(([k]) => k !== 'stream_options'),
+      );
       return gateway.chat({
         apiKey: bearer(input.header('authorization')),
         model,
         messages,
         maxTokens,
-        body: { ...rest, messages },
+        body: { ...forward, messages },
         deadlineMs: positiveInt(input.header('x-prism-timeout-ms')),
         idempotencyKey: input.header('idempotency-key')?.slice(0, 200),
         traceId: input.header('x-relay-trace-id')?.slice(0, 64),
         otelTraceId: otelTraceId(input.header('traceparent')),
         cacheAllowed: input.header('x-prism-cache')?.trim().toLowerCase() === 'allow',
+        stream: stream === true,
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
       });
     },
   };
