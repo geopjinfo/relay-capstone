@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 13;
+const BASELINE_CEILING = 11;
 
 interface BaselineEntry {
   readonly file: string;
@@ -59,6 +59,7 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/api/src/lib/x.ts', "import { ERROR_STATUS } from '../controllers/error-map.js';"],
     ['apps/api/src/lib/x.ts', "import type { ServiceFailure } from '../services/result.js';"],
     ['apps/api/src/lib/x.ts', "import { exchange } from '@relay/clients';"],
+    ['apps/api/src/lib/x.ts', "import * as clients from '@relay/clients';"],
     ['apps/api/src/lib/x.ts', "import { isDatabaseFailure } from '@relay/db';"],
     ['apps/api/src/lib/x.ts', "import Fastify from 'fastify';"],
     ['apps/api/src/services/x.ts', "import { errorBody } from '../controllers/http-result.js';"],
@@ -90,6 +91,8 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
     ['apps/api/src/lib/x.ts', "import { assertNever } from '@relay/engine';"],
     ['apps/api/src/lib/x.ts', "import type { StoredTotp } from '@relay/db';"],
     ['apps/api/src/lib/x.ts', "import type { FastifyRequest } from 'fastify';"],
+    ['apps/api/src/lib/x.ts', "import { sign, signingKey, totpAad } from '@relay/clients';"],
+    ['apps/api/src/lib/x.ts', "import type { KekSealer } from '@relay/clients';"],
     ['apps/api/src/lib/x.ts', "import { redact } from './redact.js';"],
     ['apps/api/src/services/x.ts', "import { redact } from '../lib/redact.js';"],
     [
@@ -149,6 +152,7 @@ describe('layer baseline (D-1310)', () => {
     ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],
     ['apps/api/src/lib/totp-vault.ts', "import { x } from '../services/run-service.js';"],
+    ['apps/api/src/lib/gateway-admin-client.ts', "import { x } from '../services/run-service.js';"],
   ])('REQ-650: baselined %s still rejects %s', async (file, code) => {
     expect(await importErrors(file, code)).not.toEqual([]);
   });
