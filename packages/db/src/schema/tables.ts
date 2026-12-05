@@ -434,6 +434,8 @@ export interface WorkerPresenceTable {
 export interface WebhookEndpointsTable {
   id: string;
   workspace_id: string;
+  /** `standard`, `slack` or `teams` (REQ-440). */
+  kind: Defaulted<string>;
   url: string;
   description: Defaulted<string>;
   event_types: string[];

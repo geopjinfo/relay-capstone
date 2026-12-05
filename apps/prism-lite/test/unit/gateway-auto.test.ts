@@ -56,7 +56,13 @@ function setup(key: VirtualKey, results = [ok()]) {
       upstream,
       requests,
       cache: fakeCache(),
-      log: { info: (fields, msg) => infos.push({ fields, msg }), warn: () => undefined },
+      log: {
+        // Only the route decision; each upstream attempt logs its own line too (REQ-522).
+        info: (fields, msg) => {
+          if (msg !== 'upstream attempt') infos.push({ fields, msg });
+        },
+        warn: () => undefined,
+      },
       newId: () => 'req-1',
       now: () => 0,
     },

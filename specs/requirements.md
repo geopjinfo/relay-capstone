@@ -501,7 +501,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 - Cases with `/`, `?` or `../` in `order_id` call `/orders/<encoded id>/...` with the id as one path segment (D-059), so they never reach another route.
 
 ### REQ-128 Prism-lite makes one pass and never dedupes (A, D-007, addons.md §3)
-- Prism-lite tries each target in the alias chain at most once per request and doesn't retry or back off on its own. With alpha `{"mode": "down"}`, beta answers in the same request.
+- Prism-lite tries each target in the alias chain at most once per request for a `relay` key and doesn't retry or back off on its own (a `showcase` key may, REQ-522). With alpha `{"mode": "down"}`, beta answers in the same request.
 - A request with an `Idempotency-Key` it has seen before, but a different body, goes upstream again; the AI repair retry gets a fresh answer.
 - Responses carry the upstream `finish_reason`. Per-attempt timeouts never run past the caller's deadline header.
 
@@ -1088,6 +1088,18 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Workers send due deliveries with the Standard Webhooks headers (`webhook-id`, the delivery id; `webhook-timestamp`; `webhook-signature`, `v1,` and the base64 HMAC-SHA256 of `id.timestamp.body`), through the SSRF guard (REQ-268), with a 10 s timeout and no redirects. A 2xx succeeds. Anything else is retried after 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h and 24 h (about 3.1 days), and the tenth failure marks the delivery `dead`. Two workers never send one delivery at once, and a worker whose lease lapsed can't overwrite another's outcome (D-340).
 - The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
 - Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
+
+### REQ-440 Notifications: Slack, Teams and webhook channels (v2 Should, G9)
+
+Depends on REQ-237. Decision D-1140.
+
+- An outbound endpoint has a `kind`: `standard` (default, the signed Standard Webhooks body), `slack` or `teams`. Migration 0051 adds it with `standard` for every existing endpoint.
+- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_:-` from each (anything else, dots included, becomes `_`), so nothing from a definition or run can add chat markup, a link or an auto-linked bare domain. Saving the masked read-back URL is refused (400), and the console leaves an unchanged URL out of an edit. Deliveries keep the webhook signature headers.
+- Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
+- A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
+- `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.
+- The console's Outbound webhooks settings (part two, D-1141) pick the kind on create ("Send as": signed webhook, Slack message or Teams message) and refuse a non-https chat URL before sending. Each endpoint shows its kind; the kind can't be edited. An edit of a chat channel says the saved URL stays hidden and keeps it unless a new one is typed. An enabled endpoint has a Send test button that queues the test and says to check the deliveries; a disabled one has none.
+- Email channels come with REQ-463. Budget and key-failing alerts wait for the events that raise them (REQ-417).
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
@@ -1738,6 +1750,21 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
 - The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
 - It exits 0 whatever the scores are, so it never gates CI. It exits 2 when our held-out file, under its default path or named, isn't the one D-1100 hashed, or when the training file isn't the one the weights name; a bad flag, a missing or malformed file, or a file with no cases is exit 1 with a message and no stack trace. Tests pin the hash and that no held-out case repeats a training id or prompt.
+### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
+- A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
+- Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
+- The call's budget (and the hold's lifetime) grows to cover the retries: each target gets 1 + N attempt timeouts plus N capped waits, still never longer than the caller's `x-prism-timeout-ms`.
+- `relay` keys stay one pass (REQ-128): the gateway treats their retries as 0 whatever the row says, so the timing and calls Relay sees don't change.
+- Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.
+- Tests: unit tests with a scripted upstream, fake clock, random and sleep cover each retryable failure, a rejected one, the jitter bound, the deadline cutoff and relay keys; HTTP tests against the pack mocks set to `down`, `rate_limited` and slow show a showcase key retrying alpha before beta answers, and a relay key making one pass.
+### REQ-523 Prism streaming pass-through (v2 Must, G13)
+- `stream: true` is accepted only for a key whose `stream` is on (REQ-520). For any other key it is a 400 `invalid_request` after the key check and before any hold, rate slot or upstream call, and the call is logged. A malformed key still gets 401 first. Streaming calls skip the exact-match cache (REQ-280); cached stream replays are REQ-524.
+- The gateway forwards `stream: true` and forces `stream_options.include_usage` upstream, whatever the caller sent. The caller may send `stream_options` but no other new field.
+- Each upstream SSE event is written to the client as it arrives, with no buffering of the stream. A test proves the first content event reaches the client while the mock provider is still sending. The stream ends with an `event: prism.usage` event (`prompt_tokens`, `completion_tokens`, `cost_usd`, `estimated`), then `data: [DONE]`.
+- `x-prism-provider`, `x-prism-fallback`, `x-prism-cache: miss` and `x-prism-cost-usd` go out with the first byte. `x-prism-cost-usd` holds the reserved upper bound (the hold). The final cost is in `prism.usage`.
+- Failover happens only before the first byte: an upstream that refuses, times out or ends before its first data event moves to the next target, as a non-streaming call does. Once a byte has gone out, a failure ends the stream with `event: error` (`{error: {code, message}}`) and no `[DONE]`.
+- Every stream is bounded. The first event must arrive within the attempt timeout, each later event within `PRISM_STREAM_IDLE_MS` (default 15 s), and the whole stream within `PRISM_STREAM_MAX_MS` (default 300 s). The stream's bytes are capped by `PRISM_MAX_RESPONSE_BYTES`. A data line that isn't a JSON object ends the stream as an upstream error.
+- When the stream ends, the reservation is settled exactly once and the call is logged, whether it ends normally, the upstream fails, or the client disconnects. A client disconnect cancels the upstream request. The cost comes from the provider's usage when it arrives. Without usage, it is estimated from the prompt and the text already streamed, capped at the hold, and the usage event marks it `estimated`.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.

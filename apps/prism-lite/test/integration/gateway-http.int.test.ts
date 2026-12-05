@@ -17,6 +17,7 @@ let alpha: MockProvider;
 let beta: MockProvider;
 let app: PrismFastify;
 const warnings: string[] = [];
+const attempts: Readonly<Record<string, unknown>>[] = [];
 
 beforeAll(async () => {
   [db, alpha, beta] = await Promise.all([
@@ -35,7 +36,7 @@ beforeAll(async () => {
         maxResponseBytes: 1_048_576,
       }),
       requests: createRequestRepository(db.wide),
-      log: { info: () => undefined, warn: (_f, msg) => warnings.push(msg) },
+      log: { warn: (_f, msg) => warnings.push(msg), info: (f) => attempts.push(f) },
       newId: randomUUID,
       now: () => performance.now(),
     },
@@ -51,6 +52,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await Promise.all([alpha.setMode({}), beta.setMode({})]);
+  attempts.length = 0;
 });
 
 const BODY = {
@@ -266,5 +268,55 @@ describe('gateway over HTTP with the pack mocks', () => {
     expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
     expect(await rowsFor(vk.id)).toEqual([]);
     expect(await usage(db.pool, vk.id)).toBeUndefined();
+  });
+});
+
+describe('retries with backoff for showcase keys (REQ-522)', () => {
+  const SHOWCASE = {
+    origin: 'showcase' as const,
+    maxRetries: 2,
+    semanticCache: false,
+    stream: false,
+  };
+  const tried = () => attempts.map((a) => `${String(a['provider'])}:${String(a['outcome'])}`);
+
+  it.each([
+    ['down', { mode: 'down' }, 'unavailable'],
+    ['rate limited', { mode: 'rate_limited' }, 'rate_limited'],
+    ['slow', { latency_ms: 3_000 }, 'timeout'],
+  ])(
+    'REQ-522: with alpha %s, a showcase key tries alpha three times, then beta answers',
+    async (_name, mode, outcome) => {
+      await alpha.setMode(mode);
+      const { key, vk } = await newKey({ policy: SHOWCASE });
+      const res = await call(key);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.headers['x-prism-fallback']).toBe('true');
+      expect(tried()).toEqual([
+        `alpha:${outcome}`,
+        `alpha:${outcome}`,
+        `alpha:${outcome}`,
+        'beta:ok',
+      ]);
+      expect(attempts.map((a) => a['backoff_ms'])).toEqual([
+        0,
+        expect.any(Number),
+        expect.any(Number),
+        0,
+      ]);
+      expect((await rowsFor(vk.id))[0]).toMatchObject({
+        status: 200,
+        provider: 'beta',
+        fallback: true,
+      });
+    },
+    20_000,
+  );
+
+  it('REQ-522, REQ-128: a relay key with alpha down still makes one pass', async () => {
+    await alpha.setMode({ mode: 'down' });
+    const { key } = await newKey();
+    expect((await call(key)).statusCode).toBe(200);
+    expect(tried()).toEqual(['alpha:unavailable', 'beta:ok']);
   });
 });
