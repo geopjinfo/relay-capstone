@@ -1,11 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
 import type { WebhookDelivery } from '@relay/contract';
 import { useState, type JSX } from 'react';
-import { useApi } from '../api/api-context.js';
-import { listWebhookDeliveries } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { Time } from '../components/time.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useWebhookDeliveries } from '../hooks/use-webhooks.js';
 import { isForbidden, SETTINGS_LABEL, SettingsReadState } from './settings-controls.js';
 
 function isDeliveryState(value: string): value is WebhookDelivery['state'] | '' {
@@ -21,12 +18,8 @@ export function WebhookDeliveries({
   busy: boolean;
   onRedeliver: (deliveryId: string, trigger: HTMLButtonElement) => void;
 }): JSX.Element {
-  const { client } = useApi();
   const [state, setState] = useState<WebhookDelivery['state'] | ''>('');
-  const deliveries = useQuery({
-    queryKey: queryKeys.webhookDeliveries(id, state),
-    queryFn: ({ signal }) => listWebhookDeliveries(client, id, state, signal),
-  });
+  const deliveries = useWebhookDeliveries(id, state);
   if (isForbidden(deliveries.error))
     return (
       <SettingsReadState
