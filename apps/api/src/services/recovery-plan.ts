@@ -1,5 +1,11 @@
 import type { RunState, StepRecord } from '@relay/db';
-import { definitionSecretNames, isNodeType, type Catalog } from '@relay/engine';
+import {
+  definitionSecretNames,
+  isNodeType,
+  stepSpec,
+  type Catalog,
+  type ExtensionCatalog,
+} from '@relay/engine';
 
 export type RecoveryStep = Pick<
   StepRecord,
@@ -50,7 +56,13 @@ export function planRecovery(
   steps: readonly RecoveryStep[],
   catalog: Catalog,
   ceiling: number,
+  // RELAY_EXT_CATALOG: a `code` step is a known step only when the extension lists it (D-1220).
+  extension: ExtensionCatalog | null = null,
 ): Refusal | Eligible {
+  const specOf = (type: string) =>
+    isNodeType(type) && !catalog.nodeTypes.includes(type)
+      ? undefined
+      : stepSpec(catalog, extension, type);
   if (run.status !== 'failed') return recoveryRefusal('run_not_failed');
   const failed = steps.at(-1);
   const nodes = new Map(run.snapshot.nodes.map((node) => [node.id, node]));
@@ -64,8 +76,7 @@ export function planRecovery(
       (step, i) =>
         step.stepSeq !== i + 1 ||
         nodes.get(step.nodeId)?.type !== step.nodeType ||
-        !isNodeType(step.nodeType) ||
-        !catalog.nodeTypes.includes(step.nodeType) ||
+        specOf(step.nodeType) === undefined ||
         (i < steps.length - 1 && step.status !== 'succeeded'),
     )
   ) {
@@ -81,7 +92,7 @@ export function planRecovery(
 
   const prefix = steps.slice(0, -1);
   const sensitive = (step: RecoveryStep): boolean =>
-    isNodeType(step.nodeType) && catalog.node(step.nodeType).requiresApproval;
+    specOf(step.nodeType)?.requiresApproval === true;
   const skipped = prefix.filter(sensitive);
   const lastGate = prefix.findLast((step) => step.nodeType === 'approval');
   const reask =

@@ -120,6 +120,8 @@ export function createSettingsService(deps: {
       changed_at: own?.changed_at.toISOString() ?? null,
       org_value: orgValue ?? null,
       org_version: org?.version ?? 0,
+      org_changed_by: org?.changed_by ?? null,
+      org_changed_at: org?.changed_at.toISOString() ?? null,
     };
   }
 

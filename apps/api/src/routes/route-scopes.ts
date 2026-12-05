@@ -129,6 +129,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /webhooks/:webhookId/rotate-secret': on('webhooks:manage'),
   'GET /webhooks/:webhookId/deliveries': on('webhooks:manage'),
   'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver': on('webhooks:manage'),
+  'POST /webhooks/:webhookId/test': on('webhooks:manage'),
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),

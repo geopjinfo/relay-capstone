@@ -1,9 +1,18 @@
-import type { CreateWebhookRequest, Webhook } from '@relay/contract';
+import type { CreateWebhookRequest, Webhook, WebhookKind } from '@relay/contract';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The webhook event enum uses Zod Mini under the console CSP.
 import { WebhookEventType } from '@relay/contract/webhook-events';
-import { useState, type JSX, type Ref, type SubmitEvent } from 'react';
+import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
+
+const KIND_OPTIONS = [
+  ['standard', 'Signed webhook (JSON)'],
+  ['slack', 'Slack message'],
+  ['teams', 'Teams message'],
+] as const satisfies readonly (readonly [WebhookKind, string])[];
+
+const isKind = (value: unknown): value is WebhookKind =>
+  KIND_OPTIONS.some(([kind]) => kind === value);
 
 function isEndpointUrl(value: string): boolean {
   try {
@@ -28,6 +37,7 @@ export function WebhookForm({
   onCancel?: () => void;
 }): JSX.Element {
   const [invalid, setInvalid] = useState('');
+  const hintId = useId();
   function submit(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();
     if (busy) return;
@@ -35,6 +45,8 @@ export function WebhookForm({
     const url = fields.get('url');
     const description = fields.get('description');
     const workflow = fields.get('workflow');
+    const chosen = fields.get('kind');
+    const kind = webhook?.kind ?? (isKind(chosen) ? chosen : 'standard');
     const event_types = fields
       .getAll('events')
       .filter((value): value is WebhookEventType => WebhookEventType.safeParse(value).success);
@@ -42,6 +54,11 @@ export function WebhookForm({
       return;
     if (!isEndpointUrl(url)) {
       setInvalid('Enter an HTTP or HTTPS URL without a username or password.');
+      return;
+    }
+    // An edit that keeps the masked URL sends no URL, so only a typed one is checked.
+    if (kind !== 'standard' && url !== webhook?.url && URL.parse(url)?.protocol !== 'https:') {
+      setInvalid('A Slack or Teams URL must use HTTPS.');
       return;
     }
     if (event_types.length === 0) {
@@ -54,6 +71,7 @@ export function WebhookForm({
       description: description.trim(),
       event_types,
       workflow_id: workflow.trim() || null,
+      ...(webhook === undefined && kind !== 'standard' ? { kind } : {}),
     });
   }
 
@@ -63,6 +81,18 @@ export function WebhookForm({
       onSubmit={submit}
       aria-label={webhook === undefined ? 'Create webhook' : 'Edit webhook'}
     >
+      {webhook === undefined && (
+        <label className={SETTINGS_LABEL}>
+          Send as
+          <select className={SETTINGS_INPUT} name="kind" defaultValue="standard">
+            {KIND_OPTIONS.map(([kind, label]) => (
+              <option key={kind} value={kind}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <label className={SETTINGS_LABEL}>
         Endpoint URL
         <input
@@ -72,8 +102,17 @@ export function WebhookForm({
           maxLength={2048}
           required
           defaultValue={webhook?.url}
+          aria-describedby={
+            webhook !== undefined && webhook.kind !== 'standard' ? hintId : undefined
+          }
         />
       </label>
+      {webhook !== undefined && webhook.kind !== 'standard' && (
+        <p id={hintId} className="m-0 text-sm">
+          The saved URL stays hidden because it works as a password for the channel. Leave it as
+          shown to keep it, or paste a new one.
+        </p>
+      )}
       <label className={SETTINGS_LABEL}>
         Description (optional)
         <input

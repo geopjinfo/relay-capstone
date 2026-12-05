@@ -400,7 +400,16 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
   expect(raced.map((res) => res.statusCode).sort()).toEqual([200, 409]);
   const winner =
     raced[0].statusCode === 200 ? { id: orgOwner.id, value: 800 } : { id: admin.id, value: 801 };
-  expect(await read('hook_workflow')).toMatchObject({ org_value: winner.value, org_version: 2 });
+  const afterRace = await read('hook_workflow');
+  expect(afterRace).toMatchObject({
+    org_value: winner.value,
+    org_version: 2,
+    org_changed_by: winner.id,
+  });
+  // The org row's own time comes back through Postgres, beside the workspace row's.
+  expect(
+    afterRace.scope === 'workspace' && Date.parse(afterRace.org_changed_at ?? ''),
+  ).toBeGreaterThan(0);
   // Env still beats the org.
   expect((await putOrg('api_key', 0, 900, orgOwner.headers)).statusCode).toBe(200);
   expect(await read('api_key')).toMatchObject({ value: 42, source: 'env', org_value: 900 });

@@ -47,6 +47,8 @@ SET status = 'settled', settled_at = now()
 WHERE id = $1 AND status = 'held'
 RETURNING key_id, month::text AS month, hold_micros::text AS hold_micros`;
 
+const RESERVATION_STATUS = `SELECT status FROM prism.reservations WHERE id = $1`;
+
 const SETTLE_USAGE = `
 UPDATE prism.usage
 SET spent_micros = spent_micros + LEAST($3::bigint, $4::bigint),
@@ -154,6 +156,11 @@ export function createMeterRepository(pool: pg.Pool): MeterRepository {
         await c.query(SETTLE_USAGE, [r.key_id, r.month, actualMicros.toString(), r.hold_micros]);
         return true;
       });
+    },
+
+    async reservationStatus(reservationId) {
+      const res = await pool.query<{ status: string }>(RESERVATION_STATUS, [reservationId]);
+      return res.rows[0]?.status;
     },
 
     sweep(limit) {

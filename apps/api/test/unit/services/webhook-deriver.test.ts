@@ -7,6 +7,7 @@ const createdAt = new Date('2026-11-29T10:00:00Z');
 const endpoint: WebhookEndpointRecord = {
   id: 'whk_111111111111111111111111',
   workspaceId: 'ws_default',
+  kind: 'standard',
   url: 'https://example.test/events',
   description: '',
   eventTypes: ['run.succeeded', 'run.failed', 'run.cancelled', 'run.waiting_approval'],

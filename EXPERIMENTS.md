@@ -300,13 +300,29 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
 - **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
 
-## E-018 Code step start-up cost (REQ-497)
+## E-020 Code step start-up cost (REQ-497)
 - **Question:** what does a fresh worker thread and QuickJS module per code call (D-951) cost, before the `code` node puts it on the step path?
 - **Setup:** branch `feature/code-step-sandbox`, compiled `packages/code-sandbox/dist`, Node 22.23.5, a 4-core cloud VM. The step body is `return input.n * 2;` with default limits.
 - **Command:** `pnpm typecheck`, then a Node script that calls `runCode` 30 times in a row and then 20 times at once from `packages/code-sandbox/dist/index.js`.
 - **Result:** sequential p50 59 ms, p95 73 ms, max 81 ms; 20 parallel calls finish in 425 ms in total.
 - **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
 - **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
+
+## E-021 Prism `auto` router against a length-only baseline (REQ-528)
+
+- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
+- **Setup:** `feature/prism-routing-eval` on the REQ-527 router at `abbb6036`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
+- **Command:** `pnpm prism:eval:routing`
+- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
+- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two plain fast prompts (a sentiment label and a prime example), five short hard prompts. Both sets have one author, so this flatters the router (D-1101).
+
+## E-022 Builder latency at 200 steps (REQ-332)
+- **Question:** how fast does the builder open and answer the keyboard on a 200-step workflow, before REQ-326 adds visible-only rendering?
+- **Setup:** branch `feature/builder-test-suite`, built console served by the api under its CSP, production profile, headless Chromium from Playwright on a 4-core cloud VM. The workflow is a chain of 200 `notify` steps.
+- **Command:** `pnpm test:browser`, the REQ-332 size test, run three times.
+- **Result:** a warm reload (bundle cached, api warm) to all 200 steps listed took 530 to 760 ms, with all 202 canvas cards drawn. Selecting a step by keyboard took 70 to 130 ms (longest Event Timing entry). Each key press in a settings field took 150 to 300 ms.
+- **Against target:** the INP "good" line is 200 ms. Selection meets it; typing doesn't, because every edit rebuilds the graph and redraws every card.
+- **Decision:** ceilings of 3 s, 300 ms and 500 ms catch regressions now (D-1161). REQ-326 owns getting typing under 200 ms.
 
 ## Planned
 

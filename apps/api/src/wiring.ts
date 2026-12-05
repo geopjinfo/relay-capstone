@@ -88,6 +88,7 @@ import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/s
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
+import { createInputChecker } from './lib/input-check.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -439,11 +440,12 @@ export function wireApi(w: Wiring): WiredApi {
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
+  const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const publishFlags = {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
-    workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
+    workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
@@ -528,6 +530,7 @@ export function wireApi(w: Wiring): WiredApi {
     ...(w.secretCipher === undefined
       ? {}
       : { cipher: w.secretCipher, workspaceId: DEFAULT_SCOPE.workspaceId }),
+    ...(usageOn ? { inputCheck: createInputChecker() } : {}),
     ...(rateLimiter === undefined
       ? {}
       : { admitWebhook: (id: string) => rateLimiter.check('hook_workflow', id) }),
@@ -919,6 +922,7 @@ export function wireApi(w: Wiring): WiredApi {
       opsRoutes(ops),
       webhookRoutes(triggers, {
         signing: secretsOn,
+        inputCheck: usageOn,
         limiter: rateLimiter ?? null,
         admission: admissionOn,
         ...eventsDep,
@@ -990,7 +994,11 @@ export function wireApi(w: Wiring): WiredApi {
         flags,
       ),
       workflowRoutes(workflowController, production && workflowProjects),
-      manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
+      manualTriggerRoutes(triggers, {
+        idempotencyKeys,
+        inputCheck: usageOn,
+        admission: admissionOn,
+      }),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
@@ -1015,6 +1023,7 @@ export function wireApi(w: Wiring): WiredApi {
                 createRecoveryService({
                   uow: recoveryUow,
                   catalog: w.catalog,
+                  extension: w.extension ?? null,
                   stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
                   ...(priorityOn
                     ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
