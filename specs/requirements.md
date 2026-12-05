@@ -501,7 +501,7 @@ Criteria the SAD's checkpoint, resume, retry and cancel design adds to the entri
 - Cases with `/`, `?` or `../` in `order_id` call `/orders/<encoded id>/...` with the id as one path segment (D-059), so they never reach another route.
 
 ### REQ-128 Prism-lite makes one pass and never dedupes (A, D-007, addons.md §3)
-- Prism-lite tries each target in the alias chain at most once per request and doesn't retry or back off on its own. With alpha `{"mode": "down"}`, beta answers in the same request.
+- Prism-lite tries each target in the alias chain at most once per request for a `relay` key and doesn't retry or back off on its own (a `showcase` key may, REQ-522). With alpha `{"mode": "down"}`, beta answers in the same request.
 - A request with an `Idempotency-Key` it has seen before, but a different body, goes upstream again; the AI repair retry gets a fresh answer.
 - Responses carry the upstream `finish_reason`. Per-attempt timeouts never run past the caller's deadline header.
 
@@ -1749,6 +1749,13 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
 - The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
 - It exits 0 whatever the scores are, so it never gates CI. It exits 2 when our held-out file, under its default path or named, isn't the one D-1100 hashed, or when the training file isn't the one the weights name; a bad flag, a missing or malformed file, or a file with no cases is exit 1 with a message and no stack trace. Tests pin the hash and that no held-out case repeats a training id or prompt.
+### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
+- A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
+- Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
+- The call's budget (and the hold's lifetime) grows to cover the retries: each target gets 1 + N attempt timeouts plus N capped waits, still never longer than the caller's `x-prism-timeout-ms`.
+- `relay` keys stay one pass (REQ-128): the gateway treats their retries as 0 whatever the row says, so the timing and calls Relay sees don't change.
+- Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.
+- Tests: unit tests with a scripted upstream, fake clock, random and sleep cover each retryable failure, a rejected one, the jitter bound, the deadline cutoff and relay keys; HTTP tests against the pack mocks set to `down`, `rate_limited` and slow show a showcase key retrying alpha before beta answers, and a relay key making one pass.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.

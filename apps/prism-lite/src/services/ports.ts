@@ -118,6 +118,7 @@ export interface RequestFinder {
 }
 
 export interface GatewayLog {
+  /** The `auto` route decision (REQ-527) and one line per upstream attempt (REQ-522). */
   info(fields: Readonly<Record<string, unknown>>, msg: string): void;
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }

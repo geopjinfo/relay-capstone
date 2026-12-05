@@ -1635,6 +1635,8 @@ Not in the schema:
 | `PRISM_DEFAULT_MAX_TOKENS` | int, positive. Used for the hold when a call sends no `max_tokens` | 1024 | no | default |
 | `PRISM_HOLD_GRACE_MS` | int, positive. How long a hold outlives the call's deadline | 30000 | no | default |
 | `PRISM_SWEEP_MS` | int, positive | 30000 | no | default |
+| `PRISM_RETRY_BASE_MS` | int, 1 to 60000. Base of the full-jitter backoff between a showcase key's retries (REQ-522) | 200 | no | default |
+| `PRISM_RETRY_CAP_MS` | int, 1 to 60000, at least the base. Longest wait between retries | 2000 | no | default |
 | `PRISM_MAX_RESPONSE_BYTES` | int, positive | 1048576 | no | default |
 | `PRISM_DRAIN_MS` | int, 1 to 9000, under the 10 s stop grace period | 5000 | no | default |
 | `PRISM_CACHE_TTL_SECONDS` | int, 0 to 2592000 (30 days). 0 turns the exact-match cache off (REQ-280) | 0 | no | default |
