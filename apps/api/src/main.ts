@@ -11,8 +11,8 @@ import {
   weakDatabaseCredential,
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
-import { loadCatalogs, type Catalog } from '@relay/engine';
-import { compile } from '@relay/nl-compiler';
+import { loadCatalogs } from '@relay/engine';
+import { activeCatalog, compile, type ActiveCatalog } from '@relay/nl-compiler';
 import { buildApi } from './app.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
@@ -54,7 +54,7 @@ function configOrExit(): ApiConfig {
 }
 
 /** The NL compiler bound to its model, or nothing when NL_COMPILER_ENABLED is off (REQ-107). */
-function compilerFor(ai: ApiConfig['compilerAi'], catalog: Catalog): { compile?: CompileFn } {
+function compilerFor(ai: ApiConfig['compilerAi'], catalog: ActiveCatalog): { compile?: CompileFn } {
   if (ai === null) return {};
   const provider = new OpenAiCompatibleProvider({
     baseUrl: ai.baseUrl,
@@ -195,7 +195,8 @@ const wired = wireApi({
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  ...compilerFor(config.compilerAi, catalog),
+  // The compiler offers what this profile runs: the pack, plus the extension when loaded (REQ-560).
+  ...compilerFor(config.compilerAi, activeCatalog(catalogs.pack, catalogs.extension)),
 });
 const app = buildApi(config, {
   ...wired,
