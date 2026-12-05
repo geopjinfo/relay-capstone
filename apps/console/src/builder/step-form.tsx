@@ -458,7 +458,8 @@ export function StepForm(props: {
       )}
       {node.type === 'approval' &&
         props.approval !== undefined &&
-        fields.some((f) => f.key === 'message') && (
+        fields.some((f) => f.key === 'message') &&
+        (node.params?.['message'] === undefined || typeof node.params['message'] === 'string') && (
           <ApprovalHelp
             message={typeof node.params?.['message'] === 'string' ? node.params['message'] : ''}
             approval={props.approval}

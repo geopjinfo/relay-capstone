@@ -319,14 +319,16 @@ export function BuilderEditor(props: {
     };
   })();
   // The selected approval's missing values and where it leads (REQ-322).
-  const approvalData = ((): ApprovalData | undefined => {
+  const approvalData = useMemo((): ApprovalData | undefined => {
     if (only === undefined || only.type !== 'approval') return undefined;
     const index = definition.nodes.indexOf(only);
+    const next = only.next ?? null;
     return {
       unshown: index < 0 ? [] : unshownAt(definition, index, catalog.data?.nodes ?? []),
-      next: only.next ?? null,
+      next,
+      nextExists: next !== null && definition.nodes.some((n) => n.id === next),
     };
-  })();
+  }, [definition, only, catalog.data]);
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError

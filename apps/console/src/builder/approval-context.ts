@@ -150,13 +150,17 @@ export function missingFor(
   });
 }
 
-/** The message with one `<field>: {{path}}` line per value added at the end. */
+/** The message, its trailing blank space trimmed, with one `<field>: {{path}}` line per value added at the end. */
 export function showIn(message: string, raws: readonly string[]): string {
   const lines = raws.map((raw) => {
     const part = templateParts(raw)[0];
     const ref = part?.kind === 'ref' ? part.ref : undefined;
-    const field = ref === undefined || ref.kind === 'not_data' ? undefined : ref.field.at(-1);
-    return `${field ?? 'input'}: ${raw}`;
+    // The field's own name; a whole output is named by its step, the whole input as "input".
+    const name =
+      ref === undefined || ref.kind === 'not_data'
+        ? 'value'
+        : (ref.field.at(-1) ?? (ref.kind === 'node' ? `${ref.nodeId} output` : 'input'));
+    return `${name}: ${raw}`;
   });
   const base = message.replace(/\s+$/, '');
   return [...(base === '' ? [] : [base]), ...lines].join('\n');

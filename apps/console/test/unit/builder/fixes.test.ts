@@ -413,4 +413,22 @@ describe('fixesFor approval_context_missing (REQ-322)', () => {
         /\norder_id: \{\{trigger\.body\.order_id\}\}$/,
       );
   });
+
+  it('REQ-322: no fix when an approval it would edit shares its id or its message is not text', () => {
+    const shared: WorkflowDefinition = {
+      ...hidden,
+      nodes: [
+        ...hidden.nodes,
+        { id: 'refund_gate', type: 'notify', params: { message: 'x' }, next: null },
+      ],
+    };
+    expect(fixesFor(shared, finding, [SENSITIVE])).toEqual([]);
+    const listed: WorkflowDefinition = {
+      ...hidden,
+      nodes: hidden.nodes.map((n) =>
+        n.id === 'refund_gate' ? { ...n, params: { message: ['Refund this?'] } } : n,
+      ),
+    };
+    expect(fixesFor(listed, finding, [SENSITIVE])).toEqual([]);
+  });
 });

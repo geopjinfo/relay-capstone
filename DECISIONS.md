@@ -3002,7 +3002,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 
 ## D-1245 An approval's missing values are added as labelled lines at the end of its message
 - **Date:** 2026-12-05
-- **Decision:** "Add to message" in an approval's settings, and the `approval_context_missing` fix, add one line per value at the end of the message: `<last field name>: {{path}}`, or `input: {{trigger.body}}` for the whole input. Nothing else in the message changes. Each click, and each fix, is one undo step.
+- **Decision:** "Add to message" in an approval's settings, and the `approval_context_missing` fix, add one line per value at the end of the message: `<last field name>: {{path}}`, `input: {{trigger.body}}` for the whole input, or `<step> output: {{nodes.<step>.output}}` for a whole step output. Trailing blank space is trimmed before the lines go on; nothing else in the message changes. An approval whose id is repeated, or whose message isn't plain text, gets no fix. Each click, and each fix, is one undo step.
 - **Why:** an author's own wording stays as written, and the approver still sees each value with a word that says what it is. Rewriting the sentence for them would mean guessing at prose.
 - **Trade-off:** the added lines read as a list under the author's text, not inside it. Authors who want a sentence can move the reference with the data picker's chips.
 

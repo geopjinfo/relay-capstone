@@ -125,6 +125,11 @@ describe('approval context (REQ-322)', () => {
     expect(showIn('', ['{{nodes.classify.output.summary}}', '{{trigger.body}}'])).toBe(
       'summary: {{nodes.classify.output.summary}}\ninput: {{trigger.body}}',
     );
+    // A whole step output is named by its step, never called the input.
+    expect(showIn('Check', ['{{nodes.lookup.output}}'])).toBe(
+      'Check\nlookup output: {{nodes.lookup.output}}',
+    );
+    // Only trailing blank space goes; the author's own text stays as written.
     expect(showIn('Refund please\n', ['{{trigger.body.order_id}}'])).toBe(
       'Refund please\norder_id: {{trigger.body.order_id}}',
     );

@@ -111,6 +111,9 @@ async function openGate(validate: Responder, served: Workflow = workflow) {
   return { form, user, validations };
 }
 
+const addButtons = (form: HTMLElement) =>
+  within(form).queryAllByRole('button', { name: /^Add to message: / });
+
 describe('approval step settings (REQ-322)', () => {
   it('REQ-322: lists what the refund acts on that the message hides, and adds it in one click', async () => {
     const { form, user, validations } = await openGate(() => json(200, CLEAN));
@@ -139,13 +142,14 @@ describe('approval step settings (REQ-322)', () => {
   it('REQ-322: previews the message as the approver reads it, and says what each decision does', async () => {
     const { form, user } = await openGate(() => json(200, CLEAN));
     await user.click(within(form).getByText('What the approver sees'));
-    const preview = within(form).getByLabelText('Approval message preview');
+    const preview = within(form).getByRole('region', { name: 'Approval message preview' });
     expect(preview.textContent).toMatch(/^Refund this\? \[.+\]$/);
     const then = within(form).getByRole('region', { name: 'What each decision does' });
     expect(then).toHaveTextContent('Approve: the run goes on to issue_refund.');
     expect(then).toHaveTextContent(
       'Reject: the run stops and ends cancelled. Nothing after this step runs.',
     );
+    expect(await axeViolations(form)).toEqual([]);
   });
 
   it('REQ-322: an approval_context_missing finding offers a fix that shows the value in the gate', async () => {
@@ -161,6 +165,12 @@ describe('approval step settings (REQ-322)', () => {
       expect(messageOf(validations().at(-1))).toBe(
         'Refund this? {{nodes.classify.output.summary}}\norder_id: {{trigger.body.order_id}}',
       );
+    });
+    // The next check comes back clean, so the finding and its fix are gone.
+    await waitFor(() => {
+      expect(
+        within(issues).queryByRole('button', { name: "Show it in refund_gate's message" }),
+      ).toBeNull();
     });
   });
 
@@ -183,9 +193,85 @@ describe('approval step settings (REQ-322)', () => {
     const { form, user } = await openGate(() => json(200, CLEAN), withExample);
     await user.click(within(form).getByText('What the approver sees'));
     await waitFor(() => {
-      expect(within(form).getByLabelText('Approval message preview')).toHaveTextContent(
-        'Refund order ord_4242?',
+      expect(
+        within(form).getByRole('region', { name: 'Approval message preview' }),
+      ).toHaveTextContent('Refund order ord_4242?');
+    });
+  });
+
+  // The refund also takes its action from the AI answer, so the gate hides two values.
+  const twoHidden: Workflow = {
+    ...workflow,
+    definition: {
+      ...workflow.definition,
+      nodes: workflow.definition.nodes.map((n) =>
+        n.id === 'issue_refund'
+          ? { ...n, params: { ...n.params, action: '{{nodes.classify.output.category}}' } }
+          : n,
+      ),
+    },
+  };
+
+  it('REQ-322: Add all adds every hidden value as one undo step', async () => {
+    const { form, user, validations } = await openGate(() => json(200, CLEAN), twoHidden);
+    const needs = within(form).getByRole('region', { name: 'What the approver needs to see' });
+    expect(within(needs).getAllByRole('button', { name: /^Add to message: / })).toHaveLength(2);
+    await user.click(within(needs).getByRole('button', { name: 'Add all' }));
+    await waitFor(() => {
+      expect(messageOf(validations().at(-1))).toBe(
+        'Refund this? {{nodes.classify.output.summary}}\ncategory: {{nodes.classify.output.category}}\norder_id: {{trigger.body.order_id}}',
       );
     });
+    // Undo goes back to a definition already checked, so assert on the form, not a new request.
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(addButtons(form)).toHaveLength(2);
+    });
+  });
+
+  it('REQ-322: two single adds are two undo steps, and Add all shows only for more than one', async () => {
+    const { form, user, validations } = await openGate(() => json(200, CLEAN), twoHidden);
+    const needs = () =>
+      within(form).getByRole('region', { name: 'What the approver needs to see' });
+    const first = within(needs()).getAllByRole('button', { name: /^Add to message: / })[0];
+    if (first === undefined) throw new Error('no add button');
+    await user.click(first);
+    // One value left: no Add all.
+    await waitFor(() => {
+      expect(within(needs()).getAllByRole('button', { name: /^Add to message: / })).toHaveLength(1);
+    });
+    expect(within(needs()).queryByRole('button', { name: 'Add all' })).toBeNull();
+    const second = within(needs()).getByRole('button', { name: /^Add to message: / });
+    await user.click(second);
+    await waitFor(() => {
+      expect(String(messageOf(validations().at(-1))).split('\n')).toHaveLength(3);
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(addButtons(form)).toHaveLength(1);
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(addButtons(form)).toHaveLength(2);
+    });
+  });
+
+  it('REQ-322: an approval with nothing after it says the run ends', async () => {
+    const last: Workflow = {
+      ...workflow,
+      definition: {
+        ...workflow.definition,
+        nodes: workflow.definition.nodes.map((n) =>
+          n.id === 'refund_gate' ? { ...n, next: null } : n,
+        ),
+      },
+    };
+    const { form } = await openGate(() => json(200, CLEAN), last);
+    const then = within(form).getByRole('region', { name: 'What each decision does' });
+    expect(then).toHaveTextContent('Approve: the run ends.');
+    // Nothing after it acts on anything, so there is nothing to add.
+    expect(
+      within(form).queryByRole('region', { name: 'What the approver needs to see' }),
+    ).toBeNull();
   });
 });

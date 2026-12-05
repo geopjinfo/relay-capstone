@@ -134,7 +134,13 @@ export function fixesFor(
       if (!single(definition, node) || m === null || param === undefined) return [];
       const step = Number(m[1]);
       const gates = missingFor(definition, step, param, catalog);
-      if (gates.length === 0) return [];
+      const repeated = repeatedIds(definition);
+      // Edits refuse a repeated id, and a gate whose message isn't text has nothing to add to.
+      const editable = (gate: { gateIndex: number; gateId: string }): boolean => {
+        const message = definition.nodes[gate.gateIndex]?.params?.['message'];
+        return !repeated.has(gate.gateId) && (message === undefined || typeof message === 'string');
+      };
+      if (gates.length === 0 || !gates.every(editable)) return [];
       const where =
         gates.length === 1
           ? `${gates[0]?.gateId ?? ''}'s message`

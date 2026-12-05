@@ -12,6 +12,8 @@ export interface ApprovalData {
   readonly unshown: readonly Unshown[];
   /** The step an approval leads to; null when the run ends after it. */
   readonly next: string | null;
+  /** False when `next` names no step, which publish refuses. */
+  readonly nextExists: boolean;
 }
 
 function refPart(raw: string): RefPart | undefined {
@@ -95,9 +97,9 @@ export function ApprovalHelp(props: {
         }}
       >
         <summary className="cursor-pointer">What the approver sees</summary>
-        <p
+        <section
           aria-label="Approval message preview"
-          className="m-0 mt-1 rounded-control border bg-subtle p-2 whitespace-pre-wrap break-words"
+          className="mt-1 rounded-control border bg-subtle p-2 whitespace-pre-wrap break-words"
         >
           {parts.length === 0 ? (
             <span className="text-fg-muted">No message yet.</span>
@@ -113,7 +115,7 @@ export function ApprovalHelp(props: {
               );
             })
           )}
-        </p>
+        </section>
       </details>
       <section aria-labelledby={`${id}-then`} className="grid gap-1">
         <h4 id={`${id}-then`} className="m-0 text-sm">
@@ -123,7 +125,9 @@ export function ApprovalHelp(props: {
           <li>
             {approval.next === null
               ? 'Approve: the run ends.'
-              : `Approve: the run goes on to ${approval.next}.`}
+              : approval.nextExists
+                ? `Approve: the run goes on to ${approval.next}.`
+                : `Approve: the run goes on to ${approval.next}, a step that doesn't exist yet.`}
           </li>
           <li>Reject: the run stops and ends cancelled. Nothing after this step runs.</li>
         </ul>

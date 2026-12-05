@@ -6,6 +6,7 @@ import {
   missingFor,
   type ApprovalCatalog,
 } from '../../../apps/console/src/builder/approval-context.js';
+import { readRef } from '../../../apps/console/src/builder/template-parts.js';
 
 // Small deterministic PRNG, so a failure names a seed that reproduces it.
 function rng(seed: number): () => number {
@@ -45,14 +46,30 @@ function pick<T>(r: () => number, list: readonly T[]): T {
   return item;
 }
 
+// The path a `{{...}}` names, trimmed the way both sides compare it.
+function pathOf(raw: string): string {
+  const ref = readRef(raw.slice(2, -2));
+  return ref.kind === 'not_data' ? raw : ref.path;
+}
+
 function randomFlow(r: () => number): unknown {
   const size = 2 + Math.floor(r() * 7);
-  const ids = Array.from({ length: size }, (_, i) => `n${String(i)}`);
-  const target = (): string | null => (r() < 0.2 ? null : pick(r, ids));
+  // A few repeated ids, so "the first node with an id owns it" is exercised.
+  const ids = Array.from({ length: size }, (_, i) => (r() < 0.1 && i > 0 ? 'n0' : `n${String(i)}`));
+  // Now and then a link to a step that doesn't exist, which goes nowhere.
+  const target = (): string | null => (r() < 0.2 ? null : r() < 0.08 ? 'ghost' : pick(r, ids));
   const text = (): string =>
     Array.from({ length: Math.floor(r() * 3) }, () => (r() < 0.6 ? pick(r, REFS) : 'note')).join(
       ' ',
     );
+  // A param holds a string, or the same references nested in a list or an object.
+  const value = (): unknown => {
+    const one = r() < 0.2 ? 'ord_1' : pick(r, REFS);
+    const roll = r();
+    if (roll < 0.15) return [one, pick(r, REFS)];
+    if (roll < 0.25) return { id: one, note: { ref: pick(r, REFS) } };
+    return one;
+  };
   const nodes = ids.map((id) => {
     const kind = pick(r, [
       'approval',
@@ -69,7 +86,7 @@ function randomFlow(r: () => number): unknown {
         return {
           id,
           type: 'order_action',
-          params: { action: 'refund', order_id: r() < 0.2 ? 'ord_1' : pick(r, REFS) },
+          params: { action: r() < 0.5 ? 'refund' : value(), order_id: value() },
           next: target(),
         };
       case 'notify':
@@ -99,8 +116,12 @@ function randomFlow(r: () => number): unknown {
   };
 }
 
+// Lint reports each (param, path) once, against the first nearest approval, by index, that
+// doesn't show it, and names that approval in its message.
+const LINT_MESSAGE = /^"[^"]*" uses (\{\{.*?\}\}), but the approval "([^"]*)" never shows it/s;
+
 describe('Approval context against publish lint (REQ-322)', () => {
-  it('REQ-322: the console finds a missing value exactly where lint reports approval_context_missing', () => {
+  it('REQ-322: the console names the same approval lint does for every value it hides', () => {
     let compared = 0;
     let flagged = 0;
     for (let seed = 1; seed <= 1500; seed++) {
@@ -108,19 +129,27 @@ describe('Approval context against publish lint (REQ-322)', () => {
       const parsed = parseDefinition(raw);
       if (!parsed.ok) continue;
       const def = WorkflowDefinition.parse(JSON.parse(JSON.stringify(parsed.definition)));
-      const lint = new Set(
-        lintDefinition(parsed.definition, { catalog: engineCatalog })
-          .filter((f) => f.code === 'approval_context_missing')
-          .map((f) => f.path),
-      );
+      // path into the definition -> (value path -> approval id), as lint reports it
+      const lint = new Map<string, Map<string, string>>();
+      for (const f of lintDefinition(parsed.definition, { catalog: engineCatalog })) {
+        if (f.code !== 'approval_context_missing') continue;
+        const m = LINT_MESSAGE.exec(f.message);
+        if (m?.[1] === undefined || m[2] === undefined) throw new Error(`unread: ${f.message}`);
+        const at = lint.get(f.path) ?? new Map<string, string>();
+        at.set(pathOf(m[1]), m[2]);
+        lint.set(f.path, at);
+      }
       def.nodes.forEach((node, index) => {
         if (node.type !== 'order_action') return;
         for (const param of ['action', 'order_id']) {
           const path = `nodes.${String(index)}.params.${param}`;
-          const console = missingFor(def, index, param, consoleCatalog).length > 0;
-          expect(console, `seed ${String(seed)} ${path}`).toBe(lint.has(path));
+          // The first approval, by index, that hides each value: what lint would report.
+          const ours = new Map<string, string>();
+          for (const gate of missingFor(def, index, param, consoleCatalog))
+            for (const r of gate.raws) if (!ours.has(pathOf(r))) ours.set(pathOf(r), gate.gateId);
+          expect(ours, `seed ${String(seed)} ${path}`).toEqual(lint.get(path) ?? new Map());
           compared += 1;
-          if (console) flagged += 1;
+          if (ours.size > 0) flagged += 1;
         }
       });
     }
