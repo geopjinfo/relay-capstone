@@ -2592,7 +2592,7 @@ Part two, delivery over the api (D-1192):
 
 ### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
 
-Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Expiry is part three.
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Part three: expiry (D-1284, D-1285).
 
 - The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
 - A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0056_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
@@ -2617,3 +2617,5 @@ Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195
 - In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
 - With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
 - Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.
+- Part three: a policy version can set `expires_after_seconds` (60 to 2,592,000; anything else is 400). Migration `0060_approval_expiry.sql` adds the column. The api sweeps every 15 s: a pending gate whose pinned version sets a wait, and which opened longer ago than that, is rejected as the system (`decided_by` `approval-expiry`, no `decided_via`) through the same transaction as a reject, rechecked under the job lock. Its run ends `cancelled` with error code `approval_expired`, audited as `expired` with a system actor. A gate decided first is left alone, and an expiry and a decision at once settle the gate once.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged, and the sweep never runs.

@@ -54439,6 +54439,8 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 created_by: string;
+                /** @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good. */
+                expires_after_seconds: number | null;
                 /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
                 form_schema: {
                   [key: string]: unknown;
@@ -55002,6 +55004,11 @@ export interface paths {
             /** @default [] */
             approver_user_ids?: string[];
             /**
+             * @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good.
+             * @default null
+             */
+            expires_after_seconds?: number | null;
+            /**
              * @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form.
              * @default null
              */
@@ -55026,6 +55033,8 @@ export interface paths {
               /** Format: date-time */
               created_at: string;
               created_by: string;
+              /** @description Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good. */
+              expires_after_seconds: number | null;
               /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
               form_schema: {
                 [key: string]: unknown;

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import type { ApprovalExpirySweeper } from '../../src/services/approval-expiry-service.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import type { Kysely } from 'kysely';
 import { pino } from 'pino';
@@ -58,6 +59,8 @@ export interface ApiHarness {
   readonly failureRouter?: NonNullable<WiredApi['failureRouter']>;
   /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
   readonly bulkProcessor?: BulkProcessor;
+  /** Production with RELAY_APPROVAL_POLICIES: tests call sweep() themselves; nothing starts it. */
+  readonly approvalExpiry?: ApprovalExpirySweeper;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
   readonly retentionJob?: RetentionJob;
   close(): Promise<void>;
@@ -183,6 +186,7 @@ export async function startApi(
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(wired.approvalExpiry === undefined ? {} : { approvalExpiry: wired.approvalExpiry }),
     ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {
