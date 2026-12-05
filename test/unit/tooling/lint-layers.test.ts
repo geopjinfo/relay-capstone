@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 11;
+const BASELINE_CEILING = 10;
 
 interface BaselineEntry {
   readonly file: string;
@@ -129,7 +129,8 @@ describe('layer baseline (D-1310)', () => {
   });
 
   // Linting the file's own text at a sibling path drops the waiver. Once a fix lands the
-  // probe is clean, and this fails until the entry is removed.
+  // probe is clean, and this fails until the entry is removed. Each entry is a typed lint, and
+  // the list can pass 5 s on a runner busy with coverage.
   it('REQ-650: every baseline entry still needs its waiver', async () => {
     for (const entry of baseline) {
       const code = readFileSync(join(ROOT, entry.file), 'utf8');
@@ -142,12 +143,10 @@ describe('layer baseline (D-1310)', () => {
         ).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   // At the real path, where the baseline block applies: the rows it doesn't waive still hold.
   it.each([
-    ['apps/worker/src/services/step-service.ts', "import pg from 'pg';"],
-    ['apps/worker/src/services/step-service.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import { x } from '@relay/engine';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],

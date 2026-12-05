@@ -33,7 +33,7 @@ import {
 } from '@relay/engine';
 import { newRunId, readJob } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import type { RunHandlerContext } from '../../src/runner/run-handler.js';
+import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from '../../src/services/step-service.js';
 
