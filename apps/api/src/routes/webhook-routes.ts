@@ -129,5 +129,21 @@ export function webhookEndpointRoutes(controller: WebhookController): RouteRegis
           ),
         ),
     );
+    app.post(
+      '/webhooks/:webhookId/test',
+      {
+        bodyLimit: EMPTY_BODY_BYTES,
+        schema: {
+          tags: ['webhooks'],
+          description:
+            'Queue a notification.test delivery to this endpoint; a worker sends it like any other delivery. Watch it in the deliveries list.',
+          params: WebhookParams,
+          body: NoBody,
+          response: { 202: WebhookDelivery, ...writes },
+        },
+      },
+      async (req, reply) =>
+        sendResult(reply, await controller.test(req.params.webhookId, auditSourceFor(req))),
+    );
   };
 }

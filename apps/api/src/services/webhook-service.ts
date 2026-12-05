@@ -1,11 +1,12 @@
-import { randomBytes } from 'node:crypto';
-import { WebhookEventType } from '@relay/contract';
+import { randomBytes, randomInt } from 'node:crypto';
+import { TEST_EVENT_TYPE, WebhookEventType } from '@relay/contract';
 import type {
   AuditRepository,
   SecretRepository,
   UnitOfWork,
   WebhookDeliveryRecord,
   WebhookDeliveryState,
+  WebhookEndpointKind,
   WebhookEndpointPatch,
   WebhookEndpointRecord,
   WebhookRepository,
@@ -29,6 +30,7 @@ export interface WebhookRepositories {
 }
 
 export interface NewWebhookInput {
+  readonly kind: WebhookEndpointKind;
   readonly url: string;
   readonly description: string;
   readonly eventTypes: readonly string[];
@@ -61,6 +63,8 @@ export interface WebhookService {
     deliveryId: string,
     source: AuditSource,
   ): Promise<Result<WebhookDeliveryView>>;
+  /** Queues a test message the worker sends like any delivery (REQ-440). */
+  test(id: string, source: AuditSource): Promise<Result<WebhookDeliveryView>>;
 }
 
 /** The AAD names the endpoint and version, so a sealed secret can't be moved to another row. */
@@ -76,6 +80,14 @@ export const WEBHOOK_ENDPOINT_LIMIT = 20;
 /** Standard Webhooks' secret form: `whsec_` and base64 of 32 random bytes. */
 const newSecret = (): string => `whsec_${randomBytes(32).toString('base64')}`;
 const newEndpointId = (): string => `whk_${randomBytes(12).toString('hex')}`;
+const newDeliveryId = (): string => `msg_${randomBytes(12).toString('hex')}`;
+/**
+ * A test delivery's event id. Transaction id 0 is never assigned, so `0-…` can't be a feed
+ * position; milliseconds plus six random digits (19 digits, inside the 20-digit check) keep two
+ * quick tests apart.
+ */
+const testEventId = (nowMs: number): string =>
+  `0-${String(nowMs)}${String(randomInt(1_000_000)).padStart(6, '0')}`;
 
 /**
  * Outbound webhook endpoints for the api's workspace (REQ-237, D-339). The signing secret is
@@ -86,6 +98,7 @@ export function createWebhookService(deps: {
   readonly uow: UnitOfWork<WebhookRepositories>;
   readonly cipher: SecretCipher;
   readonly workspaceId: string;
+  readonly now?: () => number;
 }): WebhookService {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (id: string) => fail('not_found', `webhook ${id} not found`);
@@ -128,6 +141,7 @@ export function createWebhookService(deps: {
     create: (input, source) =>
       guarded(() =>
         deps.uow.transaction(async (repos) => {
+          if (isMaskedUrl(input.url)) return maskedUrl();
           if (input.workflowId !== null && !(await repos.webhooks.workflowExists(input.workflowId)))
             return fail('not_found', `workflow ${input.workflowId} not found`);
           const id = newEndpointId();
@@ -140,6 +154,7 @@ export function createWebhookService(deps: {
             );
           const webhook = await repos.webhooks.create({
             id,
+            kind: input.kind,
             url: input.url,
             description: input.description,
             eventTypes: input.eventTypes,
@@ -154,6 +169,7 @@ export function createWebhookService(deps: {
             targetType: 'webhook',
             targetId: id,
             summary: {
+              kind: input.kind,
               origin: originOf(input.url),
               event_types: [...input.eventTypes],
               workflow_id: input.workflowId,
@@ -174,12 +190,19 @@ export function createWebhookService(deps: {
     },
     async update(id, changes, source) {
       return deps.uow.transaction(async (repos) => {
+        if (changes.url !== undefined && isMaskedUrl(changes.url)) return maskedUrl();
         if (
           changes.workflowId !== undefined &&
           changes.workflowId !== null &&
           !(await repos.webhooks.workflowExists(changes.workflowId))
         )
           return fail('not_found', `workflow ${changes.workflowId} not found`);
+        if (changes.url !== undefined && !changes.url.startsWith('https://')) {
+          const current = await repos.webhooks.get(id);
+          if (current === null) return notFound(id);
+          if (current.kind !== 'standard')
+            return fail('invalid_request', `a ${current.kind} URL must use https`);
+        }
         const updated = await repos.webhooks.update(id, changes);
         if (updated === null) return notFound(id);
         await recordAudit(repos.audit, source, {
@@ -257,6 +280,34 @@ export function createWebhookService(deps: {
         return ok(delivery);
       });
     },
+    async test(id, source) {
+      return deps.uow.transaction(async (repos) => {
+        const endpoint = await repos.webhooks.get(id);
+        if (endpoint === null) return notFound(id);
+        // Claims skip disabled endpoints, so a test would only wait; say so now instead.
+        if (endpoint.disabledAt !== null)
+          return fail('invalid_request', `webhook ${id} is disabled; enable it to send a test`);
+        const at = (deps.now ?? Date.now)();
+        const delivery = await repos.webhooks.insertTest({
+          id: newDeliveryId(),
+          endpointId: id,
+          eventId: testEventId(at),
+          payload: {
+            type: TEST_EVENT_TYPE,
+            timestamp: new Date(at).toISOString(),
+            data: { workspace_id: ws, webhook_id: id },
+          },
+        });
+        await recordAudit(repos.audit, source, {
+          area: 'webhooks',
+          action: 'test_queued',
+          targetType: 'webhook',
+          targetId: id,
+          summary: { delivery_id: delivery.id, kind: endpoint.kind },
+        });
+        return ok(delivery);
+      });
+    },
   };
 }
 
@@ -265,6 +316,7 @@ function toView(r: WebhookEndpointRecord): WebhookView {
   return {
     id: r.id,
     workspaceId: r.workspaceId,
+    kind: r.kind,
     url: r.url,
     description: r.description,
     workflowId: r.workflowId,
@@ -279,6 +331,18 @@ function toView(r: WebhookEndpointRecord): WebhookView {
       return parsed.success ? [parsed.data] : [];
     }),
   };
+}
+
+// A chat channel reads back as `origin/…`; saving that string back would replace the real URL.
+function isMaskedUrl(url: string): boolean {
+  return URL.parse(url)?.pathname.endsWith('/%E2%80%A6') ?? false;
+}
+
+function maskedUrl(): Result<never> {
+  return fail(
+    'invalid_request',
+    'url is the masked read-back form; send the full URL or leave it out',
+  );
 }
 
 function originOf(url: string): string {
