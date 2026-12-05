@@ -143,3 +143,11 @@ export const WebhookPayload = z.strictObject({
   data: RunEventMessage.extend({ workspace_id: z.string(), event_id: z.string() }),
 });
 export type WebhookPayload = z.infer<typeof WebhookPayload>;
+
+/** The body a test send delivers to a `standard` endpoint; chat kinds get it rendered (REQ-440). */
+export const WebhookTestPayload = z.strictObject({
+  type: z.literal(TEST_EVENT_TYPE),
+  timestamp: Timestamp,
+  data: z.strictObject({ workspace_id: z.string(), webhook_id: z.string() }),
+});
+export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
