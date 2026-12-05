@@ -42,13 +42,7 @@ export function titleFor(route: Route): string {
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
 export type NavSection =
-  | 'overview'
-  | 'workflows'
-  | 'runs'
-  | 'approvals'
-  | 'audit'
-  | 'ai'
-  | 'integrations';
+  'overview' | 'workflows' | 'runs' | 'approvals' | 'audit' | 'ai' | 'integrations';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
