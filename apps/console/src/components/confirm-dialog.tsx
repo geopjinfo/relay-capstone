@@ -19,6 +19,14 @@ export interface ConfirmCopy {
 }
 
 /**
+ * A typed name against the real one: a text field drops line breaks and a keyboard types the
+ * composed form, so both sides fold whitespace runs to one space and normalise to NFC.
+ */
+function comparable(text: string): string {
+  return text.normalize('NFC').replace(/\s+/g, ' ').trim();
+}
+
+/**
  * A modal confirm for an action that changes what runs (REQ-250): nothing happens until its
  * button is pressed. Closing returns focus to the button that opened it; the page moves it on
  * once the action succeeds, so a refusal leaves it beside its error.
@@ -32,7 +40,14 @@ export function ConfirmDialog(props: {
   const [typed, setTyped] = useState('');
   const fieldId = useId();
   const phrase = copy?.typeToConfirm;
-  const ready = phrase === undefined || typed.trim() === phrase;
+  const ready = phrase === undefined || comparable(typed) === comparable(phrase);
+  // However the confirm closes, by its own buttons or by the page, the next one starts empty.
+  const open = copy !== null;
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (!open) setTyped('');
+  }
 
   const submit = (e: SyntheticEvent<HTMLFormElement>): void => {
     e.preventDefault();
@@ -81,9 +96,10 @@ export function ConfirmDialog(props: {
                 <AlertDialog.Close className={buttonClass('secondary')}>
                   {copy.dismiss ?? 'Cancel'}
                 </AlertDialog.Close>
+                {/* aria-disabled, not disabled, so Tab still reaches it and reads it as unavailable. */}
                 <button
                   type="submit"
-                  disabled={!ready}
+                  aria-disabled={!ready}
                   className={buttonClass(copy.destructive === true ? 'destructive' : 'primary')}
                 >
                   {copy.confirm}

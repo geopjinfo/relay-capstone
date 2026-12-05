@@ -88,13 +88,14 @@ export function CancelRunButton(props: { run: Run; confirm?: boolean }): JSX.Ele
           {cancel.isPending ? 'Cancelling...' : 'Cancel run'}
         </button>
       )}
-      {asking && (
+      {/* A poll that ends the run or shows someone else's cancel closes the confirm. */}
+      {asking && showButton && run.cancel_requested_at === null && (
         <Suspense fallback={null}>
           <ConfirmDialog
             copy={confirmCopy(run.run_id)}
             onCancel={() => {
               setAsking(false);
-              buttonRef.current?.focus();
+              (buttonRef.current ?? statusRef.current)?.focus();
             }}
             onConfirm={() => {
               setAsking(false);

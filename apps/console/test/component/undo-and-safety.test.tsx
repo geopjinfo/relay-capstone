@@ -52,12 +52,14 @@ describe('type-to-confirm', () => {
     await waitFor(() => {
       expect(field).toHaveFocus();
     });
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
     // The dialog alone: Base UI hides the page behind it with aria-hidden, which axe flags in jsdom.
     expect(await axeViolations(dialog)).toEqual([]);
 
     await user.type(field, 'deploy{Enter}');
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
+    // Still reachable by Tab, and pressing it early sends nothing.
+    await user.click(confirm);
     expect(posts(calls)).toEqual([]);
 
     // Escape clears what was typed, so the next confirm starts empty.
@@ -97,15 +99,34 @@ describe('type-to-confirm', () => {
     await user.click(await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Revoke secret version?' });
     const confirm = within(dialog).getByRole('button', { name: 'Revoke' });
-    expect(confirm).toBeDisabled();
+    expect(confirm).toHaveAttribute('aria-disabled', 'true');
     await user.type(
       within(dialog).getByRole('textbox', { name: 'Type DEPLOY to confirm' }),
       'DEPLOY',
     );
-    expect(confirm).toBeEnabled();
+    expect(confirm).toHaveAttribute('aria-disabled', 'false');
     await user.click(confirm);
     expect(await screen.findByText('Revoked', { exact: true })).toBeInTheDocument();
     expect(posts(calls)).toEqual(['/secrets/DEPLOY/versions/1/revoke']);
+  });
+
+  it('REQ-362: a name a text field can’t hold exactly still matches once typed', async () => {
+    const user = userEvent.setup();
+    const odd = { ...KEY, name: 'ci\n de\u0301ploy' };
+    const { calls } = renderSignedIn({
+      hash: '#/settings/api-keys',
+      routes: {
+        'GET /api-keys': () => json(200, { api_keys: [odd] }),
+        'POST /api-keys/key_1/revoke': () => json(200, { ...odd, revoked_at: DATE }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: /^Revoke ci/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revoke API key?' });
+    await user.type(within(dialog).getByRole('textbox'), 'ci d\u00e9ploy');
+    await user.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+    await waitFor(() => {
+      expect(posts(calls)).toEqual(['/api-keys/key_1/revoke']);
+    });
   });
 });
 
@@ -205,11 +226,14 @@ it('REQ-362: a decision is sent when its confirm is pressed, with no undo window
   const pane = await screen.findByRole('complementary', { name: 'Approval apr_1' });
   await user.click(within(pane).getByRole('button', { name: 'Approve' }));
   const dialog = await screen.findByRole('alertdialog', { name: 'Approve apr_1?' });
-  expect(dialog).toHaveAccessibleDescription(/can’t be changed|continues past this gate/);
+  expect(dialog).toHaveAccessibleDescription(/Run run_apr_1, gate finance_gate/);
   await user.click(within(dialog).getByRole('button', { name: 'Approve' }));
   await waitFor(() => {
     expect(posts(calls)).toEqual(['/approvals/apr_1/approve']);
   });
   expect(await screen.findByText(/Approved apr_1/)).toBeInTheDocument();
+  // Long enough for any toast to have arrived; none offers to take the decision back.
+  await new Promise((r) => setTimeout(r, 300));
   expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Notifications' })).not.toHaveTextContent(/Undo/);
 });
