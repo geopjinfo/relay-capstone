@@ -218,3 +218,52 @@ export function cycles(graph: ReadonlyMap<string, readonly string[]>): string[][
   }
   return out;
 }
+
+export interface Width {
+  /** Subschemas checked against the value at this schema's root, references followed. */
+  readonly here: number;
+  /** The most checked against any one value anywhere under it. */
+  readonly max: number;
+}
+
+/**
+ * How many subschemas one value can be checked against at once. Wide `anyOf` lists (or a
+ * chain of `allOf` refs) cost that much for every value in a body, so a 2 KB array of zeros
+ * against 20,000 branches takes seconds; the importer caps it.
+ */
+export function widthOf(schema: Json, refWidth: (name: string) => Width | undefined): Width {
+  let max = 0;
+  const walk = (node: Json): number => {
+    if (!isJsonObject(node)) return 1;
+    let here = 1;
+    const name = refName(node);
+    if (name !== undefined) {
+      const ref = refWidth(name);
+      if (ref !== undefined) {
+        here += ref.here;
+        max = Math.max(max, ref.max);
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (SAME_LEVEL.has(key) && key !== 'contains' && key !== 'propertyNames') here += walk(value);
+      else if (SAME_LEVEL_LIST.has(key) && isJsonArray(value)) {
+        for (const v of value) here += walk(v);
+      } else if (SAME_LEVEL_MAP.has(key) && isJsonObject(value)) {
+        for (const v of Object.values(value)) here += walk(v);
+      } else if (DESCEND.has(key) || key === 'contains' || key === 'propertyNames') walk(value);
+      else if (DESCEND_LIST.has(key) && isJsonArray(value)) {
+        for (const v of value) walk(v);
+      } else if (DESCEND_MAP.has(key) && isJsonObject(value)) {
+        for (const v of Object.values(value)) walk(v);
+      }
+    }
+    here = Math.min(here, WIDTH_CAP);
+    max = Math.max(max, here);
+    return here;
+  };
+  const here = walk(schema);
+  return { here, max };
+}
+
+// Widths stop growing here, past any limit, so long ref chains can't overflow a number.
+const WIDTH_CAP = 1_000_000_000;

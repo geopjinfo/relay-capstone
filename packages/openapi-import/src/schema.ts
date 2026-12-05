@@ -64,23 +64,19 @@ const SUBSCHEMA_LIST = new Set(['allOf', 'anyOf', 'oneOf', 'prefixItems']);
 const SUBSCHEMA_MAP = new Set(['properties', 'dependentSchemas']);
 // OpenAPI annotations with no validation meaning, dropped without a warning.
 const OPENAPI_ONLY = new Set(['discriminator', 'xml', 'externalDocs', 'example', 'nullable']);
-// Formats Ajv knows (ajv-formats plus OpenAPI's own); an unknown one fails strict compile.
+// Formats whose check is linear: the engine's input_schema list (no `url`, which backtracks
+// quadratically) plus OpenAPI's number and annotation formats.
 const FORMATS = new Set([
   'date',
   'time',
   'date-time',
   'duration',
-  'uri',
-  'uri-reference',
-  'uri-template',
-  'url',
   'email',
   'hostname',
   'ipv4',
   'ipv6',
+  'uri',
   'uuid',
-  'json-pointer',
-  'relative-json-pointer',
   'byte',
   'int32',
   'int64',
@@ -170,7 +166,12 @@ function keywords(
           `an enum has ${String(value.length)} values, over ${String(LIMITS.maxEnumValues)}`,
         );
       }
-      out.push([key, copyJson(value)]);
+      // Ajv deep-compares each object or array value, so one check could cost the enum's size.
+      if (value.some((v) => typeof v === 'object' && v !== null)) {
+        ctx.warn('dropped an enum with object or array values: it is not checked');
+      } else out.push([key, copyJson(value)]);
+    } else if (key === 'const' && typeof value === 'object' && value !== null) {
+      ctx.warn('dropped a const with an object or array value: it is not checked');
     } else if (key === 'exclusiveMinimum' || key === 'exclusiveMaximum') {
       exclusiveBound(node, key, value, out);
     } else if ((key === 'minimum' || key === 'maximum') && hasBooleanExclusive(node, key)) {

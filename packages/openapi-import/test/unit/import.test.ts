@@ -783,4 +783,83 @@ describe('importOpenApi', () => {
     );
     expect(s.servers).toEqual(['https://api.example.com']);
   });
+
+  it('REQ-493: skips a step where one value is checked against more than 256 subschemas', () => {
+    const branches = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ minimum: 2 * i + 1, maximum: 2 * i + 1 }));
+    const body = (n: number) => ({
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: { type: 'array', items: { anyOf: branches(n) } },
+          },
+        },
+      },
+      responses: {},
+    });
+    const s = imported(
+      importOpenApi(
+        spec({
+          paths: {
+            '/wide': { post: { operationId: 'wide', ...body(300) } },
+            '/ok': { post: { operationId: 'ok', ...body(200) } },
+            '/viaRefs': {
+              post: {
+                operationId: 'viaRefs',
+                requestBody: {
+                  content: {
+                    'application/json': {
+                      schema: {
+                        allOf: Array.from({ length: 300 }, () => ({
+                          $ref: '#/components/schemas/Pair',
+                        })),
+                      },
+                    },
+                  },
+                },
+                responses: {},
+              },
+            },
+          },
+          components: { schemas: { Pair: { allOf: [{ type: 'object' }, { type: 'object' }] } } },
+        }),
+      ),
+    );
+    expect(s.operations.map((o) => o.id)).toEqual(['ok']);
+    expect(s.skipped.map((k) => [k.operation, k.reason])).toEqual([
+      ['POST /wide', 'schema_too_complex'],
+      ['POST /viaRefs', 'schema_too_complex'],
+    ]);
+  });
+
+  it('REQ-493: drops the quadratic url format and enums or consts holding objects', () => {
+    const s = imported(
+      importOpenApi(
+        oneOp({
+          type: 'object',
+          properties: {
+            link: { type: 'string', format: 'url' },
+            shape: { enum: [{ a: 1 }, 'b'] },
+            fixed: { const: [1, 2] },
+            kind: { enum: ['a', 'b', 1, null] },
+          },
+        }),
+      ),
+    );
+    expect(op(s, 'getX').output_schema).toEqual({
+      type: 'object',
+      properties: {
+        link: { type: 'string' },
+        shape: {},
+        fixed: {},
+        kind: { enum: ['a', 'b', 1, null] },
+      },
+    });
+    expect(s.warnings).toEqual([
+      'dropped format url: not one Relay checks',
+      'dropped an enum with object or array values: it is not checked',
+      'dropped a const with an object or array value: it is not checked',
+    ]);
+  });
 });
