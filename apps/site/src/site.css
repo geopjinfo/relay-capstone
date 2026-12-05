@@ -289,9 +289,9 @@ code {
 
 .canvas .card + .card::before {
   position: absolute;
-  top: calc(-0.5rem - 1px);
+  top: calc(-1rem - 1px);
   left: 1rem;
-  height: 0.5rem;
+  height: 1rem;
   border-left: 1px solid var(--fg-muted);
   content: '';
 }

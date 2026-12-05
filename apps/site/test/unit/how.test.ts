@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { claimProblems } from '../../../console/src/copy/copy.js';
 
 const read = (path: string): string =>
   readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
@@ -20,10 +21,10 @@ function steps(): { id: string; body: string }[] {
   }));
 }
 
-/** The CSS rules whose selector names `selector`, joined. */
+/** The bodies of the CSS rules whose whole selector is `selector`, joined. */
 function rulesFor(selector: string): string {
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((m) => (m[1] ?? '').includes(selector))
+    .filter((m) => (m[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '').trim() === selector)
     .map((m) => m[2] ?? '')
     .join('\n');
 }
@@ -54,12 +55,31 @@ describe('how it works in three steps (REQ-394)', () => {
     expect(html).toContain('The clips are drawings of the console');
   });
 
+  it('REQ-394: the canvas clip joins trigger, AI, approval and refund steps in the canvas words', () => {
+    const [build = ''] = steps().map((s) => text(s.body));
+    expect(build).toMatch(/Trigger Webhook AI classify Approval manager_ok App or API refund/);
+    // The canvas has no drag-to-connect; a step goes where the picker was opened.
+    expect(build).not.toMatch(/connect them/i);
+  });
+
+  it('REQ-394: each clip description passes the brand claims check', () => {
+    const labels = steps().map((s) => /aria-label="([^"]+)"/.exec(s.body)?.[1] ?? '');
+    const problems = labels.flatMap((l) =>
+      l.split(/(?<=[.:])\s+/).flatMap((sentence) => claimProblems(sentence)),
+    );
+    expect(problems).toEqual([]);
+    expect(labels.join(' ')).not.toMatch(/sent once|exactly[- ]once/i);
+  });
+
   it('REQ-394: the simulator clip says what would happen, never what did', () => {
-    const [, test = '', run = ''] = steps().map((s) => text(s.body));
+    const [, test = ''] = steps().map((s) => text(s.body));
     expect(test).toContain('would wait for approval');
     expect(test).toContain('Nothing is sent');
     expect(test.replace('Nothing is sent', '')).not.toMatch(/\b(sent|refunded|succeeded)\b/i);
-    // The phone card asks twice, as the console does: Approve, then Confirm approve.
+  });
+
+  it('REQ-394: the phone card asks twice, as the console does: Approve, then Confirm approve', () => {
+    const [, , run = ''] = steps().map((s) => text(s.body));
     expect(run).toContain('Approve');
     expect(run).toContain('Confirm approve');
     expect(run).toContain('Reject');

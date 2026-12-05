@@ -48,12 +48,20 @@ describe('landing motion (REQ-399)', () => {
 
   it('REQ-394: a how-it-works clip draws its frames in order as it scrolls into view', async () => {
     const page = await open('no-preference');
-    const frames = ['#how-test .f1', '#how-test .f4'];
-    for (const f of frames) expect(await opacity(page, f)).toBeLessThan(1);
-    await page.locator('#how-test .clip').evaluate((el) => {
-      el.scrollIntoView({ block: 'start' });
-    });
-    for (const f of frames) await expect.poll(() => opacity(page, f)).toBe(1);
+    // Scrolls so the clip's view timeline sits at `progress` of its cover range.
+    const scrollTo = (progress: number) =>
+      page.locator('#how-test .clip').evaluate((el, p) => {
+        const top = el.getBoundingClientRect().top + window.scrollY;
+        const vh = window.innerHeight;
+        window.scrollTo(0, top - vh + p * (vh + el.getBoundingClientRect().height));
+      }, progress);
+    expect(await opacity(page, '#how-test .f1')).toBeLessThan(1);
+    // Past the first frame's range, before the last one's starts.
+    await scrollTo(0.32);
+    await expect.poll(() => opacity(page, '#how-test .f1')).toBe(1);
+    expect(await opacity(page, '#how-test .f4')).toBeLessThan(1);
+    await scrollTo(0.6);
+    await expect.poll(() => opacity(page, '#how-test .f4')).toBe(1);
     await page.close();
   }, 60_000);
 
