@@ -23,7 +23,8 @@ export type StepErrorCode =
   | 'destination_blocked'
   | 'secret_unavailable'
   | 'secret_revoked'
-  | 'code_error';
+  | 'code_error'
+  | 'wait_timed_out';
 
 export interface StepError {
   readonly code: StepErrorCode;
@@ -81,6 +82,13 @@ export type StepResult =
   // A duration, not a time: the checkpoint computes resume_at from the database clock (SAD 9f).
   | { readonly kind: 'wait_until'; readonly delayMs: number }
   | { readonly kind: 'wait_approval'; readonly message: string }
+  // Parks until a matching event or the deadline; the checkpoint writes the waitpoint (REQ-284).
+  | {
+      readonly kind: 'wait_event';
+      readonly event: string;
+      readonly key: string;
+      readonly timeoutMs: number;
+    }
   | {
       readonly kind: 'failed';
       readonly error: StepError;

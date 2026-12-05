@@ -2178,3 +2178,20 @@ Part four, the simulator and the heap cap (D-958, D-959):
 
 - With `RELAY_EXT_CATALOG` on, `POST /sandbox/simulate` runs a `code` step in the same sandbox the worker uses and hands its output to later nodes; a failing step ends the simulation `failed` with `code_error`, and a pinned code step skips the sandbox. With it off, a `code` node is refused with `invalid_node_type`, as publish refuses it.
 - Typed array and ArrayBuffer storage count against a step's memory: the guest's WebAssembly heap is capped (D-959), so a step that hoards buffers ends `memory_limit` and the host process stays bounded, in the worker and the api alike.
+
+### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
+
+Extends REQ-207 with a second extension node. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.
+
+Part one, the step, its waitpoint and the worker (D-1190, D-1191):
+
+- The extension catalog lists `wait_event` (no side effect, no approval) with params `event` (required, 1 to 128 letters, digits, `.`, `:`, `-` or `_`, starting with a letter or digit, never templated), `key` (required, templatable), `timeout_seconds` (required, 1 to 2,592,000) and `on_timeout` (`fail` or `continue`, optional). Publish accepts it only with the extension catalog loaded and refuses a bad event name or timeout with `invalid_param_type`; with it off, which graded forces, it is `invalid_node_type`.
+- One checkpoint writes the step `waiting`, a `pending` row in `waitpoints` bound to `(run_id, node_id, step_seq)` with the event, the resolved key and `deadline_at = now() + timeout` on the database clock, and releases the job `ready`, due at the same instant (its `run_at` carries the run's priority credit, as every release does). The run stays `running` and counts the step once.
+- A delivery moves a waitpoint from `pending` to `received` with its payload only before its deadline and only while its run is `running`, after locking the run's job row, and makes the job due now. The resume, in its own fenced checkpoint, moves a `pending` waitpoint past its deadline to `timed_out`. Each move is a conditional update from `pending`, so an event after the deadline is refused even before the worker settles, and only one of the two wins.
+- A `received` waitpoint ends the step `succeeded` with output `{received: true, event, key, payload, received_at}`. A timeout fails the step and the run with `wait_timed_out`, never retried; with `on_timeout: continue` the step succeeds with `{received: false, event, key, payload: null, received_at: null}`. The resumed step doesn't count again toward the cap.
+- A job made due before the deadline with the waitpoint still `pending` parks again until the deadline and changes nothing else. A worker that settles the waitpoint and dies before its result checkpoint is replaced by one that ends the step the same way.
+- Any end of the run closes a `pending` waitpoint, including the step cap, the reclaim cap and a failure. Cancel closes it too: the api's cancel of a parked run, and the worker's checkpoint when the cancel was flagged while the job was leased. A delivery after that finds nothing.
+- A `wait_event` step never satisfies `requires_approval`: a sensitive node after it with no approved gate still fails `approval_required`.
+- The worker's database role may insert only `pending` waitpoints and move them only to `timed_out` or `closed`; it can never mark one `received`, update a settled one or delete one. The api's role sees only its workspace's waitpoints, and purge deletes them with their run.
+
+Part two, delivery over the api: planned in PLAN-v2 REQ-284 and listed here as it lands. `POST /events` delivers by event name and key, `POST /waitpoints/{id}/complete` answers 409 on a second completion, both behind a scoped key, documented outside the graded OpenAPI file.

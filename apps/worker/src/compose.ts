@@ -43,6 +43,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
+  waitEventExecutor,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -196,6 +197,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(catalogs.extension?.nodeTypes.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+    ...(catalogs.extension?.nodeTypes.includes('wait_event') === true
+      ? { wait_event: waitEventExecutor }
       : {}),
   } as const satisfies ExecutorRegistry;
 

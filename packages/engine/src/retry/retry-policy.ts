@@ -52,6 +52,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   secret_unavailable: 'caller',
   // REQ-497: the same program on the same input fails the same way.
   code_error: 'permanent',
+  // REQ-284: the deadline has passed; waiting again would be a new wait, not a retry.
+  wait_timed_out: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',
