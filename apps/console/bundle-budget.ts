@@ -43,6 +43,8 @@ export const LAZY_GROUPS: readonly LazyGroup[] = [
       'node_modules/classcat/',
       'src/builder/',
       'src/graph/',
+      // The builder's Simulation panel (REQ-335): only the builder page loads it.
+      'src/simulator/',
     ],
   },
   { name: 'charts', budgetKb: null, modules: ['node_modules/uplot/', 'src/charts/'] },
