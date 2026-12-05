@@ -2388,7 +2388,7 @@ Part two:
 - With `RELAY_CONNECTIONS` on, a definition can name a connection as `{"$connection": "NAME"}`, only as an `http_request` header value and only in a node whose `url` has a literal scheme and host. Anything else holding a `$connection` key (a body, a URL, another node type, a reference with another key or a bad name) fails publish with 422 `invalid_connection_ref` naming its path. With the flag off such an object is ordinary data, as in v1.
 - A trigger pins the current version of every connection the definition names into `runs.connection_pins`, in the transaction that inserts the run. A name with no connection, or a disabled one, is 422 `connection_missing` and no run is made. A run that pins any connection needs the engine feature `connection_refs`, so only a worker with connections on claims it, and the api refuses to start with the flag on while a live worker lacks it.
 - Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
-- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
+- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill, `connection_unusable`. An `hmac` connection signs the body instead (REQ-465). All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
 - Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
 
 Part three:
@@ -2409,6 +2409,14 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
+### REQ-465 Authenticated HTTP step, part one (v2 Must, G10, size M)
+
+Depends on REQ-207, REQ-268 and REQ-460. Decision D-1277. Part two adds `query`, response fields mapped into the output, and a per-step timeout and size cap; OAuth2 connections are REQ-466.
+
+- An `hmac` connection referenced in the header its config names signs the request: the header carries the HMAC (`sha256` or `sha512`, `hex` or `base64`, no prefix) of the UTF-8 body under the UTF-8 secret, and the body sent is exactly the bytes signed. A GET signs the empty string and sends no body. In any other header it fails `connection_unusable`, as does a step that names two `hmac` connections. Neither the key nor the signature is stored, logged or traced.
+- A step can't override a connection's header: publish refuses, as `invalid_connection_ref`, a second spelling of a header a connection fills (`Authorization` and `authorization`), and the worker drops such a lookalike from a snapshot publish never checked. A signature replaces any header of its name.
+- The credential goes only to the connection's allowed origins: an editor who points an admin's connection at a host they control gets `destination_blocked` before the credential opens and the host receives nothing; a template in the path is URL-encoded, so it can't move the request to another host; a redirect is never followed, so the credential reaches no other origin.
+- With connections off nothing changes, and the graded `http_request` is unchanged.
 
 ## v2 G12 developer experience
 

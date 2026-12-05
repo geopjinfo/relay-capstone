@@ -25,10 +25,13 @@ export const CONNECTION_SECRET_MAX = 8_192;
 const HeaderName = z
   .string()
   .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/, 'must be an HTTP header name')
-  // A connection must never set what the transport or the idempotency contract owns.
+  // A connection must never set what the transport or the idempotency contract owns. The client
+  // sets Content-Type for a JSON body, so a credential there would be overwritten (REQ-465).
   .refine(
     (h) =>
-      !['host', 'content-length', 'idempotency-key', 'transfer-encoding'].includes(h.toLowerCase()),
+      !['host', 'content-length', 'content-type', 'idempotency-key', 'transfer-encoding'].includes(
+        h.toLowerCase(),
+      ),
     'is reserved',
   );
 const Credential = z.string().min(1).max(CONNECTION_SECRET_MAX);
@@ -47,7 +50,7 @@ const HeaderCredential = Credential.refine((v) => {
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
  * The worker turns bearer, api_key and basic credentials into a request header when a step names
- * the connection (REQ-460 part two); hmac signs a body, which waits for REQ-465.
+ * the connection (REQ-460 part two); hmac signs the body it sends, in its header (REQ-465).
  */
 export const CONNECTION_SHAPES = {
   bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },

@@ -564,6 +564,32 @@ function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): vo
       'a node that uses a connection needs a literal http(s) scheme and host in url, with any template only after the path starts',
     );
   }
+  // The client sends header names lower-cased, last one winning, so a second spelling of a
+  // connection's header could replace the credential with a value the author chose (REQ-465).
+  const sites = nodeConnectionRefs(node);
+  const headers = node.params?.['headers'];
+  if (sites.length > 0 && typeof headers === 'object' && headers !== null) {
+    const owned = new Set(sites.map((s) => s.header.toLowerCase()));
+    const names = Object.keys(headers);
+    for (const name of names) {
+      const lower = name.toLowerCase();
+      if (!owned.has(lower)) continue;
+      const spellings = names.filter((n) => n.toLowerCase() === lower);
+      if (spellings.length < 2) continue;
+      // Point at what the author added: a plain value, else every reference after the first.
+      const value: unknown = Reflect.get(headers, name);
+      if (
+        isConnectionRef(value) &&
+        spellings.find((n) => isConnectionRef(Reflect.get(headers, n))) === name
+      )
+        continue;
+      issues.error(
+        'invalid_connection_ref',
+        `${base}.params.headers.${name}`,
+        `${name} repeats a header a connection fills, in another case; keep only the reference`,
+      );
+    }
+  }
   for (const { path, value } of connectionKeySites(node.params ?? {})) {
     const at = `${base}.params.${path.join('.')}`;
     if (!isConnectionRef(value)) {

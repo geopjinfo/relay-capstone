@@ -1,7 +1,10 @@
+import { createHmac } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createLocalSecretCipher } from '@relay/clients';
+import { createLocalSecretCipher, HttpSideEffectClient } from '@relay/clients';
 import {
   createConnectionReader,
   createConnectionRepository,
@@ -59,14 +62,14 @@ const client: SideEffectClient = {
   },
 };
 
-function service(cipher: SecretCipher) {
+function service(cipher: SecretCipher, via: SideEffectClient = client) {
   return createStepService({
     uow,
     catalog,
     stepCeiling: 1_000,
     retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
     random: () => 0.5,
-    executors: { http_request: httpRequestExecutor({ client }) },
+    executors: { http_request: httpRequestExecutor({ client: via }) },
     connections: createConnectionResolver({
       uow: createUnitOfWork(kysely, (ex) => ({
         secretReads: createSecretReader(ex),
@@ -136,6 +139,8 @@ async function put(name: string, p: Put): Promise<number> {
 function callWith(
   headers: Record<string, unknown>,
   url = 'https://api.example.test/charge',
+  check = true,
+  body: unknown = { n: 1 },
 ): WorkflowDefinition {
   seq += 1;
   const def: WorkflowDefinition = {
@@ -148,11 +153,12 @@ function callWith(
       {
         id: 'call',
         type: 'http_request',
-        params: { method: 'POST', url, headers, body: { n: 1 } },
+        params: { method: 'POST', url, headers, body },
         next: null,
       },
     ],
   };
+  if (!check) return def;
   const checked = validateDefinition(def, catalog, { secrets: true, connections: true });
   if (!checked.ok) throw new Error(JSON.stringify(checked.errors));
   return def;
@@ -200,8 +206,13 @@ async function stepOf(runId: string) {
   return { step: res.rows[0], run: run.rows[0] };
 }
 
-async function runOnce(runId: string, cipher = createLocalSecretCipher(KEK)) {
-  await service(cipher).runHandler(await claim(runId), ctx());
+async function runOnce(
+  runId: string,
+  cipher = createLocalSecretCipher(KEK),
+  via: SideEffectClient = client,
+  handler: RunHandlerContext = ctx(),
+) {
+  await service(cipher, via).runHandler(await claim(runId), handler);
   return stepOf(runId);
 }
 
@@ -335,7 +346,8 @@ describe('connection resolution at step time', () => {
       config: { header: 'X-Signature', algorithm: 'sha256', encoding: 'hex' },
       secrets: { secret: 's' },
     });
-    const signed = await trigger(callWith({ 'X-Signature': { $connection: 'signer' } }), {
+    // An hmac connection signs in the header it names, and nowhere else (REQ-465).
+    const signed = await trigger(callWith({ 'X-Token': { $connection: 'signer' } }), {
       signer: hmac,
     });
     expect((await runOnce(signed)).run).toMatchObject({
@@ -440,5 +452,267 @@ describe('connection resolution at step time', () => {
       status: 'retry_wait',
       error: { code: 'secret_unavailable' },
     });
+  });
+});
+
+/** A local server that records every request it gets, answering as `reply` says. */
+async function listen(
+  reply: (
+    req: IncomingMessage,
+    body: string,
+  ) => { status: number; headers?: Record<string, string> },
+): Promise<{
+  origin: string;
+  got: { url: string; headers: IncomingMessage['headers']; body: string }[];
+  server: Server;
+}> {
+  const got: { url: string; headers: IncomingMessage['headers']; body: string }[] = [];
+  const server = createServer((req, res) => {
+    let body = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      body += chunk;
+    });
+    req.on('end', () => {
+      got.push({ url: req.url ?? '', headers: req.headers, body });
+      const r = reply(req, body);
+      res.writeHead(r.status, { 'content-type': 'application/json', ...r.headers });
+      res.end('{}');
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address: AddressInfo | string | null = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  const { port } = address;
+  return { origin: `http://127.0.0.1:${String(port)}`, got, server };
+}
+
+const close = (server: Server) =>
+  new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+
+const http = new HttpSideEffectClient({ timeoutMs: 5_000, maxResponseBytes: 65_536 });
+
+describe('authenticated http_request (REQ-465)', () => {
+  it('REQ-465: an hmac connection signs the exact bytes the receiver gets, and nothing stored or logged holds the key or the signature', async () => {
+    const receiver = await listen(() => ({ status: 200 }));
+    const lines: string[] = [];
+    const captured = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
+    try {
+      const v = await put('webhook_signer', {
+        type: 'hmac',
+        config: { header: 'X-Signature', algorithm: 'sha256', encoding: 'hex' },
+        secrets: { secret: 'whsec-test-key' },
+        origins: [receiver.origin],
+      });
+      const runId = await trigger(
+        callWith(
+          { 'X-Signature': { $connection: 'webhook_signer' } },
+          `${receiver.origin}/hook`,
+          true,
+          // Non-ASCII proves the client sends the signed UTF-8 bytes as they are.
+          { name: 'Zoë', b: 1, a: [true, null] },
+        ),
+        { webhook_signer: v },
+      );
+      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http, {
+        ...ctx(),
+        log: captured,
+      });
+      expect(run?.status).toBe('succeeded');
+      const [got] = receiver.got;
+      // The snapshot comes back from jsonb, so key order is Postgres's; the bytes are what count.
+      const raw = got?.body ?? '';
+      expect(JSON.parse(raw)).toEqual({ name: 'Zoë', b: 1, a: [true, null] });
+      const signature = createHmac('sha256', 'whsec-test-key').update(raw, 'utf8').digest('hex');
+      expect(got?.headers['x-signature']).toBe(signature);
+      const rows = await db.pool.query<{ t: string }>(
+        `SELECT concat(s::text, r::text) AS t FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.id = $1`,
+        [runId],
+      );
+      expect(rows.rows[0]?.t).not.toContain('whsec-test-key');
+      expect(rows.rows[0]?.t).not.toContain(signature);
+      const logged = lines.join('');
+      expect(logged).not.toContain('whsec-test-key');
+      expect(logged).not.toContain(signature);
+    } finally {
+      await close(receiver.server);
+    }
+  });
+
+  it('REQ-465: sha512 in base64 signs too, and a step can sign with one hmac connection only', async () => {
+    const one = await put('sig512', {
+      type: 'hmac',
+      config: { header: 'X-Sig', algorithm: 'sha512', encoding: 'base64' },
+      secrets: { secret: 'k512' },
+    });
+    const runId = await trigger(callWith({ 'X-Sig': { $connection: 'sig512' } }), { sig512: one });
+    expect((await runOnce(runId)).run?.status).toBe('succeeded');
+    expect(sent[0]?.rawBody).toBe('{"n":1}');
+    expect(sent[0]?.headers['X-Sig']).toBe(
+      createHmac('sha512', 'k512').update('{"n":1}').digest('base64'),
+    );
+    sent.length = 0;
+    const two = await put('sig_other', {
+      type: 'hmac',
+      config: { header: 'X-Sig-2', algorithm: 'sha256', encoding: 'hex' },
+      secrets: { secret: 'k2' },
+    });
+    const both = await trigger(
+      callWith({ 'X-Sig': { $connection: 'sig512' }, 'X-Sig-2': { $connection: 'sig_other' } }),
+      { sig512: one, sig_other: two },
+    );
+    expect((await runOnce(both)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-465: a stored hmac connection that names Content-Type, or two references in one header, fail as connection_unusable', async () => {
+    const v = await put('ct_signer', {
+      type: 'hmac',
+      config: { header: 'Content-Type', algorithm: 'sha256', encoding: 'hex' },
+      secrets: { secret: 's' },
+    });
+    const runId = await trigger(
+      callWith(
+        { 'Content-Type': { $connection: 'ct_signer' } },
+        'https://api.example.test/charge',
+        false,
+      ),
+      { ct_signer: v },
+    );
+    expect((await runOnce(runId)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    const a = await put('first_ref', { type: 'bearer', secrets: { token: 'a' } });
+    const b = await put('second_ref', { type: 'bearer', secrets: { token: 'b' } });
+    const both = await trigger(
+      callWith(
+        {
+          Authorization: { $connection: 'first_ref' },
+          authorization: { $connection: 'second_ref' },
+        },
+        'https://api.example.test/charge',
+        false,
+      ),
+      { first_ref: a, second_ref: b },
+    );
+    expect((await runOnce(both)).run).toMatchObject({
+      status: 'failed',
+      error: { code: 'connection_unusable' },
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-465: a lookalike header in a snapshot publish never saw cannot replace the credential', async () => {
+    const v = await put('owned_header', { type: 'bearer', secrets: { token: 'real' } });
+    const runId = await trigger(
+      callWith(
+        { authorization: 'Bearer chosen', Authorization: { $connection: 'owned_header' } },
+        'https://api.example.test/charge',
+        false,
+      ),
+      { owned_header: v },
+    );
+    expect((await runOnce(runId)).run?.status).toBe('succeeded');
+    expect(sent[0]?.headers).toEqual({ Authorization: 'Bearer real' });
+  });
+
+  it("REQ-465: an editor pointing an admin's connection at a host they control is refused and the credential never leaves", async () => {
+    const attacker = await listen(() => ({ status: 200 }));
+    try {
+      const v = await put('admin_crm', {
+        type: 'bearer',
+        secrets: { token: 'admin-secret-token' },
+        origins: [ORIGIN],
+      });
+      // Publish accepts it: the origin is literal. The connection's allowed origins refuse it.
+      const runId = await trigger(
+        callWith({ Authorization: { $connection: 'admin_crm' } }, `${attacker.origin}/steal`),
+        { admin_crm: v },
+      );
+      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http);
+      expect(run).toMatchObject({ status: 'failed', error: { code: 'destination_blocked' } });
+      expect(attacker.got).toEqual([]);
+    } finally {
+      await close(attacker.server);
+    }
+  });
+
+  it('REQ-465: a template in the path cannot move the request to another host', async () => {
+    const v = await put('path_tpl', { type: 'bearer', secrets: { token: 't' } });
+    seq += 1;
+    const def: WorkflowDefinition = {
+      ...callWith({ Authorization: { $connection: 'path_tpl' } }),
+      id: `wf_conn_tpl_${String(seq)}`,
+    };
+    const node = def.nodes[0];
+    if (node === undefined) throw new Error('no node');
+    const templated: WorkflowDefinition = {
+      ...def,
+      nodes: [
+        {
+          ...node,
+          params: { ...node.params, url: 'https://api.example.test/{{trigger.body.path}}' },
+        },
+      ],
+    };
+    expect(validateDefinition(templated, catalog, { secrets: true, connections: true }).ok).toBe(
+      true,
+    );
+    const runId = newRunId();
+    await uow.transaction(async (r) => {
+      await r.workflows.create(templated);
+      await r.workflows.publish(templated.id, templated);
+      const created = await r.runs.createQueued({
+        runId,
+        workflowId: templated.id,
+        snapshot: templated,
+        workflowVersion: 1,
+        triggerType: 'manual',
+        input: { path: '@evil.example.test/x' },
+        traceId: 'c'.repeat(32),
+        traceParent: null,
+        connectionPins: { path_tpl: v },
+      });
+      if (created.kind !== 'created') throw new Error(created.kind);
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+    await runOnce(runId);
+    // Templates are URL-encoded into the path, so the @ and / can't start a new authority.
+    expect(sent.map((r) => r.url)).toEqual(['https://api.example.test/%40evil.example.test%2Fx']);
+  });
+
+  it('REQ-465: a redirect to another origin is not followed, so the credential goes nowhere else', async () => {
+    const elsewhere = await listen(() => ({ status: 200 }));
+    const allowed = await listen(() => ({
+      status: 302,
+      headers: { location: `${elsewhere.origin}/landing` },
+    }));
+    try {
+      const v = await put('redirected', {
+        type: 'bearer',
+        secrets: { token: 'stay-home' },
+        origins: [allowed.origin],
+      });
+      const runId = await trigger(
+        callWith({ Authorization: { $connection: 'redirected' } }, `${allowed.origin}/start`),
+        { redirected: v },
+      );
+      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http);
+      expect(allowed.got.map((g) => g.headers.authorization)).toEqual(['Bearer stay-home']);
+      expect(elsewhere.got).toEqual([]);
+      expect(run).toMatchObject({ status: 'failed', error: { code: 'upstream_http' } });
+    } finally {
+      await close(allowed.server);
+      await close(elsewhere.server);
+    }
   });
 });

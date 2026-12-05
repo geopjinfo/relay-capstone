@@ -7,6 +7,11 @@ export interface OutboundRequest {
   /** Sent as JSON; omitted on GET. */
   readonly body?: unknown;
   /**
+   * The JSON body exactly as signed (REQ-465): sent byte for byte in place of `body`, so the
+   * receiver checks the signature over what it got. Omitted on GET.
+   */
+  readonly rawBody?: string;
+  /**
    * Sent as the Idempotency-Key header; set only for side effects (D-004). `headers` never
    * carries one: the executor drops any the definition sets, so this value is the only key.
    */
