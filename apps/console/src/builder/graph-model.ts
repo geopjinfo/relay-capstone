@@ -42,6 +42,10 @@ export interface StepCardData extends Record<string, unknown> {
   readonly hidden?: number;
   /** On a condition card in the builder: the open branches that can collapse, by step count. */
   readonly foldable?: { readonly Yes?: number; readonly No?: number };
+  /** In the builder: what the last check found on this step (REQ-323). */
+  readonly issues?: { readonly fix: number; readonly check: number };
+  /** On the run an approval-path warning names, while it's shown (REQ-323). */
+  readonly onPath?: boolean;
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -54,6 +58,15 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly laneX?: number;
   /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
   readonly name?: string;
+}
+
+/** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
+export function countLabel(c: { readonly fix: number; readonly check: number }): string {
+  const parts = [
+    c.fix > 0 ? `${String(c.fix)} to fix` : '',
+    c.check > 0 ? `${String(c.check)} to check` : '',
+  ];
+  return parts.filter((p) => p !== '').join(', ');
 }
 
 export type StepNode = Node<StepCardData, 'step'>;

@@ -29,11 +29,16 @@ import {
   type NodeDef,
   type Port,
 } from './edits.js';
-import { buildGraph } from './graph-model.js';
+import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
+import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.js';
+import { IssuesPanel } from './issues-panel.js';
+import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry } from './step-form.js';
+import { said as selectionSaid, StepsList } from './steps-list.js';
+import { useValidation } from './use-validation.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -110,7 +115,10 @@ function WayOut(props: {
  * and copy and paste as plain text. Edits are page state until the builder saves drafts
  * (REQ-314).
  */
-export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.Element {
+export function BuilderEditor(props: {
+  workflowId: string;
+  definition: WorkflowDefinition;
+}): JSX.Element {
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -161,7 +169,21 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   const endTyping = useCallback(() => {
     setTypingRound((n) => n + 1);
   }, []);
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
+  const [saved, setSaved] = useState(props.definition);
+  const [publishing, setPublishing] = useState(false);
+  const checks = useValidation(definition);
+  const [shownPath, setShownPath] = useState<string | null>(null);
+  const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
+  const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
+  const drawn = useMemo(
+    () => decorate(graph, counts, new Set(pathIds ?? [])),
+    [graph, counts, pathIds],
+  );
+  // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
+  const [showCanvas, setShowCanvas] = useState(false);
+  const canvasId = useId();
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
@@ -294,9 +316,29 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         >
           Redo
         </Button>
+        <Button
+          className={SMALL}
+          onClick={() => {
+            setPublishing(true);
+          }}
+        >
+          Publish…
+        </Button>
       </div>
+      <Button
+        variant="secondary"
+        className={`${SMALL} min-h-6 justify-self-start md:hidden`}
+        aria-expanded={showCanvas}
+        aria-controls={canvasId}
+        onClick={() => {
+          setShowCanvas((v) => !v);
+        }}
+      >
+        {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
+      </Button>
       <InsertContext.Provider value={openPalette}>
         <div
+          className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem]"
           onKeyDown={onKeyDown}
           onCopy={(e) => {
             const text = copySteps(definition, picked);
@@ -310,15 +352,32 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
             paste(e.clipboardData.getData('text/plain'));
           }}
         >
-          <Canvas
-            graph={graph}
-            label="Builder canvas"
-            mode="edit"
-            developer
-            heightClass="h-[70vh]"
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
+          <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
+            <Canvas
+              graph={drawn}
+              label="Builder canvas"
+              mode="edit"
+              developer
+              heightClass="h-[70vh]"
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </div>
+          <div className="order-first md:order-none">
+            <StepsList
+              definition={definition}
+              names={names}
+              typeNames={typeNames}
+              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+              selected={selected}
+              onSelect={(next) => {
+                setSelected(new Set(next));
+                setStatus(selectionSaid(next));
+              }}
+              onAdd={openPalette}
+              onDelete={startDelete}
+            />
+          </div>
         </div>
       </InsertContext.Provider>
       <p role="status" className="m-0 min-h-5 text-sm">
@@ -336,8 +395,8 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         {picked.length === 0 && (
           <>
             <p className="m-0 text-sm text-fg-muted">
-              Select a step on the canvas to change it. Shift+click adds a step to the selection.
-              Ctrl+V pastes copied steps at the start.
+              Select a step on the canvas or in the Steps list to change it. Shift+click adds a step
+              to the selection. Ctrl+V pastes copied steps at the start.
             </p>
             <div className="flex flex-wrap gap-1">
               <Button
@@ -363,6 +422,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
                 setNames((prev) => ({ ...prev, [only.id]: name }));
               }}
               onLeave={endTyping}
+              issues={stepIssues(checks.issues, only.id)}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
@@ -420,7 +480,45 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           </div>
         )}
       </section>
+      <IssuesPanel
+        checks={checks}
+        definition={definition}
+        shownPath={pathIds === undefined ? null : shownPath}
+        onShowStep={(id) => {
+          setSelected(new Set([id]));
+          setStatus(selectionSaid([id]));
+          toHeading();
+        }}
+        onShowPath={setShownPath}
+        onAddApproval={(issue) => {
+          const result = addApprovalBefore(definition, issue);
+          if (result.id !== undefined) forget([result.id]);
+          apply(
+            result,
+            `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
+            result.id === undefined ? undefined : [result.id],
+          );
+          // The fix's button goes once the approval is in.
+          toHeading();
+        }}
+      />
       <Narration definition={definition} names={typeNames} />
+      <PublishDialog
+        open={publishing}
+        workflowId={props.workflowId}
+        saved={saved}
+        definition={definition}
+        checks={checks}
+        names={typeNames}
+        onCancel={() => {
+          setPublishing(false);
+        }}
+        onSaved={setSaved}
+        onPublished={() => {
+          setPublishing(false);
+          setStatus('Published. Triggers and hooks now run this definition.');
+        }}
+      />
       <StepPalette
         open={palette !== null}
         where={palette === null ? '' : whereOf(palette)}
