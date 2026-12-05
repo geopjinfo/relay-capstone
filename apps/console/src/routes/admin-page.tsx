@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, type JSX } from 'react';
+import { useEffect, useRef, useState, type JSX } from 'react';
 import type { FlagName, FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
@@ -139,6 +139,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     features && verified?.boot.profile === 'production',
   );
   const writable = features ? featuresWritable : verified?.writable === true;
+  // A failed re-check before a schedule change keeps the page read-only instead of unmounting it.
+  const [checkedOnce, setCheckedOnce] = useState(false);
+  if (verified !== undefined && !checkedOnce) setCheckedOnce(true);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -177,8 +180,8 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
-    if (page === 'schedules' && verified === undefined) {
-      // Schedule data waits for the access and flag check, so a failed check loads nothing.
+    if (page === 'schedules' && verified === undefined && !checkedOnce) {
+      // Schedule data waits for the first access and flag check, so a failed one loads nothing.
       return settings.isError ? null : <Loading />;
     }
     if (isManagementPage(page) && !writable) {
