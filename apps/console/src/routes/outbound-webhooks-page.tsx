@@ -14,6 +14,8 @@ import { confirmLeavingDuringWebhookIssuance, WEBHOOK_SECRET_ISSUANCE } from '..
 import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { useUndoToast } from '../components/undo-toast.js';
+import { VERBS } from '../copy/copy.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { useCredentialNavigationGuard } from '../hooks/use-credential-navigation-guard.js';
 import {
@@ -188,6 +190,28 @@ function WebhookManagement({
     },
   });
 
+  const undo = useUndoToast('webhooks');
+  // Disable and enable each offer Undo (REQ-362). Enabling a webhook the api turned off after
+  // failures offers none: a plain disable would lose that reason.
+  const toggle = (command: { kind: 'disable' | 'enable'; id: string }): void => {
+    const webhook = webhooks.find((w) => w.id === command.id);
+    undo.withdraw();
+    change.mutate(command, {
+      onSuccess: () => {
+        if (command.kind === 'enable' && webhook?.disabled_reason === 'failing') return;
+        const enabled = command.kind === 'disable';
+        undo.offer({
+          title: command.kind === 'disable' ? 'Webhook disabled' : 'Webhook enabled',
+          ...(webhook === undefined ? {} : { description: webhook.url }),
+          label: VERBS.undo,
+          undo: () => updateWebhook(client, command.id, { enabled }),
+          done: enabled ? 'Webhook enabled again.' : 'Webhook disabled again.',
+          refresh: [queryKeys.webhooks(), queryKeys.audit()],
+        });
+      },
+    });
+  };
+
   async function copySecret(): Promise<void> {
     const secret = credential.current;
     if (secret === null || copyState === 'copying') return;
@@ -355,7 +379,7 @@ function WebhookManagement({
                       'Disable',
                       event.currentTarget,
                     );
-                  else change.mutate({ kind: 'enable', id: webhook.id });
+                  else toggle({ kind: 'enable', id: webhook.id });
                 }}
               >
                 {webhook.enabled ? 'Disable webhook' : 'Enable webhook'}
@@ -412,6 +436,7 @@ function WebhookManagement({
                   setEditing(null);
                 }}
                 onSave={(body) => {
+                  undo.withdraw();
                   change.mutate({ kind: 'edit', id: webhook.id, body });
                 }}
               />
@@ -444,7 +469,10 @@ function WebhookManagement({
           if (confirm === null) return;
           const { command } = confirm;
           setConfirm(null);
+          // Any change to the list withdraws an open Undo, which could now act on a stale row.
+          undo.withdraw();
           if (command.kind === 'rotate') issue.mutate(command);
+          else if (command.kind === 'disable') toggle({ kind: 'disable', id: command.id });
           else change.mutate(command);
         }}
       />

@@ -137,7 +137,7 @@ describe('console under its CSP in a real browser', () => {
   );
 
   it(
-    'REQ-241: at 375 px no page scrolls sideways; wide tables scroll inside the page region',
+    'REQ-241: at 375 px no page scrolls sideways; wide tables scroll inside their own regions',
     async () => {
       if (browser === undefined) throw new Error('browser not started');
       const page = await browser.newPage({ viewport: { width: 375, height: 800 } });
@@ -157,16 +157,22 @@ describe('console under its CSP in a real browser', () => {
         const width = await page.evaluate(() => document.documentElement.scrollWidth);
         expect(width, hash).toBeLessThanOrEqual(375);
       }
-      // The run page's trace is wider than the phone: it scrolls inside main, not the page.
+      // Main never scrolls sideways itself (D-940): a table wider than the phone scrolls in a
+      // named, focusable region of its own.
       await page.goto(`${base()}/console/#/runs/${runId}`);
       await page.getByText('finance_gate', { exact: false }).first().waitFor({ timeout: 15_000 });
-      const main = await page.evaluate(() => {
+      const layout = await page.evaluate(() => {
         const el = document.querySelector('main');
+        const unscrolled = [...document.querySelectorAll('main table')].filter((table) => {
+          const region = table.closest<HTMLElement>('.table-scroll');
+          const fits = table.getBoundingClientRect().right <= document.documentElement.clientWidth;
+          return !fits && (region?.tabIndex !== 0 || !region.getAttribute('aria-label'));
+        });
         return el === null
           ? null
-          : { overflow: getComputedStyle(el).overflowX, wider: el.scrollWidth > el.clientWidth };
+          : { wider: el.scrollWidth > el.clientWidth, unscrolled: unscrolled.length };
       });
-      expect(main).toEqual({ overflow: 'auto', wider: true });
+      expect(layout).toEqual({ wider: false, unscrolled: 0 });
       await page.close();
     },
     TIMEOUT_MS,

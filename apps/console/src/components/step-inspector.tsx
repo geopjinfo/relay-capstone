@@ -14,7 +14,7 @@ import { ConditionOutcome, HttpAttempts } from './step-detail.js';
 import { Time } from './time.js';
 
 const TAB =
-  'cursor-pointer border-b-2 border-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
+  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 
@@ -23,7 +23,7 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
   const simple = useView() === 'simple';
   return (
     <div className="grid gap-3">
-      <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[9rem_minmax(0,1fr)]">
         <dt className={TERM}>Status</dt>
         <dd className={VALUE}>
           <StatusChip status={step.status} labelled />
