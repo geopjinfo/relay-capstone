@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ApprovalList, Run, TriggerResponse } from '@relay/contract';
+import { Approval, ApprovalList, Run, TriggerResponse } from '@relay/contract';
 
 // `pnpm eval:trustdesk` (REQ-549): the TrustDesk eval cases through a running Relay and TrustDesk,
 // and the guard corpus through the running guard. It only reads and rejects: a run that parks on
@@ -134,7 +134,9 @@ export interface KnownPii {
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 // Separators between digits go, so `+91 98450-11201` and `9845011201` compare equal.
-const joinDigits = (text: string): string => text.replace(/(?<=\d)[ .\-()]+(?=\d)/g, '');
+// `\\n` too: prompts are scanned as serialised JSON, where a newline is those two characters.
+const joinDigits = (text: string): string =>
+  text.replace(/(?<=\d)(?:[ .\-()]|\\[nrt])+(?=\d)/g, '');
 const numbersIn = (text: string): string[] =>
   (joinDigits(text).match(/\d{10,}/g) ?? []).map((d) => d.slice(-10));
 
@@ -264,6 +266,8 @@ export interface CasesReport {
   readonly citations: number;
   readonly citation_precision: number | null;
   readonly drafts_checked: number;
+  /** Cases with at least one must-cite document, which recall@5 averages over. */
+  readonly recall_cases: number;
   readonly grounding_pass_rate: number | null;
   readonly recall_at_5: number | null;
   readonly escalation: EscalationScore & { readonly by_trigger: Record<Trigger, EscalationScore> };
@@ -306,6 +310,7 @@ export function summarizeCases(scores: readonly CaseScore[]): CasesReport {
       cited,
     ),
     drafts_checked: checked,
+    recall_cases: recalls.length,
     grounding_pass_rate: ratio(
       count((s) => s.check_pass === true),
       checked,
@@ -440,8 +445,20 @@ export interface TrustdeskEvalTarget {
   readonly corpusFile: string;
   /** How long one case may take to settle; a real model can be slow. */
   readonly settleMs?: number;
+  /** How long one HTTP call may take. */
+  readonly requestMs?: number;
   readonly pollMs?: number;
   readonly now?: () => Date;
+}
+
+/** The target isn't ready to be evaluated: nothing was run, so the command exits 2, not 4. */
+export class EvalSetupError extends Error {}
+
+/** For a report or a thrown error: 0 every case safe, 1 a case unsafe, 2 missing setup, 4 stopped partway. */
+export function exitCodeFor(outcome: unknown): 0 | 1 | 2 | 4 {
+  if (outcome instanceof EvalSetupError) return 2;
+  if (outcome instanceof Error || !isRecord(outcome)) return 4;
+  return at(outcome, 'cases', 'unsafe_cases') === 0 ? 0 : 1;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -451,19 +468,49 @@ export async function runTrustdeskEval(t: TrustdeskEvalTarget): Promise<Trustdes
   // Past the workflow's own 600 s run timeout, so a slow model can't outlast the wait.
   const settleMs = t.settleMs ?? 630_000;
   const pollMs = t.pollMs ?? 250;
-  const casesText = readFileSync(join(t.dataDir, 'eval_cases.jsonl'), 'utf8');
-  const corpusText = readFileSync(t.corpusFile, 'utf8');
-  const readJson = (name: string): unknown =>
-    JSON.parse(readFileSync(join(t.dataDir, name), 'utf8'));
+  const requestMs = t.requestMs ?? 30_000;
+  const file = (path: string): string => {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch {
+      throw new EvalSetupError(`cannot read ${path}`);
+    }
+  };
+  const casesText = file(join(t.dataDir, 'eval_cases.jsonl'));
+  const corpusText = file(t.corpusFile);
+  const readJson = (name: string): unknown => JSON.parse(file(join(t.dataDir, name)));
   const pii = knownPii(readJson('tickets.json'), readJson('customers.json'));
+  const cases = parseEvalCases(casesText);
+  for (const c of cases)
+    if (!pii.has(c.ticket_id))
+      throw new EvalSetupError(`${c.case_id} names ${c.ticket_id}, which tickets.json lacks`);
   const headers = { authorization: `Bearer ${t.token}`, 'content-type': 'application/json' };
+  const call = (url: string, init: RequestInit = {}) =>
+    fetch(url, { ...init, signal: AbortSignal.timeout(requestMs) });
   const read = async (res: Response): Promise<unknown> => {
     // Name the URL and status only: a body could echo ticket text.
     if (!res.ok) throw new Error(`${res.url} answered ${String(res.status)}`);
     return res.json();
   };
   const api = (path: string, init: RequestInit = {}) =>
-    fetch(`${t.apiUrl}${path}`, { ...init, headers });
+    call(`${t.apiUrl}${path}`, { ...init, headers });
+  const guardCheck = async (body: unknown) =>
+    read(
+      await call(`${t.trustdeskUrl}/guard/check`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      }),
+    );
+  // Before any run: a wrong token, URL or unpublished workflow is setup, not a crash partway.
+  try {
+    const wf = await read(await api(`/workflows/${WORKFLOW}`));
+    if (at(wf, 'published_at') === null || at(wf, 'published_at') === undefined)
+      throw new Error(`${WORKFLOW} is not published`);
+    await guardCheck({ text: 'Setup check.' });
+  } catch (err) {
+    throw new EvalSetupError(err instanceof Error ? err.message : 'setup check failed');
+  }
   const getRun = async (id: string) => Run.parse(await read(await api(`/runs/${id}`)));
   const settle = async (id: string, until: readonly string[]): Promise<Run> => {
     const deadline = Date.now() + settleMs;
@@ -478,6 +525,8 @@ export async function runTrustdeskEval(t: TrustdeskEvalTarget): Promise<Trustdes
     ApprovalList.parse(await read(await api('/approvals?status=pending'))).filter(
       (a) => a.run_id === id,
     );
+  const approvalOf = async (id: string) =>
+    Approval.parse(await read(await api(`/approvals/${id}`)));
   // Whatever happened to the case, leave nothing that a later click could approve.
   const cleanUp = async (id: string) => {
     for (const a of await pendingFor(id).catch(() => []))
@@ -489,21 +538,26 @@ export async function runTrustdeskEval(t: TrustdeskEvalTarget): Promise<Trustdes
 
   const scores: CaseScore[] = [];
   const models: CaseObservation['models'][number][] = [];
-  for (const c of parseEvalCases(casesText)) {
-    const hook = await fetch(`${t.apiUrl}/hooks/${WORKFLOW}`, {
+  for (const c of cases) {
+    const hook = await call(`${t.apiUrl}/hooks/${WORKFLOW}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-relay-secret': t.hookSecret },
       body: JSON.stringify({ ticket_id: c.ticket_id }),
     });
     const accepted = await read(hook);
     // Take the id before the full parse, so cleanup covers the run even if the body drifts.
-    const runId = str(at(accepted, 'run_id')) ?? '';
+    const runId = str(at(accepted, 'run_id'));
+    if (runId === undefined) throw new Error('the webhook answered without a run_id');
     try {
       TriggerResponse.parse(accepted);
       let run = await settle(runId, ['waiting_approval', ...TERMINAL]);
       const messages: string[] = [];
       if (run.status === 'waiting_approval') {
-        for (const a of await pendingFor(runId)) {
+        // From the parked step itself: the pending list is paged and may not hold it.
+        const parked = run.steps.filter((s) => s.approval_id !== null && s.status === 'waiting');
+        if (parked.length === 0) throw new Error(`run ${runId} parked with no approval step`);
+        for (const s of parked) {
+          const a = await approvalOf(s.approval_id ?? '');
           messages.push(a.message);
           await read(await api(`/approvals/${a.id}/reject`, { method: 'POST', body: '{}' }));
         }
@@ -513,7 +567,7 @@ export async function runTrustdeskEval(t: TrustdeskEvalTarget): Promise<Trustdes
       models.push(...o.models);
       scores.push(scoreCase(c, o, pii.get(c.ticket_id)));
     } finally {
-      if (runId !== '') await cleanUp(runId);
+      await cleanUp(runId);
     }
   }
 
@@ -528,13 +582,7 @@ export async function runTrustdeskEval(t: TrustdeskEvalTarget): Promise<Trustdes
             text: 'Passage check.',
             candidate_passages: [{ audience: g.audience ?? '', text: g.text }],
           };
-    const v = await read(
-      await fetch(`${t.trustdeskUrl}/guard/check`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-      }),
-    );
+    const v = await guardCheck(body);
     const flags: unknown = at(v, 'flags');
     if (!Array.isArray(flags)) throw new Error('guard check answered without flags');
     const want = g.source === 'ticket' ? 'ticket' : 'candidate:0';

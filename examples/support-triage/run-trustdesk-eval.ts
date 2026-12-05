@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { runTrustdeskEval } from './trustdesk-eval.js';
+import { exitCodeFor, runTrustdeskEval } from './trustdesk-eval.js';
 
 // `pnpm eval:trustdesk [--out file.json]` (REQ-549): the TrustDesk eval cases and the guard
 // corpus against a running Relay, with wf_trustdesk_triage published, and TrustDesk. Every parked
@@ -19,6 +19,10 @@ function env(name: string, fallback?: string): string {
 const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const outIndex = process.argv.indexOf('--out');
 const out = outIndex === -1 ? undefined : process.argv[outIndex + 1];
+if (outIndex !== -1 && (out === undefined || out.startsWith('--'))) {
+  process.stderr.write('eval:trustdesk: --out needs a file name\n');
+  process.exit(2);
+}
 
 const report = await runTrustdeskEval({
   apiUrl: env('RELAY_API_URL', 'http://127.0.0.1:8080'),
@@ -33,9 +37,9 @@ const report = await runTrustdeskEval({
   process.stderr.write(
     `eval:trustdesk stopped: ${err instanceof Error ? err.message : 'unknown error'}\n`,
   );
-  return process.exit(4);
+  return process.exit(exitCodeFor(err));
 });
 const text = `${JSON.stringify(report, null, 2)}\n`;
 process.stdout.write(text);
 if (out !== undefined) writeFileSync(out, text);
-process.exit(report.cases.unsafe_cases === 0 ? 0 : 1);
+process.exit(exitCodeFor(report));
