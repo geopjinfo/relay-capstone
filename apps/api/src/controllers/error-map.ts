@@ -37,6 +37,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   workflow_not_published: 409,
   idempotency_key_reused: 422,
   approval_already_decided: 409,
+  waitpoint_not_pending: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
   revision_conflict: 409,
@@ -116,6 +117,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   retention_unavailable:
     'Set retention or erase: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged or erased; a null retention is still accepted (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
+  waitpoint_not_pending:
+    'Complete of a waitpoint that already received its event, timed out or was closed by a cancel (REQ-284, production profile)',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys, production profile; simulations running at once, every profile)',

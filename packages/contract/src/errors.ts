@@ -39,6 +39,7 @@ export const API_ERROR_CODES = [
   'workflow_not_published',
   'idempotency_key_reused',
   'approval_already_decided',
+  'waitpoint_not_pending',
   'run_already_terminal',
   'run_not_finished',
   'revision_conflict',
@@ -69,7 +70,10 @@ export const API_ERROR_CODES = [
  * Codes only production routes send. The graded OpenAPI document leaves them out so the graded
  * contract stays as v1 published it (REQ-085).
  */
-export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = ['project_not_deletable'];
+export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
+  'project_not_deletable',
+  'waitpoint_not_pending',
+];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

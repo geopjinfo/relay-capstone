@@ -6,12 +6,13 @@ import {
   API_KEY_SCOPES,
   ErrorBody,
   FLAG_REGISTRY,
+  flagOn,
   FlagsResponse,
   SimulationEvent,
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -55,15 +56,19 @@ async function platformRoutesFor(
     },
     { onIdleClientError: () => undefined },
   );
+  const extension = loadCatalogs(packFile, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  }).extension;
   const deps = wireApi({
     db: createDb(pool),
     catalog,
+    extension,
     stepCeiling: config.stepCeiling,
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
     // The real file: production derives the builder catalog from it (REQ-311).
-    catalogFiles: catalogFilesFor(packFile, false),
+    catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}
@@ -329,6 +334,7 @@ describe('route scopes', () => {
       RELAY_AI_GATEWAY: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
+      RELAY_EXT_CATALOG: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -394,6 +400,8 @@ describe('route scopes', () => {
       'POST /bulk-actions/rerun': 'runs:write',
       'GET /bulk-actions/:bulkActionId': 'runs:read',
       'POST /bulk-actions/:bulkActionId/stop': 'runs:write',
+      'POST /wait-events': 'runs:write',
+      'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
