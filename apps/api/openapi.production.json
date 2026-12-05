@@ -58458,6 +58458,17 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "form_schema": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "propertyNames": { "type": "string" },
+                                "additionalProperties": {}
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form."
                           }
                         },
                         "required": [
@@ -58467,7 +58478,8 @@
                           "required_approvals",
                           "approver_user_ids",
                           "created_by",
-                          "created_at"
+                          "created_at",
+                          "form_schema"
                         ],
                         "additionalProperties": false
                       },
@@ -59074,7 +59086,7 @@
     "/workflows/{workflowId}/approval-policies/{nodeId}": {
       "put": {
         "tags": ["approvals"],
-        "description": "Appends the next version of a gate's policy. A run follows the newest version created before it started, so runs already going keep theirs.",
+        "description": "Appends the next version of a gate's policy. A run follows the newest version created before it started, so runs already going keep theirs. A form_schema outside the input_schema grammar is a 422 `invalid_input_schema`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -59089,6 +59101,18 @@
                     "maxItems": 50,
                     "type": "array",
                     "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                  },
+                  "form_schema": {
+                    "default": null,
+                    "description": "The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "propertyNames": { "type": "string" },
+                        "additionalProperties": {}
+                      },
+                      { "type": "null" }
+                    ]
                   }
                 },
                 "required": ["version", "required_approvals"],
@@ -59138,6 +59162,17 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "form_schema": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": { "type": "string" },
+                          "additionalProperties": {}
+                        },
+                        { "type": "null" }
+                      ],
+                      "description": "The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form."
                     }
                   },
                   "required": [
@@ -59147,7 +59182,8 @@
                     "required_approvals",
                     "approver_user_ids",
                     "created_by",
-                    "created_at"
+                    "created_at",
+                    "form_schema"
                   ],
                   "additionalProperties": false
                 }
@@ -59840,6 +59876,104 @@
               }
             }
           },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "input_invalid",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "500": {
             "description": "Default Response",
             "content": {
@@ -60042,7 +60176,7 @@
     "/approvals/{approvalId}/votes": {
       "get": {
         "tags": ["approvals"],
-        "description": "The gate's approve votes and the policy version its run follows.",
+        "description": "The gate's approve votes, form answers, and the policy version its run follows.",
         "parameters": [
           {
             "schema": { "type": "string", "minLength": 1 },
@@ -60067,6 +60201,16 @@
                       ]
                     },
                     "required_approvals": { "type": "integer", "minimum": 1, "maximum": 10 },
+                    "form_schema": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "propertyNames": { "type": "string" },
+                          "additionalProperties": {}
+                        },
+                        { "type": "null" }
+                      ]
+                    },
                     "votes": {
                       "type": "array",
                       "items": {
@@ -60087,9 +60231,52 @@
                         "required": ["user_id", "role", "voted_at"],
                         "additionalProperties": false
                       }
+                    },
+                    "answers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "author": {
+                            "type": "string",
+                            "description": "The user id, key id or demo approver that answered"
+                          },
+                          "decision": { "type": "string", "enum": ["approved", "rejected"] },
+                          "policy_version": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "answers": {
+                            "type": "object",
+                            "propertyNames": { "type": "string" },
+                            "additionalProperties": {}
+                          },
+                          "answered_at": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "author",
+                          "decision",
+                          "policy_version",
+                          "answers",
+                          "answered_at"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Form answers, oldest first (REQ-287 part two)"
                     }
                   },
-                  "required": ["policy_version", "required_approvals", "votes"],
+                  "required": [
+                    "policy_version",
+                    "required_approvals",
+                    "form_schema",
+                    "votes",
+                    "answers"
+                  ],
                   "additionalProperties": false
                 }
               }
@@ -61818,6 +62005,7 @@
     "/approvals/{approvalId}/approve": {
       "post": {
         "tags": ["approvals"],
+        "description": "A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -61827,7 +62015,13 @@
                   {
                     "type": "object",
                     "properties": {
-                      "comment": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                      "comment": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                      "form": {
+                        "description": "Answers to the gate's form; required when its policy has a form_schema",
+                        "type": "object",
+                        "propertyNames": { "type": "string" },
+                        "additionalProperties": {}
+                      }
                     },
                     "additionalProperties": false
                   },
@@ -62412,6 +62606,104 @@
             }
           },
           "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "input_invalid",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -62711,6 +63003,7 @@
     "/approvals/{approvalId}/reject": {
       "post": {
         "tags": ["approvals"],
+        "description": "A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -62720,7 +63013,13 @@
                   {
                     "type": "object",
                     "properties": {
-                      "comment": { "type": "string", "minLength": 1, "maxLength": 1000 }
+                      "comment": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                      "form": {
+                        "description": "Answers to the gate's form; required when its policy has a form_schema",
+                        "type": "object",
+                        "propertyNames": { "type": "string" },
+                        "additionalProperties": {}
+                      }
                     },
                     "additionalProperties": false
                   },
@@ -63305,6 +63604,104 @@
             }
           },
           "415": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unauthorized",
+                            "forbidden",
+                            "webhook_secret_missing",
+                            "webhook_secret_invalid",
+                            "not_found",
+                            "invalid_request",
+                            "payload_too_large",
+                            "unsupported_media_type",
+                            "invalid_trigger_type",
+                            "missing_trigger_config",
+                            "unknown_trigger_config",
+                            "invalid_cron",
+                            "dangling_entry",
+                            "duplicate_node_id",
+                            "invalid_node_type",
+                            "missing_required_param",
+                            "unknown_param",
+                            "invalid_param_type",
+                            "invalid_enum_value",
+                            "invalid_output_schema",
+                            "invalid_edge",
+                            "dangling_reference",
+                            "invalid_template",
+                            "invalid_secret_ref",
+                            "invalid_usage",
+                            "invalid_input_schema",
+                            "invalid_on_failure",
+                            "workflow_already_exists",
+                            "workflow_changed",
+                            "workflow_not_published",
+                            "idempotency_key_reused",
+                            "approval_already_decided",
+                            "run_already_terminal",
+                            "run_not_finished",
+                            "revision_conflict",
+                            "sample_limit_reached",
+                            "bulk_action_active",
+                            "bulk_count_changed",
+                            "retention_unavailable",
+                            "webhook_limit_reached",
+                            "delivery_in_flight",
+                            "project_not_deletable",
+                            "project_move_invalid",
+                            "feature_disabled",
+                            "rate_limited",
+                            "queue_full",
+                            "range_too_large",
+                            "compile_failed",
+                            "compile_upstream_failed",
+                            "secrets_unavailable",
+                            "secret_missing",
+                            "input_invalid",
+                            "webhook_signature_missing",
+                            "webhook_signature_invalid",
+                            "database_unavailable",
+                            "database_busy",
+                            "draining",
+                            "internal_error"
+                          ]
+                        },
+                        "message": { "type": "string" },
+                        "details": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": { "type": "string" },
+                              "path": { "type": "string" },
+                              "message": { "type": "string" }
+                            },
+                            "required": ["code", "path", "message"],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "422": {
             "description": "Default Response",
             "content": {
               "application/json": {

@@ -32,10 +32,10 @@ export interface InputChecker {
 const cut = (segment: string): string =>
   segment.length > PATH_SEGMENT_MAX ? `${segment.slice(0, PATH_SEGMENT_MAX)}…` : segment;
 
-function toDetail(err: ErrorObject): ErrorDetail {
+function toDetail(err: ErrorObject, root: readonly string[]): ErrorDetail {
   return {
     code: 'input_invalid',
-    path: ['trigger', 'body', ...errorFieldPath(err).map(cut)].join('.'),
+    path: [...root, ...errorFieldPath(err).map(cut)].join('.'),
     message: err.message ?? 'is invalid',
   };
 }
@@ -52,6 +52,8 @@ export interface InputCheckerLimits {
   readonly maxSourceChars?: number;
   /** Called once per compile; tests count cache misses with it. */
   readonly onCompile?: (key: string) => void;
+  /** Where a problem's path starts: `trigger.body` by default, `form` for approval forms. */
+  readonly root?: readonly string[];
 }
 
 export function createInputChecker(limits: InputCheckerLimits = {}): InputChecker {
@@ -60,6 +62,7 @@ export function createInputChecker(limits: InputCheckerLimits = {}): InputChecke
   // A version is immutable (REQ-220), so (workflow, version) names one schema for good.
   const cache = new Map<string, Entry>();
   let total = 0;
+  const root = limits.root ?? ['trigger', 'body'];
   const compiled = (key: string, schema: Readonly<Record<string, unknown>>): ValidateFunction => {
     const hit = cache.get(key);
     if (hit !== undefined) {
@@ -88,7 +91,7 @@ export function createInputChecker(limits: InputCheckerLimits = {}): InputChecke
     check(workflowId, version, schema, body) {
       const validate = compiled(`${workflowId}@${String(version)}`, schema);
       if (validate(body)) return [];
-      return (validate.errors ?? []).slice(0, 1).map(toDetail);
+      return (validate.errors ?? []).slice(0, 1).map((err) => toDetail(err, root));
     },
   };
 }

@@ -56,10 +56,11 @@ export function approvalPolicyRoutes(controller: ApprovalPolicyController): Rout
           tags: ['approvals'],
           description:
             "Appends the next version of a gate's policy. A run follows the newest version " +
-            'created before it started, so runs already going keep theirs.',
+            'created before it started, so runs already going keep theirs. A form_schema outside ' +
+            'the input_schema grammar is a 422 `invalid_input_schema`.',
           params: ApprovalPolicyParams,
           body: PutApprovalPolicyRequest,
-          response: { 200: ApprovalPolicy, ...writes },
+          response: { 200: ApprovalPolicy, ...writes, 422: ErrorBody },
         },
       },
       async (req, reply) =>
@@ -79,7 +80,8 @@ export function approvalPolicyRoutes(controller: ApprovalPolicyController): Rout
       {
         schema: {
           tags: ['approvals'],
-          description: "The gate's approve votes and the policy version its run follows.",
+          description:
+            "The gate's approve votes, form answers, and the policy version its run follows.",
           params: ApprovalParams,
           response: { 200: ApprovalVotes, ...reads },
         },

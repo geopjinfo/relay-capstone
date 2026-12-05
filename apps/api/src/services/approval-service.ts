@@ -16,6 +16,7 @@ import type {
 } from '@relay/db';
 import { higherRole, type Actor } from '../lib/permissions.js';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { InputChecker } from '../lib/input-check.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -68,6 +69,8 @@ export interface DecisionInput {
   /** The platform hook's caller; absent means the v1 demo decider. */
   readonly actor?: Actor;
   readonly comment?: string;
+  /** Answers to the gate's form (REQ-287 part two); only with approval policies on. */
+  readonly form?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -102,7 +105,10 @@ export interface ApprovalRepositories {
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
   readonly audit: Pick<AuditRepository, 'append'>;
   /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
-  readonly policies?: Pick<ApprovalPolicyRepository, 'pinnedFor' | 'castVote' | 'listVotes'>;
+  readonly policies?: Pick<
+    ApprovalPolicyRepository,
+    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer'
+  >;
 }
 
 type Policy = NonNullable<Awaited<ReturnType<ApprovalPolicyRepository['pinnedFor']>>>;
@@ -132,6 +138,31 @@ class ApprovalInvariantError extends Error {
   }
 }
 
+/** A refusal for a missing or mismatched form, or null when it matches (REQ-287 part two). */
+function formProblem(
+  check: InputChecker | undefined,
+  key: string,
+  version: number,
+  schema: Readonly<Record<string, unknown>>,
+  form: Readonly<Record<string, unknown>> | undefined,
+): Result<never> | null {
+  if (check === undefined)
+    throw new ApprovalInvariantError('a gate has a form but the api has no form check');
+  if (form === undefined)
+    return fail('input_invalid', 'This approval has a form; send its answers as form', [
+      { code: 'input_invalid', path: 'form', message: 'is required' },
+    ]);
+  const problems = check.check(key, version, schema, form);
+  const [first] = problems;
+  return first === undefined
+    ? null
+    : fail(
+        'input_invalid',
+        `${first.path} ${first.message} (form of policy version ${String(version)})`,
+        problems,
+      );
+}
+
 const CURSOR_LIST = 'approvals';
 // The cursor names the status it was issued for; '*' is the unfiltered list.
 const ALL = '*';
@@ -144,6 +175,8 @@ export function createApprovalService(deps: {
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   /** RELAY_NO_SELF_APPROVAL (REQ-214): the person who started a run can't decide its gates. */
   readonly noSelfApproval?: boolean;
+  /** Checks a decision's form against its gate's form_schema (REQ-287 part two). */
+  readonly formCheck?: InputChecker;
 }): ApprovalService {
   const { uow } = deps;
   const selfApproval = (decider: Decider, startedBy: string | null | undefined): boolean =>
@@ -206,6 +239,9 @@ export function createApprovalService(deps: {
           if (gate.status !== 'pending')
             return fail('approval_already_decided', `Approval ${id} is no longer pending`);
           const policy = await repos.policies.pinnedFor(runId, before.workflowId, gate.nodeId);
+          const formSchema = policy?.formSchema ?? null;
+          if (formSchema === null && request.form !== undefined)
+            return fail('invalid_request', `Approval ${id} has no form to fill in`);
           if (policy !== null) {
             const refused = policyRefusal(policy, decider, decision);
             if (refused !== null) return fail('forbidden', refused);
@@ -215,6 +251,23 @@ export function createApprovalService(deps: {
               throw new ApprovalInvariantError(
                 `approval ${id} was pending but its job is not parked`,
               );
+            if (formSchema !== null) {
+              const refusedForm = formProblem(
+                deps.formCheck,
+                `${before.workflowId}\u0000${gate.nodeId}`,
+                policy.version,
+                formSchema,
+                request.form,
+              );
+              if (refusedForm !== null) return refusedForm;
+              // Stored before the vote or decision: if either then fails, the rollback takes it too.
+              await repos.policies.saveAnswer(id, {
+                author: decider.by,
+                decision,
+                policyVersion: policy.version,
+                answers: request.form ?? {},
+              });
+            }
             if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
               const counted = await repos.policies.castVote(id, {
                 userId: decider.userId,
