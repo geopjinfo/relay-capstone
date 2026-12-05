@@ -13,7 +13,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
-import { renderSignedIn } from '../support/render.js';
+import { renderSignedIn, TEST_SESSION } from '../support/render.js';
 
 const DATE = '2026-11-29T10:00:00Z';
 const SECRET_VERSION = {
@@ -1257,19 +1257,88 @@ it.each([
   },
 );
 
-it('REQ-362: disabling and enabling a webhook each offer Undo', async () => {
+it.each([
+  [
+    'disabling',
+    true,
+    'Disable webhook',
+    'Webhook disabled',
+    'Webhook enabled again.',
+    ['{"enabled":false}', '{"enabled":true}'],
+  ],
+  [
+    'enabling',
+    false,
+    'Enable webhook',
+    'Webhook enabled',
+    'Webhook disabled again.',
+    ['{"enabled":true}', '{"enabled":false}'],
+  ],
+] as const)(
+  'REQ-362: %s a webhook offers Undo, and the Undo says how it went',
+  async (_, enabled, button, title, done, patched) => {
+    const user = userEvent.setup();
+    const off = { ...WEBHOOK, enabled: false, disabled_reason: 'manual' } satisfies Webhook;
+    let webhook: Webhook = enabled ? WEBHOOK : off;
+    const { calls } = renderSignedIn({
+      hash: '#/settings/outbound-webhooks',
+      routes: {
+        'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+        'PATCH /webhooks/whk_1': ({ body }) => {
+          webhook = body === '{"enabled":false}' ? off : WEBHOOK;
+          return json(200, webhook);
+        },
+      },
+    });
+    const trigger = await screen.findByRole('button', { name: button });
+    if (enabled) await confirmAction(user, trigger, 'Disable');
+    else await user.click(trigger);
+    expect(await toasts().findByText(title)).toBeInTheDocument();
+    expect(toasts().getByText(WEBHOOK.url)).toBeInTheDocument();
+    await user.click(toasts().getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await toasts().findByText(done)).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: button })).toBeInTheDocument();
+    expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual(patched);
+  },
+);
+
+it('REQ-362: enabling a webhook the api turned off after failures offers no Undo', async () => {
+  const user = userEvent.setup();
+  let webhook: Webhook = { ...WEBHOOK, enabled: false, disabled_reason: 'failing' };
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'PATCH /webhooks/whk_1': () => {
+        webhook = WEBHOOK;
+        return json(200, webhook);
+      },
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Enable webhook' }));
+  expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
+  expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+});
+
+it('REQ-362: signing out closes an open Undo, so the next person can’t press it', async () => {
   const user = userEvent.setup();
   let webhook: Webhook = WEBHOOK;
+  let signedIn = true;
   const { calls } = renderSignedIn({
     hash: '#/settings/outbound-webhooks',
     routes: {
       'GET /webhooks': () => json(200, { webhooks: [webhook] }),
-      'PATCH /webhooks/whk_1': ({ body }) => {
-        webhook =
-          body === '{"enabled":false}'
-            ? { ...WEBHOOK, enabled: false, disabled_reason: 'manual' }
-            : WEBHOOK;
+      'PATCH /webhooks/whk_1': () => {
+        webhook = { ...WEBHOOK, enabled: false, disabled_reason: 'manual' };
         return json(200, webhook);
+      },
+      'GET /auth/session': () =>
+        signedIn ? json(200, TEST_SESSION) : apiError(401, 'unauthorized', 'No active session'),
+      'POST /auth/logout': () => {
+        signedIn = false;
+        return new Response(null, { status: 204 });
       },
     },
   });
@@ -1278,16 +1347,13 @@ it('REQ-362: disabling and enabling a webhook each offer Undo', async () => {
     await screen.findByRole('button', { name: 'Disable webhook' }),
     'Disable',
   );
-  expect(await toasts().findByText('Webhook disabled')).toBeInTheDocument();
-  expect(toasts().getByText(WEBHOOK.url)).toBeInTheDocument();
-  await user.click(toasts().getByRole('button', { name: 'Undo' }));
-  expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
+  await toasts().findByText('Webhook disabled');
+  screen.getByRole('button', { name: 'Ops' }).focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+  expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
   await waitFor(() => {
-    expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+    expect(toasts().queryByText('Webhook disabled')).toBeNull();
   });
-  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
-    '{"enabled":false}',
-    '{"enabled":true}',
-  ]);
+  expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
 });

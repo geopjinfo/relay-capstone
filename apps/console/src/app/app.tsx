@@ -1,9 +1,9 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
-import { ToastProvider } from '../components/toaster.js';
+import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
 import { applyStoredPreferences } from './settings.js';
@@ -43,6 +43,25 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
       queryClient.clear();
     });
   }, [sessions, queryClient]);
+  // The same ends as above: a token removed, or a cookie session leaving signed_in.
+  const onCredentialEnd = useCallback(
+    (onEnd: () => void) => {
+      let was = sessions.get().status;
+      const offToken = services.tokens.subscribe(() => {
+        if (services.tokens.get() === null) onEnd();
+      });
+      const offSession = sessions.subscribe(() => {
+        const now = sessions.get().status;
+        if (was === 'signed_in' && now !== 'signed_in') onEnd();
+        was = now;
+      });
+      return () => {
+        offToken();
+        offSession();
+      };
+    },
+    [services.tokens, sessions],
+  );
   return (
     // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).
     <CSPProvider disableStyleElements>
@@ -50,6 +69,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
         <QueryClientProvider client={queryClient}>
           <SessionsContext value={sessions}>
             <ToastProvider>
+              <CloseToastsOnEnd subscribe={onCredentialEnd} />
               <RouterProvider router={router} />
             </ToastProvider>
           </SessionsContext>
