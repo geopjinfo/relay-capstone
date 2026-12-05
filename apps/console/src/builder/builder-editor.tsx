@@ -13,6 +13,8 @@ import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
+import { overlayOf } from '../simulator/simulation.js';
+import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
 import { Canvas } from './canvas.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
@@ -171,13 +173,22 @@ export function BuilderEditor(props: {
   const endTyping = useCallback(() => {
     setTypingRound((n) => n + 1);
   }, []);
+  // A simulation's path shows on the cards until the draft changes under it (REQ-335).
+  const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const overlay = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? overlayOf(simulation.events, simulation.shown)
+        : undefined,
+    [simulation, definition],
+  );
   // The definition as the server holds it, for the publish dialog's diff (REQ-323).
   const [saved, setSaved] = useState(props.definition);
   const [publishing, setPublishing] = useState(false);
   const checks = useValidation(definition);
   const [shownPath, setShownPath] = useState<string | null>(null);
   const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
-  const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
+  const graph = useMemo(() => buildGraph(definition, overlay, names), [definition, overlay, names]);
   const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
   const drawn = useMemo(
     () => decorate(graph, counts, new Set(pathIds ?? [])),
@@ -362,6 +373,11 @@ export function BuilderEditor(props: {
           Publish…
         </Button>
       </div>
+      {overlay !== undefined && (
+        <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
+          Simulation: the cards show the path this draft would take. Nothing ran for real.
+        </p>
+      )}
       <Button
         variant="secondary"
         className={`${SMALL} min-h-6 justify-self-start md:hidden`}
@@ -539,6 +555,13 @@ export function BuilderEditor(props: {
           // The fix's button goes once the approval is in.
           toHeading();
         }}
+      />
+      <TestPanel
+        definition={definition}
+        workflowId={props.workflowId}
+        selected={only?.id ?? null}
+        result={simulation}
+        onResult={setSimulation}
       />
       <Narration definition={definition} names={typeNames} />
       <PublishDialog

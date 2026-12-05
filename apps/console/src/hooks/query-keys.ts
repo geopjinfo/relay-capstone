@@ -9,6 +9,8 @@ export const ATTENTION_RUN_STATUSES = [
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
   catalog: () => ['catalog'] as const,
+  /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
+  testData: (workflowId: string) => ['test-data', workflowId] as const,
   /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,

@@ -459,6 +459,10 @@ describe('run actions on run detail (signed in)', () => {
       },
     });
     await user.click(await screen.findByRole('button', { name: 'Cancel run' }));
+    // A signed-in cancel confirms first (REQ-362).
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel run' }),
+    );
     expect(await screen.findByText('The run was cancelled.')).toBeVisible();
     expect(await screen.findByRole('button', { name: 'Re-run' })).toBeVisible();
     expect(screen.getByText('The run was cancelled.')).toBeVisible();

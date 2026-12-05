@@ -253,11 +253,13 @@ export function ApiKeysPage(): JSX.Element {
                 title: 'Revoke API key?',
                 description: (
                   <span className="wrap-anywhere">
-                    Requests using {confirm.name} will stop working immediately.
+                    Requests using {confirm.name} will stop working immediately. A revoked key can't
+                    be restored; callers need a new one.
                   </span>
                 ),
                 confirm: 'Revoke',
                 destructive: true,
+                typeToConfirm: confirm.name,
               }
         }
         onCancel={() => {
