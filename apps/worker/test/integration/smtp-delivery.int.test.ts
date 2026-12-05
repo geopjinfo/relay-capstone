@@ -234,7 +234,7 @@ beforeAll(async () => {
       leaseMs: 30_000,
       heartbeatMs: 5_000,
       maxReclaims: 10,
-      features: ['ext_nodes'],
+      features: ['send_email_step'],
     },
     { log },
   );
