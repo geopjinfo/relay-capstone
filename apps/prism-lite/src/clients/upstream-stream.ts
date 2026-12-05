@@ -74,7 +74,8 @@ class EventReader {
       if (block !== undefined) {
         const { event, data: raw } = parseBlock(block);
         // A provider's own error event ends the stream; passing it on as a chunk would hide it.
-        if (event === 'error') throw new StreamFailure('unavailable', 'provider sent an error event');
+        if (event === 'error')
+          throw new StreamFailure('unavailable', 'provider sent an error event');
         if (raw === undefined) continue;
         if (raw === '[DONE]') return 'done';
         let data: unknown;
