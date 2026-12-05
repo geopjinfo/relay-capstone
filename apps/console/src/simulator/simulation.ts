@@ -6,7 +6,7 @@ type JsonObject = Record<string, unknown>;
 
 /** Shown on the panel and the canvas banner whenever a result is on screen (REQ-335). */
 export const SIMULATION_NOTICE =
-  'Simulation: your draft runs on stand-ins. Nothing is stored or sent and no model is called, so a real run can still go differently.';
+  'Simulation: your draft runs on stand-ins, so no step reaches a real service and no model is called. A real run can still go differently.';
 
 export interface AiSetting {
   /** False: the simulated model answers with a value built from the step's output schema. */
@@ -108,11 +108,14 @@ export function buildRequest(
   if (mode.kind === 'step') {
     for (const e of mode.last) {
       if (e.type !== 'step' || e.status !== 'succeeded' || e.node_id === mode.node) continue;
+      if (!ids.has(e.node_id)) continue;
       if (UNPINNABLE.has(types.get(e.node_id) ?? '') || !isObject(e.output)) continue;
       pins[e.node_id] = e.output;
     }
   }
   for (const [id, data] of Object.entries(settings.pins)) {
+    // The step under test runs fresh even if pinned: that's what the author asked to see.
+    if (mode.kind === 'step' && id === mode.node) continue;
     if (ids.has(id) && !UNPINNABLE.has(types.get(id) ?? '')) pins[id] = data;
   }
 
@@ -134,31 +137,45 @@ const STEP_STATUS = {
 } as const;
 
 /**
- * The first `upto` events as a run overlay for the canvas. A gate's decision lands on its
- * waiting step: approved is succeeded, rejected is cancelled, as on a real run.
+ * The first `upto` events as a run overlay for the canvas, one entry per step: a retry, a
+ * delay's wait and a gate's wait share their step's seq, and the latest status wins. A gate
+ * has no step event of its own until it's approved, so its decision adds one: waiting, then
+ * succeeded when approved or cancelled when rejected, as on a real run.
  */
 export function overlayOf(events: readonly SimulationEvent[], upto = events.length): RunOverlay {
   const steps: OverlayStep[] = [];
+  let gate: OverlayStep | null = null;
   for (const e of events.slice(0, upto)) {
     if (e.type === 'step') {
-      steps.push({
+      const entry: OverlayStep = {
         step_seq: e.seq,
         node_id: e.node_id,
         type: e.node_type,
         status: STEP_STATUS[e.status],
         output: e.output ?? null,
-      });
+      };
+      const last = steps.at(-1);
+      const same =
+        last !== undefined &&
+        (last.step_seq === e.seq || (last === gate && last.node_id === e.node_id));
+      if (same) steps[steps.length - 1] = entry;
+      else steps.push(entry);
+      gate = null;
     } else if (e.type === 'approval') {
-      const at = steps.findLastIndex((s) => s.node_id === e.node_id);
-      const gate = steps[at];
-      if (gate !== undefined) {
-        steps[at] = { ...gate, status: e.decision === 'approve' ? 'succeeded' : 'cancelled' };
-      }
+      gate = {
+        step_seq: (steps.at(-1)?.step_seq ?? 0) + 1,
+        node_id: e.node_id,
+        type: 'approval',
+        status: e.decision === 'approve' ? 'waiting' : 'cancelled',
+        output: null,
+      };
+      steps.push(gate);
     }
   }
   return { steps, selectedStep: null };
 }
 
+const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
 const plural = (n: number): string => `${String(n)} ${n === 1 ? 'step' : 'steps'}`;
 
 /** One result line in words. Every line says what would happen, never what did. */
@@ -172,7 +189,7 @@ export function describeEvent(e: SimulationEvent): string {
       case 'succeeded':
         return `${e.node_id} would succeed.`;
       case 'failed':
-        return `${e.node_id} would fail: ${e.error?.message ?? 'no reason given'}`;
+        return `${e.node_id} would fail: ${sentence(e.error?.message ?? 'no reason given')}`;
       case 'retry':
         return `${e.node_id} would fail and try again (attempt ${String(e.attempt)}).`;
       case 'waiting':
@@ -185,7 +202,7 @@ export function describeEvent(e: SimulationEvent): string {
     case 'succeeded':
       return `The run would succeed after ${plural(e.steps_executed)}.`;
     case 'failed':
-      return `The run would fail after ${plural(e.steps_executed)}${e.error === undefined ? '.' : `: ${e.error.message}`}`;
+      return `The run would fail after ${plural(e.steps_executed)}${e.error === undefined ? '.' : `: ${sentence(e.error.message)}`}`;
     case 'cancelled':
       return `The run would be cancelled after ${plural(e.steps_executed)}.`;
     case 'stopped':

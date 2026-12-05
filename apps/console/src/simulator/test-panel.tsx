@@ -137,6 +137,8 @@ export function TestPanel(props: {
   const profile = useProfile();
   const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
   const stored = useStoredTestData(storeId);
+  // Pins write through only once the store has answered; until then they're page state.
+  const pinStore = stored.query.isSuccess ? storeId : null;
   // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
   const storedPins = stored.query.data?.pins;
   const [seenPins, setSeenPins] = useState(storedPins);
@@ -145,6 +147,19 @@ export function TestPanel(props: {
     if (storedPins !== undefined) setSettings((s) => ({ ...s, pins: storedPins }));
   }
   const [playing, setPlaying] = useState(false);
+  // A pressed button that goes away (Clear, Pin, Unpin) hands focus to a heading that stays.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const pinsRef = useRef<HTMLHeadingElement>(null);
+  const [focusTo, setFocusTo] = useState<{ target: 'title' | 'pins'; n: number } | null>(null);
+  useEffect(() => {
+    if (focusTo === null) return;
+    (focusTo.target === 'pins' ? (pinsRef.current ?? titleRef.current) : titleRef.current)?.focus();
+  }, [focusTo]);
+  const focusOn = (target: 'title' | 'pins'): void => {
+    setFocusTo((f) => ({ target, n: (f?.n ?? 0) + 1 }));
+  };
+  const [saving, setSaving] = useState(false);
+  const [savedNote, setSavedNote] = useState('');
   const [sampleName, setSampleName] = useState('');
   const [personal, setPersonal] = useState(true);
   const sampleId = useId();
@@ -204,10 +219,10 @@ export function TestPanel(props: {
       const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
       return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
     });
-    if (storeId === null) return;
+    if (pinStore === null) return;
     void attempt(async () => {
-      if (data === null) await deletePin(client, storeId, node);
-      else await putPin(client, storeId, node, data);
+      if (data === null) await deletePin(client, pinStore, node);
+      else await putPin(client, pinStore, node, data);
       await stored.refresh();
     });
   };
@@ -219,8 +234,14 @@ export function TestPanel(props: {
     });
   };
   const saveSample = (): void => {
-    if (storeId === null) return;
-    const built = buildRequest(definition, settings, { kind: 'run' });
+    if (storeId === null || saving) return;
+    const built = buildRequest(
+      definition,
+      { ...emptySettings(), triggerText: settings.triggerText },
+      {
+        kind: 'run',
+      },
+    );
     if (!built.ok) {
       setProblem({ message: built.message });
       return;
@@ -230,14 +251,20 @@ export function TestPanel(props: {
       return;
     }
     const data = built.body.trigger?.body ?? {};
+    setSaving(true);
     void attempt(async () => {
-      await createSample(client, storeId, {
-        name: sampleName.trim(),
-        data,
-        contains_personal_data: personal,
-      });
-      setSampleName('');
-      await stored.refresh();
+      try {
+        await createSample(client, storeId, {
+          name: sampleName.trim(),
+          data,
+          contains_personal_data: personal,
+        });
+        setSampleName('');
+        setSavedNote(`Saved the sample.`);
+        await stored.refresh();
+      } finally {
+        setSaving(false);
+      }
     });
   };
 
@@ -249,6 +276,8 @@ export function TestPanel(props: {
   const stale = result !== null && result.definition !== definition;
   // Playback ends by itself at the last event, or when an edit makes the result stale.
   const moving = playing && result !== null && !stale && result.shown < result.events.length;
+  // Once stopped by an edit or the end, it stays stopped: Undo mustn't set it moving again.
+  if (playing && !moving) setPlaying(false);
   useEffect(() => {
     if (!moving) return;
     const timer = setTimeout(() => {
@@ -266,7 +295,7 @@ export function TestPanel(props: {
   const gates = approvalSteps(definition);
   return (
     <section aria-labelledby="simulation-title" className="grid gap-3 rounded-control border p-3">
-      <h2 id="simulation-title" className="m-0 text-base">
+      <h2 id="simulation-title" ref={titleRef} tabIndex={-1} className="m-0 text-base">
         Simulation
       </h2>
       <p className="m-0 text-sm text-fg-muted">{SIMULATION_NOTICE}</p>
@@ -326,9 +355,12 @@ export function TestPanel(props: {
             />
             Contains personal data
           </label>
-          <Button variant="secondary" className={SMALL} onClick={saveSample}>
+          <Button variant="secondary" className={SMALL} aria-disabled={saving} onClick={saveSample}>
             Save as a sample
           </Button>
+          <span aria-live="polite" className="text-xs">
+            {savedNote}
+          </span>
         </div>
       )}
       {storeId !== null && stored.query.isError && (
@@ -364,11 +396,11 @@ export function TestPanel(props: {
       ))}
       {pinned.length > 0 && (
         <section aria-labelledby="simulation-pins" className="grid gap-1">
-          <h3 id="simulation-pins" className="m-0 text-sm">
+          <h3 id="simulation-pins" ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
             Pinned outputs
           </h3>
           <p className="m-0 text-xs text-fg-muted">
-            {storeId === null
+            {pinStore === null
               ? 'A pinned step uses this output in simulations instead of running. Pins last while this page is open.'
               : 'A pinned step uses this output in simulations instead of running. Real runs never read pins.'}
           </p>
@@ -382,6 +414,7 @@ export function TestPanel(props: {
                   aria-label={`Unpin ${id}`}
                   onClick={() => {
                     setPin(id, null);
+                    focusOn(pinned.length > 1 ? 'pins' : 'title');
                   }}
                 >
                   Unpin
@@ -431,6 +464,7 @@ export function TestPanel(props: {
             className={SMALL}
             onClick={() => {
               onResult(null);
+              focusOn('title');
             }}
           >
             Clear the result
@@ -505,14 +539,18 @@ export function TestPanel(props: {
             >
               Show the end
             </Button>
-            <span className="text-xs">{`Showing ${String(shown)} of ${String(total)}`}</span>
+            <span aria-live="polite" className="text-xs">
+              {`Showing ${String(shown)} of ${String(total)}`}
+            </span>
           </div>
           <ol className="m-0 grid gap-1 pl-5 text-sm">
             {result.events.map((e, i) => (
               <li
                 key={i}
-                aria-current={i === shown - 1 && shown < total ? 'step' : undefined}
-                className={i < shown ? undefined : 'text-fg-subtle'}
+                aria-current={i === shown - 1 ? 'step' : undefined}
+                className={
+                  i === shown - 1 ? 'font-medium' : i < shown ? undefined : 'text-fg-subtle'
+                }
               >
                 {describeEvent(e)}
                 {e.type === 'step' &&
@@ -523,6 +561,7 @@ export function TestPanel(props: {
                       className={`${SMALL} ml-2`}
                       onClick={() => {
                         setPin(e.node_id, pinnableOutput(e));
+                        focusOn('pins');
                       }}
                     >
                       {`Pin ${e.node_id}'s output`}

@@ -33,9 +33,9 @@ const stepEvent = (seq: number, node_id: string, node_type: string, output: unkn
 const REFUND_PATH = [
   stepEvent(1, 'classify', 'ai', { category: 'refund_request', priority: 'high', summary: 's' }),
   stepEvent(2, 'route', 'condition', { result: true }),
-  { ...stepEvent(3, 'refund_gate', 'approval'), status: 'waiting', output: undefined },
+  // As the simulator sends a rejection: the gate's decision, then the end.
   { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 4 },
-  { type: 'end', status: 'cancelled', steps_executed: 3, at_ms: 4 },
+  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 2, at_ms: 4 },
 ];
 
 async function openBuilder(simulateRoute: Responder = () => ndjson(REFUND_PATH)) {
@@ -91,10 +91,12 @@ describe('builder test UX', () => {
     expect(lines).toEqual([
       'classify would succeed.',
       'route would succeed.',
-      'refund_gate would wait for approval.',
       'refund_gate would be rejected (simulated decision).',
-      'The run would be cancelled after 3 steps.',
+      'The run would be cancelled after 2 steps.',
     ]);
+    // Each step line opens to its input and output.
+    expect(within(result).getByText('classify: input and output')).toBeInTheDocument();
+    expect(within(result).getByText(/"category": "refund_request"/)).toBeInTheDocument();
     // The path plays onto the canvas, and the canvas says it's a simulation.
     expect(statusOf(canvas, 'classify')).toBe('succeeded');
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
@@ -133,6 +135,24 @@ describe('builder test UX', () => {
     await user.click(within(panel).getByRole('button', { name: 'Test up to here' }));
     expect(await within(panel).findByText('Stopped after route, as asked.')).toBeInTheDocument();
     expect(sent[0]).toMatchObject({ stop_after: 'route' });
+  });
+
+  it('REQ-335: test this step with no step selected says so and sends nothing', async () => {
+    const { panel, sent, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Test this step' }));
+    expect(within(panel).getByRole('alert')).toHaveTextContent(
+      'Select one step on the canvas first.',
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  it('REQ-335: clearing the result keeps focus in the panel', async () => {
+    const { panel, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: 'Clear the result' }));
+    await waitFor(() => {
+      expect(within(panel).getByRole('heading', { name: 'Simulation' })).toHaveFocus();
+    });
   });
 
   it('REQ-335: test this step pins earlier steps to the last result so only it runs fresh', async () => {

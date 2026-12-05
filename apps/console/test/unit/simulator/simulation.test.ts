@@ -150,6 +150,25 @@ describe('simulation request', () => {
     if (r.ok) expect(Object.keys(r.body.pins ?? {})).toEqual(['classify']);
   });
 
+  it('REQ-335: test this step runs the chosen step fresh even if pinned, and drops deleted steps', () => {
+    const r = buildRequest(DEF, settings({ pins: { tell: { ok: false } } }), {
+      kind: 'step',
+      node: 'tell',
+      last: [step(1, 'gone', 'notify', 'succeeded', { ok: true })],
+    });
+    expect(r).toEqual({
+      ok: true,
+      body: { definition: DEF, trigger: { body: {} }, stop_after: 'tell' },
+    });
+  });
+
+  it('REQ-335: an empty trigger body is sent as {}', () => {
+    expect(buildRequest(DEF, settings({ triggerText: '  ' }), { kind: 'run' })).toMatchObject({
+      ok: true,
+      body: { trigger: { body: {} } },
+    });
+  });
+
   it('REQ-335: a pin the author set wins over the last output', () => {
     const r = buildRequest(DEF, settings({ pins: { classify: { category: 'other' } } }), {
       kind: 'step',
@@ -169,9 +188,9 @@ describe('simulation overlay and words', () => {
   const events: SimulationEvent[] = [
     step(1, 'classify', 'ai', 'succeeded', { category: 'refund' }),
     step(2, 'route', 'condition', 'succeeded'),
-    step(3, 'gate', 'approval', 'waiting'),
+    // As the simulator sends it: a gate has no step event before its decision.
     { type: 'approval', node_id: 'gate', message: 'ok?', decision: 'reject', at_ms: 40 },
-    { type: 'end', status: 'cancelled', steps_executed: 3, at_ms: 40 },
+    { type: 'end', status: 'cancelled', node_id: 'gate', steps_executed: 2, at_ms: 40 },
   ];
 
   it('REQ-335: the canvas overlay shows each step, a rejected gate as cancelled', () => {
@@ -188,13 +207,33 @@ describe('simulation overlay and words', () => {
     ]);
   });
 
-  it('REQ-335: an approved gate is succeeded and a retry is retry_wait', () => {
-    const steps = overlayOf([
-      step(1, 'gate', 'approval', 'waiting'),
+  it('REQ-335: an approved gate waits, then succeeds, as one step', () => {
+    const approved: SimulationEvent[] = [
+      step(1, 'classify', 'ai', 'succeeded'),
       { type: 'approval', node_id: 'gate', message: 'm', decision: 'approve', at_ms: 1 },
+      step(2, 'gate', 'approval', 'succeeded'),
+    ];
+    expect(overlayOf(approved, 2).steps.map((s) => [s.node_id, s.step_seq, s.status])).toEqual([
+      ['classify', 1, 'succeeded'],
+      ['gate', 2, 'waiting'],
+    ]);
+    expect(overlayOf(approved).steps.map((s) => [s.node_id, s.status])).toEqual([
+      ['classify', 'succeeded'],
+      ['gate', 'succeeded'],
+    ]);
+  });
+
+  it("REQ-335: retries and a delay's wait stay one step, so no card says it ran twice", () => {
+    const steps = overlayOf([
+      step(1, 'pause', 'delay', 'waiting'),
+      step(1, 'pause', 'delay', 'succeeded'),
+      step(2, 'tell', 'notify', 'retry'),
       step(2, 'tell', 'notify', 'retry'),
     ]).steps;
-    expect(steps.map((s) => s.status)).toEqual(['succeeded', 'retry_wait']);
+    expect(steps.map((s) => [s.node_id, s.status])).toEqual([
+      ['pause', 'succeeded'],
+      ['tell', 'retry_wait'],
+    ]);
   });
 
   it('REQ-335: every result is worded as what would happen', () => {
@@ -202,16 +241,18 @@ describe('simulation overlay and words', () => {
     expect(words).toEqual([
       'classify would succeed.',
       'route would succeed.',
-      'gate would wait for approval.',
       'gate would be rejected (simulated decision).',
-      'The run would be cancelled after 3 steps.',
+      'The run would be cancelled after 2 steps.',
     ]);
     expect(
       describeEvent({
         ...step(1, 'tell', 'notify', 'failed'),
         error: { code: 'upstream_http', message: 'HTTP 500' },
       }),
-    ).toBe('tell would fail: HTTP 500');
+    ).toBe('tell would fail: HTTP 500.');
+    expect(describeEvent(step(1, 'gate', 'approval', 'waiting'))).toBe(
+      'gate would wait for approval.',
+    );
     expect(describeEvent({ ...step(1, 'classify', 'ai', 'succeeded'), pinned: true })).toBe(
       'classify would use its pinned output.',
     );

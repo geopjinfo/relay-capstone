@@ -34,9 +34,8 @@ const CLASSIFIED = { category: 'refund_request', priority: 'high', summary: 's' 
 const PATH = [
   stepEvent(1, 'classify', 'ai', CLASSIFIED),
   stepEvent(2, 'route', 'condition', { result: true }),
-  { ...stepEvent(3, 'refund_gate', 'approval'), status: 'waiting', output: undefined },
   { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 4 },
-  { type: 'end', status: 'cancelled', steps_executed: 3, at_ms: 4 },
+  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 2, at_ms: 4 },
 ];
 
 const summary = (over: Record<string, unknown>) => ({
@@ -85,13 +84,11 @@ describe('builder test playback, pins and samples', () => {
     const { panel, canvas, user } = await openBuilder();
     await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
     const playback = await within(panel).findByRole('group', { name: 'Playback' });
-    expect(within(playback).getByText('Showing 5 of 5')).toBeInTheDocument();
-    // Two back, before the decision: the gate is still waiting.
+    expect(within(playback).getByText('Showing 4 of 4')).toBeInTheDocument();
+    expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
     await user.click(within(playback).getByRole('button', { name: 'Previous' }));
     await user.click(within(playback).getByRole('button', { name: 'Previous' }));
-    expect(statusOf(canvas, 'refund_gate')).toBe('waiting');
-    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
-    expect(within(playback).getByText('Showing 2 of 5')).toBeInTheDocument();
+    expect(within(playback).getByText('Showing 2 of 4')).toBeInTheDocument();
     expect(statusOf(canvas, 'route')).toBe('succeeded');
     expect(statusOf(canvas, 'refund_gate')).toBe('not_reached');
     expect(within(panel).getByText('route would succeed.').closest('li')).toHaveAttribute(
@@ -99,17 +96,54 @@ describe('builder test playback, pins and samples', () => {
       'step',
     );
     await user.click(within(playback).getByRole('button', { name: 'Next' }));
-    expect(within(playback).getByText('Showing 3 of 5')).toBeInTheDocument();
+    expect(within(playback).getByText('Showing 3 of 4')).toBeInTheDocument();
+    expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
+    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
     await user.click(within(playback).getByRole('button', { name: 'Show the end' }));
     expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
     // Play from the end starts over and moves on by itself until paused.
     await user.click(within(playback).getByRole('button', { name: 'Play' }));
-    expect(within(playback).getByText('Showing 1 of 5')).toBeInTheDocument();
-    await within(playback).findByText('Showing 2 of 5', {}, { timeout: 3_000 });
+    expect(within(playback).getByText('Showing 1 of 4')).toBeInTheDocument();
+    await within(playback).findByText('Showing 2 of 4', {}, { timeout: 3_000 });
     await user.click(within(playback).getByRole('button', { name: 'Pause' }));
-    const held = within(playback).getByText(/^Showing \d of 5$/).textContent;
+    const held = within(playback).getByText(/^Showing \d of 4$/).textContent;
     await new Promise((r) => setTimeout(r, 900));
-    expect(within(playback).getByText(/^Showing \d of 5$/).textContent).toBe(held);
+    expect(within(playback).getByText(/^Showing \d of 4$/).textContent).toBe(held);
+  });
+
+  it('REQ-335: an edit stops playback, and Undo does not set it moving again', async () => {
+    const { panel, canvas, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
+    await user.click(within(playback).getByRole('button', { name: 'Play' }));
+    canvas.querySelector<HTMLElement>('[data-id="notify_support"]')?.focus();
+    await user.keyboard('{Enter}');
+    await user.click(screen.getByRole('button', { name: 'Delete step' }));
+    await within(panel).findByText(/Your draft changed after this simulation/);
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(within(panel).queryByText(/Your draft changed/)).toBeNull();
+    });
+    const held = within(playback).getByText(/^Showing \d of 4$/).textContent;
+    expect(within(playback).getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 900));
+    expect(within(playback).getByText(/^Showing \d of 4$/).textContent).toBe(held);
+  });
+
+  it('REQ-335: when saved pins do not load, pins stay on the page and the panel says so', async () => {
+    const { panel, sent, user } = await openBuilder({
+      routes: { [`GET /workflows/${WF}/samples`]: () => json(500, {}) },
+    });
+    expect(
+      await within(panel).findByText(/pins last only while this page is open/),
+    ).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({ pins: { classify: CLASSIFIED } });
   });
 
   it('REQ-335: pinning an output saves it in production and later simulations use it', async () => {
