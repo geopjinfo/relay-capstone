@@ -124,6 +124,7 @@ describe('console build', () => {
       '/hooks',
       '/ops/flags',
       '/runs',
+      '/sandbox',
       '/secrets',
       '/settings/retention',
       '/settings/runtime',

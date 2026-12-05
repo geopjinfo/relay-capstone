@@ -1,0 +1,585 @@
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
+import { useApi } from '../api/api-context.js';
+import { createSample, deletePin, getSample, putPin, simulate } from '../api/endpoints.js';
+import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { useProfile } from '../hooks/use-profile.js';
+import {
+  aiSteps,
+  approvalSteps,
+  buildRequest,
+  describeEvent,
+  emptySettings,
+  pinnableOutput,
+  SIMULATION_NOTICE,
+  type AiSetting,
+  type TestMode,
+  type TestSettings,
+} from './simulation.js';
+import { useStoredTestData } from './use-test-data.js';
+
+const SMALL = 'px-2! py-0.5! text-xs';
+const FIELD = 'rounded-control border px-2 py-1 font-mono text-xs';
+const NO_AI: AiSetting = { custom: false, answerText: '{}', malformedOnce: false };
+
+export interface SimulationResult {
+  readonly events: readonly SimulationEvent[];
+  /** The draft it ran, so an edit afterwards marks it out of date. */
+  readonly definition: WorkflowDefinition;
+  /** How many events the canvas shows: playback steps through them. */
+  readonly shown: number;
+}
+
+// Slow enough to read each card's change; playback only moves when the author presses Play.
+const PLAYBACK_MS = 700;
+
+/** "category: refund_request, complaint or question", from the step's output schema enums. */
+function enumHints(node: WorkflowDefinition['nodes'][number]): string[] {
+  const schema: unknown = node.params?.output_schema;
+  if (typeof schema !== 'object' || schema === null || !('properties' in schema)) return [];
+  const props: unknown = schema.properties;
+  if (typeof props !== 'object' || props === null) return [];
+  const hints: string[] = [];
+  const entries: [string, unknown][] = Object.entries(props);
+  for (const [key, value] of entries) {
+    if (typeof value !== 'object' || value === null || !('enum' in value)) continue;
+    const options: unknown = value.enum;
+    if (!Array.isArray(options) || options.length === 0) continue;
+    const words = options.map((o) => JSON.stringify(o));
+    const last = words.pop() ?? '';
+    hints.push(`${key}: ${words.length === 0 ? last : `${words.join(', ')} or ${last}`}`);
+  }
+  return hints;
+}
+
+function AiChoice(props: {
+  node: WorkflowDefinition['nodes'][number];
+  value: AiSetting;
+  onChange: (next: AiSetting) => void;
+}): JSX.Element {
+  const { node, value, onChange } = props;
+  const answerId = useId();
+  const hints = enumHints(node);
+  return (
+    <fieldset className="m-0 grid gap-1 border-0 p-0">
+      <legend className="mb-1 text-sm font-medium">{`AI step ${node.id}`}</legend>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name={`ai-${node.id}`}
+          checked={!value.custom}
+          onChange={() => {
+            onChange({ ...value, custom: false });
+          }}
+        />
+        Answer built from its output schema
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="radio"
+          name={`ai-${node.id}`}
+          checked={value.custom}
+          onChange={() => {
+            onChange({ ...value, custom: true });
+          }}
+        />
+        My own answer
+      </label>
+      {value.custom && (
+        <label htmlFor={answerId} className="grid gap-1 text-sm">
+          {`${node.id}'s answer (JSON)`}
+          <textarea
+            id={answerId}
+            rows={3}
+            value={value.answerText}
+            onChange={(e) => {
+              onChange({ ...value, answerText: e.target.value });
+            }}
+            className={FIELD}
+          />
+        </label>
+      )}
+      {value.custom && hints.length > 0 && (
+        <p className="m-0 text-xs text-fg-muted">{`Allowed values: ${hints.join('; ')}.`}</p>
+      )}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={value.malformedOnce}
+          onChange={(e) => {
+            onChange({ ...value, malformedOnce: e.target.checked });
+          }}
+        />
+        {"First answer isn't JSON (tries the step's one repair)"}
+      </label>
+    </fieldset>
+  );
+}
+
+/**
+ * The builder's Simulation panel (REQ-335): runs the draft on `POST /sandbox/simulate` with a
+ * trigger body, simulated approvals and AI answers, the whole way, up to the selected step, or
+ * for that step alone. Every result is worded as what would happen.
+ */
+export function TestPanel(props: {
+  definition: WorkflowDefinition;
+  /** Saved samples and pins need it; without one they stay on this page. */
+  workflowId?: string;
+  /** The one selected step, if exactly one is. */
+  selected: string | null;
+  result: SimulationResult | null;
+  onResult: (result: SimulationResult | null) => void;
+}): JSX.Element {
+  const { definition, selected, result, onResult } = props;
+  const { client } = useApi();
+  const [settings, setSettings] = useState<TestSettings>(emptySettings);
+  const profile = useProfile();
+  const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
+  const stored = useStoredTestData(storeId);
+  // Pins write through only once the store has answered; until then they're page state.
+  const pinStore = stored.query.isSuccess ? storeId : null;
+  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
+  const storedPins = stored.query.data?.pins;
+  const [seenPins, setSeenPins] = useState(storedPins);
+  if (storedPins !== seenPins) {
+    setSeenPins(storedPins);
+    if (storedPins !== undefined) setSettings((s) => ({ ...s, pins: storedPins }));
+  }
+  const [playing, setPlaying] = useState(false);
+  // A pressed button that goes away (Clear, Pin, Unpin) hands focus to a heading that stays.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const pinsRef = useRef<HTMLHeadingElement>(null);
+  const [focusTo, setFocusTo] = useState<{ target: 'title' | 'pins'; n: number } | null>(null);
+  useEffect(() => {
+    if (focusTo === null) return;
+    (focusTo.target === 'pins' ? (pinsRef.current ?? titleRef.current) : titleRef.current)?.focus();
+  }, [focusTo]);
+  const focusOn = (target: 'title' | 'pins'): void => {
+    setFocusTo((f) => ({ target, n: (f?.n ?? 0) + 1 }));
+  };
+  const [saving, setSaving] = useState(false);
+  const [savedNote, setSavedNote] = useState('');
+  const [sampleName, setSampleName] = useState('');
+  const [personal, setPersonal] = useState(true);
+  const sampleId = useId();
+  const nameId = useId();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
+  const triggerId = useId();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      pending.current?.abort();
+    },
+    [],
+  );
+
+  const run = async (mode: TestMode): Promise<void> => {
+    if (busy) return;
+    const built = buildRequest(definition, settings, mode);
+    if (!built.ok) {
+      setProblem({ message: built.message });
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setProblem(null);
+    try {
+      const events = await simulate(client, built.body, controller.signal);
+      setPlaying(false);
+      onResult({ events, definition, shown: events.length });
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setProblem({ error });
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  };
+  const needStep = (go: (node: string) => TestMode): void => {
+    if (selected === null) {
+      setProblem({ message: 'Select one step on the canvas first.' });
+      return;
+    }
+    void run(go(selected));
+  };
+
+  // Failures land in the panel's alert; the action that failed says what it was.
+  const attempt = async (what: () => Promise<void>): Promise<void> => {
+    setProblem(null);
+    try {
+      await what();
+    } catch (error) {
+      setProblem({ error });
+    }
+  };
+  const setPin = (node: string, data: Record<string, unknown> | null): void => {
+    setSettings((s) => {
+      const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
+      return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
+    });
+    if (pinStore === null) return;
+    void attempt(async () => {
+      if (data === null) await deletePin(client, pinStore, node);
+      else await putPin(client, pinStore, node, data);
+      await stored.refresh();
+    });
+  };
+  const loadSample = (id: string): void => {
+    if (storeId === null || id === '') return;
+    void attempt(async () => {
+      const sample = await getSample(client, storeId, id);
+      setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
+    });
+  };
+  const saveSample = (): void => {
+    if (storeId === null || saving) return;
+    const built = buildRequest(
+      definition,
+      { ...emptySettings(), triggerText: settings.triggerText },
+      {
+        kind: 'run',
+      },
+    );
+    if (!built.ok) {
+      setProblem({ message: built.message });
+      return;
+    }
+    if (sampleName.trim() === '') {
+      setProblem({ message: 'Name the sample first.' });
+      return;
+    }
+    const data = built.body.trigger?.body ?? {};
+    setSaving(true);
+    void attempt(async () => {
+      try {
+        await createSample(client, storeId, {
+          name: sampleName.trim(),
+          data,
+          contains_personal_data: personal,
+        });
+        setSampleName('');
+        setSavedNote(`Saved the sample.`);
+        await stored.refresh();
+      } finally {
+        setSaving(false);
+      }
+    });
+  };
+
+  const total = result?.events.length ?? 0;
+  const shown = result?.shown ?? 0;
+  const show = (n: number): void => {
+    if (result !== null) onResult({ ...result, shown: Math.max(1, Math.min(total, n)) });
+  };
+  const stale = result !== null && result.definition !== definition;
+  // Playback ends by itself at the last event, or when an edit makes the result stale.
+  const moving = playing && result !== null && !stale && result.shown < result.events.length;
+  // Once stopped by an edit or the end, it stays stopped: Undo mustn't set it moving again.
+  if (playing && !moving) setPlaying(false);
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setTimeout(() => {
+      onResult({ ...result, shown: result.shown + 1 });
+    }, PLAYBACK_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [moving, result, onResult]);
+
+  const pinned = Object.keys(settings.pins).filter((id) =>
+    definition.nodes.some((n) => n.id === id),
+  );
+  const ais = aiSteps(definition);
+  const gates = approvalSteps(definition);
+  return (
+    <section aria-labelledby="simulation-title" className="grid gap-3 rounded-control border p-3">
+      <h2 id="simulation-title" ref={titleRef} tabIndex={-1} className="m-0 text-base">
+        Simulation
+      </h2>
+      <p className="m-0 text-sm text-fg-muted">{SIMULATION_NOTICE}</p>
+      <label htmlFor={triggerId} className="grid gap-1 text-sm">
+        Sample trigger body (JSON)
+        <textarea
+          id={triggerId}
+          rows={4}
+          value={settings.triggerText}
+          onChange={(e) => {
+            setSettings((s) => ({ ...s, triggerText: e.target.value }));
+          }}
+          className={FIELD}
+        />
+      </label>
+      {storeId !== null && (stored.query.data?.triggers.length ?? 0) > 0 && (
+        <label htmlFor={sampleId} className="grid gap-1 text-sm">
+          Use a saved sample
+          <select
+            id={sampleId}
+            value=""
+            onChange={(e) => {
+              loadSample(e.target.value);
+            }}
+            className="w-fit rounded-control border px-2 py-1"
+          >
+            <option value="">Choose a sample…</option>
+            {stored.query.data?.triggers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.contains_personal_data ? `${t.name} (personal data)` : t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {storeId !== null && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label htmlFor={nameId} className="grid gap-1 text-sm">
+            Sample name
+            <input
+              id={nameId}
+              value={sampleName}
+              maxLength={120}
+              onChange={(e) => {
+                setSampleName(e.target.value);
+              }}
+              className="rounded-control border px-2 py-1"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={personal}
+              onChange={(e) => {
+                setPersonal(e.target.checked);
+              }}
+            />
+            Contains personal data
+          </label>
+          <Button variant="secondary" className={SMALL} aria-disabled={saving} onClick={saveSample}>
+            Save as a sample
+          </Button>
+          <span aria-live="polite" className="text-xs">
+            {savedNote}
+          </span>
+        </div>
+      )}
+      {storeId !== null && stored.query.isError && (
+        <p className="m-0 text-sm text-fg-muted">
+          {"Saved samples and pins didn't load, so pins last only while this page is open."}
+        </p>
+      )}
+      {gates.map((n) => (
+        <label key={n.id} className="grid gap-1 text-sm">
+          {`Simulated decision for ${n.id}`}
+          <select
+            value={settings.approvals[n.id] ?? 'approve'}
+            onChange={(e) => {
+              const decision = e.target.value === 'reject' ? 'reject' : 'approve';
+              setSettings((s) => ({ ...s, approvals: { ...s.approvals, [n.id]: decision } }));
+            }}
+            className="w-fit rounded-control border px-2 py-1"
+          >
+            <option value="approve">Approve</option>
+            <option value="reject">Reject</option>
+          </select>
+        </label>
+      ))}
+      {ais.map((n) => (
+        <AiChoice
+          key={n.id}
+          node={n}
+          value={Object.hasOwn(settings.ai, n.id) ? (settings.ai[n.id] ?? NO_AI) : NO_AI}
+          onChange={(next) => {
+            setSettings((s) => ({ ...s, ai: { ...s.ai, [n.id]: next } }));
+          }}
+        />
+      ))}
+      {pinned.length > 0 && (
+        <section aria-labelledby="simulation-pins" className="grid gap-1">
+          <h3 id="simulation-pins" ref={pinsRef} tabIndex={-1} className="m-0 text-sm">
+            Pinned outputs
+          </h3>
+          <p className="m-0 text-xs text-fg-muted">
+            {pinStore === null
+              ? 'A pinned step uses this output in simulations instead of running. Pins last while this page is open.'
+              : 'A pinned step uses this output in simulations instead of running. Real runs never read pins.'}
+          </p>
+          <ul className="m-0 grid gap-1 pl-5 text-sm">
+            {pinned.map((id) => (
+              <li key={id} className="flex items-center gap-2">
+                {id}
+                <Button
+                  variant="ghost"
+                  className={SMALL}
+                  aria-label={`Unpin ${id}`}
+                  onClick={() => {
+                    setPin(id, null);
+                    focusOn(pinned.length > 1 ? 'pins' : 'title');
+                  }}
+                >
+                  Unpin
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="m-0 text-sm">
+        {selected === null ? 'No step selected.' : `Selected step: ${selected}.`}
+      </p>
+      {/* Never disabled: a button disabled under focus drops focus to the page. */}
+      <div role="toolbar" aria-label="Simulate" className="flex flex-wrap gap-1">
+        <Button
+          className={SMALL}
+          aria-disabled={busy}
+          onClick={() => {
+            void run({ kind: 'run' });
+          }}
+        >
+          Run with sample
+        </Button>
+        <Button
+          variant="secondary"
+          className={SMALL}
+          aria-disabled={busy || selected === null}
+          onClick={() => {
+            needStep((node) => ({ kind: 'up_to', node }));
+          }}
+        >
+          Test up to here
+        </Button>
+        <Button
+          variant="secondary"
+          className={SMALL}
+          aria-disabled={busy || selected === null}
+          onClick={() => {
+            needStep((node) => ({ kind: 'step', node, last: result?.events ?? [] }));
+          }}
+        >
+          Test this step
+        </Button>
+        {result !== null && (
+          <Button
+            variant="ghost"
+            className={SMALL}
+            onClick={() => {
+              onResult(null);
+              focusOn('title');
+            }}
+          >
+            Clear the result
+          </Button>
+        )}
+      </div>
+      {/* aria-live, not role="status": the editor's own status stays the page's one status. */}
+      <p aria-live="polite" className="m-0 min-h-5 text-sm">
+        {busy ? 'Simulating…' : result === null ? '' : 'Simulation finished.'}
+      </p>
+      {problem !== null &&
+        ('error' in problem ? (
+          <ErrorBanner error={problem.error} />
+        ) : (
+          <p role="alert" className="m-0 text-sm text-danger-text">
+            {problem.message}
+          </p>
+        ))}
+      {result !== null && (
+        <section aria-labelledby="simulation-result" className="grid gap-2">
+          <h3 id="simulation-result" className="m-0 text-sm">
+            Simulation result
+          </h3>
+          {stale && (
+            <p className="m-0 text-sm text-warning-text">
+              Your draft changed after this simulation. Run it again to see the new path.
+            </p>
+          )}
+          <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale}
+              onClick={() => {
+                if (stale) return;
+                if (!moving && shown >= total) show(1);
+                setPlaying(!moving);
+              }}
+            >
+              {moving ? 'Pause' : 'Play'}
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown <= 1}
+              onClick={() => {
+                setPlaying(false);
+                show(shown - 1);
+              }}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown >= total}
+              onClick={() => {
+                setPlaying(false);
+                show(shown + 1);
+              }}
+            >
+              Next
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown >= total}
+              onClick={() => {
+                setPlaying(false);
+                show(total);
+              }}
+            >
+              Show the end
+            </Button>
+            <span aria-live="polite" className="text-xs">
+              {`Showing ${String(shown)} of ${String(total)}`}
+            </span>
+          </div>
+          <ol className="m-0 grid gap-1 pl-5 text-sm">
+            {result.events.map((e, i) => (
+              <li
+                key={i}
+                aria-current={i === shown - 1 ? 'step' : undefined}
+                className={
+                  i === shown - 1 ? 'font-medium' : i < shown ? undefined : 'text-fg-subtle'
+                }
+              >
+                {describeEvent(e)}
+                {e.type === 'step' &&
+                  pinnableOutput(e) !== null &&
+                  !Object.hasOwn(settings.pins, e.node_id) && (
+                    <Button
+                      variant="ghost"
+                      className={`${SMALL} ml-2`}
+                      onClick={() => {
+                        setPin(e.node_id, pinnableOutput(e));
+                        focusOn('pins');
+                      }}
+                    >
+                      {`Pin ${e.node_id}'s output`}
+                    </Button>
+                  )}
+                {e.type === 'step' && (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer text-xs">{`${e.node_id}: input and output`}</summary>
+                    <pre className="m-0 overflow-auto text-xs">
+                      {JSON.stringify({ input: e.input, output: e.output ?? null }, null, 2)}
+                    </pre>
+                  </details>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </section>
+  );
+}
