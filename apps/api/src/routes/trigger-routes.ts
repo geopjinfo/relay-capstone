@@ -54,6 +54,10 @@ const IdempotencyHeaders = z.looseObject({
     ),
 });
 
+/** Added to a trigger route's description when the input check is on (REQ-622). */
+const INPUT_CHECK_NOTE =
+  " A workflow whose serving version has `usage.input_schema` refuses a body that doesn't match it with 422 `input_invalid`, naming the first field that fails as `trigger.body.<field>`, and starts nothing.";
+
 /**
  * `POST /workflows/{id}/trigger`: a platform route, behind the Bearer check (AC §2). With
  * Idempotency-Key off (always under graded) the schema is the v1 one, so the graded route set and
@@ -63,27 +67,39 @@ export function manualTriggerRoutes(
   controller: TriggerController,
   opts: {
     readonly idempotencyKeys: boolean;
+    /** RELAY_WORKFLOW_USAGE: the body is checked against input_schema, so 422 is declared (REQ-622). */
+    readonly inputCheck?: boolean;
     /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
     readonly admission?: boolean;
   } = { idempotencyKeys: false },
 ): RouteRegistrar {
+  const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
   const full = opts.admission === true ? { 503: ErrorBody } : {};
   const schema = opts.idempotencyKeys
     ? {
         tags: ['triggers'],
         description:
-          'Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`.',
+          'Starts a run. Send `Idempotency-Key` to make a retry safe: a replay answers 202 with the first run id and the response header `Idempotent-Replayed: true`.' +
+          check,
         params: WorkflowParams,
         headers: IdempotencyHeaders,
         body: TriggerRequest,
         response: { 202: TriggerResponse, ...errors, 422: ErrorBody, ...full },
       }
-    : {
-        tags: ['triggers'],
-        params: WorkflowParams,
-        body: TriggerRequest,
-        response: { 202: TriggerResponse, ...errors, ...full },
-      };
+    : opts.inputCheck === true
+      ? {
+          tags: ['triggers'],
+          description: `Starts a run.${check}`,
+          params: WorkflowParams,
+          body: TriggerRequest,
+          response: { 202: TriggerResponse, ...errors, 422: ErrorBody, ...full },
+        }
+      : {
+          tags: ['triggers'],
+          params: WorkflowParams,
+          body: TriggerRequest,
+          response: { 202: TriggerResponse, ...errors, ...full },
+        };
   return (app) => {
     app.post('/workflows/:workflowId/trigger', { schema }, async (req, reply) => {
       return sendResult(
@@ -127,6 +143,8 @@ export function webhookRoutes(
   controller: TriggerController,
   opts: {
     readonly signing: boolean;
+    /** RELAY_WORKFLOW_USAGE: the body is checked against input_schema, so 422 is declared (REQ-622). */
+    readonly inputCheck?: boolean;
     /** Per client address and per workflow, production only (REQ-260); null is v1. */
     readonly limiter?: RateLimiter | null;
     /** Queue admission (REQ-261): declares its 503, only when on, so graded stays v1. */
@@ -135,6 +153,7 @@ export function webhookRoutes(
     readonly events?: SecurityEventSink;
   } = { signing: false },
 ): RouteRegistrar {
+  const check = opts.inputCheck === true ? INPUT_CHECK_NOTE : '';
   const limiter = opts.limiter ?? null;
   // The 429 is declared only when it can happen, so graded's document stays v1 (D-284).
   const limited = limiter === null ? {} : { 429: ErrorBody };
@@ -143,7 +162,8 @@ export function webhookRoutes(
     ? {
         tags: ['triggers'],
         description:
-          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.',
+          'A workflow whose trigger names `signing_secret` also needs a Standard Webhooks signature (webhook-id, webhook-timestamp, webhook-signature) by one of the two newest active versions of that secret. With `dedupe`, a repeated webhook-id replays the first run with `Idempotent-Replayed: true`.' +
+          check,
         params: WorkflowParams,
         headers: SignedHeaders,
         body: WebhookBody,
@@ -156,12 +176,27 @@ export function webhookRoutes(
           503: ErrorBody,
         },
       }
-    : {
-        tags: ['triggers'],
-        params: WorkflowParams,
-        body: WebhookBody,
-        response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
-      };
+    : opts.inputCheck === true
+      ? {
+          tags: ['triggers'],
+          description: `Starts a run with the body as \`trigger.body\`.${check}`,
+          params: WorkflowParams,
+          body: WebhookBody,
+          response: {
+            202: TriggerResponse,
+            403: ErrorBody,
+            ...errors,
+            422: ErrorBody,
+            ...limited,
+            ...full,
+          },
+        }
+      : {
+          tags: ['triggers'],
+          params: WorkflowParams,
+          body: WebhookBody,
+          response: { 202: TriggerResponse, 403: ErrorBody, ...errors, ...limited, ...full },
+        };
   const onRequest = limiter === null ? [] : [hookRateLimit(limiter, opts.events)];
   const noteRefusal = (req: FastifyRequest, workflowId: string, res: HttpResult<unknown>): void => {
     if (opts.events === undefined || res.status < 400) return;

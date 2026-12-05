@@ -74,6 +74,18 @@ describe('budget reservation', () => {
     expect(await meter.settle(randomUUID(), 1n)).toBe(false);
   });
 
+  it('REQ-529: a reservation reports where it ended up, so a lost settle reply can be told apart', async () => {
+    const key = await db.seedKey(`pk_${randomUUID()}`);
+    const [held, settled] = [randomUUID(), randomUUID()];
+    for (const id of [held, settled]) {
+      await meter.admit({ key, reservationId: id, holdMicros: 100n, holdForMs: 60_000 });
+    }
+    expect(await meter.settle(settled, 40n)).toBe(true);
+    expect(await meter.reservationStatus(held)).toBe('held');
+    expect(await meter.reservationStatus(settled)).toBe('settled');
+    expect(await meter.reservationStatus(randomUUID())).toBeUndefined();
+  });
+
   it('REQ-123: a disabled key reserves nothing', async () => {
     const key = await db.seedKey(`pk_${randomUUID()}`, { enabled: false });
     expect((await admitMany(key, 1, 1n))[0]?.kind).toBe('budget_exhausted');

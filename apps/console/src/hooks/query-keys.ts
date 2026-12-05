@@ -18,6 +18,10 @@ export const queryKeys = {
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,
+  /** Under workflowPages, so anything that refreshes the list refreshes a project's too. */
+  folderPages: (projectId: string, nested: boolean) =>
+    ['workflow-pages', 'folder', projectId, nested] as const,
+  projects: () => ['projects'] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,

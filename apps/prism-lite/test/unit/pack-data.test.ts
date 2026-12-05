@@ -130,9 +130,10 @@ describe('Prism pack data', () => {
   });
 
   it('REQ-521: a file that is missing or not JSON names the file, never its text', async () => {
-    await expect(loadPackData('/nonexistent-pack')).rejects.toThrow(
-      /model_pricing\.json: cannot read/,
-    );
+    const missing: unknown = await loadPackData('/nonexistent-pack').catch((e: unknown) => e);
+    expect(
+      missing instanceof PackDataError ? missing.problems.map((p) => p.split(':')[0]) : [],
+    ).toEqual(['model_pricing.json', 'seed_keys.json', 'gateway_config.sample.json']);
     const dir = mkdtempSync(join(tmpdir(), 'prism-pack-'));
     try {
       for (const file of Object.values(PACK_FILES)) {

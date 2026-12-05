@@ -59,6 +59,7 @@ export const API_ERROR_CODES = [
   'secrets_unavailable',
   'secret_missing',
   'connection_secrets_required',
+  'input_invalid',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',

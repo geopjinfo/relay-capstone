@@ -32,6 +32,12 @@ export interface OpenAiCompatibleConfig {
    * as `X-Relay-Trace-Id`, so the gateway's log links each call to its step. Off, the headers are v1's.
    */
   readonly stepHeaders?: boolean;
+  /** AI_PROVIDER_ROUTING (REQ-288): OpenRouter's `provider` object, sent only when set. */
+  readonly routing?: Readonly<Record<string, unknown>>;
+  /** AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set. */
+  readonly reasoningEffort?: string;
+  /** AI_SEED (REQ-288): sent as `seed` only when set; best effort upstream. */
+  readonly seed?: number;
 }
 
 type JsonSchema = Readonly<Record<string, unknown>>;
@@ -133,9 +139,30 @@ const completionSchema = z.object({
 
 const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 
+// OpenRouter can answer 200 with only an error in the body when the upstream failed (REQ-288).
+const errorOn200Schema = z.object({
+  // Loose on purpose: a failure report in an odd shape is still a failure, not a bad completion.
+  error: z.object({ code: z.unknown().optional(), message: z.unknown().optional() }),
+});
+
+// Read beside the completion, never required: only OpenRouter sends them.
+const extrasSchema = z.object({
+  provider: z.string().min(1).max(100).optional().catch(undefined),
+  usage: z
+    .object({ cost: z.number().nonnegative().optional().catch(undefined) })
+    .optional()
+    .catch(undefined),
+});
+
 function providerMessage(body: unknown): string {
   const parsed = errorBodySchema.safeParse(body);
   return parsed.success ? `: ${parsed.data.error.message.slice(0, 200)}` : '';
+}
+
+/** A plain decimal, never exponent notation (5e-7), so the cost ledger can parse it as one. */
+function decimal(n: number): string {
+  const fixed = n.toFixed(12);
+  return fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
 }
 
 function stepHeaders(req: AiRequest): Record<string, string> {
@@ -177,6 +204,11 @@ export class OpenAiCompatibleProvider implements AiProvider {
           messages: req.messages,
           temperature: req.temperature,
           max_tokens: req.maxTokens,
+          ...(this.config.routing === undefined ? {} : { provider: this.config.routing }),
+          ...(this.config.reasoningEffort === undefined
+            ? {}
+            : { reasoning_effort: this.config.reasoningEffort }),
+          ...(this.config.seed === undefined ? {} : { seed: this.config.seed }),
           ...(this.config.structuredOutput === true && req.outputSchema !== undefined
             ? { response_format: responseFormat(req.outputSchema) }
             : {}),
@@ -205,6 +237,21 @@ export class OpenAiCompatibleProvider implements AiProvider {
         { status: res.status },
       );
     }
+    const failed = errorOn200Schema.safeParse(res.body);
+    if (failed.success && !completionSchema.safeParse(res.body).success) {
+      const { code, message } = failed.data.error;
+      const status = typeof code === 'number' && Number.isInteger(code) ? code : undefined;
+      const label = typeof code === 'number' || typeof code === 'string' ? String(code) : 'no code';
+      const text = typeof message === 'string' ? message.slice(0, 200) : 'no message';
+      throw new UpstreamError(
+        // The upstream behind the router answered with this status, so it is reported as one.
+        'upstream_http',
+        // A numeric code is an HTTP status; anything else is an upstream hiccup worth a retry.
+        status === undefined ? 'transient' : classifyHttpStatus(status),
+        `model provider answered 200 with an error (${label.slice(0, 40)}): ${text}`,
+        status === undefined ? {} : { status },
+      );
+    }
     const parsed = completionSchema.safeParse(res.body);
     const choice = parsed.success ? parsed.data.choices[0] : undefined;
     if (!parsed.success || choice === undefined) {
@@ -215,7 +262,16 @@ export class OpenAiCompatibleProvider implements AiProvider {
         { status: res.status },
       );
     }
-    const meta = gatewayMeta(res.headers);
+    const extras = extrasSchema.safeParse(res.body);
+    const meta: Record<string, string> = {
+      ...gatewayMeta(res.headers),
+      ...(extras.success && extras.data.provider !== undefined
+        ? { upstream_provider: extras.data.provider }
+        : {}),
+      ...(extras.success && extras.data.usage?.cost !== undefined
+        ? { usage_cost_usd: decimal(extras.data.usage.cost) }
+        : {}),
+    };
     return {
       text: choice.message.content ?? '',
       usage: {
