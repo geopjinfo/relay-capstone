@@ -1,0 +1,23 @@
+import * as z from 'zod/mini';
+import { RuntimeSettingKey } from './settings.js';
+
+// Request schemas the api parses. The console imports only their types, so z.record and the
+// strict objects never reach its bundle, where zod's shared module would carry them into the
+// first load (REQ-088, REQ-444).
+const SettingVersion = z.int().check(z.minimum(0), z.maximum(2_147_483_647));
+
+export const RuntimeSettingParams = z.object({ key: RuntimeSettingKey });
+
+export const SettingRollback = z.strictObject({
+  to_version: z.int().check(z.minimum(1), z.maximum(2_147_483_647)),
+  version: SettingVersion,
+});
+export type SettingRollback = z.infer<typeof SettingRollback>;
+
+export const SettingsRollback = z.strictObject({
+  section: z.enum(['limits', 'security']),
+  before: z.iso.datetime(),
+  // The observed version of each setting in the section; the api checks every one is named.
+  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
+});
+export type SettingsRollback = z.infer<typeof SettingsRollback>;

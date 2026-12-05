@@ -15,6 +15,7 @@ import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { queryKeys } from '../hooks/query-keys.js';
+import { SettingHistoryPanel } from './setting-history-panel.js';
 
 const LABELS: Record<RuntimeSettingKey, string> = {
   hook_ip: 'Hooks per client address',
@@ -38,6 +39,34 @@ const BOOT_NAMES: Record<BootSetting['key'], string> = {
 };
 
 const PANEL = 'rounded-control border border-border bg-surface p-3';
+
+function HistoryToggle({
+  setting,
+  all,
+  section,
+}: {
+  setting: WorkspaceSetting;
+  all: readonly WorkspaceSetting[];
+  section: 'limits' | 'security';
+}): JSX.Element {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-3">
+      <Button
+        variant="secondary"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => {
+          setOpen((was) => !was);
+        }}
+      >
+        {open ? 'Hide history' : 'Show history'}
+      </Button>
+      <div id={id}>{open && <SettingHistoryPanel setting={setting} all={all} section={section} />}</div>
+    </div>
+  );
+}
 
 function SettingEditor({
   setting,
@@ -152,6 +181,10 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
   if (settings.data === undefined) return <Loading />;
 
   const busy = settings.isFetching || save.isPending;
+  const sectionSettings = settings.data.filter(
+    (setting): setting is WorkspaceSetting =>
+      setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
+  );
 
   return (
     <div className="grid gap-3">
@@ -163,12 +196,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
         </p>
       )}
       {save.isSuccess && save.data !== 'conflict' && <p role="status">Setting saved.</p>}
-      {settings.data
-        .filter(
-          (setting): setting is WorkspaceSetting =>
-            setting.scope === 'workspace' && RUNTIME_SETTINGS[setting.key].section === section,
-        )
-        .map((setting) => {
+      {sectionSettings.map((setting) => {
           const title = `setting-${setting.key}`;
           // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
           const fromOrg = setting.source === 'org';
@@ -218,6 +246,7 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                   }}
                 />
               )}
+              <HistoryToggle setting={setting} all={sectionSettings} section={section} />
             </article>
           );
         })}

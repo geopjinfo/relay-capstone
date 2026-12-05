@@ -43,6 +43,16 @@
       "types": "./dist/settings.d.ts",
       "default": "./dist/settings.js"
     },
+    "./settings-history": {
+      "@relay/source": "./src/settings-history.ts",
+      "types": "./dist/settings-history.d.ts",
+      "default": "./dist/settings-history.js"
+    },
+    "./settings-rollback": {
+      "@relay/source": "./src/settings-rollback.ts",
+      "types": "./dist/settings-rollback.d.ts",
+      "default": "./dist/settings-rollback.js"
+    },
     "./setup": {
       "@relay/source": "./src/setup.ts",
       "types": "./dist/setup.d.ts",
