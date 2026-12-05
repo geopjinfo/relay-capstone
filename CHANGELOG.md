@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Projects nest like folders, up to five levels deep, in production with `RELAY_WORKSPACE_PROJECTS` (REQ-451 part one, D-1180). `POST /projects` takes a `parent_id`, `PATCH /projects/{id}` renames or moves a project, and `GET /workflows?project_id=…&include_subprojects=true` lists a whole subtree. The database refuses loops, cross-workspace parents and deeper trees. Graded is unchanged.
 - Production owners can name their workspace, check sign-in, invite teammates and start with a showcase or blank workflow in a resumable first-run wizard. Enable it with `RELAY_SETUP_WIZARD` (REQ-431, D-930).
 - Prism showcase stack and key origins (REQ-520, D-1010, D-1011): `docker compose -f compose.prism.yaml up -d --wait` starts the AI gateway on 127.0.0.1:8091 with its own Postgres and two mock providers on 9101 and 9102, and no Relay service, beside the graded stack if it is running. Prism migration 0010 marks every key `relay` or `showcase`; the database holds `relay` keys to one pass with no semantic cache and no streaming. A test pins `compose.yaml`'s graded services to the v1.0-graded bytes.
 - Landing page "How it works in three steps" (REQ-394, D-1060): Build on the builder canvas, Test in the simulator and Run with approvals on the phone approval card, each a drawn clip whose steps arrive as it scrolls into view. Under reduced motion each clip shows its final frame, and the page still loads no script.

@@ -95,12 +95,13 @@ export interface DefinitionPair {
 }
 
 export interface WorkflowService {
-  list(projectId?: string): Promise<Result<readonly WorkflowRecord[]>>;
+  list(projectId?: string, withSubprojects?: boolean): Promise<Result<readonly WorkflowRecord[]>>;
   /** The keyset-paged list, newest first (REQ-225). */
   listPage(req: {
     readonly limit: number;
     readonly cursor?: string;
     readonly projectId?: string;
+    readonly withSubprojects?: boolean;
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** Published workflows as their serving versions define them, `listPage`'s order (REQ-621). */
@@ -426,8 +427,8 @@ export function createWorkflowService(deps: {
   };
 
   return {
-    list: (projectId) =>
-      uow.transaction(async (repos) => ok(await repos.workflows.list(projectId))),
+    list: (projectId, withSubprojects) =>
+      uow.transaction(async (repos) => ok(await repos.workflows.list(projectId, withSubprojects))),
 
     async discover(req) {
       const after = afterKey(req.cursor);
@@ -459,6 +460,7 @@ export function createWorkflowService(deps: {
         limit: req.limit,
         ...(after === null ? {} : { after }),
         ...(req.projectId === undefined ? {} : { projectId: req.projectId }),
+        ...(req.withSubprojects === true ? { withSubprojects: true } : {}),
       };
       return uow.transaction(async (repos) => {
         const page = await repos.workflows.listPage(query);
