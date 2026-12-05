@@ -96,7 +96,7 @@ describe('builder canvas', () => {
     expect(pill.className).not.toContain('draggable');
     expect(pill).not.toHaveAttribute('aria-describedby');
     const help = document.getElementById(card.getAttribute('aria-describedby') ?? '');
-    expect(help).toHaveTextContent('then the arrow keys to move it');
+    expect(help).toHaveTextContent('while it is selected, the arrow keys move it');
     expect(await axeViolations(container)).toEqual([]);
   });
 
