@@ -17,7 +17,7 @@ export {
   type CompileIssueCode,
   type DraftIdentity,
 } from './referee.js';
-export { approvalDominates, hasLiveBranching, ungatedSensitive } from './graph.js';
+export { approvalDominates, approvalGaps, hasLiveBranching, type ApprovalGap } from './graph.js';
 export {
   parseEvalCase,
   runEval,

@@ -1,6 +1,6 @@
 import { parseDefinition, validateDefinition, type WorkflowDefinition } from '@relay/engine';
 import { asActive, type ActiveCatalog, type CatalogInput } from './active-catalog.js';
-import { ungatedSensitive } from './graph.js';
+import { approvalGaps } from './graph.js';
 
 // The model proposes, this file decides (addons.md section 2, "The referee").
 
@@ -304,13 +304,18 @@ function judgeWorkflow(
   // The engine's walk above knows pack types only. This one reads the active catalog, so an
   // extension type that requires approval stays refused ungated once publish takes it (REQ-561).
   const flagged = new Set(issues.filter((i) => i.code === 'approval_required').map((i) => i.path));
-  for (const index of ungatedSensitive(def, active)) {
+  for (const { index, gap } of approvalGaps(def, active)) {
     const path = `nodes.${String(index)}`;
     if (flagged.has(path)) continue;
+    flagged.add(path);
+    const id = def.nodes[index]?.id ?? '';
     issues.push({
       code: 'approval_required',
       path,
-      message: `"${def.nodes[index]?.id ?? ''}" can be reached with no approval node before it; add an approval node before it`,
+      message:
+        gap === 'approval_path_missing'
+          ? `"${id}" can be reached with no approval node before it; add an approval node before it`
+          : `"${id}" can be reached after another sensitive step used the same approval; give it an approval node of its own`,
     });
   }
   if (issues.length > 0) return { ok: false, issues };
