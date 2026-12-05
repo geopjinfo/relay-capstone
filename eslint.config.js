@@ -233,12 +233,6 @@ export const LAYER_BASELINE = [
     waive: [LIB_CLIENTS],
     fix: 'A2',
   },
-  {
-    file: 'apps/worker/src/services/step-service.ts',
-    layer: 'services',
-    waive: [UP.services],
-    fix: 'A4',
-  },
   ...[
     'apps/prism-lite/src/repositories/cache-repository.ts',
     'apps/prism-lite/src/repositories/capture-repository.ts',

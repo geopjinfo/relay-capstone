@@ -29,7 +29,7 @@ import {
 import { FakeAiProvider } from '@relay/engine/testing';
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import type { RunHandlerContext } from '../../src/runner/run-handler.js';
+import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { declaredFeatures } from '../../src/compose.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';

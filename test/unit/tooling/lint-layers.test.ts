@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 11;
+const BASELINE_CEILING = 10;
 
 interface BaselineEntry {
   readonly file: string;
@@ -146,8 +146,6 @@ describe('layer baseline (D-1310)', () => {
 
   // At the real path, where the baseline block applies: the rows it doesn't waive still hold.
   it.each([
-    ['apps/worker/src/services/step-service.ts', "import pg from 'pg';"],
-    ['apps/worker/src/services/step-service.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import { x } from '@relay/engine';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],

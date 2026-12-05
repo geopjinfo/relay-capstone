@@ -36,7 +36,7 @@ import {
 import { withLogFields } from '../observability/log-context.js';
 import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
-import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
+import type { RunHandler, RunHandlerContext } from './run-handler.js';
 import { redactInput } from './redact-input.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';

@@ -1,6 +1,14 @@
 import type { Lease } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
-import type { ExclusiveOptions } from './heartbeat.js';
+
+// Declared here, beside the step service that implements it; the runner calls it as a type.
+export interface ExclusiveOptions<T> {
+  /**
+   * The checkpoint ends the lease: once it succeeds, no queued beat may run. A predicate decides
+   * from the result, for a checkpoint that only sometimes ends it (a cancel read at the fence).
+   */
+  readonly final?: boolean | ((result: T) => boolean);
+}
 
 export interface RunHandlerContext {
   /** Aborted on lease loss and shutdown; pass it to every outbound call. */
