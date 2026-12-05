@@ -153,6 +153,26 @@ describe('profile and flag registry', () => {
     expect(new Set(FLAG_REGISTRY.map((f) => f.name)).size).toBe(FLAG_REGISTRY.length);
   });
 
+  it('REQ-437: Admin integrations are opt-in in production and absent from graded flags', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_ADMIN_INTEGRATIONS')).toBe(
+      false,
+    );
+    expect(issuesOf({ RELAY_ADMIN_INTEGRATIONS: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_ADMIN_INTEGRATIONS' }),
+    ]);
+
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_ADMIN_INTEGRATIONS: 'true' }, 'api');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_ADMIN_INTEGRATIONS'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_ADMIN_INTEGRATIONS'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');
