@@ -81,7 +81,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         }}
         variant="secondary"
         className={FOLD_BUTTON}
-        aria-label={`${action} the ${branch} branch of ${name}${count}`}
+        aria-label={`${action} ${branch} branch of ${name}${count}`}
         onFocus={(event) => {
           if (fold?.isPointerPressed() === false && event.currentTarget.matches(':focus-visible'))
             showCard();
