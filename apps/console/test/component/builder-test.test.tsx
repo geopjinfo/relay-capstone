@@ -35,7 +35,7 @@ const REFUND_PATH = [
   stepEvent(2, 'route', 'condition', { result: true }),
   // As the simulator sends a rejection: the gate's decision, then the end.
   { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 4 },
-  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 2, at_ms: 4 },
+  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 3, at_ms: 4 },
 ];
 
 async function openBuilder(simulateRoute: Responder = () => ndjson(REFUND_PATH)) {
@@ -92,7 +92,7 @@ describe('builder test UX', () => {
       'classify would succeed.',
       'route would succeed.',
       'refund_gate would be rejected (simulated decision).',
-      'The run would be cancelled after 2 steps.',
+      'The run would be cancelled after 3 steps.',
     ]);
     // Each step line opens to its input and output.
     expect(within(result).getByText('classify: input and output')).toBeInTheDocument();

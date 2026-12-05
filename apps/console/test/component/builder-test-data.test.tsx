@@ -35,7 +35,7 @@ const PATH = [
   stepEvent(1, 'classify', 'ai', CLASSIFIED),
   stepEvent(2, 'route', 'condition', { result: true }),
   { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 4 },
-  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 2, at_ms: 4 },
+  { type: 'end', status: 'cancelled', node_id: 'refund_gate', steps_executed: 3, at_ms: 4 },
 ];
 
 const summary = (over: Record<string, unknown>) => ({

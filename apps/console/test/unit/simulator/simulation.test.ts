@@ -190,7 +190,7 @@ describe('simulation overlay and words', () => {
     step(2, 'route', 'condition', 'succeeded'),
     // As the simulator sends it: a gate has no step event before its decision.
     { type: 'approval', node_id: 'gate', message: 'ok?', decision: 'reject', at_ms: 40 },
-    { type: 'end', status: 'cancelled', node_id: 'gate', steps_executed: 2, at_ms: 40 },
+    { type: 'end', status: 'cancelled', node_id: 'gate', steps_executed: 3, at_ms: 40 },
   ];
 
   it('REQ-335: the canvas overlay shows each step, a rejected gate as cancelled', () => {
@@ -242,7 +242,7 @@ describe('simulation overlay and words', () => {
       'classify would succeed.',
       'route would succeed.',
       'gate would be rejected (simulated decision).',
-      'The run would be cancelled after 2 steps.',
+      'The run would be cancelled after 3 steps.',
     ]);
     expect(
       describeEvent({
