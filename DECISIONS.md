@@ -2999,3 +2999,16 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** the desk's Tickets and Eval tabs are a small WAI-ARIA tablist in `support-desk/page.tsx` (one Tab stop; arrow keys, Home and End switch and focus), not Base UI `Tabs`.
 - **Why:** importing Base UI `Tabs` from the lazy desk chunk made the bundler split Base UI's shared internals into separate first-load chunks, and gzipping them apart put the initial load at 200.8 KB, over the 200 KB budget (REQ-244). Without it the first load is 199.1 KB.
 - **Trade-off:** one more hand-written widget to keep accessible; a component test covers its keys and roles.
+
+## D-1245 An approval's missing values are added as labelled lines at the end of its message
+- **Date:** 2026-12-05
+- **Decision:** "Add to message" in an approval's settings, and the `approval_context_missing` fix, add one line per value at the end of the message: `<last field name>: {{path}}`, or `input: {{trigger.body}}` for the whole input. Nothing else in the message changes. Each click, and each fix, is one undo step.
+- **Why:** an author's own wording stays as written, and the approver still sees each value with a word that says what it is. Rewriting the sentence for them would mean guessing at prose.
+- **Trade-off:** the added lines read as a list under the author's text, not inside it. Authors who want a sentence can move the reference with the data picker's chips.
+
+## D-1246 The console works out an approval's guarded steps by lint's own rule
+- **Date:** 2026-12-05
+- **Decision:** `apps/console/src/builder/approval-context.ts` finds the nearest approvals before a sensitive step with publish lint's `nearestGates` rule (first node owns an id, every edge key counts, only approvals a run can reach). It then compares the step's templatable references with the paths each approval's message shows. `test/unit/console/approval-context-parity.test.ts` holds it to `lintDefinition`'s `approval_context_missing` on 1,500 random flows.
+- **Why:** a lint finding names its approval only in message text, and the settings panel has to answer before a check comes back. The console may not import `@relay/engine` (D-981), so the rule lives in both places, and the parity test fails the build if they drift.
+- **Trade-off:** the console treats any catalog type with `requires_approval` as sensitive, extension types included, where lint looks only at pack types. The panel can suggest a value lint wouldn't flag on an extension step, which is harmless advice.
+

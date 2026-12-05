@@ -2062,6 +2062,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The step card lists an AI step's answer keys as chips.
 - Composer parts are page state until the layout sidecar keeps them (`WorkflowUiNode.composer`, REQ-313, REQ-314); the definition alone is enough to reopen the composer.
 
+### REQ-322 Approval step settings (v2 Must, G7b)
+- An approval step's settings keep its one `message` param, with the data picker and chips (REQ-319), and add help around it. The engine, the api and publish are unchanged.
+- "What the approver needs to see" lists each value a sensitive step after this approval uses that the message doesn't show yet: each value a `requires_approval` step reads through `{{...}}` in its templatable params, where this approval is one of the nearest approvals before that step on a path a run can take. That is publish lint's `approval_context_missing` rule (D-AO/S2). Each value has "Add to message", and "Add all" appears when there is more than one. Adding writes a line `<field>: {{path}}` at the end of the message, as one undo step per click (D-1245).
+- "What the approver sees" previews the message as the approver will read it. Each reference shows its example value when a sample or example gives one, otherwise its name in brackets. Under it a stub reads "Approve: the run goes on to <next step>", or "the run ends" when nothing follows, and "Reject: the run stops and ends cancelled. Nothing after this step runs." The stub is text, never an edge.
+- An `approval_context_missing` finding offers a one-click fix, "Show it in <approval>'s message". It adds the step's missing values to every nearest approval that doesn't show them, as one undo step, and the finding clears on the next check. The fix is offered only while the finding's step still has the id the finding named (REQ-516's stale guard).
+- The console works out the nearest approvals with lint's own rule, and a root test checks both agree on random flows (D-1246).
+- Already built: "Add an approval before" for `approval_path_missing` and `approval_already_used` (REQ-516).
+- Should, not built: the "who approves" picker stored in a versioned approval policy. It waits on REQ-287.
+
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
