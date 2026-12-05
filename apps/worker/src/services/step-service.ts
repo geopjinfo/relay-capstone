@@ -20,7 +20,7 @@ import {
   type GateRow,
   type Lease,
   type NodeExecutor,
-  type NodeType,
+  type StepType,
   type OpenStep,
   type PlannedStep,
   type RetryPolicy,
@@ -36,7 +36,7 @@ import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
 import type { SecretResolver } from './secret-resolver.js';
 
-export type ExecutorRegistry = Readonly<Partial<Record<NodeType, NodeExecutor>>>;
+export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>;
 
 export interface StepServiceDeps {
   readonly uow: UnitOfWork<Repositories>;

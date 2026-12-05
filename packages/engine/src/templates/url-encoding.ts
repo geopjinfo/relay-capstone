@@ -1,4 +1,4 @@
-import type { NodeType } from '../catalog/catalog.js';
+import type { StepType } from '../catalog/catalog.js';
 import type { ValueEncoder } from './resolve.js';
 
 const AUTHORITY = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/[^/?#]*/;
@@ -29,7 +29,7 @@ const encodeAfterAuthority: ValueEncoder = (text, before) => {
 const encodeAlways: ValueEncoder = (text) => encodeSegment(text);
 
 const ENCODERS: Readonly<
-  Partial<Record<NodeType, Readonly<Partial<Record<string, ValueEncoder>>>>>
+  Partial<Record<StepType, Readonly<Partial<Record<string, ValueEncoder>>>>>
 > = {
   http_request: { url: encodeAfterAuthority },
   // order_id becomes one path segment: /orders/{order_id}/refund.
@@ -37,6 +37,6 @@ const ENCODERS: Readonly<
 };
 
 /** Per node type, the params whose substituted values land in a URL (D-059). */
-export function urlEncodersFor(type: NodeType): Readonly<Partial<Record<string, ValueEncoder>>> {
+export function urlEncodersFor(type: StepType): Readonly<Partial<Record<string, ValueEncoder>>> {
   return ENCODERS[type] ?? {};
 }
