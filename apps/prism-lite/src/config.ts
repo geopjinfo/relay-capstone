@@ -41,6 +41,8 @@ export const PRISM_ENV_SCHEMA = z.object({
   // The Relay api's bearer token for the admin routes (REQ-419); unset or '', none are served.
   PRISM_ADMIN_TOKEN: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
+  // The migrate step seeds the pack from this folder (REQ-521); unset or '', it seeds none.
+  PRISM_PACK_DIR: z.string().optional(),
 });
 
 export class ConfigError extends Error {
@@ -63,6 +65,11 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   if (e.RELAY_PROFILE === 'graded') {
     throw new ConfigError(['RELAY_PROFILE'], 'the AI gateway never runs under graded');
   }
+  const packDir = e.PRISM_PACK_DIR === '' ? undefined : e.PRISM_PACK_DIR;
+  // The pack's key values are public in the repo, so they never become live production keys.
+  if (packDir !== undefined && e.RELAY_PROFILE === 'production') {
+    throw new ConfigError(['PRISM_PACK_DIR'], 'the seed pack is never loaded under production');
+  }
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
@@ -83,6 +90,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
     },
     sweepMs: e.PRISM_SWEEP_MS,
     adminToken: e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN,
+    packDir,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''
         ? undefined
