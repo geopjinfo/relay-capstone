@@ -639,10 +639,13 @@ curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' --json '{"name":"Ops
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
   --json "{\"project_id\":\"$PROJECT_ID\"}" "$API_URL/workflows/$WORKFLOW_ID/project"
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
+  --json "{\"parent_id\":\"$PARENT_ID\"}" "$API_URL/projects/$PROJECT_ID"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID&include_subprojects=true"
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/projects/$PROJECT_ID"
 ```
 
-Deleting returns 409 `project_not_deletable` while the project holds workflows or is the workspace default. Move the workflows out first. Turning the flag off hides the routes and the filter; assignments stay.
+Deleting returns 409 `project_not_deletable` while the project holds workflows or projects, or is the workspace default. Move them out first. Nesting needs migration 0052. A move that would make a loop, a tree deeper than five levels, or move the default project returns 409 `project_move_invalid`; `parent_id: null` moves a project to the top level. Parent changes are refused above READ COMMITTED, so run manual SQL moves at the default isolation level. In the console, admins use **Settings → Admin → Projects**, and `#/workflows?project=$PROJECT_ID&nested=1` opens a project as a folder with its nested projects' workflows. Turning the flag off hides the routes and the filter; assignments stay.
 
 ### Retention and erasure
 

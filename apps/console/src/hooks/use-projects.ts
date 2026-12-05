@@ -14,7 +14,11 @@ export function projectsEnabled(boot: FlagsResponse | undefined): boolean {
 }
 
 /** The workspace's projects, read only where they exist, so graded sessions make no extra call. */
-export function useProjects(): {
+/**
+ * `checked` is for a page that already read the flags itself: it reads projects whatever the
+ * shell's one-off flags read said, so a failed or early read can't leave it waiting.
+ */
+export function useProjects(checked?: boolean): {
   /** False until the api's flags are read or fail to read. */
   known: boolean;
   enabled: boolean;
@@ -22,7 +26,7 @@ export function useProjects(): {
 } {
   const { client } = useApi();
   const flags = useBootFlagsQuery();
-  const enabled = projectsEnabled(flags.data);
+  const enabled = checked ?? projectsEnabled(flags.data);
   const projects = useQuery({
     queryKey: queryKeys.projects(),
     queryFn: ({ signal }) => listProjects(client, signal),

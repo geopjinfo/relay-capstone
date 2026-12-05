@@ -106,9 +106,12 @@ export async function listWorkflowPage(
     query.set('project_id', folder.projectId);
     if (folder.nested) query.set('include_subprojects', 'true');
   }
-  return (
-    await client.request<WorkflowPage>(`/workflows?${query.toString()}`, signal ? { signal } : {})
-  ).body;
+  // The project filter is session-only (REQ-448), so it never goes out with a token.
+  const options = {
+    ...(signal ? { signal } : {}),
+    ...(folder === undefined ? {} : { cookieOnly: true }),
+  };
+  return (await client.request<WorkflowPage>(`/workflows?${query.toString()}`, options)).body;
 }
 
 /**

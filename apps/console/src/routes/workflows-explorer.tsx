@@ -97,7 +97,10 @@ function ProjectFolders(props: {
             )}
           </li>
           {path.map((project) => (
-            <li key={project.id} className="before:pe-2 before:text-fg-muted before:content-['/']">
+            <li
+              key={project.id}
+              className="before:pe-2 before:text-fg-muted before:content-['/'_/_'']"
+            >
               {project.id === current?.id ? (
                 <span aria-current="page">{project.name}</span>
               ) : (
@@ -145,10 +148,13 @@ export function WorkflowsExplorer(props: {
   // Without projects the address's project is ignored, so the list stays the whole workspace.
   const folder = enabled && props.project !== undefined ? props.project : undefined;
   const current = projects.data?.find((p) => p.id === folder);
-  // An address naming a project waits for the flags, so it never shows every workflow first.
+  // A deleted or mistyped project would read as an empty workspace, so it says so instead.
+  const missing = folder !== undefined && projects.data !== undefined && current === undefined;
+  // An address naming a project waits for the flags and the tree, so it never shows every
+  // workflow first or asks for a project that isn't there.
   const list = useWorkflowPages(
     folder === undefined ? undefined : { projectId: folder, nested: props.nested },
-    flagsRead || props.project === undefined,
+    props.project === undefined || (flagsRead && (folder === undefined || current !== undefined)),
   );
   const stats = useWorkflowStats(null);
   const byId = new Map((stats.data?.workflows ?? []).map((w) => [w.workflow_id, w]));
@@ -157,14 +163,32 @@ export function WorkflowsExplorer(props: {
   return (
     <section aria-labelledby="workflows-title" className="grid gap-3">
       <h1 id="workflows-title">Workflows</h1>
-      {projects.data !== undefined && (
-        <ProjectFolders projects={projects.data} current={current} nested={props.nested} />
+      {projects.isError && (
+        <ErrorBanner error={projects.error} onRetry={() => void projects.refetch()} />
       )}
-      {list.isPending && <Loading />}
+      {missing ? (
+        <p>
+          This project isn’t in this workspace. It may have been deleted.{' '}
+          <a href={folderHref(undefined)}>Show all workflows</a>.
+        </p>
+      ) : (
+        projects.data !== undefined && (
+          <ProjectFolders projects={projects.data} current={current} nested={props.nested} />
+        )
+      )}
+      {list.isPending && !missing && !projects.isError && <Loading />}
       {list.error !== null && <ErrorBanner error={list.error} />}
-      {list.isSuccess && list.workflows.length === 0 && (
-        <TeachingEmptyState copy={EMPTY_STATES.workflows} />
-      )}
+      {list.isSuccess &&
+        list.workflows.length === 0 &&
+        (folder === undefined ? (
+          <TeachingEmptyState copy={EMPTY_STATES.workflows} />
+        ) : (
+          <p>
+            {props.nested
+              ? 'No workflows in this project or its nested projects.'
+              : 'No workflows in this project.'}
+          </p>
+        ))}
       {/* Mounted from the start, so a screen reader announces the text when it appears. */}
       <p role="status" className="m-0 text-sm text-fg-muted empty:hidden">
         {stats.isError

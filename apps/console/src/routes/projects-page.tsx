@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Project, ProjectUpdate } from '@relay/contract';
-import { useState, type JSX, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useApi } from '../api/api-context.js';
 import { createProject, deleteProject, updateProject } from '../api/endpoints.js';
 import { childrenOf, parentChoices } from '../app/project-tree.js';
@@ -16,14 +16,19 @@ const ROOT = '';
 
 /** Indents an option by its level, since a select can't nest. */
 function ParentField(props: {
-  label: string;
+  label?: string;
   projects: readonly Project[];
   moving: Project | null;
   value: string;
 }): JSX.Element {
   const { label, projects, moving, value } = props;
   return (
-    <select name="parent" aria-label={label} defaultValue={value} className={CONTROL}>
+    <select
+      name="parent"
+      {...(label === undefined ? {} : { 'aria-label': label })}
+      defaultValue={value}
+      className={CONTROL}
+    >
       <option value={ROOT}>Top level</option>
       {parentChoices(projects, moving?.id ?? null).map(({ project, level }) => (
         <option key={project.id} value={project.id}>
@@ -81,9 +86,16 @@ function ProjectBranch(props: {
 export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
   const { client } = useApi();
   const cache = useQueryClient();
-  const { projects } = useProjects();
+  // Admin only mounts this page after its own flags read showed projects on.
+  const { projects } = useProjects(true);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Project | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+
+  // A save remounts the form and a delete removes it, so focus moves to the outcome instead.
+  useEffect(() => {
+    if (notice !== null) status.current?.focus();
+  }, [notice]);
 
   const refresh = (): Promise<unknown> =>
     Promise.all([
@@ -91,8 +103,12 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
       cache.invalidateQueries({ queryKey: queryKeys.workflowPages() }),
       cache.invalidateQueries({ queryKey: queryKeys.audit() }),
     ]);
+  // A refusal often means someone else changed the tree, so read it again either way.
+  const reread = (): Promise<unknown> =>
+    cache.invalidateQueries({ queryKey: queryKeys.projects() });
   const create = useMutation({
     mutationFn: (body: { name: string; parent_id?: string }) => createProject(client, body),
+    onError: reread,
     onSuccess: async (project) => {
       await refresh();
       setNotice(`Created ${project.name}.`);
@@ -101,6 +117,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
   const update = useMutation({
     mutationFn: ({ id, body }: { id: string; body: ProjectUpdate }) =>
       updateProject(client, id, body),
+    onError: reread,
     onSuccess: async (project) => {
       await refresh();
       setNotice(`Saved ${project.name}.`);
@@ -108,6 +125,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
   });
   const remove = useMutation({
     mutationFn: (project: Project) => deleteProject(client, project.id),
+    onError: reread,
     onSuccess: async (_data, project) => {
       await refresh();
       setNotice(`Deleted ${project.name}.`);
@@ -127,8 +145,11 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
     const fields = new FormData(form);
     const name = fieldText(fields, 'name').trim();
     const parent = fieldText(fields, 'parent');
-    if (name === '') return;
     start();
+    if (name === '') {
+      setNotice('Give the project a name.');
+      return;
+    }
     create.mutate(parent === ROOT ? { name } : { name, parent_id: parent }, {
       onSuccess: () => {
         form.reset();
@@ -140,11 +161,11 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const body = projectChange(project, fieldText(fields, 'name'), fieldText(fields, 'parent'));
+    start();
     if (Object.keys(body).length === 0) {
       setNotice(`No changes to ${project.name}.`);
       return;
     }
-    start();
     update.mutate({ id: project.id, body });
   }
 
@@ -216,7 +237,11 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
       <p className="m-0 text-fg-muted">
         Projects hold workflows like folders and nest up to five levels deep.
       </p>
-      {notice !== null && <p role="status">{notice}</p>}
+      {notice !== null && (
+        <p role="status" ref={status} tabIndex={-1}>
+          {notice}
+        </p>
+      )}
       {error !== null && <ErrorBanner error={error} />}
       <ProjectBranch label="Projects" parent={null} tree={tree} render={renderProject} />
       {writable && (
@@ -231,7 +256,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
           </label>
           <label className="grid gap-1">
             Inside
-            <ParentField label="New project parent" projects={all} moving={null} value={ROOT} />
+            <ParentField projects={all} moving={null} value={ROOT} />
           </label>
           <Button type="submit" disabled={pending}>
             Create project

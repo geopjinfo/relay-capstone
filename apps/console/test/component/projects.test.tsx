@@ -95,8 +95,13 @@ describe('REQ-451: Settings > Projects', () => {
     // b's form sits inside a's list item, one level down.
     expect(a.closest('li')?.querySelector('form[aria-label="b"]')).not.toBeNull();
     expect(screen.queryByLabelText('Parent of default')).toBeNull();
+    expect(
+      within(screen.getByRole('form', { name: 'default' })).queryByRole('button', {
+        name: 'Delete',
+      }),
+    ).toBeNull();
     await user.type(screen.getByLabelText('Project name'), 'Invoices');
-    await user.selectOptions(screen.getByLabelText('New project parent'), 'prj_b');
+    await user.selectOptions(screen.getByLabelText('Inside'), 'prj_b');
     await user.click(screen.getByRole('button', { name: 'Create project' }));
     expect(await screen.findByText('Created Invoices.')).toBeInTheDocument();
     expect(calls).toContainEqual(
@@ -162,6 +167,48 @@ describe('REQ-451: Settings > Projects', () => {
     });
   });
 
+  it('REQ-451: a refused move shows the api error and reads the tree again', async () => {
+    const user = userEvent.setup();
+    const api = projectsApi([
+      project('default', null, true),
+      project('a', null),
+      project('b', 'a'),
+    ]);
+    const { calls } = renderSignedIn({
+      hash: SETTINGS,
+      routes: {
+        ...api.routes,
+        'PATCH /projects/prj_b': () =>
+          apiError(409, 'project_move_invalid', 'That move would nest projects too deeply'),
+      },
+    });
+    const b = within(await screen.findByRole('form', { name: 'b' }));
+    await user.selectOptions(b.getByLabelText('Parent of b'), '');
+    await user.click(b.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/nest projects too deeply/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.filter((c) => c.method === 'GET' && c.path === '/projects')).toHaveLength(2);
+    });
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+  });
+
+  it('REQ-451: after a save, focus moves to the outcome', async () => {
+    const user = userEvent.setup();
+    const api = projectsApi([
+      project('default', null, true),
+      project('a', null),
+      project('b', 'a'),
+    ]);
+    renderSignedIn({ hash: SETTINGS, routes: api.routes });
+    const b = within(await screen.findByRole('form', { name: 'b' }));
+    await user.selectOptions(b.getByLabelText('Parent of b'), '');
+    await user.click(b.getByRole('button', { name: 'Save' }));
+    const status = await screen.findByText('Saved b.');
+    await waitFor(() => {
+      expect(status).toHaveFocus();
+    });
+  });
+
   it('REQ-451: a member without admin access reads the tree with no controls', async () => {
     const api = projectsApi([project('default', null, true), project('a', null)]);
     renderSignedIn({
@@ -185,6 +232,11 @@ describe('REQ-451: Settings > Projects', () => {
     expect(
       await screen.findByText(/Projects are disabled for this deployment/),
     ).toBeInTheDocument();
+    expect(
+      within(screen.getByRole('navigation', { name: 'Admin' })).queryByRole('link', {
+        name: 'Projects',
+      }),
+    ).toBeNull();
     expect(calls.some((c) => c.path === '/projects')).toBe(false);
   });
 });
@@ -238,5 +290,31 @@ describe('REQ-451: the workflows list by project', () => {
     expect(await screen.findByText('wf_support_triage')).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Project path' })).toBeNull();
     expect(calls.some((c) => c.path === '/projects' || c.path.includes('project_id'))).toBe(false);
+  });
+
+  it('REQ-451: an address naming a project never reads the whole list first', async () => {
+    const { calls } = renderSignedIn({ hash: '#/workflows?project=prj_a', routes });
+    expect(await screen.findByText('wf_expense_approval')).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/workflows?limit=50')).toBe(false);
+  });
+
+  it('REQ-451: a project that is not in the workspace says so and links back', async () => {
+    const { calls } = renderSignedIn({ hash: '#/workflows?project=prj_gone', routes });
+    expect(await screen.findByText(/isn’t in this workspace/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Show all workflows' })).toHaveAttribute(
+      'href',
+      '#/workflows',
+    );
+    expect(calls.some((c) => c.path.includes('project_id=prj_gone'))).toBe(false);
+  });
+
+  it('REQ-451: graded never shows projects, even if a flag says on', async () => {
+    const { calls } = renderSignedIn({
+      hash: '#/workflows',
+      routes: { ...routes, 'GET /ops/flags': () => flags('graded', true) },
+    });
+    expect(await screen.findByText('wf_support_triage')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Projects here' })).toBeNull();
+    expect(calls.some((c) => c.path === '/projects')).toBe(false);
   });
 });
