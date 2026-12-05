@@ -22,6 +22,8 @@ export interface FlagDefinition {
   readonly description: string;
   readonly graded: GradedPolicy;
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
+  /** Keep new flags out of the graded profile's reported flags while validating their env values. */
+  readonly hideInGraded?: true;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
 }
@@ -68,6 +70,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api', 'worker'],
+  },
+  {
+    name: 'RELAY_PROVIDER_CONNECTIONS',
+    description: 'Workspace provider connection management (REQ-411)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    hideInGraded: true,
+    readBy: ['api'],
   },
   {
     name: 'RELAY_API_KEYS',
@@ -270,6 +280,7 @@ export const FLAG_NAMES = [
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
   'RELAY_AI_GATEWAY',
+  'RELAY_PROVIDER_CONNECTIONS',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -345,6 +356,7 @@ export function resolveProfile(
       issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
       continue;
     }
+    if (profile === 'graded' && def.hideInGraded) continue;
     flags.push({
       name: def.name,
       value: on,

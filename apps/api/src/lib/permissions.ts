@@ -21,6 +21,7 @@ export const ACTIONS = [
   'webhooks:manage',
   'audit:read',
   'ai:read',
+  'provider_connections:manage',
   'data:manage',
   'settings:manage',
   'members:manage',
@@ -79,6 +80,7 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'audit:read': NO_KEY,
   // Call metadata spans every workflow's runs and costs; a person reads it in the console.
   'ai:read': NO_KEY,
+  'provider_connections:manage': NO_KEY,
   // Retention deletes runs for good (REQ-267): a person decides it, never a key.
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
@@ -102,6 +104,7 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'runs:read': 'viewer',
   'approvals:read': 'viewer',
   'ai:read': 'viewer',
+  'provider_connections:manage': 'admin',
   'approvals:decide': 'approver',
   'workflows:write': 'editor',
   'workflows:publish': 'editor',

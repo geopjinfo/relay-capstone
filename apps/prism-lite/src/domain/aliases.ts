@@ -1,7 +1,10 @@
+import type { Price } from './prices.js';
+
 /** One upstream to try: which provider and the model name it serves. */
 export interface Target {
   readonly provider: string;
   readonly model: string;
+  readonly price?: Price;
 }
 
 // The pack mocks serve <name>-small and <name>-large; each alias tries alpha, then beta (REQ-125).

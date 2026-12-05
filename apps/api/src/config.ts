@@ -401,6 +401,11 @@ export function loadApiConfig(
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'RELAY_AI_GATEWAY', message: 'is required with RELAY_PROVIDER_CONNECTIONS=true' }]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
           .filter((name) => parsed.data[name] === undefined)

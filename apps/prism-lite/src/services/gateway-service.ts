@@ -17,6 +17,7 @@ import type {
   Upstream,
   UpstreamFailure,
 } from './ports.js';
+import type { ProviderConnections } from './provider-connections.js';
 
 export interface ChatRequest {
   readonly apiKey: string | undefined;
@@ -55,6 +56,7 @@ export interface GatewayDeps {
   readonly keys: KeyStore;
   readonly meter: Meter;
   readonly upstream: Upstream;
+  readonly connections?: Pick<ProviderConnections, 'resolve'>;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
@@ -242,8 +244,20 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
-    const chain = chainFor(req.model);
-    if (chain === undefined || !key.allowedModels.includes(req.model)) {
+    if (!key.allowedModels.includes(req.model)) {
+      throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
+    }
+    const selected =
+      key.workspaceId === undefined
+        ? undefined
+        : await deps.connections?.resolve(key.workspaceId, req.model);
+    const chain =
+      key.workspaceId === undefined
+        ? chainFor(req.model)
+        : selected === undefined
+          ? undefined
+          : [selected.target];
+    if (chain === undefined) {
       throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
     }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
@@ -251,6 +265,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // is a sample, and serving it twice would hide that (REQ-280).
     const ttlMs = config.cacheTtlMs ?? 0;
     const cacheHash =
+      selected === undefined &&
       deps.cache !== undefined &&
       ttlMs > 0 &&
       req.cacheAllowed === true &&
@@ -308,12 +323,15 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         const timeoutMs = Math.floor(Math.min(config.attemptTimeoutMs, left));
         // An attempt that can't fit the caller's deadline isn't started (REQ-128).
         if (timeoutMs < config.minAttemptMs) break;
-        const result = await deps.upstream.call({ target, body, timeoutMs });
+        const call = selected ?? deps.upstream;
+        const result = await call.call({ target, body, timeoutMs });
         if (result.kind === 'ok') {
           const usage = result.usage;
           // No usable usage from the provider: charge the whole hold rather than nothing.
           charged =
-            usage === undefined ? hold : costMicros(target.model, usage.prompt, usage.completion);
+            usage === undefined
+              ? hold
+              : costMicros(target.model, usage.prompt, usage.completion, target.price);
           row.provider = target.provider;
           row.model = target.model;
           row.promptTokens = usage?.prompt ?? null;

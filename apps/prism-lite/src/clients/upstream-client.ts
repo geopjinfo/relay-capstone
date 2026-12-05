@@ -79,47 +79,51 @@ export function createUpstreamClient(config: UpstreamClientConfig): Upstream {
           message: timedOut ? 'upstream timed out' : 'upstream unreachable',
         };
       }
-      if (text === undefined) {
-        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'too large' };
-      }
-      if (res.status === 429) {
-        return { kind: 'failed', failure: 'rate_limited', status: 429, message: 'rate limited' };
-      }
-      // A provider-side timeout: the next target may answer, as Relay treats 408 (REQ-054).
-      if (res.status === 408) {
-        return { kind: 'failed', failure: 'timeout', status: 408, message: 'upstream timed out' };
-      }
-      if (res.status >= 500) {
-        return {
-          kind: 'failed',
-          failure: 'unavailable',
-          status: res.status,
-          message: 'upstream error',
-        };
-      }
-      if (!res.ok) {
-        return {
-          kind: 'failed',
-          failure: 'rejected',
-          status: res.status,
-          message: 'upstream refused',
-        };
-      }
-      let body: unknown;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        return { kind: 'failed', failure: 'unavailable', status: res.status, message: 'not JSON' };
-      }
-      if (!isRecord(body)) {
-        return {
-          kind: 'failed',
-          failure: 'unavailable',
-          status: res.status,
-          message: 'not an object',
-        };
-      }
-      return { kind: 'ok', body, usage: usageOf(body) };
+      return interpretCompletion(res.status, text);
     },
   };
+}
+
+export function interpretCompletion(status: number, text: string | undefined): UpstreamResult {
+  if (text === undefined) {
+    return { kind: 'failed', failure: 'unavailable', status, message: 'too large' };
+  }
+  if (status === 429) {
+    return { kind: 'failed', failure: 'rate_limited', status: 429, message: 'rate limited' };
+  }
+  // A provider-side timeout: the next target may answer, as Relay treats 408 (REQ-054).
+  if (status === 408) {
+    return { kind: 'failed', failure: 'timeout', status: 408, message: 'upstream timed out' };
+  }
+  if (status >= 500) {
+    return {
+      kind: 'failed',
+      failure: 'unavailable',
+      status,
+      message: 'upstream error',
+    };
+  }
+  if (status < 200 || status >= 300) {
+    return {
+      kind: 'failed',
+      failure: 'rejected',
+      status,
+      message: 'upstream refused',
+    };
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return { kind: 'failed', failure: 'unavailable', status, message: 'not JSON' };
+  }
+  if (!isRecord(body)) {
+    return {
+      kind: 'failed',
+      failure: 'unavailable',
+      status,
+      message: 'not an object',
+    };
+  }
+  return { kind: 'ok', body, usage: usageOf(body) };
 }

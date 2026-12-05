@@ -3,6 +3,8 @@ import type { Logger } from 'pino';
 import type { AdminController } from './controllers/admin-controller.js';
 import type { ChatController } from './controllers/chat-controller.js';
 import { adminRoutes } from './routes/admin-routes.js';
+import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
+import type { ProviderConnections } from './services/provider-connections.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
 
 /** Fastify's default, stated so the 413 rule is visible here. */
@@ -13,6 +15,7 @@ export interface AppDeps {
   readonly chat: ChatController;
   /** Absent without PRISM_ADMIN_TOKEN, so no admin route exists (REQ-419). */
   readonly admin?: AdminController;
+  readonly connections?: { readonly adminToken: string; readonly service: ProviderConnections };
 }
 
 const fail = (code: string, message: string) => ({ error: { code, message } });
@@ -31,5 +34,7 @@ export function buildApp(deps: AppDeps): PrismFastify {
   app.setNotFoundHandler((_req, reply) => reply.code(404).send(fail('not_found', 'no such route')));
   chatRoutes(app, deps.chat);
   if (deps.admin !== undefined) adminRoutes(app, deps.admin);
+  if (deps.connections !== undefined)
+    providerConnectionRoutes(app, deps.connections.adminToken, deps.connections.service);
   return app;
 }

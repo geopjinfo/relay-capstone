@@ -24,6 +24,7 @@ const MIGRATIONS = [
   '0007_validate_retention',
   '0008_request_search',
   '0009_prompt_capture',
+  '0010_provider_connections',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -50,6 +51,8 @@ describe('prism migrate', () => {
       'capture_settings',
       'keys',
       'pgmigrations',
+      'provider_connections',
+      'provider_credentials',
       'rate',
       'request_bodies',
       'requests',
@@ -85,6 +88,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP INDEX prism.requests_step_key;
         CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
       `);
@@ -101,6 +106,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
@@ -135,6 +142,7 @@ describe('prism migrate', () => {
           '0007_validate_retention',
           '0008_request_search',
           '0009_prompt_capture',
+          '0010_provider_connections',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -188,6 +196,8 @@ describe('prism migrate', () => {
       await legacy.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -221,6 +231,8 @@ describe('prism migrate', () => {
         await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);

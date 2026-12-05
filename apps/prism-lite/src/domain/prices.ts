@@ -16,8 +16,13 @@ export const PRICES: Readonly<Record<string, Price>> = {
 const MILLION = 1_000_000n;
 
 /** Cost in micro-dollars, rounded up so a call never costs less than it used. */
-export function costMicros(model: string, promptTokens: number, completionTokens: number): bigint {
-  const p = PRICES[model];
+export function costMicros(
+  model: string,
+  promptTokens: number,
+  completionTokens: number,
+  price?: Price,
+): bigint {
+  const p = price ?? PRICES[model];
   if (p === undefined) throw new Error(`no price for ${model}`);
   const total =
     BigInt(promptTokens) * p.inputPerMillion + BigInt(completionTokens) * p.outputPerMillion;
@@ -31,7 +36,7 @@ export function holdMicros(
   maxTokens: number,
 ): bigint {
   return chain.reduce((max, t) => {
-    const c = costMicros(t.model, promptTokens, maxTokens);
+    const c = costMicros(t.model, promptTokens, maxTokens, t.price);
     return c > max ? c : max;
   }, 0n);
 }

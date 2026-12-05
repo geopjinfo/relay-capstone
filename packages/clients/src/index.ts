@@ -56,3 +56,13 @@ export {
   type OtlpEnv,
   type OtlpExport,
 } from './telemetry/otlp-env.js';
+export {
+  ProviderAllowlist,
+  ProviderConnection,
+  ProviderConnectionEnabled,
+  ProviderConnectionInput,
+  ProviderConnectionList,
+  ProviderConnectionParams,
+  ProviderConnectionSelector,
+  ProviderConnectionTest,
+} from './provider-connections.js';

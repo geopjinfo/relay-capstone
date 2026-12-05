@@ -7,6 +7,7 @@ export function hashKey(key: string): string {
 
 export interface VirtualKey {
   readonly id: string;
+  readonly workspaceId?: string;
   readonly enabled: boolean;
   readonly allowedModels: readonly string[];
   readonly rpmLimit: number;
