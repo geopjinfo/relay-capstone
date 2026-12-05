@@ -334,6 +334,9 @@ describe('worker config', () => {
     expect(errorFor({ ...BASE, RELAY_RESEND_URL: 'http://resend.example' }).variables).toEqual([
       'RELAY_RESEND_URL',
     ]);
+    expect(errorFor({ ...BASE, RELAY_RESEND_URL: 'ws://127.0.0.1:9300' }).variables).toEqual([
+      'RELAY_RESEND_URL',
+    ]);
     expect(
       loadWorkerConfig({ ...BASE, RELAY_RESEND_URL: 'http://127.0.0.1:9300' }).email.resendUrl,
     ).toBe('http://127.0.0.1:9300');

@@ -442,7 +442,7 @@ describe('secret resolution at step time', () => {
         leaseMs: 30_000,
         heartbeatMs: 5_000,
         maxReclaims: 10,
-        features: ['secret_refs', 'ext_nodes'],
+        features: ['secret_refs'],
       },
       { log },
     );

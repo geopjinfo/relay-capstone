@@ -115,7 +115,8 @@ export const WORKER_ENV_SCHEMA = z
         const u = new URL(v);
         return (
           u.protocol === 'https:' ||
-          ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase())
+          (u.protocol === 'http:' &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase()))
         );
       }, 'must be https (http only on localhost, 127.0.0.1 or [::1])')
       .default('https://api.resend.com'),

@@ -13,7 +13,7 @@ if (extension === null) throw new Error('extension catalog not loaded');
 
 const unused: CodeRunner = { run: () => Promise.reject(new Error('code runner was called')) };
 
-const request = (to: string) =>
+const request = (to: string, credential: unknown = { $secret: 'RESEND_KEY' }) =>
   SimulateRequest.parse({
     definition: {
       id: 'wf_sim_email',
@@ -25,7 +25,12 @@ const request = (to: string) =>
         {
           id: 'mail',
           type: 'send_email',
-          params: { to, subject: 'Hello\nthere', text: 'Your order shipped.' },
+          params: {
+            to,
+            subject: 'Hello\nthere',
+            text: 'Your order shipped.',
+            ...(credential === null ? {} : { credential }),
+          },
           next: null,
         },
       ],
@@ -34,7 +39,7 @@ const request = (to: string) =>
   });
 
 const options = {
-  validation: {},
+  validation: { secrets: true },
   stepCeiling: DEFAULT_STEP_CEILING,
   code: { extension, runner: unused, runCreatedAtMs: 0 },
 };
@@ -48,7 +53,23 @@ describe('send_email in the simulator (REQ-626)', () => {
       status: 'succeeded',
       output: { delivered: true, transport: 'simulated' },
     });
-    expect(JSON.stringify(result.events[0])).toContain('ana@example.com');
+    expect(result.events[0]).toMatchObject({
+      sent: [
+        {
+          method: 'POST',
+          url: 'https://mock-world.simulated/email',
+          headers: { authorization: 'Bearer [secret RESEND_KEY]' },
+          body: {
+            from: 'relay@simulated.invalid',
+            to: 'ana@example.com',
+            subject: 'Hello there',
+            text: 'Your order shipped.',
+          },
+        },
+      ],
+    });
+    // The provider would get the step's key, the same on every attempt.
+    expect(JSON.stringify(result.events[0])).toMatch(/"idempotencyKey":"[^"]+:1"/);
     expect(result.events.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
   });
 
@@ -63,6 +84,16 @@ describe('send_email in the simulator (REQ-626)', () => {
       type: 'end',
       status: 'failed',
       error: { code: 'invalid_email' },
+    });
+  });
+
+  it('REQ-626: a step with no credential fails in the simulator as it would at the provider', async () => {
+    const result = await simulateRequest(catalogs.pack, request('ana@example.com', null), options);
+    if (!result.ok) throw new Error(result.refusal.message);
+    expect(result.events.at(-1)).toMatchObject({
+      type: 'end',
+      status: 'failed',
+      error: { code: 'invalid_request' },
     });
   });
 
