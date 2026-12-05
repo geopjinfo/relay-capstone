@@ -48,10 +48,35 @@ describe('OpenAPI import worker thread', () => {
     expect(result).toMatchObject({ ok: false, code: 'unsupported_version' });
   });
 
-  it('REQ-493: an import past its time budget is cut off and the thread terminated', async () => {
-    const spec = bigSpec(1_500);
-    const result = await createSpecImporter({ ...IMPORT_WORKER_LIMITS, timeoutMs: 20 })(spec);
+  it('REQ-493: an import past its time budget is cut off and its slot frees once the thread is gone', async () => {
+    // A thread that started and never answers: the budget, not start-up, is what ends it.
+    const importer = createSpecImporter(
+      { ...IMPORT_WORKER_LIMITS, timeoutMs: 300, maxConcurrent: 1 },
+      () => undefined,
+      new URL('data:text/javascript,setInterval(() => {}, 1000)'),
+    );
+    const started = performance.now();
+    expect(await importer(pets)).toMatchObject({ ok: false, code: 'import_timeout' });
+    expect(performance.now() - started).toBeGreaterThanOrEqual(300);
+    expect(await importer(pets)).toMatchObject({ ok: false, code: 'import_timeout' });
+  });
+
+  it('REQ-493: a real import of a large spec is cut off by a short budget', async () => {
+    const result = await createSpecImporter({ ...IMPORT_WORKER_LIMITS, timeoutMs: 20 })(
+      bigSpec(1_500),
+    );
     expect(result).toMatchObject({ ok: false, code: 'import_timeout' });
+  });
+
+  it('REQ-493: a thread that answers with something other than an import result ends as a crash', async () => {
+    const importer = createSpecImporter(
+      IMPORT_WORKER_LIMITS,
+      () => undefined,
+      new URL(
+        "data:text/javascript,import { parentPort } from 'node:worker_threads'; parentPort.postMessage({ nope: 1 })",
+      ),
+    );
+    expect(await importer(pets)).toMatchObject({ ok: false, code: 'import_crashed' });
   });
 
   it('REQ-493: past the concurrency cap an import answers busy without starting a thread', async () => {

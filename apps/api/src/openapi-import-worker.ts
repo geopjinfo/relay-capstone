@@ -21,6 +21,13 @@ export interface ImportWorkerLimits {
   readonly maxHeapMb: number;
 }
 
+/** The entry posts the importer's result as is; this checks the shape the service reads. */
+function isImportResult(m: unknown): m is ImportResult {
+  if (typeof m !== 'object' || m === null || !('ok' in m)) return false;
+  if (m.ok === true) return 'spec' in m && typeof m.spec === 'object' && m.spec !== null;
+  return m.ok === false && 'code' in m && typeof m.code === 'string' && 'message' in m;
+}
+
 export const IMPORT_WORKER_LIMITS: ImportWorkerLimits = {
   timeoutMs: 15_000,
   maxConcurrent: 2,
@@ -81,8 +88,9 @@ export function createSpecImporter(
             `the import took longer than ${String(limits.timeoutMs / 1000)} s`,
           );
         }, limits.timeoutMs);
-        worker.once('message', (result: ImportResult) => {
-          resolve(result);
+        worker.once('message', (message: unknown) => {
+          if (isImportResult(message)) resolve(message);
+          else stop('import_crashed', 'the import thread answered with something unexpected');
         });
         worker.once('error', (err) => {
           // Out of memory is the expected way a huge spec ends; anything else is a bug to log.
@@ -96,9 +104,13 @@ export function createSpecImporter(
       });
     } finally {
       clearTimeout(timer);
-      running -= 1;
       thread?.removeAllListeners();
-      await thread?.terminate();
+      try {
+        await thread?.terminate();
+      } finally {
+        // Only once the thread is gone, so a timed-out import never overlaps the next one's heap.
+        running -= 1;
+      }
     }
   };
 }

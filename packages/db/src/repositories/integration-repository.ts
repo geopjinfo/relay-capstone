@@ -161,20 +161,23 @@ export function createIntegrationRepository(
         .returning('name')
         .executeTakeFirst();
       if (created !== undefined) return { version: 1, currentSha256: null };
-      const row = await db
-        .selectFrom('integrations as i')
-        .innerJoin('integration_versions as v', (j) =>
-          j
-            .onRef('v.workspace_id', '=', 'i.workspace_id')
-            .onRef('v.name', '=', 'i.name')
-            .onRef('v.version', '=', 'i.current_version'),
-        )
-        .select(['i.current_version', 'v.spec_sha256'])
-        .where('i.workspace_id', '=', ws)
-        .where('i.name', '=', name)
-        .forUpdate('i')
+      // Lock the integration row alone: a join here would be re-checked against the version row
+      // read before the wait, which no longer matches once the other writer moves the pointer.
+      const locked = await db
+        .selectFrom('integrations')
+        .select('current_version')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .forUpdate()
         .executeTakeFirstOrThrow();
-      return { version: row.current_version + 1, currentSha256: row.spec_sha256 };
+      const current = await db
+        .selectFrom('integration_versions')
+        .select('spec_sha256')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', '=', locked.current_version)
+        .executeTakeFirstOrThrow();
+      return { version: locked.current_version + 1, currentSha256: current.spec_sha256 };
     },
 
     async addVersion(v) {

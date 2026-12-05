@@ -112,6 +112,30 @@ function schemaOrThrow(v: Json | undefined, where: string): Json {
   return v;
 }
 
+// Postgres can't store a NUL in text or jsonb, nor an unpaired UTF-16 surrogate in jsonb.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+const unstorable = (s: string): boolean => s.includes('\u0000') || LONE_SURROGATE.test(s);
+
+/** True when any string or key in what would be stored holds a character Postgres refuses. */
+function holdsUnstorable(spec: ImportedSpec): boolean {
+  const stack: unknown[] = [spec];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (typeof next === 'string') {
+      if (unstorable(next)) return true;
+    } else if (Array.isArray(next)) {
+      const items: unknown[] = next;
+      for (const item of items) stack.push(item);
+    } else if (typeof next === 'object' && next !== null) {
+      for (const [key, value] of Object.entries(next)) {
+        if (unstorable(key)) return true;
+        stack.push(value);
+      }
+    }
+  }
+  return false;
+}
+
 function toOperations(spec: ImportedSpec): NewIntegrationOperation[] {
   return spec.operations.map((op) => ({
     id: op.id,
@@ -161,6 +185,11 @@ export function createIntegrationService(deps: {
         return fail('spec_refused', message, [
           { code: 'unsupported_version', path: 'spec', message },
         ]);
+      }
+      if (holdsUnstorable(imported)) {
+        const message =
+          'the spec holds a NUL character or an unpaired surrogate, which an integration cannot store';
+        return fail('spec_refused', message, [{ code: 'invalid_document', path: 'spec', message }]);
       }
       const sha = createHash('sha256').update(spec, 'utf8').digest('hex');
       const defs = new Map(

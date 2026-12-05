@@ -2250,6 +2250,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Webhook request rate | `RELAY_RATE_HOOK_IP` (300) per address and `RELAY_RATE_HOOK_WORKFLOW` (600) accepted per workflow, per `RELAY_RATE_WINDOW_SECONDS` (60) | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` (production, on by default) |
 | API key request rate | `RELAY_RATE_API_KEY` (600) per key per window | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` |
 | Sign-in attempts | `RELAY_LOGIN_MAX_ATTEMPTS` (10) per account per `RELAY_LOGIN_WINDOW_MINUTES` (15); 5 failures lock it for 15 minutes | Section 11, REQ-216 | Built behind `RELAY_LOCAL_LOGIN` |
+| OpenAPI spec import | 12 MiB route body, 5 Mi characters of spec; 2 imports per api process (429 past it), 15 s and a 512 MB heap per import thread; the importer's own caps (5 MB, 2,000 operations, 16 MB output) | REQ-493, D-1290, D-1293 | Built behind `RELAY_OPENAPI_IMPORT` (production) |
 
 ## 14. Add-ons
 

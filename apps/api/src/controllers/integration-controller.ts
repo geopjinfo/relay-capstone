@@ -24,7 +24,11 @@ export function createIntegrationController(service: IntegrationService): Integr
       const res = await service.put(name, spec, source);
       if (!res.ok) {
         if (res.error.code === 'spec_refused')
-          log.info({ integration_name: name, reason: res.error.message }, 'openapi spec refused');
+          // The code only: importer messages can quote spec text, and a spec is not for the log.
+          log.info(
+            { integration_name: name, refusal: res.error.details?.[0]?.code ?? 'unknown' },
+            'openapi spec refused',
+          );
         return toErrorResult(res.error);
       }
       const { detail, created } = res.value;

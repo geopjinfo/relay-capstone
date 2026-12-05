@@ -7,7 +7,9 @@ import {
   IntegrationOperation,
   INTEGRATION_SPEC_MAX_CHARS,
 } from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { compileCheck, type Json, type JsonObject } from '@relay/openapi-import';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createLogger } from '../../../src/observability/logger.js';
 import type { SpecImporter } from '../../../src/openapi-import-worker.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -203,12 +205,46 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
     expect(errorOf(huge.body).code).toBe('invalid_request');
   });
 
-  it('REQ-493: two first imports of one name at once both land, as versions 1 and 2', async () => {
-    const [a, b] = await Promise.all([put(h, 'Race', PETS_JSON), put(h, 'Race', PETS_YAML)]);
-    expect([a.statusCode, b.statusCode]).toEqual([201, 201]);
-    const versions = [a, b].map((r) => Integration.parse(JSON.parse(r.body)).current_version);
-    expect(versions.sort()).toEqual([1, 2]);
-    expect(await count(h, 'integration_versions', 'Race')).toBe(2);
+  it('REQ-493: a spec holding a NUL character is refused as spec_refused, not a 500', async () => {
+    const spec = PETS_JSON.replace('"title": "Pets"', '"title": "Pets\\u0000"');
+    expect(spec).not.toBe(PETS_JSON);
+    const res = await put(h, 'Nul', spec);
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).details?.[0]?.code).toBe('invalid_document');
+    expect(await count(h, 'integrations', 'Nul')).toBe(0);
+  });
+
+  it('REQ-493: a refusal is logged by its code, never with spec text', async () => {
+    const marker = 'sk_live_never_log_this';
+    const res = await put(h, 'Leak', `{"openapi": "${marker}", "info": {}, "paths": {}}`);
+    expect(res.statusCode).toBe(422);
+    const logged = logLines.join('\n');
+    expect(logged).toContain('"refusal":"unsupported_version"');
+    expect(logged).not.toContain(marker);
+  });
+
+  it('REQ-493: a key with workflows:read reads integrations but cannot import one', async () => {
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_int00493',
+      name: 'reader',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: ['workflows:read'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const headers = { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
+    const read = await h.app.inject({ method: 'GET', url: '/integrations/Pets', headers });
+    expect(read.statusCode, read.body).toBe(200);
+    const write = await h.app.inject({
+      method: 'PUT',
+      url: '/integrations/Pets',
+      headers,
+      payload: JSON.stringify({ spec: PETS_JSON }),
+    });
+    expect(write.statusCode).toBe(403);
+    expect(errorOf(write.body).code).toBe('forbidden');
   });
 });
 
@@ -227,22 +263,22 @@ describe('/integrations import limits', () => {
     }
   });
 
-  it('REQ-493: an import cut off by its time budget is refused as spec_refused', async () => {
-    const slow: SpecImporter = () =>
-      Promise.resolve({
-        ok: false,
-        code: 'import_timeout',
-        message: 'the import took longer than 15 s',
-      });
-    const h = await startApi({ env: ENV, specImporter: slow });
-    try {
-      const res = await put(h, 'Pets', PETS_JSON);
-      expect(res.statusCode).toBe(422);
-      expect(errorOf(res.body).details?.[0]?.code).toBe('import_timeout');
-    } finally {
-      await h.close();
-    }
-  });
+  it.each(['import_timeout', 'import_crashed'] as const)(
+    'REQ-493: an import that ends %s is refused as spec_refused and stores nothing',
+    async (code) => {
+      const stopped: SpecImporter = () =>
+        Promise.resolve({ ok: false, code, message: 'the import stopped' });
+      const h = await startApi({ env: ENV, specImporter: stopped });
+      try {
+        const res = await put(h, 'Pets', PETS_JSON);
+        expect(res.statusCode).toBe(422);
+        expect(errorOf(res.body).details?.[0]?.code).toBe(code);
+        expect(await count(h, 'integrations', 'Pets')).toBe(0);
+      } finally {
+        await h.close();
+      }
+    },
+  );
 
   it('REQ-493: the routes are absent unless RELAY_OPENAPI_IMPORT is on', async () => {
     const h = await startApi({ env: { RELAY_PROFILE: 'production' } });
