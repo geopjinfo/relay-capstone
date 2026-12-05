@@ -51,7 +51,7 @@ To try it on the stack with the add-ons profile and `RELAY_SECRETS` on:
 
 1. Store a Relay token for TrustDesk: `PUT /secrets/TRUSTDESK_TOKEN` with `{"value": "Bearer <token>"}`.
 2. Create and publish the workflow from this file. The URLs name `trustdesk:8095`, the compose service; with the SSRF guard on, add it to `RELAY_SSRF_ALLOWLIST`.
-3. `POST /hooks/wf_trustdesk_triage` with `X-Relay-Secret: whsec_trustdesk_demo` and `{"ticket_id": "tkt_9004"}` (a warranty question), then approve or reject the reply from the console's Approvals page.
+3. `POST /hooks/wf_trustdesk_triage` with `X-Relay-Secret: whsec_trustdesk_demo` and `{"ticket_id": "tkt_9002"}` (a parcel stuck in transit), then approve or reject the reply from the console's Approvals page.
 
 For a refund inside the return window, the approval also starts a refund review on the ticket's order through the gated `order_action` node (REQ-545). That step calls the worker's `MOCK_WORLD_URL`, so it reaches TrustDesk only on a worker pointed at TrustDesk, with `ORDER_ACTION_TOKEN` on the worker equal to `TRUSTDESK_TOOL_TOKEN` on TrustDesk; the test stack runs it that way. On compose the worker points at the graded mock world, so a refund ticket inside its window (such as `tkt_9001`) fails at that step after approval and its reply isn't sent. Design: [addons.md, the refund review tool](../../docs/architecture/addons.md#the-refund-review-tool).
 

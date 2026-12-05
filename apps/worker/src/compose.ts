@@ -103,10 +103,7 @@ export function declaredFeatures(on: {
   ];
 }
 
-/**
- * The worker's executor map, shared with the cross-app test stacks so they run this wiring.
- * Only order_action gets the client that carries ORDER_ACTION_TOKEN (REQ-545).
- */
+// Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
   deps: { readonly client: SideEffectClient; readonly provider: AiProvider },
