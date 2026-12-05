@@ -52,6 +52,8 @@ export function toolRoutes(app: FastifyInstance, controller: ToolController): vo
             req.headers['idempotency-key'],
             req.params.orderId,
           );
+          // The tool never asks Relay, so a 401 or 503 here is a bug and goes to the 500 handler.
+          if (r.status === 401 || r.status === 503) throw new Error(r.body.error.message);
           if (r.status !== 200) return reply.code(r.status).send(r.body);
           if (r.body.replayed) void reply.header('x-mockworld-replayed', 'true');
           return reply.code(200).send(r.body.review);

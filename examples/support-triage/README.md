@@ -53,4 +53,6 @@ To try it on the stack with the add-ons profile and `RELAY_SECRETS` on:
 2. Create and publish the workflow from this file. The URLs name `trustdesk:8095`, the compose service; with the SSRF guard on, add it to `RELAY_SSRF_ALLOWLIST`.
 3. `POST /hooks/wf_trustdesk_triage` with `X-Relay-Secret: whsec_trustdesk_demo` and `{"ticket_id": "tkt_9001"}`, then approve or reject the reply from the console's Approvals page.
 
+For a refund inside the return window, the approval also starts a refund review on the ticket's order through the gated `order_action` node (REQ-545). That step calls the worker's `MOCK_WORLD_URL`, so it reaches TrustDesk only on a worker pointed at TrustDesk, with `ORDER_ACTION_TOKEN` on the worker equal to `TRUSTDESK_TOOL_TOKEN` on TrustDesk; the test stack runs it that way. Design: [addons.md, the refund review tool](../../docs/architecture/addons.md#the-refund-review-tool).
+
 The webhook secret in the file is a placeholder for the demo; change it before the workflow faces anything real.

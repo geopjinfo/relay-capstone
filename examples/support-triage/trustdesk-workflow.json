@@ -1,7 +1,7 @@
 {
   "id": "wf_trustdesk_triage",
   "name": "TrustDesk ticket triage",
-  "description": "Reads a TrustDesk ticket with its masked context, return window and policy passages, triages it, drafts a cited reply and checks it. A person takes over on escalation, low confidence or a failed check; otherwise the draft is stored and sent only after a person approves it.",
+  "description": "Reads a TrustDesk ticket with its masked context, return window and policy passages, triages it, drafts a cited reply and checks it. A person takes over on escalation, low confidence or a failed check; otherwise the draft is stored and sent only after a person approves it. For a refund inside the return window, the same approval also starts a refund review on the ticket's own order through the gated order_action node.",
   "trigger": { "type": "webhook", "secret": "whsec_trustdesk_demo" },
   "entry": "context",
   "limits": { "max_steps": 20, "timeout_seconds": 600, "max_ai_tokens": 20000 },
@@ -128,7 +128,39 @@
           "citations": "{{nodes.draft.output.citations}}"
         }
       },
-      "next": "approve_reply"
+      "next": "route_tool"
+    },
+    {
+      "id": "route_tool",
+      "type": "condition",
+      "params": { "left": "{{nodes.triage.output.category}}", "op": "equals", "right": "refund" },
+      "on_true": "route_window",
+      "on_false": "approve_reply"
+    },
+    {
+      "id": "route_window",
+      "type": "condition",
+      "params": {
+        "left": "{{nodes.window.output.body.eligible}}",
+        "op": "equals",
+        "right": "true"
+      },
+      "on_true": "approve_review",
+      "on_false": "approve_reply"
+    },
+    {
+      "id": "approve_review",
+      "type": "approval",
+      "params": {
+        "message": "Start a refund review for order {{nodes.context.output.body.order.order_id}} on {{trigger.body.ticket_id}} ({{nodes.window.output.body.reason}}, last day {{nodes.window.output.body.last_day}}), then send reply {{nodes.store_draft.output.body.draft_id}} ({{nodes.triage.output.category}}, {{nodes.triage.output.priority}} priority)? Cites {{nodes.draft.output.citations}}.\n\n{{nodes.draft.output.reply}}"
+      },
+      "next": "start_refund_review"
+    },
+    {
+      "id": "start_refund_review",
+      "type": "order_action",
+      "params": { "action": "refund", "order_id": "{{nodes.context.output.body.order.order_id}}" },
+      "next": "send_reply"
     },
     {
       "id": "approve_reply",
