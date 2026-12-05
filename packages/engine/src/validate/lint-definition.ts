@@ -1,4 +1,5 @@
-import { isNodeType, type Catalog } from '../catalog/catalog.js';
+import { isNodeType, type Catalog, type ExtensionCatalog } from '../catalog/catalog.js';
+import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { asNumber } from '../executors/condition.js';
 import { literalOrigin } from '../secrets/secret-ref.js';
@@ -37,6 +38,8 @@ export interface LintFinding {
 export interface LintOptions {
   /** The catalog publish uses; without it the checks that need node specs are skipped. */
   readonly catalog?: Catalog;
+  /** RELAY_EXT_CATALOG's node specs, so an extension step is read by its own params (REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   /**
    * Output field names per node type, from the catalog's `output` (REQ-311). A type that isn't
    * listed, and `ai` (whose own `output_schema` says), are checked by their own rules.
@@ -59,13 +62,15 @@ interface Use {
   readonly ref: Extract<TemplateReference, { kind: 'node' | 'trigger' }>;
 }
 
-/** Every path reference in a node's templatable params (all string params without a catalog). */
-function usesIn(node: NodeDef, index: number, catalog: Catalog | undefined): Use[] {
+/**
+ * Every path reference in a node's templatable params; every param for a type no catalog knows.
+ * A code step's `source` is a program, not a template, so only its `input` is read (D-1220).
+ */
+function usesIn(node: NodeDef, index: number, opts: LintOptions): Use[] {
   const params = node.params ?? {};
-  const names =
-    catalog !== undefined && isNodeType(node.type)
-      ? catalog.node(node.type).templatableParams
-      : Object.keys(params);
+  const spec =
+    opts.catalog === undefined ? undefined : stepSpec(opts.catalog, opts.extension, node.type);
+  const names = spec?.templatableParams ?? Object.keys(params);
   return names.flatMap((param) =>
     Object.hasOwn(params, param)
       ? stringsIn(params[param]).flatMap((text) =>
@@ -345,7 +350,7 @@ export function lintDefinition(
 ): readonly LintFinding[] {
   const out: LintFinding[] = [];
   lintUrlOrigins(def, out);
-  const uses = def.nodes.flatMap((node, index) => usesIn(node, index, opts.catalog));
+  const uses = def.nodes.flatMap((node, index) => usesIn(node, index, opts));
   lintTemplates(def, uses, opts, out);
   if (opts.catalog !== undefined) lintApprovalContext(def, opts.catalog, uses, out);
   lintConditions(def, out);

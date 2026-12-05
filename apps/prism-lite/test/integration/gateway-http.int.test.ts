@@ -143,7 +143,13 @@ describe('gateway over HTTP with the pack mocks', () => {
     const none = await call(undefined);
     expect([none.statusCode, none.json()]).toEqual([
       401,
-      { error: { code: 'invalid_api_key', message: 'invalid API key' } },
+      {
+        error: {
+          code: 'invalid_api_key',
+          type: 'authentication_error',
+          message: 'invalid API key',
+        },
+      },
     ]);
     const smart = await call(key, { model: 'smart' });
     expect(smart.statusCode).toBe(403);

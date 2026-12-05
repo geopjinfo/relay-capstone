@@ -512,6 +512,8 @@ const storedLimit = {
   changed_at: '2026-12-04T12:30:00.000Z',
   org_value: null,
   org_version: 0,
+  org_changed_by: null,
+  org_changed_at: null,
 };
 
 const limits = [
@@ -546,6 +548,8 @@ it('REQ-450: Limits names an organization value and says when a workspace cannot
     readonly: true,
     org_value: 200,
     org_version: 2,
+    org_changed_by: 'usr_org_admin',
+    org_changed_at: '2026-12-05T09:00:00.000Z',
   };
   const inherited = { ...storedLimit, key: 'api_key', value: 900, source: 'org', org_value: 900 };
   renderSignedIn({
@@ -558,6 +562,10 @@ it('REQ-450: Limits names an organization value and says when a workspace cannot
     locked.getByText('Set by the organization. Workspaces cannot override it.'),
   ).toBeInTheDocument();
   expect(locked.queryByRole('spinbutton')).not.toBeInTheDocument();
+  // The value shown is the org's, so its author and time are too, not the workspace row's.
+  expect(locked.getByText('usr_org_admin')).toBeInTheDocument();
+  expect(locked.queryByText('usr_operator')).not.toBeInTheDocument();
+  expect(locked.getByText(bound.org_changed_at)).toHaveAttribute('datetime', bound.org_changed_at);
   const open = within(screen.getByRole('article', { name: 'Requests per API key' }));
   expect(open.getByText('Organization')).toBeInTheDocument();
   expect(open.getByRole('spinbutton')).toBeEnabled();

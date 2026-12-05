@@ -113,6 +113,8 @@ export const WorkspaceSetting = z.object({
   changed_at: z.nullable(z.iso.datetime()),
   org_value: z.nullable(z.int()),
   org_version: z.int().check(z.nonnegative()),
+  org_changed_by: z.nullable(z.string()),
+  org_changed_at: z.nullable(z.iso.datetime()),
 });
 export type WorkspaceSetting = z.infer<typeof WorkspaceSetting>;
 

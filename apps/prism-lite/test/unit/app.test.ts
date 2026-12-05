@@ -54,7 +54,7 @@ describe('http shell', () => {
     const missing = await app.inject({ method: 'GET', url: '/v1/models' });
     expect([missing.statusCode, missing.json()]).toEqual([
       404,
-      { error: { code: 'not_found', message: 'no such route' } },
+      { error: { code: 'not_found', type: 'not_found_error', message: 'no such route' } },
     ]);
     const crash = await app.inject({
       method: 'POST',
@@ -62,6 +62,9 @@ describe('http shell', () => {
       payload: { model: 'fast', messages: [{ role: 'user', content: 'hi' }] },
     });
     expect(crash.statusCode).toBe(500);
+    expect(crash.json()).toEqual({
+      error: { code: 'internal', type: 'server_error', message: 'internal error' },
+    });
     expect(crash.body).not.toContain('password');
   });
 

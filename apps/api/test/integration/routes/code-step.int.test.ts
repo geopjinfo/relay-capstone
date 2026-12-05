@@ -126,8 +126,34 @@ describe('code step at publish', () => {
       expect(got.errors.map((e) => [e.code, e.path])).toEqual([
         ['invalid_param_type', `nodes.${String(MAX_CODE_CHECKS)}.params.source`],
       ]);
+      // Not a compile error: the source was never compiled (D-1221).
+      expect(got.errors[0]?.message).toBe(
+        `a workflow can have at most ${String(MAX_CODE_CHECKS)} distinct code step sources; this one was not compiled`,
+      );
     },
   );
+
+  it('REQ-497: validate lints only a code step input, so templates inside its source are just text', async () => {
+    const later = '{{nodes.later.output.delivered}}';
+    const base = codeWorkflow(`return { total: "${later}".length };`);
+    const code = base.nodes[0];
+    if (code === undefined) throw new Error('no node');
+    const got = await validate(withCode, {
+      ...base,
+      nodes: [
+        { ...code, params: { ...code.params, input: { items: later } }, next: 'later' },
+        {
+          id: 'later',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'm' },
+          next: null,
+        },
+      ],
+    });
+    expect(got.lint.map((f) => [f.code, f.path])).toEqual([
+      ['template_unresolvable', 'nodes.0.params.input'],
+    ]);
+  });
 
   it('REQ-497: the catalog lists the code node only with RELAY_EXT_CATALOG, and publish follows it', async () => {
     const catalog = async (h: ApiHarness) =>
