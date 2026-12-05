@@ -13,6 +13,8 @@ import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
 import { Narration } from '../narrator/narration.js';
+import { overlayOf } from '../simulator/simulation.js';
+import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
 import { Canvas } from './canvas.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
 import {
@@ -161,7 +163,16 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   const endTyping = useCallback(() => {
     setTypingRound((n) => n + 1);
   }, []);
-  const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
+  // A simulation's path shows on the cards until the draft changes under it (REQ-335).
+  const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const overlay = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? overlayOf(simulation.events)
+        : undefined,
+    [simulation, definition],
+  );
+  const graph = useMemo(() => buildGraph(definition, overlay, names), [definition, overlay, names]);
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
@@ -295,6 +306,11 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           Redo
         </Button>
       </div>
+      {overlay !== undefined && (
+        <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
+          Simulation: the cards show the path this draft would take. Nothing ran for real.
+        </p>
+      )}
       <InsertContext.Provider value={openPalette}>
         <div
           onKeyDown={onKeyDown}
@@ -420,6 +436,12 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           </div>
         )}
       </section>
+      <TestPanel
+        definition={definition}
+        selected={only?.id ?? null}
+        result={simulation}
+        onResult={setSimulation}
+      />
       <Narration definition={definition} names={typeNames} />
       <StepPalette
         open={palette !== null}

@@ -8,6 +8,8 @@ import type {
   DiscoveryPage,
   PutSecretRequest,
   Schedule,
+  SimulateRequest,
+  SimulationEvent,
   Secret,
   SecretList,
   SecretSummary,
@@ -332,6 +334,24 @@ export async function cancelRun(
   runId: string,
 ): Promise<ApiResponse<CancelResponse>> {
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
+}
+
+/**
+ * Runs a definition on the simulator (REQ-333) and returns its events in order, ending with
+ * `end`. Nothing is stored or sent, so the builder's test panel calls it freely (REQ-335).
+ */
+export async function simulate(
+  client: ApiClient,
+  body: SimulateRequest,
+  signal?: AbortSignal,
+): Promise<SimulationEvent[]> {
+  const res = await client.request<SimulationEvent[]>('/sandbox/simulate', {
+    method: 'POST',
+    body,
+    ndjson: true,
+    ...(signal ? { signal } : {}),
+  });
+  return res.body;
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
