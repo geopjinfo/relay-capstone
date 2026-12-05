@@ -1,4 +1,5 @@
 import { useRef, useState, type JSX } from 'react';
+import { VERBS } from '../copy/copy.js';
 import type { DiffChange, VersionSummary, Workflow } from '@relay/contract';
 import type { VersionRef } from '../api/endpoints.js';
 import {
@@ -16,6 +17,7 @@ import { ErrorBanner } from './error-banner.js';
 import { Loading } from './loading.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
+import { useToast } from './toaster.js';
 import { TriggerRun } from './trigger-run.js';
 import { Time } from './time.js';
 
@@ -267,10 +269,10 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
       },
     });
   };
-  const confirm = (): void => {
-    if (pending === null) return;
-    const sent = pending.action;
-    setPending(null);
+  const toast = useToast();
+  // `undoable` is false for the toast's own way back, so two toasts can't bounce between versions.
+  const run = (sent: VersionAction, undoable: boolean): void => {
+    const before = publishedVersion;
     setOutcome(null);
     action.mutate(sent, {
       // Focus moves only on success: a refusal leaves it on the button that asked, beside its error.
@@ -281,8 +283,30 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
             ? 'Published. The draft is now the serving version.'
             : `Rolled back. Version ${String(sent.version)} is published again and now serves.`,
         );
+        // Undo is a rollback to whatever served before (REQ-362); a first publish has nothing to
+        // go back to.
+        if (!undoable || before === null) return;
+        toast({
+          title:
+            sent.kind === 'publish'
+              ? `Published ${workflow.name}`
+              : `${workflow.name} rolled back to version ${String(sent.version)}`,
+          description: `Version ${String(before)} served before.`,
+          action: {
+            label: sent.kind === 'publish' ? VERBS.rollBack : VERBS.undo,
+            onAction: () => {
+              run({ kind: 'rollback', version: before }, false);
+            },
+          },
+        });
       },
     });
+  };
+  const confirm = (): void => {
+    if (pending === null) return;
+    const sent = pending.action;
+    setPending(null);
+    run(sent, true);
   };
 
   return (

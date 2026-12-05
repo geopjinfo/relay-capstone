@@ -7,6 +7,8 @@ import { POLLED, useLive } from '../app/live.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { useToast } from '../components/toaster.js';
+import { VERBS } from '../copy/copy.js';
 import { Time } from '../components/time.js';
 import { focusRefetch, LIST_POLL_MS, pollInterval } from '../hooks/polling.js';
 import { queryKeys } from '../hooks/query-keys.js';
@@ -114,6 +116,30 @@ function ScheduleDetails({
     },
   });
 
+  const toast = useToast();
+  // Pause and resume each offer Undo (REQ-362), which runs without the pause confirm; the Undo
+  // itself offers nothing further.
+  const act = (next: 'pause' | 'resume', undoable: boolean): void => {
+    change.mutate(next, {
+      onSuccess: (changed) => {
+        if (!changed || !undoable) return;
+        toast({
+          title: next === 'pause' ? `Paused ${name}` : `Resumed ${name}`,
+          description:
+            next === 'pause'
+              ? 'No scheduled runs start until it resumes.'
+              : 'Scheduled runs start again from the next fire time.',
+          action: {
+            label: VERBS.undo,
+            onAction: () => {
+              act(next === 'pause' ? 'resume' : 'pause', false);
+            },
+          },
+        });
+      },
+    });
+  };
+
   const current = schedule.data;
   if (current === undefined)
     return (
@@ -183,7 +209,7 @@ function ScheduleDetails({
             aria-disabled={change.isPending}
             onClick={() => {
               if (change.isPending) return;
-              if (current.paused) change.mutate('resume');
+              if (current.paused) act('resume', true);
               else setConfirm(true);
             }}
           >
@@ -211,7 +237,7 @@ function ScheduleDetails({
             }}
             onConfirm={() => {
               setConfirm(false);
-              change.mutate('pause');
+              act('pause', true);
             }}
           />
         </>

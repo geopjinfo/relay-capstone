@@ -1548,7 +1548,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 - Type-to-confirm: the confirm holds a labelled field, "Type {name} to confirm", and its button stays disabled until the field matches the name exactly (surrounding spaces ignored, case kept). Enter in the field confirms once it matches. Closing clears the field.
 - Cancel run in a signed-in session opens a confirm before sending; Cancel or Escape sends nothing and returns focus to the button. A token tab keeps v1's one-click Cancel run (REQ-035), and the confirm is a lazy chunk it never loads.
-- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and announces its result the way the original action does. A failure shows as an error toast.
+- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and announces its result the way the original action does; a failure shows where the original action's failure shows. The reverse action offers no Undo of its own, and a first publish, with no version before it, offers none.
 - There is no grace window on a decision: it is sent when its confirm is pressed and no Undo is offered.
 
 ## v2 G7g operator safety

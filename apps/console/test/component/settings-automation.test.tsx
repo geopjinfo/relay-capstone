@@ -1214,3 +1214,80 @@ it('REQ-252: secrets rejects an oversized uploaded file without sending a write'
   expect(file).toHaveValue('');
   expect(calls.some(({ method }) => method === 'PUT')).toBe(false);
 });
+
+const toasts = () => within(screen.getByRole('region', { name: 'Notifications' }));
+
+it.each([
+  ['pausing', false, 'Pause schedule', /^Paused /, 'Active', ['pause', 'resume']],
+  ['resuming', true, 'Resume schedule', /^Resumed /, 'Paused', ['resume', 'pause']],
+] as const)(
+  'REQ-362: %s a schedule offers Undo, which runs without a confirm',
+  async (_, paused, button, title, after, posted) => {
+    const user = userEvent.setup();
+    let schedule: Schedule = { ...SCHEDULE, paused };
+    const { calls } = renderSignedIn({
+      hash: '#/settings/schedules',
+      routes: {
+        'GET /catalog/workflows?limit=50': () =>
+          json(200, { workflows: [PUBLISHED], next_cursor: null }),
+        'GET /workflows/nightly/schedule': () => json(200, schedule),
+        'POST /workflows/nightly/schedule/pause': () => {
+          schedule = { ...SCHEDULE, paused: true };
+          return json(200, schedule);
+        },
+        'POST /workflows/nightly/schedule/resume': () => {
+          schedule = SCHEDULE;
+          return json(200, schedule);
+        },
+      },
+    });
+    const trigger = await screen.findByRole('button', { name: button });
+    if (paused) await user.click(trigger);
+    else await confirmAction(user, trigger, 'Pause');
+    expect(await toasts().findByText(title)).toBeInTheDocument();
+    await user.click(toasts().getByRole('button', { name: 'Undo' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(await screen.findByText(after, { exact: true })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+    });
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path.split('/').pop())).toEqual(
+      posted,
+    );
+  },
+);
+
+it('REQ-362: disabling and enabling a webhook each offer Undo', async () => {
+  const user = userEvent.setup();
+  let webhook: Webhook = WEBHOOK;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'PATCH /webhooks/whk_1': ({ body }) => {
+        webhook =
+          body === '{"enabled":false}'
+            ? { ...WEBHOOK, enabled: false, disabled_reason: 'manual' }
+            : WEBHOOK;
+        return json(200, webhook);
+      },
+    },
+  });
+  await confirmAction(
+    user,
+    await screen.findByRole('button', { name: 'Disable webhook' }),
+    'Disable',
+  );
+  expect(await toasts().findByText('Webhook disabled')).toBeInTheDocument();
+  expect(toasts().getByText(WEBHOOK.url)).toBeInTheDocument();
+  await user.click(toasts().getByRole('button', { name: 'Undo' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
+  await waitFor(() => {
+    expect(toasts().queryAllByRole('button', { name: 'Undo' })).toEqual([]);
+  });
+  expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+    '{"enabled":false}',
+    '{"enabled":true}',
+  ]);
+});
