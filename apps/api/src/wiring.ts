@@ -91,9 +91,9 @@ import { createSecurityEvents } from './observability/security-events.js';
 import {
   createRateLimiter,
   DEFAULT_RATE_LIMITS,
-  mapDatabaseFailures,
   type RateLimitPolicy,
 } from './lib/rate-limiter.js';
+import { mapDatabaseFailures } from './adapters/rate-limit-buckets.js';
 import { approvalRoutes } from './routes/approval-routes.js';
 import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';

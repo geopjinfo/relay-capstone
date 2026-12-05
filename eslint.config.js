@@ -219,8 +219,6 @@ const LAYERS = {
 // audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
 // needed, and another caps its length (REQ-650, D-1310).
 export const LAYER_BASELINE = [
-  { file: 'apps/api/src/lib/rate-limiter.ts', layer: 'lib', waive: [UP.lib, LIB_IO], fix: 'A1' },
-  { file: 'apps/api/src/lib/catalog-files.ts', layer: 'lib', waive: [UP.lib], fix: 'A1' },
   { file: 'apps/api/src/lib/totp-vault.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
   { file: 'apps/api/src/lib/standard-webhooks.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
   { file: 'apps/api/src/lib/gateway-admin-client.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
