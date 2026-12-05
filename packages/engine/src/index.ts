@@ -84,6 +84,19 @@ export {
   type SecretRefValue,
 } from './secrets/secret-ref.js';
 export {
+  CONNECTION_REF_KEY,
+  connectionSecretRef,
+  connectionKeySites,
+  connectionRefAllowedAt,
+  definitionConnectionNames,
+  hasConnectionKey,
+  isConnectionRef,
+  materializeConnections,
+  nodeConnectionRefs,
+  type ConnectionRefSite,
+  type ConnectionRefValue,
+} from './secrets/connection-ref.js';
+export {
   CLAIM_PROTOCOL,
   ENGINE_FEATURES,
   PRESENCE_FRESH_SECONDS,

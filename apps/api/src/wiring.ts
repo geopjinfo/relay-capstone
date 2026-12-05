@@ -430,7 +430,10 @@ export function wireRetentionJob(w: {
  * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
  * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
  */
-export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
+export function changeFeedRepositories(opts: {
+  readonly secrets: boolean;
+  readonly connections?: boolean;
+}) {
   return (ex: Kysely<Database>) => ({
     ...createRepositories(ex),
     webhookDerive: createWebhookDeriveRepository(ex),
@@ -441,6 +444,9 @@ export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
       return {
         ...createRepositories(ex, scope),
         ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
+        ...(opts.connections === true
+          ? { connections: createConnectionRepository(ex, scope) }
+          : {}),
       };
     },
   });
@@ -470,11 +476,13 @@ export function wireApi(w: Wiring): WiredApi {
   });
   const flags = w.flags ?? gradedDefaults();
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
+  const connectionsOn = flagOn(flags.flags, 'RELAY_CONNECTIONS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const usageOn = flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
   const publishFlags = {
     secrets: secretsOn,
+    connections: connectionsOn,
     webhookDedupe: idempotencyKeys,
     workflowUsage: usageOn,
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
@@ -545,20 +553,26 @@ export function wireApi(w: Wiring): WiredApi {
     : undefined;
   // With the store on, a trigger also pins secret versions (REQ-223), through the scoped secrets
   // repository in the same transaction as the run insert.
-  const triggerUow = secretsOn
-    ? createUnitOfWork(
-        w.db,
-        (ex) => ({
-          ...createRepositories(ex, DEFAULT_SCOPE),
-          secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-        }),
-        hooks,
-      )
-    : uow;
+  // Connections (REQ-460) pin the same way, through their own scoped repository.
+  const triggerUow =
+    secretsOn || connectionsOn
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({
+            ...createRepositories(ex, DEFAULT_SCOPE),
+            ...(secretsOn ? { secrets: createSecretRepository(ex, DEFAULT_SCOPE) } : {}),
+            ...(connectionsOn
+              ? { connections: createConnectionRepository(ex, DEFAULT_SCOPE) }
+              : {}),
+          }),
+          hooks,
+        )
+      : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
+    connections: connectionsOn,
     ...(priorityOn ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS } : {}),
     ...(w.secretCipher === undefined
       ? {}

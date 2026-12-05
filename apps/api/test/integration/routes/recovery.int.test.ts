@@ -592,6 +592,42 @@ describe('failed-run recovery', () => {
     }
   });
 
+  it('REQ-460: connection pins come from the source, and the child needs connection_refs', async () => {
+    const h = await startRecoveryApi({ env: environment });
+    try {
+      await h.tdb.pool.query(
+        "UPDATE worker_presence SET features = array_append(features, 'connection_refs')",
+      );
+      const { source } = await failedRecoverySource(h.tdb.pool);
+      await h.tdb.pool.query(
+        `UPDATE runs SET connection_pins = '{"crm":3}', definition_snapshot =
+             jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$connection":"crm"}}')
+         WHERE id = $1`,
+        [source],
+      );
+      const result = await h.app.inject({
+        method: 'POST',
+        url: `/runs/${source}/recover`,
+        headers: AUTH,
+        payload: { confirm: true },
+      });
+      expect(result.statusCode, result.body).toBe(202);
+      const child = RecoveryChild.parse(result.json()).run_id;
+      const { rows } = await h.tdb.pool.query(
+        'SELECT connection_pins, required_features FROM runs WHERE id = $1',
+        [child],
+      );
+      expect(rows).toEqual([
+        {
+          connection_pins: { crm: 3 },
+          required_features: ['connection_refs', ...recoveryFeatures],
+        },
+      ]);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-581: the recovering operator cannot approve the child fresh gate', async () => {
     const h = await startRecoveryApi({
       env: { ...environment, RELAY_NO_SELF_APPROVAL: 'true', RELAY_LOCAL_LOGIN: 'true' },

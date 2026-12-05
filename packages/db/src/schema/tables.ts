@@ -66,6 +66,8 @@ export interface RunsTable {
   workspace_id: Defaulted<string>;
   /** Secret name to the version this run uses (REQ-223); `{}` when it references none. */
   secret_pins: ColumnType<unknown, string | undefined, string>;
+  /** Connection name to the version this run uses (REQ-460); `{}` when it references none. */
+  connection_pins: ColumnType<unknown, string | undefined, string>;
   /** Engine features the claiming worker must declare (REQ-223b, D-313); `{}` when none. */
   required_features: Defaulted<string[]>;
   /** The schedule occurrence a `schedule` run fired for (REQ-233); null for other runs. */

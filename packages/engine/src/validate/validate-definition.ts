@@ -30,6 +30,13 @@ import {
   SECRET_REF_PARAMS,
   secretKeySites,
 } from '../secrets/secret-ref.js';
+import {
+  CONNECTION_REF_KEY,
+  connectionKeySites,
+  connectionRefAllowedAt,
+  isConnectionRef,
+  nodeConnectionRefs,
+} from '../secrets/connection-ref.js';
 
 export type PublishErrorCode =
   | 'invalid_trigger_type'
@@ -51,7 +58,8 @@ export type PublishErrorCode =
   | 'invalid_usage'
   | 'invalid_input_schema'
   | 'invalid_on_failure'
-  | 'invalid_redaction';
+  | 'invalid_redaction'
+  | 'invalid_connection_ref';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -532,6 +540,35 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   }
 }
 
+// With connections on (REQ-460, D-1272), `{"$connection": "NAME"}` is a reference: only an
+// http_request header value, and only on a node whose URL keeps a literal origin, so the worker's
+// check against the connection's allowed origins sees the host the author wrote.
+function checkConnectionRefs(node: NodeDef, base: string, issues: IssueList): void {
+  if (nodeConnectionRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+    issues.error(
+      'invalid_connection_ref',
+      `${base}.params.url`,
+      'a node that uses a connection needs a literal http(s) scheme and host in url, with any template only after the path starts',
+    );
+  }
+  for (const { path, value } of connectionKeySites(node.params ?? {})) {
+    const at = `${base}.params.${path.join('.')}`;
+    if (!isConnectionRef(value)) {
+      issues.error(
+        'invalid_connection_ref',
+        at,
+        `a connection reference is {"${CONNECTION_REF_KEY}": "NAME"} and nothing else, NAME a letter then letters, digits or _ (at most 64)`,
+      );
+    } else if (!connectionRefAllowedAt(node.type, path)) {
+      issues.error(
+        'invalid_connection_ref',
+        at,
+        'a connection reference can only be an http_request header value; it would be sent as written here',
+      );
+    }
+  }
+}
+
 function checkEdgeShape(
   node: NodeDef,
   spec: NodeSpec<StepType>,
@@ -714,6 +751,8 @@ function checkUsage(def: WorkflowDefinition, options: ValidateOptions, issues: I
 export interface ValidateOptions {
   /** RELAY_SECRETS: `{"$secret": "NAME"}` is a reference to check (REQ-223), and a webhook may be signed (REQ-224). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: `{"$connection": "NAME"}` is a reference to check (REQ-460). */
+  readonly connections?: boolean;
   /** RELAY_TRIGGER_IDEMPOTENCY: a signed webhook may dedupe on `webhook-id` (REQ-224). */
   readonly webhookDedupe?: boolean;
   /** RELAY_WORKFLOW_USAGE: a definition may carry a `usage` block (REQ-620). */
@@ -816,6 +855,7 @@ export function validateDefinition(
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);
+      if (options.connections === true) checkConnectionRefs(node, base, issues);
     } else {
       issues.error('invalid_node_type', `${base}.type`, `unknown node type "${node.type}"`);
     }
