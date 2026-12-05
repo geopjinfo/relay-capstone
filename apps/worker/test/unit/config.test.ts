@@ -423,6 +423,20 @@ describe('worker config', () => {
     }
   });
 
+  it('REQ-463: the email channel credential is optional, and blank means unset', () => {
+    expect(loadWorkerConfig(BASE).email.channelCredential).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: '' }).email.channelCredential,
+    ).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: 're_test_only' }).email
+        .channelCredential,
+    ).toBe('re_test_only');
+    expect(
+      errorFor({ ...BASE, RELAY_EMAIL_CHANNEL_CREDENTIAL: 'x'.repeat(4_097) }).variables,
+    ).toEqual(['RELAY_EMAIL_CHANNEL_CREDENTIAL']);
+  });
+
   it('REQ-626: email is off by default; a transport needs one sender on one line', () => {
     expect(loadWorkerConfig(BASE).email).toEqual({
       transport: 'none',
@@ -430,6 +444,7 @@ describe('worker config', () => {
       resendUrl: 'https://api.resend.com',
       smtp: { url: null, requireTls: true, timeoutMs: 10_000 },
       allowedDomains: [],
+      channelCredential: null,
     });
     const on = loadWorkerConfig({
       ...BASE,
