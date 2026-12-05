@@ -234,6 +234,8 @@ export interface Wiring {
   readonly apiKeyEnv?: ApiKeyEnv;
   /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
   readonly sessionLifetimes?: SessionLifetimes;
+  /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
+  readonly validateSessionPolicy?: () => Promise<void>;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -754,10 +756,12 @@ export function wireApi(w: Wiring): WiredApi {
             createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
-              async validateSessionPolicy() {
-                const { idleSeconds, absoluteSeconds } = await lifetimesFor();
-                validateSessionLimits(idleSeconds, absoluteSeconds);
-              },
+              validateSessionPolicy:
+                w.validateSessionPolicy ??
+                (async () => {
+                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                  validateSessionLimits(idleSeconds, absoluteSeconds);
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:

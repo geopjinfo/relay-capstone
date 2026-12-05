@@ -67,6 +67,8 @@ async function platformRoutesFor(
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    // The pool never connects, so skip the startup read of the stored session limits.
+    validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
     catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
