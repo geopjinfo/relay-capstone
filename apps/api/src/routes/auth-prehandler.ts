@@ -16,6 +16,7 @@ import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
   denialMessage,
+  capCouldDeny,
   grantCouldAllow,
   type AccessResolver,
   type Actor,
@@ -245,6 +246,7 @@ async function sessionAuth(
     workspaceId: access.workspaceId,
     role: member.role,
     grants: member.grants,
+    caps: member.caps,
   };
   const route = permissionFor(req.method, req.routeOptions.url, routePermissions);
   if (route === null) {
@@ -254,7 +256,16 @@ async function sessionAuth(
   const resource: Resource = { workspaceId: access.workspaceId };
   let checked = resource;
   let verdict = decide(actor, route.action, resource);
-  if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
+  // A project grant can lower the role on one workflow, so a pass on the workspace isn't enough
+  // for a session it could narrow: the route's own workflow decides (REQ-451, D-1183).
+  const narrowed = capCouldDeny(actor, route.action);
+  if (verdict.allowed && narrowed && route.target === 'runs') {
+    verdict = { allowed: false, reason: 'role', role: actor.role };
+  } else if (
+    route.target !== 'workspace' &&
+    route.target !== 'runs' &&
+    (narrowed || (!verdict.allowed && grantCouldAllow(actor, route.action)))
+  ) {
     const workflowId = await workflowOfRoute(access, route, req.params);
     if (workflowId !== null) {
       checked = { ...resource, workflowId };
@@ -275,7 +286,7 @@ async function sessionAuth(
     if (again === null) return false;
     const now = await access.accessOf(again.userId);
     if (now === null) return false;
-    const fresh: Actor = { ...actor, role: now.role, grants: now.grants };
+    const fresh: Actor = { ...actor, role: now.role, grants: now.grants, caps: now.caps };
     return decide(fresh, route.action, checked).allowed;
   });
 }
@@ -303,6 +314,7 @@ async function workflowOfRoute(
       return id === null ? null : access.workflowOf('approval', id);
     }
     case 'workspace':
+    case 'runs':
       return null;
   }
 }

@@ -13,6 +13,7 @@ const admin: Actor = {
   workspaceId: 'home',
   role: 'admin',
   grants: new Map(),
+  caps: new Map(),
 };
 const log = pino({ level: 'silent' });
 const trail = { requestId: 'request', traceId: null };

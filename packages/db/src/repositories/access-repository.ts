@@ -1,16 +1,36 @@
 import { sql, type Kysely } from 'kysely';
-import type { Database, GrantRoleColumn, WorkspaceRoleColumn } from '../schema/tables.js';
+import type {
+  Database,
+  GrantRoleColumn,
+  ProjectCapColumn,
+  WorkspaceRoleColumn,
+} from '../schema/tables.js';
 import type { WorkspaceScope } from './tenancy.js';
 import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
 export type WorkspaceRole = WorkspaceRoleColumn;
 export type GrantRole = GrantRoleColumn;
+export type ProjectCap = ProjectCapColumn;
+
+/** One member's project grant, as the admin list shows it (REQ-451, D-1183). */
+export interface ProjectGrant {
+  readonly userId: string;
+  readonly email: string;
+  readonly role: ProjectCap;
+}
+
+export type ProjectGrantOutcome = 'set' | 'not_member' | 'no_project' | 'privileged';
 
 /** A member's role in one workspace and the workflows they were raised on (REQ-213). */
 export interface WorkspaceAccess {
   readonly role: WorkspaceRole;
   /** Workflow id to the role a grant gives on it. */
   readonly grants: ReadonlyMap<string, GrantRole>;
+  /**
+   * Workflow id to the most the member may do on it, from project grants on its project or a
+   * project above it; the lowest wins. Empty for most members.
+   */
+  readonly caps: ReadonlyMap<string, ProjectCap>;
 }
 
 export type GrantOutcome = 'granted' | 'not_member' | 'no_workflow';
@@ -30,7 +50,24 @@ export interface AccessRepository {
   grant(userId: string, workflowId: string, role: GrantRole): Promise<GrantOutcome>;
   /** False when the member had no grant on that workflow. */
   revokeGrant(userId: string, workflowId: string): Promise<boolean>;
+  /** The project grants on one project, by email. */
+  projectGrants(projectId: string): Promise<ProjectGrant[]>;
+  /**
+   * Narrows a member inside a project, replacing an earlier grant there. Refused for admins and
+   * owners, under the membership lock so a concurrent role change can't slip between.
+   */
+  setProjectGrant(
+    userId: string,
+    projectId: string,
+    role: ProjectCap,
+    by: string,
+  ): Promise<{ outcome: ProjectGrantOutcome; previous: ProjectCap | null }>;
+  /** The removed grant's role, or null when the member had none on that project. */
+  removeProjectGrant(userId: string, projectId: string): Promise<ProjectCap | null>;
 }
+
+// Indexed by the cap rank capsOf's SQL computes, lowest first.
+const CAPS: readonly ProjectCap[] = ['viewer', 'approver', 'editor'];
 
 /**
  * Memberships and grants of one workspace. RLS holds the API to its transaction workspace.
@@ -47,6 +84,36 @@ export function createAccessRepository(
       return write(executor);
     };
     return db.isTransaction ? locked(db) : db.transaction().execute(locked);
+  }
+
+  /**
+   * Every workflow under a project the member has a grant on, with the lowest grant above it.
+   * The walk goes down from each granted project; the nesting trigger keeps trees loop-free and
+   * five deep, and the depth bound here only keeps a bad row from running away.
+   */
+  async function capsOf(userId: string): Promise<Map<string, ProjectCap>> {
+    const { rows } = await sql<{ workflow_id: string; cap: number }>`
+      WITH RECURSIVE capped (project_id, cap, depth) AS (
+        SELECT g.project_id,
+               CASE g.role WHEN 'viewer' THEN 0 WHEN 'approver' THEN 1 ELSE 2 END,
+               1
+        FROM project_grants g
+        WHERE g.workspace_id = ${workspaceId} AND g.user_id = ${userId}
+        UNION ALL
+        SELECT p.id, c.cap, c.depth + 1 FROM projects p
+        JOIN capped c ON p.parent_id = c.project_id AND p.workspace_id = ${workspaceId}
+        WHERE c.depth < 6
+      )
+      SELECT w.id AS workflow_id, min(c.cap)::int AS cap
+      FROM capped c
+      JOIN workflows w ON w.project_id = c.project_id AND w.workspace_id = ${workspaceId}
+      GROUP BY w.id`.execute(db);
+    const caps = new Map<string, ProjectCap>();
+    for (const row of rows) {
+      const cap = CAPS[row.cap];
+      if (cap !== undefined) caps.set(row.workflow_id, cap);
+    }
+    return caps;
   }
 
   return {
@@ -68,7 +135,7 @@ export function createAccessRepository(
         if (r.workflow_id !== null && r.grant_role !== null)
           grants.set(r.workflow_id, r.grant_role);
       }
-      return { role: first.role, grants };
+      return { role: first.role, grants, caps: await capsOf(userId) };
     },
 
     async workflowOfRun(runId) {
@@ -143,6 +210,71 @@ export function createAccessRepository(
         .where('workflow_id', '=', workflowId)
         .executeTakeFirst();
       return Number(res.numDeletedRows) === 1;
+    },
+    projectGrants: (projectId) =>
+      db
+        .selectFrom('project_grants as g')
+        .innerJoin('users as u', 'u.id', 'g.user_id')
+        .select(['g.user_id as userId', 'u.email', 'g.role'])
+        .where('g.workspace_id', '=', workspaceId)
+        .where('g.project_id', '=', projectId)
+        .orderBy('u.email')
+        .execute(),
+
+    setProjectGrant: (userId, projectId, role, by) =>
+      writeMembership(async (executor) => {
+        const member = await executor
+          .selectFrom('workspace_memberships')
+          .select('role')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .executeTakeFirst();
+        if (member === undefined) return { outcome: 'not_member', previous: null };
+        if (member.role === 'admin' || member.role === 'owner')
+          return { outcome: 'privileged', previous: null };
+        // KEY SHARE: a delete of the project waits for this grant, then cascades it away.
+        const project = await executor
+          .selectFrom('projects')
+          .select('id')
+          .where('workspace_id', '=', workspaceId)
+          .where('id', '=', projectId)
+          .forKeyShare()
+          .executeTakeFirst();
+        if (project === undefined) return { outcome: 'no_project', previous: null };
+        const before = await executor
+          .selectFrom('project_grants')
+          .select('role')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .where('project_id', '=', projectId)
+          .executeTakeFirst();
+        await executor
+          .insertInto('project_grants')
+          .values({
+            workspace_id: workspaceId,
+            project_id: projectId,
+            user_id: userId,
+            role,
+            created_by: by,
+          })
+          .onConflict((oc) =>
+            oc
+              .columns(['workspace_id', 'user_id', 'project_id'])
+              .doUpdateSet({ role, created_by: by }),
+          )
+          .execute();
+        return { outcome: 'set', previous: before?.role ?? null };
+      }),
+
+    async removeProjectGrant(userId, projectId) {
+      const row = await db
+        .deleteFrom('project_grants')
+        .where('workspace_id', '=', workspaceId)
+        .where('user_id', '=', userId)
+        .where('project_id', '=', projectId)
+        .returning('role')
+        .executeTakeFirst();
+      return row?.role ?? null;
     },
   };
 }

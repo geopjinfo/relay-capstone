@@ -62,6 +62,7 @@ it('REQ-238: a denied handler binding counts and warns without exposing the hand
       workspaceId: DEFAULT_WORKSPACE_ID,
       role: 'viewer',
       grants: new Map([['wf_source', 'editor']]),
+      caps: new Map(),
     };
 
     const result = await service.publish(
@@ -147,6 +148,7 @@ it('REQ-497: a code step the pre-publish check never saw is refused, not publish
       workspaceId: DEFAULT_WORKSPACE_ID,
       role: 'admin',
       grants: new Map(),
+      caps: new Map(),
     };
     const result = await service.publish(
       record.id,

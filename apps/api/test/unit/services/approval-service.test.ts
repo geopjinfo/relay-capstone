@@ -67,6 +67,7 @@ const session = (
   workspaceId: 'ws_default',
   role,
   grants: new Map(Object.entries(grants)),
+  caps: new Map(),
 });
 
 /** Fakes for one decision; `jobState` decides whether the invariant holds. */

@@ -146,7 +146,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId: 'ws_default',
-          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -444,6 +444,7 @@ describe('route scopes', () => {
         workflow: ':workflowId',
         run: ':runId',
         approval: ':approvalId',
+        runs: null,
       }[p.target];
       if (param !== null) expect(route, route).toContain(param);
     }

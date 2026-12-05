@@ -7,9 +7,11 @@ export type RouteScope = KeyScope;
 /**
  * What a route acts on, so the hook knows which resource to check (REQ-213): the workspace, or
  * the workflow named by the route's `:workflowId`, or the workflow of its `:runId` or
- * `:approvalId`. A per-workflow grant counts only on the last three.
+ * `:approvalId`. A per-workflow grant counts only on the last three. `runs` acts on runs a
+ * filter picks across workflows, so a session that a project grant narrows can't use it
+ * (REQ-451, D-1183): the filter could reach a project where the session may not act.
  */
-export type RouteTarget = 'workspace' | 'workflow' | 'run' | 'approval';
+export type RouteTarget = 'workspace' | 'workflow' | 'run' | 'approval' | 'runs';
 
 export interface RoutePermission {
   readonly action: Action;
@@ -88,8 +90,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /runs/:runId/recover': on('runs:trigger', 'run'),
   'POST /runs/:runId/recover': on('runs:trigger', 'run'),
   // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
-  'POST /bulk-actions/cancel': on('runs:cancel'),
-  'POST /bulk-actions/rerun': on('runs:trigger'),
+  'POST /bulk-actions/cancel': on('runs:cancel', 'runs'),
+  'POST /bulk-actions/rerun': on('runs:trigger', 'runs'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
   'GET /workspace/setup': on('setup:read'),
