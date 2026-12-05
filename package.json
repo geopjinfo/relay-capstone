@@ -23,6 +23,7 @@
     "relay": "node --conditions=@relay/source --import tsx apps/cli/src/main.ts",
     "cli:bundle": "node scripts/cli-bundle.mjs",
     "eval:nl": "node --conditions=@relay/source --import tsx examples/nl-eval/run.ts",
+    "prism:eval:routing": "node --import tsx apps/prism-lite/src/eval-routing-main.ts",
     "prism:fit:routing": "node --import tsx apps/prism-lite/src/fit-routing-main.ts",
     "eval:triage": "node --conditions=@relay/source --import tsx examples/support-triage/run-eval.ts",
     "eval:trustdesk": "node --conditions=@relay/source --import tsx examples/support-triage/run-trustdesk-eval.ts",

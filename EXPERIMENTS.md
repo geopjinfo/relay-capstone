@@ -308,6 +308,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
 - **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
 
+## E-018 Prism `auto` router against a length-only baseline (REQ-528)
+
+- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
+- **Setup:** `feature/prism-routing-eval` on the REQ-527 router at `abbb6036`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
+- **Command:** `pnpm prism:eval:routing`
+- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
+- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two plain fast prompts (a sentiment label and a prime example), five short hard prompts. Both sets have one author, so this flatters the router (D-1101).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
