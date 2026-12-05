@@ -582,8 +582,9 @@ describe('gateway: retries with backoff for showcase keys', () => {
     ['rate_limited', 429],
     ['unavailable', 503],
     ['timeout', 408],
+    ['timeout', 0],
   ] as const)(
-    'REQ-522: retries %s on the same target with full-jitter waits, then answers',
+    'REQ-522: retries %s (status %i) on the same target with full-jitter waits, then answers',
     async (failure, status) => {
       const { gateway, up, waits } = retrySetup([
         failed(failure, status),
@@ -678,6 +679,8 @@ describe('gateway: retries with backoff for showcase keys', () => {
         backoff_ms: 99,
       }),
     ]);
+    // Never the prompt or the provider's message: only ids, numbers and the outcome class.
+    expect(JSON.stringify(infos)).not.toMatch(/hello there|mock rate_limited/);
   });
 
   it('REQ-522: the hold lives long enough for every retry and wait', async () => {

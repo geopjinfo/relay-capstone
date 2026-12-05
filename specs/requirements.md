@@ -1702,7 +1702,7 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 
 ### REQ-522 Retries with backoff for showcase keys (v2 Must, G13)
 - A `showcase` key with `max_retries` N tries each target in the alias chain up to 1 + N times before failing over. Only a retryable failure is retried: a 429, a 5xx or another unusable answer (`unavailable`), and a 408 or attempt timeout (`timeout`). A rejected request (any other 4xx) is neither retried nor failed over, as before.
-- Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
+- Before retry n (from 0), the gateway waits a full-jitter backoff: a uniform random whole number of milliseconds from 0 up to, but not including, `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)` (defaults 200 and 2,000). A wait that would leave less than `PRISM_MIN_ATTEMPT_MS` of the caller's budget isn't taken; the gateway fails over instead.
 - The call's budget (and the hold's lifetime) grows to cover the retries: each target gets 1 + N attempt timeouts plus N capped waits, still never longer than the caller's `x-prism-timeout-ms`.
 - `relay` keys stay one pass (REQ-128): the gateway treats their retries as 0 whatever the row says, so the timing and calls Relay sees don't change.
 - Every attempt is logged at info as `upstream attempt` with the request id, the attempt number in the call and in the target, the provider and model, the outcome (`ok` or the failure), the upstream status, the attempt's latency and the wait before it.

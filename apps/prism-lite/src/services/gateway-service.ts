@@ -51,6 +51,7 @@ export interface GatewayConfig {
   readonly cacheTtlMs?: number;
   /** Full-jitter backoff before a showcase key's retry n waits up to min(cap, base * 2^n) (REQ-522). */
   readonly retryBaseMs?: number;
+  /** The longest wait between retries, however many came before. */
   readonly retryCapMs?: number;
 }
 
@@ -72,6 +73,7 @@ export interface GatewayDeps {
   readonly now: () => number;
   /** Uniform in [0, 1), for backoff jitter; Math.random when absent. */
   readonly random?: () => number;
+  /** A timer; tests pass one that only moves the fake clock. */
   readonly sleep?: (ms: number) => Promise<void>;
 }
 
