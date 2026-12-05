@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CatalogResponse, ValidateResponse } from '@relay/contract';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const JSON_HEADERS = { ...AUTH, 'content-type': 'application/json' };
+
+let withCode: ApiHarness;
+let packOnly: ApiHarness;
+beforeAll(async () => {
+  [withCode, packOnly] = await Promise.all([
+    startApi({ env: { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' } }),
+    startApi({ env: { RELAY_PROFILE: 'production' } }),
+  ]);
+});
+afterAll(async () => {
+  await Promise.all([withCode.close(), packOnly.close()]);
+});
+
+const codeWorkflow = (source: string, language = 'typescript') => ({
+  id: 'wf_code_publish',
+  name: 'Code publish',
+  trigger: { type: 'manual' },
+  entry: 'count',
+  limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+  nodes: [
+    {
+      id: 'count',
+      type: 'code',
+      params: {
+        language,
+        source,
+        input: { items: '{{trigger.body.items}}' },
+        output_schema: {
+          type: 'object',
+          properties: { total: { type: 'integer' } },
+          required: ['total'],
+        },
+      },
+      next: null,
+    },
+  ],
+});
+
+async function validate(h: ApiHarness, definition: unknown) {
+  const res = await h.app.inject({
+    method: 'POST',
+    url: '/workflows/validate',
+    headers: JSON_HEADERS,
+    payload: JSON.stringify(definition),
+  });
+  expect(res.statusCode).toBe(200);
+  return ValidateResponse.parse(JSON.parse(res.body));
+}
+
+describe('code step at publish', () => {
+  it('REQ-497: with the extension on, a TypeScript code step that compiles is publishable', async () => {
+    const got = await validate(
+      withCode,
+      codeWorkflow('return { total: (input.items as number[]).length };'),
+    );
+    expect(got.errors).toEqual([]);
+    expect(got.valid).toBe(true);
+  });
+
+  it('REQ-497: source that does not compile is refused at publish with the parser message', async () => {
+    const got = await validate(withCode, codeWorkflow('return { total: ;', 'javascript'));
+    expect(got.valid).toBe(false);
+    expect(got.errors.map((e) => [e.code, e.path])).toEqual([
+      ['invalid_param_type', 'nodes.0.params.source'],
+    ]);
+    expect(got.errors[0]?.message).toMatch(/^source does not compile: SyntaxError/);
+  });
+
+  it('REQ-497: TypeScript the sandbox cannot strip is refused, not left to fail at run time', async () => {
+    // An enum needs code generation, which type stripping refuses.
+    const got = await validate(withCode, codeWorkflow('enum A { B } return { total: 1 };'));
+    expect(got.valid).toBe(false);
+    expect(got.errors[0]?.path).toBe('nodes.0.params.source');
+  });
+
+  it('REQ-497: the catalog lists the code node only with RELAY_EXT_CATALOG, and publish follows it', async () => {
+    const catalog = async (h: ApiHarness) =>
+      CatalogResponse.parse(
+        JSON.parse((await h.app.inject({ method: 'GET', url: '/catalog', headers: AUTH })).body),
+      );
+    expect((await catalog(withCode)).nodes.map((n) => n.type)).toContain('code');
+    expect((await catalog(packOnly)).nodes.map((n) => n.type)).not.toContain('code');
+    const refused = await validate(packOnly, codeWorkflow('return { total: 1 };'));
+    expect(refused.valid).toBe(false);
+    expect(refused.errors[0]?.path).toBe('nodes.0.type');
+  });
+});

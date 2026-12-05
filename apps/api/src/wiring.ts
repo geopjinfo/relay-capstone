@@ -44,7 +44,13 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  type Catalog,
+  type ExtensionCatalog,
+  type SecretCipher,
+} from '@relay/engine';
+import { codeSyntaxError } from './lib/code-syntax.js';
 import type { ApiDeps, RouteRegistrar } from './app.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
@@ -180,6 +186,8 @@ export const READY_PING_TIMEOUT_MS = 1_000;
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
@@ -430,6 +438,9 @@ export function wireApi(w: Wiring): WiredApi {
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
+    ...(w.extension?.nodeTypes.includes('code') === true
+      ? { extension: w.extension, codeSyntax: codeSyntaxError }
+      : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,

@@ -116,6 +116,9 @@ importers:
       '@relay/clients':
         specifier: workspace:*
         version: link:../../packages/clients
+      '@relay/code-sandbox':
+        specifier: workspace:*
+        version: link:../../packages/code-sandbox
       '@relay/contract':
         specifier: workspace:*
         version: link:../../packages/contract
@@ -339,6 +342,9 @@ importers:
       '@relay/clients':
         specifier: workspace:*
         version: link:../../packages/clients
+      '@relay/code-sandbox':
+        specifier: workspace:*
+        version: link:../../packages/code-sandbox
       '@relay/contract':
         specifier: workspace:*
         version: link:../../packages/contract
