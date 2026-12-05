@@ -3172,6 +3172,6 @@ When the gateway's answer to a change is lost, the api reads the setting back an
 
 ## D-1312 Password verify rethrows anything but a hash it can't decode
 - **Date:** 2026-12-05
-- **Decision:** `createArgon2Hasher().verify` returns false for a wrong password and for the binding's `InvalidArg` error (a stored hash it can't decode), and rethrows any other error. The api's error handler then answers 500 `internal_error` and logs it once.
-- **Why:** the audit (finding E1) found a catch-all that turned every argon2 failure, out-of-memory and native binding errors included, into "wrong password". Users would see a refused sign-in with nothing in the logs, and lockout counters would climb for a server fault.
+- **Decision:** `createArgon2Hasher().verify` returns false for a wrong password and for the binding's `InvalidArg` error (a stored hash it can't decode), and rethrows any other error. Local sign-in catches it: it logs once at error, writes the `auth` audit row with reason `hash_check_failed`, sends a `login_failed` security note, does not record a lockout failure, and answers 500 `internal_error`.
+- **Why:** the audit (finding E1) found a catch-all that turned every argon2 failure, out-of-memory and native binding errors included, into "wrong password". Users would see a refused sign-in with nothing in the logs, and the failure counter behind the lockout would climb for a server fault. The throttle's per-attempt admission still counts each try, so a long outage can still answer 429 after ten attempts in 15 minutes.
 - **Trade-off:** a server-side argon2 fault now shows as a 500 on sign-in rather than a 401. That is the honest answer for a server fault.
