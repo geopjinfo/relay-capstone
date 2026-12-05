@@ -3012,3 +3012,8 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** a lint finding names its approval only in message text, and the settings panel has to answer before a check comes back. The console may not import `@relay/engine` (D-981), so the rule lives in both places, and the parity test fails the build if they drift.
 - **Trade-off:** the console treats any catalog type with `requires_approval` as sensitive, extension types included, where lint looks only at pack types. The panel can suggest a value lint wouldn't flag on an extension step, which is harmless advice.
 
+## D-1247 The Rejected path and failure routing are drawn, not modelled as edges
+- **Date:** 2026-12-05
+- **Decision:** the canvas draws an approval's reject outcome as a stub, a "Rejected" link to a "Run stops" pill built in `graph-model.ts` with `data.stub`, and the workflow's `on_failure` as a card in a canvas panel. Neither is a link in the definition: the stub takes no step, is never selectable or focusable and is never marked taken, and the failure card has no node or edge. The approval's own way on is labelled "Approved".
+- **Why:** reject ends the run cancelled (D-020) and failure routing is a workflow-level trigger (REQ-238), so neither is a place a step can go. Drawing them as real edges would invite a "+" that can't be honoured and suggest a graph the engine doesn't run.
+- **Trade-off:** each approval adds one pill and one link to the layout, so a flow with many approvals is a little wider. The pill folds with its branch, so collapsing still keeps a large flow small.
