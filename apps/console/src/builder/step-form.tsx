@@ -25,6 +25,8 @@ export interface FieldData {
   readonly sources: readonly DataSource[];
   readonly label: (part: RefPart) => string;
   readonly state: (part: RefPart) => RefState;
+  /** Said in the picker when the example values didn't load. */
+  readonly notice?: string;
 }
 
 /** The longest plain step name the layout sidecar keeps (`WorkflowUiNode.label`). */
@@ -252,6 +254,7 @@ function Field(props: {
             open={picking !== null}
             field={field.label}
             sources={data.sources}
+            {...(data.notice === undefined ? {} : { notice: data.notice })}
             returnFocus={back}
             onCancel={() => {
               setPicking(null);

@@ -34,6 +34,8 @@ import type {
   Run,
   RunList,
   RunOverview,
+  Sample,
+  SampleList,
   Stats,
   Step,
   VersionList,
@@ -136,6 +138,35 @@ export async function getWorkflowDiff(
   return (
     await client.request<WorkflowDiff>(
       `/workflows/${seg(workflowId)}/diff?${qs}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** A workflow's live trigger samples and step pins, without their data (REQ-334). */
+export async function listSamples(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<SampleList> {
+  return (
+    await client.request<SampleList>(
+      `/workflows/${seg(workflowId)}/samples`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** One sample or pin with its data; reading data takes `runs:read` (REQ-334). */
+export async function getSample(
+  client: ApiClient,
+  workflowId: string,
+  sampleId: string,
+  signal?: AbortSignal,
+): Promise<Sample> {
+  return (
+    await client.request<Sample>(
+      `/workflows/${seg(workflowId)}/samples/${seg(sampleId)}`,
       signal ? { signal } : {},
     )
   ).body;

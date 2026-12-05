@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { CatalogNode } from '@relay/contract';
 import { axeViolations } from '../support/axe.js';
-import { json } from '../support/fake-api.js';
+import { json, type Responder } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
 import { renderSignedIn } from '../support/render.js';
 
@@ -99,12 +99,16 @@ const NODES: CatalogNode[] = [
   ),
 ];
 
-async function openBuilder(workflow = workflowFor(WF)) {
+async function openBuilder(
+  workflow = workflowFor(WF),
+  extra: Record<string, Responder> = {},
+) {
   renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
       [`GET /workflows/${WF}`]: () => json(200, workflow),
       'GET /catalog': () => json(200, { nodes: NODES, triggers: [] }),
+      ...extra,
     },
   });
   const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
@@ -319,5 +323,88 @@ describe('builder data picker and chips', () => {
     expect(subject).toHaveValue('Order {{trigger.body.order_id}}');
     const chips = within(form).getByRole('group', { name: 'Data in Subject' });
     expect(within(chips).getByRole('listitem')).toHaveTextContent('Input › Order id');
+  });
+
+  it('REQ-319: example values come from the trigger sample and step pins in the samples store', async () => {
+    const summary = (id: string, kind: 'trigger' | 'pin', node: string | null) => ({
+      id,
+      kind,
+      node_id: node,
+      name: id,
+      contains_personal_data: true,
+      source_run_id: null,
+      created_by: null,
+      created_at: '2026-12-05T00:00:00Z',
+      updated_at: '2026-12-05T00:00:00Z',
+      expires_at: '2027-01-04T00:00:00Z',
+    });
+    const { user, select } = await openBuilder(workflowFor(WF), {
+      [`GET /workflows/${WF}/samples`]: () =>
+        json(200, {
+          samples: [
+            summary('smp_1', 'trigger', null),
+            summary('smp_2', 'trigger', null),
+            summary('pin_1', 'pin', 'classify'),
+          ],
+        }),
+      [`GET /workflows/${WF}/samples/smp_1`]: () =>
+        json(200, { ...summary('smp_1', 'trigger', null), data: { order_id: 'A-1001' } }),
+      [`GET /workflows/${WF}/samples/pin_1`]: () =>
+        json(200, {
+          ...summary('pin_1', 'pin', 'classify'),
+          data: { category: 'refund_request', summary: 'Wants a refund' },
+        }),
+    });
+    const form = await select('notify_customer');
+    await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
+    expect(within(dialog).getByRole('radio', { name: 'Order id' })).toHaveAccessibleDescription(
+      'Example: A-1001 trigger.body.order_id',
+    );
+    expect(within(dialog).getByRole('radio', { name: 'Summary' })).toHaveAccessibleDescription(
+      'Example: Wants a refund nodes.classify.output.summary',
+    );
+  });
+
+  it('REQ-319: without a samples store the definition’s first usage example gives the input values', async () => {
+    const wf = workflowFor(WF);
+    const def = {
+      ...wf.definition,
+      usage: {
+        when_to_use: 'Support tickets.',
+        input_schema: { type: 'object', properties: { order_id: { type: 'string' } } },
+        examples: [{ name: 'Refund', input: { order_id: 'ord_1001' } }],
+      },
+    };
+    const { user, select } = await openBuilder({ ...wf, definition: def });
+    const form = await select('classify');
+    await user.click(within(form).getByRole('button', { name: 'Insert data into Instructions…' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Insert data into Instructions',
+    });
+    expect(within(dialog).getByRole('radio', { name: 'Order id' })).toHaveAccessibleDescription(
+      'Example: ord_1001 trigger.body.order_id',
+    );
+    // The first step reads only the input.
+    expect(
+      within(dialog)
+        .getAllByRole('group')
+        .map((g) => g.querySelector('legend')?.textContent),
+    ).toEqual(['Input']);
+    expect(within(dialog).queryByText(/Example values didn't load/)).toBeNull();
+  });
+
+  it('REQ-319: a samples store failure says the examples didn’t load, and the fields still list', async () => {
+    const { user, select } = await openBuilder(workflowFor(WF), {
+      [`GET /workflows/${WF}/samples`]: () =>
+        json(500, { error: { code: 'internal', message: 'x' } }),
+    });
+    const form = await select('notify_support');
+    await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
+    expect(
+      await within(dialog).findByText("Example values didn't load. The fields are still right."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: /^Category/ })).toBeInTheDocument();
   });
 });
