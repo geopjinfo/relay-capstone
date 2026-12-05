@@ -2545,3 +2545,21 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `availableSteps` in `apps/console/src/builder/data-sources.ts` computes, in the browser, which steps a step can read and whether each one is "always" (it dominates the step) or "only on some paths", using the same reach and dominator rule as publish lint's `template_unresolvable` and `template_some_paths` (REQ-312). A root unit test compares the two on 1,500 random flows with loops, joins and dead ends.
 - **Why:** the picker has to answer before anything is typed and while a check is in flight, so it can't wait on `POST /workflows/validate`. The console may not import `@relay/engine` (its import boundary in `eslint.config.js`: it talks to the api over HTTP), and the rule is 60 lines.
 - **Trade-off:** the rule now lives in two places. The parity test fails the build if they drift, but a change to lint's rule has to be made in both.
+
+## D-1040 The "Ask AI" composer writes plain params and reads back only what it wrote
+- **Date:** 2026-12-05
+- **Decision:** REQ-321's composer turns instructions, inputs and answers into the AI node's existing `prompt` and `output_schema` params. On reopen, `parsePrompt` and `parseSchema` in `apps/console/src/builder/composer.ts` read the parts back, then compose them again and accept them only if that gives the same prompt (byte for byte) and the same schema (key order aside). Anything else opens as the custom prompt or raw JSON and stays as it is until the author switches.
+- **Why:** the engine, publish and every seed keep working unchanged, and the definition alone reopens the composer, which matters while the layout sidecar's `composer` parts are still page state (REQ-313, REQ-314). Compose-and-compare also means the parser can't misread a hand-written prompt and silently rewrite it.
+- **Trade-off:** a prompt edited by hand, even by one character, drops to the custom prompt. Answer descriptions are one line, so a choices list can't be faked by a description.
+
+## D-1041 Composer inputs are fenced with a random per-step tag
+- **Date:** 2026-12-05
+- **Decision:** each input goes in its own `<data tag="T" from="path">` … `</data tag="T">` block after a fixed notice that the data is untrusted. `T` is 12 characters from `crypto.getRandomValues` (rejection-sampled to stay uniform), made once per step and kept across edits. Data typed into the instructions is refused, so every input sits in a fence.
+- **Why:** the resolver substitutes values as raw text, so a fixed fence like `---` can be closed by any payload that contains it. A webhook sender doesn't see the definition, so it can't guess the tag. The engine's own wrapper already tells the model that quoted text is data (`ai.ts`); the tag makes the boundary unambiguous too.
+- **Trade-off:** the tag is in the definition, so anyone who can read the workflow can forge a close. That is the same person who can edit the prompt. Fencing reduces injection risk and doesn't remove it; the closed schema with enums is still what limits what a reply can do.
+
+## D-1042 Answer and choice renames rewrite the references that read them
+- **Date:** 2026-12-05
+- **Decision:** renaming an answer rewrites every `{{nodes.<id>.output.<old>…}}` in every step's params (strings nested in objects and arrays too), and renaming a choice rewrites a condition's `right` when its `left` is exactly that answer's reference and `right` equals the old value. Both land with the schema change as one undo step. Answer keys are `^[a-z][a-z0-9_]{0,63}$`.
+- **Why:** an AI answer is what conditions branch on, so a rename that left `{{nodes.classify.output.category}}` behind would break routing silently until publish lint. The key pattern keeps every key a clean template path segment, with no quoting rules to explain.
+- **Trade-off:** a condition that compares the answer through a longer template, or with `contains`, against text that merely includes the old value isn't changed. Publish lint still flags a path that no longer exists.
