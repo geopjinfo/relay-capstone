@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { renderHeader, requestOrigin } from '../../../src/secrets/connection-header.js';
+import {
+  parseCredentials,
+  renderHeader,
+  requestOrigin,
+} from '../../../src/secrets/connection-header.js';
 
 describe('connection header rendering (REQ-460)', () => {
   it('REQ-460: a request origin is scheme://host:port with the default port filled in', () => {
@@ -66,5 +70,11 @@ describe('connection header rendering (REQ-460)', () => {
     });
     expect(r.ok).toBe(false);
     expect(JSON.stringify(r)).not.toContain('very-secret');
+  });
+
+  it('REQ-460: opened credentials parse only as a JSON object of strings', () => {
+    expect(parseCredentials('{"token":"t","other":"o"}')).toEqual({ token: 't', other: 'o' });
+    for (const bad of ['not json', '[]', 'null', '"t"', '{"token":1}', '{"a":{"b":"c"}}'])
+      expect(parseCredentials(bad), bad).toBeNull();
   });
 });
