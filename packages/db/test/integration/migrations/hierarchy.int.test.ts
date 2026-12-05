@@ -37,7 +37,10 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
     const constraint = `SELECT convalidated FROM pg_constraint
       WHERE conrelid = 'workflows'::regclass AND conname = 'workflows_project_required'`;
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: false }]);
-    expect((await migrate({ databaseUrl: old.url }))[0]).toBe('0049_validate_workflow_project');
+    expect(await migrate({ databaseUrl: old.url })).toEqual([
+      '0049_validate_workflow_project',
+      '0062_org_settings',
+    ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);
     expect((await old.pool.query('SELECT id FROM organizations')).rows).toEqual([

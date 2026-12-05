@@ -207,11 +207,26 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
       ).json(),
     );
 
-  // A workspace owner who is only an org member can't set org values, nor can a key or the demo token.
+  // Give the workspace its own values first, at whatever versions earlier tests left.
+  const own = async (key: 'hook_workflow' | 'hook_ip', value: number) => {
+    const setting = await read(key);
+    const res = await put(
+      key,
+      setting.scope === 'workspace' ? setting.version : 0,
+      value,
+      admin.headers,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    return Setting.parse(res.json());
+  };
+  const workflowRow = await own('hook_workflow', 700);
+  await own('hook_ip', 2);
+
+  // A workspace owner who is only an org member can't set org values, nor can the demo token.
   expect((await putOrg('hook_workflow', 0, 900, member.headers)).statusCode).toBe(403);
   expect((await putOrg('hook_workflow', 0, 900, AUTH)).statusCode).toBe(403);
 
-  // hook_workflow lets a workspace override: the workspace's 700 from the earlier test wins.
+  // hook_workflow lets a workspace override: the workspace's 700 wins.
   const orgWrite = await putOrg('hook_workflow', 0, 900, orgOwner.headers);
   expect(orgWrite.statusCode, orgWrite.body).toBe(200);
   expect(await read('hook_workflow')).toMatchObject({
@@ -222,28 +237,39 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
     workspace_override: true,
   });
   // Clearing the workspace value falls back to the org's.
-  // The earlier REQ-446 test left the workspace row at version 1.
+  const workflowVersion = workflowRow.scope === 'workspace' ? workflowRow.version : -1;
   const cleared = await h.app.inject({
     method: 'PUT',
     url: `${base}/hook_workflow`,
     headers: admin.headers,
-    payload: { version: 1, value: null },
+    payload: { version: workflowVersion, value: null },
   });
   expect(cleared.statusCode, cleared.body).toBe(200);
   expect(Setting.parse(cleared.json())).toMatchObject({
     value: 900,
     source: 'org',
     workspace_value: null,
-    version: 2,
+    version: workflowVersion + 1,
   });
 
   // hook_ip is bound by an org value: the workspace's own value stays stored but no longer applies.
   expect((await putOrg('hook_ip', 0, 250, admin.headers)).statusCode).toBe(200);
   const bound = await read('hook_ip');
   expect(bound).toMatchObject({ value: 250, source: 'org', readonly: true, workspace_value: 2 });
-  const refused = await put('hook_ip', 2, 3, orgOwner.headers);
+  const refused = await put(
+    'hook_ip',
+    bound.scope === 'workspace' ? bound.version : -1,
+    3,
+    orgOwner.headers,
+  );
   expect(refused.statusCode).toBe(403);
   expect(ErrorBody.parse(refused.json()).error.message).toContain('cannot override');
+  // Two org writes at the same version: exactly one wins.
+  const raced = await Promise.all([
+    putOrg('hook_workflow', 1, 800, orgOwner.headers),
+    putOrg('hook_workflow', 1, 801, admin.headers),
+  ]);
+  expect(raced.map((res) => res.statusCode).sort()).toEqual([200, 409]);
   // Env still beats the org.
   expect((await putOrg('api_key', 0, 900, orgOwner.headers)).statusCode).toBe(200);
   expect(await read('api_key')).toMatchObject({ value: 42, source: 'env', org_value: 900 });
@@ -264,6 +290,11 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
       actor_id: admin.id,
       target_id: 'hook_ip',
       summary: { value: { before: null, after: 250 }, version: 1 },
+    },
+    {
+      actor_id: expect.any(String),
+      target_id: 'hook_workflow',
+      summary: { value: { before: 900, after: expect.any(Number) }, version: 2 },
     },
     {
       actor_id: orgOwner.id,
