@@ -88,5 +88,6 @@ export interface ToolRepository {
   /** Opens a review for the order's total; null when the order is unknown or a conflict wrote nothing. */
   openRefundReview(key: string, orderId: string): Promise<RefundReview | null>;
   findByKey(key: string): Promise<RefundReview | null>;
+  findOpenByOrder(orderId: string): Promise<RefundReview | null>;
   orderExists(orderId: string): Promise<boolean>;
 }

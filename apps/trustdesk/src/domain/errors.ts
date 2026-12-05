@@ -9,8 +9,6 @@ export const TRUSTDESK_ERRORS = {
   order_not_found: 404,
   // An Idempotency-Key already used for a different request (REQ-544).
   idempotency_key_reused: 409,
-  // An order has at most one open refund review.
-  review_already_open: 409,
   // Relay couldn't be asked whether the token is valid; the caller may retry.
   auth_unavailable: 503,
 } as const;

@@ -1,11 +1,6 @@
 import type { SideEffectClient } from '@relay/engine';
 
-/**
- * The order_action executor's client (REQ-545, D-1020): every call it makes to the mock world
- * carries `Authorization: Bearer <ORDER_ACTION_TOKEN>`, which TrustDesk's refund review tool
- * requires. Only order_action gets this client, and a workflow can't read worker env, so no
- * http_request step can present the token. A request to any other origin goes out untouched.
- */
+/** order_action's client: a workflow can't read worker env, so no other step has the token (D-1020). */
 export function withOrderActionCredential(
   client: SideEffectClient,
   opts: { readonly token: string | null; readonly baseUrl: string },

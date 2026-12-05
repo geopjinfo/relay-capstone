@@ -16,6 +16,7 @@ import { createTicketRepository } from './repositories/ticket-repository.js';
 import { createToolRepository } from './repositories/tool-repository.js';
 import { createAuthService } from './services/auth-service.js';
 import { createTicketService } from './services/ticket-service.js';
+import { createToolAuthService } from './services/tool-auth-service.js';
 import { createToolService } from './services/tool-service.js';
 import { ConfigError, loadTrustdeskConfig, type TrustdeskConfig } from './config.js';
 import { createLogger } from './logger.js';
@@ -64,7 +65,10 @@ const app = buildApp({
     createPolicyService(createTicketRepository(pool), createPolicyRepository(pool)),
   ),
   desk: createDeskController(auth, createDeskService(createDeskRepository(pool))),
-  tools: createToolController(config.toolToken, createToolService(createToolRepository(pool))),
+  tools: createToolController(
+    createToolAuthService(config.toolToken),
+    createToolService(createToolRepository(pool)),
+  ),
 });
 
 let draining = false;

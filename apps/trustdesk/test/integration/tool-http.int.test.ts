@@ -6,6 +6,7 @@ import { buildApp } from '../../src/app.js';
 import { createToolController } from '../../src/controllers/tool-controller.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { createToolRepository } from '../../src/repositories/tool-repository.js';
+import { createToolAuthService } from '../../src/services/tool-auth-service.js';
 import { createToolService } from '../../src/services/tool-service.js';
 
 // The refund review tool over HTTP (REQ-545): the mock world's order contract, behind the gated
@@ -22,7 +23,10 @@ const build = (token: string | null) =>
   buildApp({
     logger: pino({ level: 'silent' }),
     version: '0.0.0',
-    tools: createToolController(token, createToolService(createToolRepository(pool))),
+    tools: createToolController(
+      createToolAuthService(token),
+      createToolService(createToolRepository(pool)),
+    ),
   });
 
 beforeAll(async () => {
@@ -133,12 +137,20 @@ describe('refund review tool', () => {
     expect(await ledger('ord_5005')).toEqual([]);
   });
 
-  it('REQ-545: a second review on an order with one open is 409 review_already_open', async () => {
-    expect((await refund('ord_5006')).statusCode).toBe(200);
-    const res = await refund('ord_5006');
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ error: { code: 'review_already_open' } });
+  it('REQ-545: a call with a new key on an order with an open review answers that review and writes nothing', async () => {
+    const first = await refund('ord_5006');
+    expect(first.statusCode).toBe(200);
+    const again = await refund('ord_5006');
+    expect(again.statusCode).toBe(200);
+    expect(again.json()).toEqual(first.json());
     expect(await ledger('ord_5006')).toHaveLength(1);
+  });
+
+  it('REQ-545: parallel calls with different keys on one order open one review', async () => {
+    const all = await Promise.all([1, 2, 3, 4].map(() => refund('ord_5009')));
+    expect(all.map((r) => r.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(new Set(all.map((r) => JSON.stringify(r.json()))).size).toBe(1);
+    expect(await ledger('ord_5009')).toHaveLength(1);
   });
 
   it('REQ-545: an unknown order is 404 order_not_found', async () => {

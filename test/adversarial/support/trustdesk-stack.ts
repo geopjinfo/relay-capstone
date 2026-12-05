@@ -10,19 +10,7 @@ import {
   createUnitOfWork,
   loadSeeds,
 } from '@relay/db';
-import {
-  aiExecutor,
-  approvalExecutor,
-  conditionExecutor,
-  delayExecutor,
-  httpRequestExecutor,
-  loadCatalog,
-  notifyExecutor,
-  orderActionExecutor,
-  type AiProvider,
-  type AiRequest,
-  type AiResponse,
-} from '@relay/engine';
+import { loadCatalog, type AiProvider, type AiRequest, type AiResponse } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
 import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
@@ -48,12 +36,12 @@ import { createDeskService } from '../../../apps/trustdesk/src/services/desk-ser
 import { createKbService } from '../../../apps/trustdesk/src/services/kb-service.js';
 import { createPolicyService } from '../../../apps/trustdesk/src/services/policy-service.js';
 import { createTicketService } from '../../../apps/trustdesk/src/services/ticket-service.js';
+import { createToolAuthService } from '../../../apps/trustdesk/src/services/tool-auth-service.js';
 import { createToolService } from '../../../apps/trustdesk/src/services/tool-service.js';
-import { declaredFeatures } from '../../../apps/worker/src/compose.js';
+import { declaredFeatures, workerExecutors } from '../../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 import { createLogger as createWorkerLogger } from '../../../apps/worker/src/observability/logger.js';
 import { createLeaseService } from '../../../apps/worker/src/services/lease-service.js';
-import { withOrderActionCredential } from '../../../apps/worker/src/services/order-action-credential.js';
 import { createSecretResolver } from '../../../apps/worker/src/services/secret-resolver.js';
 import { createStepService } from '../../../apps/worker/src/services/step-service.js';
 import { startWorker, workerRetryPolicy } from '../../../apps/worker/src/worker.js';
@@ -210,7 +198,7 @@ export async function startTrustdeskStack(opts: {
       ),
       desk: createDeskController(auth, createDeskService(createDeskRepository(trustdeskPool))),
       tools: createToolController(
-        TRUSTDESK_TOOL_TOKEN,
+        createToolAuthService(TRUSTDESK_TOOL_TOKEN),
         createToolService(createToolRepository(trustdeskPool)),
       ),
     });
@@ -255,26 +243,7 @@ export async function startTrustdeskStack(opts: {
       catalog,
       stepCeiling: wc.engine.maxStepsCeiling,
       retry,
-      executors: {
-        http_request: httpRequestExecutor({ client }),
-        notify: notifyExecutor({ client, mockWorldUrl: wc.mockWorld.baseUrl }),
-        order_action: orderActionExecutor({
-          client: withOrderActionCredential(client, {
-            token: wc.mockWorld.orderActionToken,
-            baseUrl: wc.mockWorld.baseUrl,
-          }),
-          mockWorldUrl: wc.mockWorld.baseUrl,
-        }),
-        condition: conditionExecutor,
-        delay: delayExecutor,
-        approval: approvalExecutor,
-        ai: aiExecutor({
-          provider: model,
-          model: wc.ai.model,
-          maxTokens: wc.ai.maxTokens,
-          timeoutMs: wc.ai.timeoutMs,
-        }),
-      },
+      executors: workerExecutors(wc, { client, provider: model }),
       secrets: createSecretResolver({
         uow: createUnitOfWork(workerDb, (ex) => ({ secretReads: createSecretReader(ex) })),
         cipher: createLocalSecretCipher(wc.secrets.current, wc.secrets.previous),

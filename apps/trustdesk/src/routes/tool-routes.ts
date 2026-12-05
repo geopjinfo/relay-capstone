@@ -15,11 +15,7 @@ const Review = z.object({
 });
 const KeyHeader = z.object({ 'idempotency-key': z.string().min(1).max(200) });
 
-/**
- * The brief's `start_refund_review` on the mock world's order contract, so the pack's gated
- * order_action node (action `refund`) calls it (REQ-545, D-1020). The reviewer sets the amount,
- * so the body takes none, and a replacement isn't offered.
- */
+/** The mock world's order contract, so only the gated order_action node fits it (D-1020). */
 export function toolRoutes(app: FastifyInstance, controller: ToolController): void {
   protectedRoutes(
     app,

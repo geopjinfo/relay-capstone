@@ -22,13 +22,14 @@ export function createToolService(repo: ToolRepository): ToolService {
         }
         return { review: earlier, replayed: true };
       }
+      // Starting a review that is already open changes nothing, so a re-run on the same ticket
+      // still sends the reply its approver saw (D-1021).
+      const open = await repo.findOpenByOrder(orderId);
+      if (open !== null) return { review: open, replayed: false };
       if (!(await repo.orderExists(orderId))) {
         throw new TrustdeskError('order_not_found', `no order ${orderId}`);
       }
-      throw new TrustdeskError(
-        'review_already_open',
-        `order ${orderId} already has an open refund review`,
-      );
+      throw new Error(`no review for ${orderId} after a conflict`);
     },
   };
 }

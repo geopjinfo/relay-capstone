@@ -42,6 +42,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
+  type AiProvider,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -100,6 +101,37 @@ export function declaredFeatures(on: {
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
   ];
+}
+
+/**
+ * The worker's executor map, shared with the cross-app test stacks so they run this wiring.
+ * Only order_action gets the client that carries ORDER_ACTION_TOKEN (REQ-545).
+ */
+export function workerExecutors(
+  config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
+  deps: { readonly client: SideEffectClient; readonly provider: AiProvider },
+): ExecutorRegistry {
+  const { client } = deps;
+  return {
+    http_request: httpRequestExecutor({ client }),
+    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
+    order_action: orderActionExecutor({
+      client: withOrderActionCredential(client, {
+        token: config.mockWorld.orderActionToken,
+        baseUrl: config.mockWorld.baseUrl,
+      }),
+      mockWorldUrl: config.mockWorld.baseUrl,
+    }),
+    condition: conditionExecutor,
+    delay: delayExecutor,
+    approval: approvalExecutor,
+    ai: aiExecutor({
+      provider: deps.provider,
+      model: config.ai.model,
+      maxTokens: config.ai.maxTokens,
+      timeoutMs: config.ai.timeoutMs,
+    }),
+  };
 }
 
 export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): ComposedWorker {
@@ -179,26 +211,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       stepHeaders: config.ai.stepHeaders,
     }),
   );
-  const executors = {
-    http_request: httpRequestExecutor({ client }),
-    notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
-    order_action: orderActionExecutor({
-      client: withOrderActionCredential(client, {
-        token: config.mockWorld.orderActionToken,
-        baseUrl: config.mockWorld.baseUrl,
-      }),
-      mockWorldUrl: config.mockWorld.baseUrl,
-    }),
-    condition: conditionExecutor,
-    delay: delayExecutor,
-    approval: approvalExecutor,
-    ai: aiExecutor({
-      provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
-  } as const satisfies ExecutorRegistry;
+  const executors = workerExecutors(config, { client, provider });
 
   const steps = createStepService({
     uow,

@@ -396,6 +396,23 @@ describe('TrustDesk refund review tool', () => {
     expect(await leftBy(runId, 'reply_drafts')).toMatchObject([{ status: 'sent' }]);
   });
 
+  it('REQ-545: a second refund run on the same ticket reuses the open review and still sends its reply', async () => {
+    const runs: string[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      await refundTicket();
+      const runId = await hook('tkt_9001');
+      await settle(runId, ['waiting_approval', 'failed']);
+      await decide(runId, 'approve');
+      const done = await settle(runId, ['succeeded', 'failed']);
+      expect(done.status).toBe('succeeded');
+      runs.push(runId);
+    }
+    expect((await toolCalls()).map((c) => c.order_id)).toEqual(['ord_5001']);
+    for (const runId of runs) {
+      expect(await leftBy(runId, 'reply_drafts')).toMatchObject([{ status: 'sent' }]);
+    }
+  });
+
   it('REQ-545: a rejected refund review ends the run cancelled with no review and no reply', async () => {
     await refundTicket();
     const runId = await hook('tkt_9001');

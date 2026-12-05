@@ -19,9 +19,7 @@ const reviewOf = (rows: unknown[]): RefundReview | null =>
 
 export function createToolRepository(pool: pg.Pool): ToolRepository {
   return {
-    // The amount and currency come from the order row, never from the caller. A conflict on the
-    // key or on the order's open review inserts nothing; a concurrent insert under the same key
-    // waits for the first to commit, then the caller finds its row by key.
+    // Amount from the order row, never the caller; a key or open-review conflict inserts nothing.
     async openRefundReview(key, orderId) {
       const res = await pool.query(
         `INSERT INTO trustdesk.tool_calls (tool_name, order_id, amount, currency, request_key)
@@ -36,6 +34,14 @@ export function createToolRepository(pool: pg.Pool): ToolRepository {
       const res = await pool.query(
         `SELECT ${REVIEW_COLS} FROM trustdesk.tool_calls WHERE request_key = $1`,
         [key],
+      );
+      return reviewOf(res.rows);
+    },
+
+    async findOpenByOrder(orderId) {
+      const res = await pool.query(
+        `SELECT ${REVIEW_COLS} FROM trustdesk.tool_calls WHERE order_id = $1 AND status = 'open'`,
+        [orderId],
       );
       return reviewOf(res.rows);
     },
