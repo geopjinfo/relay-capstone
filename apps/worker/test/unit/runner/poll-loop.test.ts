@@ -342,6 +342,7 @@ describe('poll loop', () => {
     );
     let runnerErrors = 0;
     let leasesLost = 0;
+    let handedBack = 0;
     const loop = startPollLoop(
       { pollMs: 5, concurrency: 1, retry },
       {
@@ -354,6 +355,9 @@ describe('poll loop', () => {
           },
           leaseLost: () => {
             leasesLost += 1;
+          },
+          leaseHandedBack: () => {
+            handedBack += 1;
           },
         },
         runHandler: async (_l, ctx) => {
@@ -376,6 +380,7 @@ describe('poll loop', () => {
       errors: lines.filter((l) => l.level >= 50),
       runnerErrors,
       leasesLost,
+      handedBack,
     };
   }
 
@@ -422,6 +427,7 @@ describe('poll loop', () => {
           leaseLost: () => {
             leasesLost += 1;
           },
+          leaseHandedBack: () => undefined,
         },
         runHandler: async (l, ctx) => {
           await new Promise((r) => {
@@ -447,7 +453,12 @@ describe('poll loop', () => {
   });
 
   it('REQ-646: a checkpoint that fails on a database error hands its lease back with a counted reclaim', async () => {
-    const { leases, lines } = await failWith(new CommitFailedError(new Error('reset')));
+    const { leases, lines, handedBack, runnerErrors } = await failWith(
+      new CommitFailedError(new Error('reset')),
+    );
+    // A hand-back counts a reclaim in relay_lease_reclaims_total, and is not a runner error.
+    expect(handedBack).toBe(1);
+    expect(runnerErrors).toBe(0);
     // Base 2 s at count 1 with the middle of the jitter range, as a poison release.
     expect(leases.dbReleases).toEqual([
       {
@@ -495,8 +506,10 @@ describe('poll loop', () => {
       waitMs: 300,
     });
     expect(bug.leases.dbReleases).toHaveLength(1);
-    expect(bug.lines.map((l) => l.msg)).toContain(
-      'release after a database failure gave up; the lease will lapse',
+    expect(bug.runnerErrors).toBe(1);
+    expect(bug.handedBack).toBe(0);
+    expect(bug.errors.map((l) => l.msg)).toContain(
+      'release after a database failure failed; the lease will lapse',
     );
   });
 

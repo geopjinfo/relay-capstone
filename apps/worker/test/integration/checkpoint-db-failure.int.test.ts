@@ -110,6 +110,7 @@ async function readRun(runId: string) {
  * the real transaction first, like a COMMIT that reached the server before the connection died.
  */
 function failingCheckpoint(landed: boolean) {
+  // Re-armed by each send when `always`: every claim's result checkpoint then fails.
   const armed = { value: false };
   const wrapped: UnitOfWork<Repositories> = {
     async transaction(fn) {
@@ -124,7 +125,7 @@ function failingCheckpoint(landed: boolean) {
   return { wrapped, armed };
 }
 
-async function runThrough(landed: boolean) {
+async function runThrough(landed: boolean, always = false, until = 'succeeded') {
   const runId = await trigger();
   const sent: OutboundRequest[] = [];
   const { wrapped, armed } = failingCheckpoint(landed);
@@ -139,7 +140,7 @@ async function runThrough(landed: boolean) {
         client: {
           send(req) {
             // Only the first send arms the failure: the resumed run must checkpoint normally.
-            if (sent.length === 0) armed.value = true;
+            if (sent.length === 0 || always) armed.value = true;
             sent.push(req);
             return Promise.resolve({
               status: 200,
@@ -156,7 +157,7 @@ async function runThrough(landed: boolean) {
     { pollMs: 5, concurrency: 1, retry: fast },
     { leases, logger: log, runHandler: steps.runHandler },
   );
-  for (let i = 0; i < 400 && (await readRun(runId))?.status !== 'succeeded'; i += 1) {
+  for (let i = 0; i < 400 && (await readRun(runId))?.status !== until; i += 1) {
     await sleep(10);
   }
   const elapsedMs = Date.now() - started;
@@ -184,5 +185,20 @@ describe('checkpoint database failure', () => {
     expect(await readRun(runId)).toMatchObject({ status: 'succeeded', reclaim_count: 0 });
     expect(sent).toHaveLength(1);
     expect(await readJob(db.pool, runId)).toMatchObject({ state: 'done' });
+  });
+
+  it('REQ-646: a checkpoint that fails every time still ends through the reclaim cap, with the database error as the cause', async () => {
+    const { runId, sent } = await runThrough(false, true, 'failed');
+    const run = await readRun(runId);
+    expect(run).toMatchObject({ status: 'failed', reclaim_count: 4 });
+    // The cause comes from jobs.last_error as the hand-back wrote it.
+    expect(run?.error).toMatchObject({ code: 'max_reclaims_exceeded' });
+    expect(JSON.stringify(run?.error)).toMatch(
+      /last error: database_failure: DatabaseFailureError: database failure: Connection terminated unexpectedly/,
+    );
+    // One send per claim before the cap, every one with the same key.
+    expect(sent.map((r) => r.idempotencyKey)).toEqual(
+      Array.from({ length: 4 }, () => `${runId}:1`),
+    );
   });
 });

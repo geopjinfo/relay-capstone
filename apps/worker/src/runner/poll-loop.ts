@@ -31,7 +31,7 @@ export interface PollLoopDeps {
   readonly logger: Logger;
   /** A number in [0, 1) for wake and poison-release jitter; injectable for tests. */
   readonly random?: () => number;
-  readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost'>;
+  readonly metrics?: Pick<WorkerMetrics, 'runnerError' | 'leaseLost' | 'leaseHandedBack'>;
 }
 
 export interface PollLoop {
@@ -168,9 +168,9 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
   }
 
   /**
-   * REQ-646, D-1003: hand the lease back on a fresh connection so the next claim resumes the run
-   * from what committed, instead of every slot waiting out the lease. Retried while the database
-   * is still down, until the lease would have ended anyway or the worker stops; then it lapses.
+   * REQ-646, D-1003: hand the lease back in a new transaction so the next claim resumes the run
+   * from what committed, instead of the run waiting out the lease. Retried while the database is
+   * still down, for about one lease from the failure or until the worker stops; then it lapses.
    */
   async function releaseAfterDatabaseFailure(
     lease: Lease,
@@ -188,6 +188,7 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         );
         if (released === null) log.info('lease already gone after a database failure');
         else {
+          deps.metrics?.leaseHandedBack();
           log.warn(
             { reclaim_count: released.reclaimCount, backoff_ms: released.delayMs },
             'run released after a database failure',
@@ -195,8 +196,16 @@ export function startPollLoop(settings: PollLoopSettings, deps: PollLoopDeps): P
         }
         return;
       } catch (releaseErr) {
-        const retry = releaseErr instanceof DatabaseFailureError;
-        if (!retry || isStopping() || Date.now() + wait > deadline) {
+        if (!(releaseErr instanceof DatabaseFailureError)) {
+          // A bug in the release itself, not the outage: surface it like a poison run.
+          deps.metrics?.runnerError();
+          log.error(
+            { err: releaseErr },
+            'release after a database failure failed; the lease will lapse',
+          );
+          return;
+        }
+        if (isStopping() || Date.now() + wait > deadline) {
           log.warn(
             { release_err: errorSummary(releaseErr) },
             'release after a database failure gave up; the lease will lapse',
