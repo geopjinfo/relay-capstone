@@ -18,13 +18,35 @@ export const IntegrationOperationParams = z.strictObject({
   operation_id: z.string().regex(/^[A-Za-z0-9_]{1,120}$/, 'must be an imported operation id'),
 });
 
-export const PutIntegrationRequest = z.strictObject({
-  spec: z
-    .string()
-    .min(1)
-    .max(INTEGRATION_SPEC_MAX_CHARS)
-    .describe('The OpenAPI 3.0 or 3.1 document, as JSON or YAML text'),
-});
+/** The longest spec URL a put takes; the stored source URL drops the query, so it is never longer. */
+export const INTEGRATION_URL_MAX_CHARS = 2048;
+
+/** An https URL without credentials in it; the api fetches it once, through the SSRF guard. */
+export const IntegrationSpecUrl = z
+  .string()
+  .max(INTEGRATION_URL_MAX_CHARS)
+  .refine(
+    (v) => {
+      const u = URL.parse(v);
+      return u !== null && u.protocol === 'https:' && u.username === '' && u.password === '';
+    },
+    { error: 'must be an https URL with no user name or password in it' },
+  );
+
+export const PutIntegrationRequest = z.union([
+  z.strictObject({
+    spec: z
+      .string()
+      .min(1)
+      .max(INTEGRATION_SPEC_MAX_CHARS)
+      .describe('The OpenAPI 3.0 or 3.1 document, as JSON or YAML text'),
+  }),
+  z.strictObject({
+    url: IntegrationSpecUrl.describe(
+      'Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only',
+    ),
+  }),
+]);
 export type PutIntegrationRequest = z.infer<typeof PutIntegrationRequest>;
 
 export const INTEGRATION_METHODS = [
@@ -65,12 +87,15 @@ export type IntegrationSummary = z.infer<typeof IntegrationSummary>;
 export const IntegrationVersion = z.strictObject({
   version: z.number().int().min(1),
   spec_sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** Where the spec was fetched from, without its query or fragment; null when it was sent inline. */
+  source_url: z.string().nullable(),
   operation_count: z.number().int().min(0),
   created_at: Timestamp,
 });
 
 export const Integration = IntegrationSummary.extend({
   openapi: z.string(),
+  source_url: z.string().nullable(),
   servers: z.array(z.string()),
   operations: z.array(IntegrationOperationSummary),
   skipped: z.array(SkippedOperation),

@@ -6,6 +6,7 @@ import {
   type Integration,
   type IntegrationOperation,
   type IntegrationSummary,
+  type PutIntegrationRequest,
 } from '@relay/contract';
 import type {
   AuditRepository,
@@ -35,9 +36,33 @@ export interface IntegrationPutView {
   readonly created: boolean;
 }
 
+/** Why a spec URL gave no text to import. */
+export type SpecFetchFailure =
+  'fetch_failed' | 'fetch_timeout' | 'fetch_redirected' | 'destination_blocked' | 'too_large';
+
+export type SpecFetchOutcome =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly code: SpecFetchFailure; readonly message: string };
+
+/**
+ * The port a URL import fetches through: one GET of an https URL, no redirects, the body as text.
+ * The composition root builds it on the SSRF guard, so only public addresses are reached.
+ */
+export type SpecFetcher = (url: string) => Promise<SpecFetchOutcome>;
+
+/** Fetches running at once in this process; more answer 429 straight away. */
+export const MAX_CONCURRENT_FETCHES = 2;
+
 export interface IntegrationService {
-  /** Imports the spec and stores it as the next version, unless it is the current one again. */
-  put(name: string, spec: string, source: AuditSource): Promise<Result<IntegrationPutView>>;
+  /**
+   * Imports the spec, sent inline or fetched from its URL, and stores it as the next version,
+   * unless it is the current one again.
+   */
+  put(
+    name: string,
+    body: PutIntegrationRequest,
+    source: AuditSource,
+  ): Promise<Result<IntegrationPutView>>;
   list(): Promise<Result<readonly IntegrationSummary[]>>;
   get(name: string): Promise<Result<Integration>>;
   operation(name: string, operationId: string): Promise<Result<IntegrationOperation>>;
@@ -74,6 +99,7 @@ function toOperationSummary(o: IntegrationOperationSummaryRecord) {
 const toDetail = (d: IntegrationDetailRecord): Integration => ({
   ...toSummary(d),
   openapi: d.openapi,
+  source_url: d.sourceUrl,
   servers: [...d.servers],
   operations: d.operations.map(toOperationSummary),
   skipped: Skipped.parse(d.skipped),
@@ -81,6 +107,7 @@ const toDetail = (d: IntegrationDetailRecord): Integration => ({
   versions: d.versions.map((v) => ({
     version: v.version,
     spec_sha256: v.specSha256,
+    source_url: v.sourceUrl,
     operation_count: v.operationCount,
     created_at: v.createdAt.toISOString(),
   })),
@@ -156,25 +183,58 @@ function toOperations(spec: ImportedSpec): NewIntegrationOperation[] {
  * worker thread before any transaction opens; the write then locks the integration row, numbers
  * the version and stores it with its audit row in one transaction.
  */
+/** The URL as stored and audited: scheme, host and path only, so a signed link's token stays out. */
+export function sourceUrlOf(url: string): string {
+  const u = new URL(url);
+  return `${u.origin}${u.pathname}`;
+}
+
+const busy = (message: string): Result<never> => ({
+  ok: false,
+  error: { code: 'rate_limited', message, retryAfterSeconds: BUSY_RETRY_SECONDS },
+});
+
 export function createIntegrationService(deps: {
   readonly uow: UnitOfWork<IntegrationRepositories>;
   readonly importer: SpecImporter;
+  /** Required for a put with `url`; without it such a put is a bug in the wiring. */
+  readonly fetcher?: SpecFetcher;
 }): IntegrationService {
   const notFound = (what: string) => fail('not_found', `${what} not found`);
+  let fetching = 0;
+
+  /** The spec text and where it came from, or why there is none. */
+  async function specText(
+    body: PutIntegrationRequest,
+  ): Promise<Result<{ readonly text: string; readonly sourceUrl: string | null }>> {
+    if ('spec' in body) return ok({ text: body.spec, sourceUrl: null });
+    const fetcher = deps.fetcher;
+    if (fetcher === undefined) throw new Error('spec URL imports are not wired');
+    if (fetching >= MAX_CONCURRENT_FETCHES)
+      return busy(
+        `${String(MAX_CONCURRENT_FETCHES)} spec fetches are already running; try again shortly`,
+      );
+    fetching += 1;
+    try {
+      const fetched = await fetcher(body.url);
+      if (!fetched.ok)
+        return fail('spec_refused', fetched.message, [
+          { code: fetched.code, path: 'url', message: fetched.message },
+        ]);
+      return ok({ text: fetched.text, sourceUrl: sourceUrlOf(body.url) });
+    } finally {
+      fetching -= 1;
+    }
+  }
 
   return {
-    async put(name, spec, source) {
+    async put(name, body, source) {
+      const got = await specText(body);
+      if (!got.ok) return got;
+      const { text: spec, sourceUrl } = got.value;
       const outcome = await deps.importer(spec);
       if (!outcome.ok) {
-        if (outcome.code === 'import_busy')
-          return {
-            ok: false,
-            error: {
-              code: 'rate_limited',
-              message: outcome.message,
-              retryAfterSeconds: BUSY_RETRY_SECONDS,
-            },
-          };
+        if (outcome.code === 'import_busy') return busy(outcome.message);
         return fail('spec_refused', outcome.message, [
           { code: outcome.code, path: 'spec', message: outcome.message },
         ]);
@@ -212,6 +272,7 @@ export function createIntegrationService(deps: {
             apiVersion: imported.version,
             servers: imported.servers,
             specSha256: sha,
+            sourceUrl,
             skipped: imported.skipped,
             warnings: imported.warnings,
             defs,
@@ -227,6 +288,7 @@ export function createIntegrationService(deps: {
             summary: {
               version,
               spec_sha256: sha,
+              source_url: sourceUrl,
               title: imported.title,
               operation_count: operations.length,
               skipped_count: imported.skipped.length,

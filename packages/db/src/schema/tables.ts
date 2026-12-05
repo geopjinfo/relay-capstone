@@ -687,6 +687,8 @@ export interface IntegrationVersionsTable {
   operation_count: number;
   skipped: ColumnType<unknown, string, never>;
   warnings: ColumnType<unknown, string, never>;
+  /** Where the spec was fetched from, without query or fragment; null when sent inline. */
+  source_url: ColumnType<string | null, string | null | undefined, never>;
   created_at: CreatedAt;
 }
 

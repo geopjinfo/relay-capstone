@@ -214,3 +214,50 @@ export async function exchange(
     throw transportError(err, timeout, opts.signal);
   }
 }
+
+export interface FetchTextResponse {
+  readonly status: number;
+  /** The media type without parameters, lowercased; empty when the response named none. */
+  readonly mediaType: string;
+  /** The body as UTF-8 text; null when it passed maxResponseBytes and was discarded unread. */
+  readonly text: string | null;
+}
+
+/**
+ * One GET whose body comes back as text, never parsed, so a caller can hash or hand on the exact
+ * bytes (an OpenAPI spec, REQ-493). Same timeout, cap and no-redirect rules as `exchange`;
+ * transport failures throw UpstreamError with their class.
+ */
+export async function fetchText(
+  url: string,
+  accept: string,
+  opts: ExchangeOptions,
+): Promise<FetchTextResponse> {
+  if (!Number.isSafeInteger(opts.timeoutMs) || opts.timeoutMs <= 0 || opts.timeoutMs > MAX_TIMER_MS)
+    throw new RangeError(`timeout must be a whole number of ms, got ${String(opts.timeoutMs)}`);
+  if (!Number.isSafeInteger(opts.maxResponseBytes) || opts.maxResponseBytes <= 0)
+    throw new RangeError(
+      `maxResponseBytes must be a positive whole number, got ${String(opts.maxResponseBytes)}`,
+    );
+  const timeout = AbortSignal.timeout(opts.timeoutMs);
+  const signal = AbortSignal.any([opts.signal, timeout]);
+  try {
+    const res = await request(url, {
+      method: 'GET',
+      headers: { accept },
+      signal,
+      ...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
+    });
+    const headers = flatHeaders(res.headers);
+    const mediaType = headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? '';
+    const declared = Number(headers['content-length']);
+    if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
+      discard(res.body);
+      return { status: res.statusCode, mediaType, text: null };
+    }
+    const text = await readCapped(res.body, opts.maxResponseBytes);
+    return { status: res.statusCode, mediaType, text: text ?? null };
+  } catch (err) {
+    throw transportError(err, timeout, opts.signal);
+  }
+}

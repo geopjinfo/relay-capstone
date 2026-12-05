@@ -12,6 +12,7 @@ import { compileCheck, type Json, type JsonObject } from '@relay/openapi-import'
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createLogger } from '../../../src/observability/logger.js';
 import type { SpecImporter } from '../../../src/openapi-import-worker.js';
+import type { SpecFetcher } from '../../../src/services/integration-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
@@ -305,6 +306,150 @@ describe('/integrations import limits', () => {
       expect(res.statusCode).toBe(404);
     } finally {
       await h.close();
+    }
+  });
+});
+
+describe('/integrations by URL (REQ-493 part three)', () => {
+  let h: ApiHarness;
+  const fetched: string[] = [];
+  const bodies = new Map<string, string>([
+    ['https://specs.example.com/pets.json', PETS_JSON],
+    ['https://specs.example.com/pets.yaml', PETS_YAML],
+  ]);
+  const fetcher: SpecFetcher = (url) => {
+    fetched.push(url);
+    const key = url.split('?')[0] ?? url;
+    const text = bodies.get(key);
+    return Promise.resolve(
+      text === undefined
+        ? { ok: false, code: 'fetch_failed', message: 'the spec URL answered 404' }
+        : { ok: true, text },
+    );
+  };
+  const putUrl = (name: string, url: string) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/integrations/${name}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ url }),
+    });
+  beforeAll(async () => {
+    h = await startApi({ env: ENV, specFetcher: fetcher });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('REQ-493: a spec fetched from a URL is stored with its source URL, minus the query, in the answer and the audit row', async () => {
+    const res = await putUrl('Pets', 'https://specs.example.com/pets.json?sig=secret-token#frag');
+    expect(res.statusCode, res.body).toBe(201);
+    const made = Integration.parse(JSON.parse(res.body));
+    expect(made.source_url).toBe('https://specs.example.com/pets.json');
+    expect(made.versions[0]?.source_url).toBe('https://specs.example.com/pets.json');
+    expect(made.operation_count).toBe(4);
+    expect(fetched).toEqual(['https://specs.example.com/pets.json?sig=secret-token#frag']);
+    const audit = await auditRows(h);
+    expect(audit[0]?.summary['source_url']).toBe('https://specs.example.com/pets.json');
+    expect(JSON.stringify(audit)).not.toContain('secret-token');
+    const stored = await h.tdb.pool.query<{ source_url: string | null }>(
+      `SELECT source_url FROM integration_versions WHERE name = 'Pets'`,
+    );
+    expect(stored.rows).toEqual([{ source_url: 'https://specs.example.com/pets.json' }]);
+  });
+
+  it('REQ-493: the same text by URL stores nothing; an inline spec after it has no source URL', async () => {
+    const again = await putUrl('Pets', 'https://specs.example.com/pets.json');
+    expect(again.statusCode).toBe(200);
+    const inline = await put(h, 'Pets', PETS_YAML);
+    expect(inline.statusCode).toBe(201);
+    const made = Integration.parse(JSON.parse(inline.body));
+    expect(made.source_url).toBeNull();
+    expect(made.versions.map((v) => v.source_url)).toEqual([
+      null,
+      'https://specs.example.com/pets.json',
+    ]);
+  });
+
+  it('REQ-493: a URL that fails to fetch is 422 spec_refused at path url, and stores nothing', async () => {
+    const res = await putUrl('Missing', 'https://specs.example.com/nope.json');
+    expect(res.statusCode).toBe(422);
+    const error = errorOf(res.body);
+    expect(error.code).toBe('spec_refused');
+    expect(error.details).toEqual([
+      { code: 'fetch_failed', path: 'url', message: 'the spec URL answered 404' },
+    ]);
+    expect(await count(h, 'integrations', 'Missing')).toBe(0);
+  });
+
+  it.each([
+    ['http://specs.example.com/pets.json'],
+    ['https://user:pass@specs.example.com/pets.json'],
+    ['file:///etc/passwd'],
+    ['not a url'],
+  ])('REQ-493: %s is refused before anything is fetched', async (url) => {
+    const before = fetched.length;
+    const res = await putUrl('Bad', url);
+    expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).code).toBe('invalid_request');
+    expect(fetched).toHaveLength(before);
+  });
+
+  it('REQ-493: a body with both spec and url is refused', async () => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: '/integrations/Both',
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ spec: PETS_JSON, url: 'https://specs.example.com/pets.json' }),
+    });
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('REQ-493: past two fetches at once a URL import answers 429 with Retry-After', async () => {
+    const releases: (() => void)[] = [];
+    const slow: SpecFetcher = () =>
+      new Promise((resolve) => {
+        releases.push(() => {
+          resolve({ ok: true, text: PETS_JSON });
+        });
+      });
+    const busy = await startApi({ env: ENV, specFetcher: slow });
+    try {
+      const send = (name: string) =>
+        busy.app.inject({
+          method: 'PUT',
+          url: `/integrations/${name}`,
+          headers: JSON_AUTH,
+          payload: JSON.stringify({ url: 'https://specs.example.com/pets.json' }),
+        });
+      const first = send('A');
+      const second = send('B');
+      for (let i = 0; i < 100 && releases.length < 2; i += 1)
+        await new Promise((r) => setTimeout(r, 10));
+      const third = await send('C');
+      expect(third.statusCode).toBe(429);
+      expect(third.headers['retry-after']).toBe('5');
+      for (const release of releases) release();
+      expect((await first).statusCode).toBe(201);
+      expect((await second).statusCode).toBe(201);
+    } finally {
+      await busy.close();
+    }
+  });
+
+  it('REQ-493: the api fetches through the SSRF guard by default, so a loopback URL is refused', async () => {
+    const guarded = await startApi({ env: ENV });
+    try {
+      const res = await guarded.app.inject({
+        method: 'PUT',
+        url: '/integrations/Local',
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ url: 'https://127.0.0.1:9/spec.json' }),
+      });
+      expect(res.statusCode, res.body).toBe(422);
+      expect(errorOf(res.body).details?.[0]?.code).toBe('destination_blocked');
+    } finally {
+      await guarded.close();
     }
   });
 });

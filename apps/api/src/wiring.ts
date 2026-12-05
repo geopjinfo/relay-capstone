@@ -121,7 +121,8 @@ import { createSlackLinkController } from './controllers/slack-link-controller.j
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
-import { createIntegrationService } from './services/integration-service.js';
+import { createIntegrationService, type SpecFetcher } from './services/integration-service.js';
+import { createSpecFetcher } from './spec-fetcher.js';
 import {
   createSpecImporter,
   IMPORT_WORKER_LIMITS,
@@ -263,6 +264,8 @@ export interface Wiring {
   readonly connectionProbe?: ConnectionProbe;
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
+  /** How PUT /integrations fetches a spec URL; defaults to the SSRF guard with no allowlist. */
+  readonly specFetcher?: SpecFetcher;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -817,6 +820,7 @@ export function wireApi(w: Wiring): WiredApi {
                 }),
                 hooks,
               ),
+              fetcher: w.specFetcher ?? createSpecFetcher(createSsrfGuardedAgent({ allow: [] })),
               importer:
                 w.specImporter ??
                 createSpecImporter(IMPORT_WORKER_LIMITS, (err) => {

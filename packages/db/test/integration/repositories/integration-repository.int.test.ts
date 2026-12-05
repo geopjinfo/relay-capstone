@@ -31,6 +31,7 @@ const version = (name: string, n: number, sha: string): NewIntegrationVersion =>
   apiVersion: '1',
   servers: [],
   specSha256: sha.repeat(64),
+  sourceUrl: null,
   skipped: [],
   warnings: [],
   defs: new Map(),
