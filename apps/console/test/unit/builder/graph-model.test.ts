@@ -12,7 +12,8 @@ function edge(graph: ReturnType<typeof buildGraph>, source: string, target: stri
 describe('builder graph model', () => {
   it('REQ-249: a trigger card, then one card per node, with next and Yes/No edges', () => {
     const graph = buildGraph(triage);
-    expect(graph.nodes.filter((n) => n.data.kind !== 'end').map((n) => n.id)).toEqual([
+    const cards = graph.nodes.filter((n) => n.data.kind !== 'end' && n.data.kind !== 'stop');
+    expect(cards.map((n) => n.id)).toEqual([
       TRIGGER_ID,
       'classify',
       'route',
@@ -229,5 +230,73 @@ describe('builder graph model', () => {
     expect(odd({ type: 'object', properties: [] })).toBeUndefined();
     expect(odd({ type: 'object' })).toBeUndefined();
     expect(odd('nope')).toBeUndefined();
+  });
+});
+
+describe('edge semantics (REQ-512)', () => {
+  it('REQ-512: the way on from an approval is labelled Approved, an End pill too', () => {
+    const graph = buildGraph(triage);
+    const on = edge(graph, 'refund_gate', 'issue_refund');
+    expect(on?.label).toBe('Approved');
+    expect(on?.ariaLabel).toBe('refund_gate to issue_refund, approved');
+    // Only the approval's own edge: other plain edges stay unlabelled.
+    expect(edge(graph, 'classify', 'route')?.label).toBeUndefined();
+    const last = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'refund_gate' ? { ...n, next: null } : n)),
+    };
+    const ended = buildGraph(last).edges.find(
+      (e) => e.source === 'refund_gate' && e.className?.includes('graph-edge-end') === true,
+    );
+    expect(ended?.label).toBe('Approved');
+    expect(ended?.ariaLabel).toBe('refund_gate to the end, approved');
+  });
+
+  it('REQ-512: each approval has a display-only Rejected stub to a Run stops pill', () => {
+    const graph = buildGraph(triage);
+    const stops = graph.nodes.filter((n) => n.data.kind === 'stop');
+    expect(stops).toHaveLength(1);
+    expect(stops[0]?.data).toMatchObject({ label: 'Run stops', after: 'refund_gate' });
+    const stub = graph.edges.find((e) => e.target === stops[0]?.id);
+    expect(stub).toMatchObject({
+      source: 'refund_gate',
+      label: 'Rejected',
+      ariaLabel: 'refund_gate rejected, the run stops',
+    });
+    expect(stub?.data).toMatchObject({ back: false, taken: false, stub: true });
+    expect(stub?.className).toContain('graph-edge-stub');
+    // The stub is never a branch: the card still goes only to the approved step.
+    expect(graph.nodes.find((n) => n.id === 'refund_gate')?.data.goesTo).toBe(
+      'issue_refund if approved; the run stops if rejected',
+    );
+    // A step that isn't an approval gets no stub.
+    expect(graph.edges.filter((e) => e.data?.stub === true)).toHaveLength(1);
+  });
+
+  it('REQ-512: a run never marks the Rejected stub taken, whatever the approval did', () => {
+    const steps = [
+      stepOf({ step_seq: 1, node_id: 'classify', status: 'succeeded', type: 'ai' }),
+      stepOf({
+        step_seq: 2,
+        node_id: 'route',
+        status: 'succeeded',
+        type: 'condition',
+        output: { result: true },
+      }),
+      stepOf({ step_seq: 3, node_id: 'refund_gate', status: 'failed', type: 'approval' }),
+    ];
+    const graph = buildGraph(triage, { steps, selectedStep: null });
+    const stub = graph.edges.find((e) => e.data?.stub === true);
+    expect(stub?.data?.taken).toBe(false);
+    expect(stub?.className).not.toContain('graph-edge-taken');
+  });
+
+  it('REQ-512: a repeated approval id gets one stub per card', () => {
+    const gate = triage.nodes.find((n) => n.id === 'refund_gate');
+    if (gate === undefined) throw new Error('no gate');
+    const twice = { ...triage, nodes: [...triage.nodes, gate] };
+    const stubs = buildGraph(twice).edges.filter((e) => e.data?.stub === true);
+    expect(new Set(stubs.map((e) => e.source)).size).toBe(2);
+    expect(new Set(stubs.map((e) => e.target)).size).toBe(2);
   });
 });

@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
 import { describe, expect, it } from 'vitest';
 import { Canvas } from '../../src/builder/canvas.js';
+import { InsertContext } from '../../src/builder/insert-edge.js';
 import { buildGraph } from '../../src/builder/graph-model.js';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
@@ -312,5 +313,36 @@ describe('builder canvas', () => {
     expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
     expect(container.querySelector('.react-flow__minimap')).toBeNull();
     expect(container.querySelector('.react-flow__node.draggable')).toBeNull();
+  });
+});
+
+describe('edge semantics in the builder (REQ-512)', () => {
+  it('REQ-512: the Rejected stub takes no step and its pill is no card to select or move', async () => {
+    const opened: unknown[] = [];
+    const { container } = render(
+      <InsertContext.Provider value={(ref) => opened.push(ref)}>
+        <Canvas
+          graph={buildGraph(workflowFor(WF).definition)}
+          label="Builder canvas"
+          mode="edit"
+          onFailure="wf_failure_alert"
+        />
+      </InsertContext.Provider>,
+    );
+    const canvas = screen.getByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('Run stops');
+    // The approved way on still takes a step; the stub has no "+".
+    expect(
+      within(canvas).getByRole('button', {
+        name: 'Add a step: refund_gate to issue_refund, approved',
+      }),
+    ).toBeInTheDocument();
+    expect(within(canvas).queryByRole('button', { name: /rejected/i })).toBeNull();
+    const pill = element(container, '.graph-stop').closest('.react-flow__node');
+    expect(pill).not.toHaveClass('draggable');
+    expect(pill).not.toHaveClass('selectable');
+    expect(within(canvas).getByRole('note', { name: 'If the run fails' })).toHaveTextContent(
+      'Starts wf_failure_alert',
+    );
   });
 });
