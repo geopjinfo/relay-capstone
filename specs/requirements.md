@@ -1089,7 +1089,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
 - Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
 
-### REQ-440 Notifications, part one: Slack, Teams and webhook channels (v2 Should, G9)
+### REQ-440 Notifications: Slack, Teams and webhook channels (v2 Should, G9)
 
 Depends on REQ-237. Decision D-1140.
 
@@ -1098,6 +1098,7 @@ Depends on REQ-237. Decision D-1140.
 - Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
 - A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
 - `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.
+- The console's Outbound webhooks settings (part two, D-1141) pick the kind on create ("Send as": signed webhook, Slack message or Teams message) and refuse a non-https chat URL before sending. Each endpoint shows its kind; the kind can't be edited. An edit of a chat channel says the saved URL stays hidden and keeps it unless a new one is typed. An enabled endpoint has a Send test button that queues the test and says to check the deliveries; a disabled one has none.
 - Email channels come with REQ-463. Budget and key-failing alerts wait for the events that raise them (REQ-417).
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
