@@ -199,4 +199,32 @@ describe('Data picker sources (REQ-319)', () => {
     expect(refLabel(readRef('nodes.x.output.a.b_c'))).toBe('x › A › B c');
     expect(refLabel(readRef('secrets.x'))).toBe('Not data');
   });
+
+  it('REQ-319: never offers a step id or key it couldn’t write as a clean data path', () => {
+    const def = definitionOf([
+      ['fetch.order', 'notify', 'ok\u202e'],
+      ['ok\u202e', 'notify', 'plain'],
+      ['plain', 'notify', 'last'],
+      ['last', 'notify', null],
+    ]);
+    const sources = dataSources({ ...def, entry: 'fetch.order' }, 'last', {
+      catalog: CATALOG,
+      samples: { trigger: { 'a\u202eb': 1, 'a b': 2, fine: 3 } },
+    });
+    expect(sources.map((s) => s.id)).toEqual([null, 'plain']);
+    expect(sources[0]?.fields.map((f) => f.path)).toEqual(['trigger.body.fine', 'trigger.body']);
+  });
+
+  it('REQ-319: a huge sample lists at most 200 fields per source, then Everything', () => {
+    const trigger = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`k${String(i)}`, i]));
+    const [input] = dataSources(TRIAGE, 'classify', { catalog: CATALOG, samples: { trigger } });
+    expect(input?.fields).toHaveLength(201);
+    expect(input?.fields.at(-1)?.label).toBe('Everything');
+  });
+
+  it('REQ-319: a sample cut short never splits an emoji, and a step id shows cleaned', () => {
+    const text = sampleText(`${'x'.repeat(58)}😀tail`);
+    expect(text).toBe(`${'x'.repeat(58)}…`);
+    expect(refLabel(readRef('nodes.a\u202eb.output.x'))).toBe('a b › X');
+  });
 });

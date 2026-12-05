@@ -44,6 +44,14 @@ const EDGE_KEYS = ['next', 'on_true', 'on_false'] as const;
 // Deep enough for an address or a line item; a schema nested past this is picked as a whole.
 const MAX_DEPTH = 3;
 const SAMPLE_MAX = 60;
+// A sample with thousands of keys stays a list a person can scan; the rest are under Everything.
+const MAX_FIELDS = 200;
+
+/**
+ * A key or id the picker can write into a path: one the resolver addresses, with no hidden or
+ * reordering characters, since the path is shown as it is written.
+ */
+export const addressable = (key: string): boolean => SEGMENT.test(key) && plainText(key) === key;
 
 interface Graph {
   readonly entry: number | undefined;
@@ -147,7 +155,10 @@ export function sampleText(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   const flat = plainText(text);
-  return flat.length <= SAMPLE_MAX ? flat : `${flat.slice(0, SAMPLE_MAX - 1)}…`;
+  if (flat.length <= SAMPLE_MAX) return flat;
+  // Never cut between the two halves of a surrogate pair.
+  const cut = /[\ud800-\udbff]/.test(flat.charAt(SAMPLE_MAX - 2)) ? SAMPLE_MAX - 2 : SAMPLE_MAX - 1;
+  return `${flat.slice(0, cut)}…`;
 }
 
 function own(value: unknown, key: string): unknown {
@@ -160,13 +171,15 @@ function fieldsOf(
   prefix: string,
   label: string,
   depth: number,
+  budget: { left: number },
 ): DataField[] {
   const props = own(schema, 'properties');
   const keys = isObject(props) ? Object.keys(props) : [];
   // With no schema, a sample's own keys still say what the data holds.
   if (isObject(sample)) for (const k of Object.keys(sample)) if (!keys.includes(k)) keys.push(k);
   return keys.flatMap((key): DataField[] => {
-    if (!SEGMENT.test(key)) return [];
+    if (!addressable(key) || budget.left <= 0) return [];
+    budget.left--;
     const prop = own(props, key);
     const title = own(prop, 'title');
     const name =
@@ -184,7 +197,7 @@ function fieldsOf(
     };
     const nested =
       depth < MAX_DEPTH && (isObject(own(prop, 'properties')) || isObject(value))
-        ? fieldsOf(prop, value, path, full, depth + 1)
+        ? fieldsOf(prop, value, path, full, depth + 1, budget)
         : [];
     return [field, ...nested];
   });
@@ -225,14 +238,17 @@ export function dataSources(
     name: 'Input',
     availability: 'always',
     fields: withWhole(
-      fieldsOf(def.usage?.input_schema, opts.samples?.trigger, 'trigger.body', '', 1),
+      fieldsOf(def.usage?.input_schema, opts.samples?.trigger, 'trigger.body', '', 1, {
+        left: MAX_FIELDS,
+      }),
       'trigger.body',
       opts.samples?.trigger,
     ),
   };
   const steps = availableSteps(def, nodeId).flatMap(({ id, availability }): DataSource[] => {
     const node = def.nodes.find((n) => n.id === id);
-    if (node === undefined) return [];
+    // An id like `fetch.order` can't be written as a path the engine reads as data.
+    if (node === undefined || !addressable(id)) return [];
     return [
       {
         kind: 'node',
@@ -246,6 +262,7 @@ export function dataSources(
             `nodes.${id}.output`,
             '',
             1,
+            { left: MAX_FIELDS },
           ),
           `nodes.${id}.output`,
           opts.samples?.outputs?.[id],
@@ -258,7 +275,7 @@ export function dataSources(
 
 export function stepName(id: string, names?: Readonly<Record<string, string>>): string {
   const name = names !== undefined && Object.hasOwn(names, id) ? names[id]?.trim() : undefined;
-  return name === undefined || name === '' ? id : plainText(name);
+  return plainText(name === undefined || name === '' ? id : name);
 }
 
 /** What a chip says about a reference, read against the step it sits in. */
