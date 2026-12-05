@@ -94,9 +94,7 @@ describe('Steps list editor (REQ-317)', () => {
   it('REQ-317: a row hidden in a collapsed branch on the canvas stays selected from the list', async () => {
     const { pane, canvas, user } = await openBuilder();
     await user.click(row(pane, 'classify'));
-    await user.click(
-      screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }));
     await waitFor(() => {
       expect(card(canvas, 'refund_gate')).toBeNull();
     });
