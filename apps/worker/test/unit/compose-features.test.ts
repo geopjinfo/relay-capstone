@@ -52,4 +52,14 @@ describe('declared engine features', () => {
   it('REQ-238: every worker declares failure_routing', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).toContain('failure_routing');
   });
+
+  it('REQ-497: a worker declares code_step only when its extension catalog lists code', () => {
+    expect(declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: true })).toContain(
+      'code_step',
+    );
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: false }),
+    ).not.toContain('code_step');
+    expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('code_step');
+  });
 });

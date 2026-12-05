@@ -1,5 +1,5 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { TEST_EVENT_TYPE, WebhookEventType } from '@relay/contract';
+import { TEST_EVENT_TYPE, WebhookEventType, type WebhookTestPayload } from '@relay/contract';
 import type {
   AuditRepository,
   SecretRepository,
@@ -190,7 +190,8 @@ export function createWebhookService(deps: {
     },
     async update(id, changes, source) {
       return deps.uow.transaction(async (repos) => {
-        if (changes.url !== undefined && isMaskedUrl(changes.url)) return maskedUrl();
+        if (changes.url !== undefined && isMaskedUrl(changes.url))
+          return (await repos.webhooks.get(id)) === null ? notFound(id) : maskedUrl();
         if (
           changes.workflowId !== undefined &&
           changes.workflowId !== null &&
@@ -288,15 +289,16 @@ export function createWebhookService(deps: {
         if (endpoint.disabledAt !== null)
           return fail('invalid_request', `webhook ${id} is disabled; enable it to send a test`);
         const at = (deps.now ?? Date.now)();
+        const payload: WebhookTestPayload = {
+          type: TEST_EVENT_TYPE,
+          timestamp: new Date(at).toISOString(),
+          data: { workspace_id: ws, webhook_id: id },
+        };
         const delivery = await repos.webhooks.insertTest({
           id: newDeliveryId(),
           endpointId: id,
           eventId: testEventId(at),
-          payload: {
-            type: TEST_EVENT_TYPE,
-            timestamp: new Date(at).toISOString(),
-            data: { workspace_id: ws, webhook_id: id },
-          },
+          payload,
         });
         await recordAudit(repos.audit, source, {
           area: 'webhooks',
@@ -334,8 +336,10 @@ function toView(r: WebhookEndpointRecord): WebhookView {
 }
 
 // A chat channel reads back as `origin/…`; saving that string back would replace the real URL.
+// Percent-escapes keep the case they were typed in, so compare without it.
 function isMaskedUrl(url: string): boolean {
-  return URL.parse(url)?.pathname.endsWith('/%E2%80%A6') ?? false;
+  const path = URL.parse(url)?.pathname.toUpperCase().replace(/\/+$/, '') ?? '';
+  return path.endsWith('/%E2%80%A6');
 }
 
 function maskedUrl(): Result<never> {

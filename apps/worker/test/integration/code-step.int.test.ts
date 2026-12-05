@@ -21,6 +21,7 @@ import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/runner/run-handler.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
+import { declaredFeatures } from '../../src/compose.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 
@@ -36,6 +37,7 @@ let db: TestDatabase;
 let pool: { end(): Promise<void> };
 let uow: UnitOfWork<Repositories>;
 let leases: LeaseService;
+let plain: LeaseService;
 let seq = 0;
 
 const ctx = (): RunHandlerContext => ({
@@ -76,7 +78,24 @@ beforeAll(async () => {
   uow = createUnitOfWork(createDb(p), createRepositories);
   leases = createLeaseService(
     uow,
-    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+    {
+      owner: 'w1',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: true }),
+    },
+    { log },
+  );
+  plain = createLeaseService(
+    uow,
+    {
+      owner: 'w0',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: declaredFeatures({ secrets: false, enforceLimits: false }),
+    },
     { log },
   );
 });
@@ -127,7 +146,7 @@ function definition(code: Record<string, unknown>): WorkflowDefinition {
   };
 }
 
-async function runToEnd(def: WorkflowDefinition, input: Record<string, unknown>) {
+async function queue(def: WorkflowDefinition, input: Record<string, unknown>): Promise<string> {
   const checked = validateDefinition(def, catalogs.pack, { extension: catalogs.extension });
   if (!checked.ok) throw new Error(`invalid test definition: ${JSON.stringify(checked.errors)}`);
   const runId = newRunId();
@@ -148,6 +167,11 @@ async function runToEnd(def: WorkflowDefinition, input: Record<string, unknown>)
     await r.jobs.enqueue(runId);
     return { ok: true };
   });
+  return runId;
+}
+
+async function runToEnd(def: WorkflowDefinition, input: Record<string, unknown>) {
+  const runId = await queue(def, input);
   const lease = await leases.claim();
   if (lease?.runId !== runId) throw new Error('claimed the wrong run');
   await service().runHandler(lease, ctx());
@@ -168,6 +192,17 @@ async function runToEnd(def: WorkflowDefinition, input: Record<string, unknown>)
 }
 
 describe('code step in the worker', () => {
+  it('REQ-497: only a worker declaring code_step claims a run that holds a code step', async () => {
+    const runId = await queue(definition({ source: 'return { total: 1 };' }), {});
+    const required = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(required.rows[0]?.required_features).toEqual(['code_step']);
+    expect(await plain.claim()).toBeNull();
+    expect((await leases.claim())?.runId).toBe(runId);
+  });
+
   it('REQ-497: runs TypeScript in the sandbox and hands typed output to the next node', async () => {
     const { run, steps } = await runToEnd(
       definition({ source: 'return { total: (input.items as number[]).length };' }),
