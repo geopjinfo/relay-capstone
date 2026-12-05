@@ -912,4 +912,33 @@ describe('importOpenApi', () => {
       expect([o.id, performance.now() - started < 100]).toEqual([o.id, true]);
     }
   });
+
+  it('REQ-493: a length cap never splits an emoji into a lone surrogate', () => {
+    const wellFormed = (t: string) =>
+      !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);
+    const long = `${'a'.repeat(118)}\u{1F600}tail`;
+    const desc = `${'b'.repeat(998)}\u{1F600}tail`;
+    const text = spec(
+      {
+        info: { title: long, version: long },
+        paths: {
+          '/x': {
+            get: { operationId: 'getX', summary: long, description: desc, responses: {} },
+          },
+        },
+      },
+      '3.1.0',
+    );
+    const result = imported(importOpenApi(text));
+    const o = op(result, 'getX');
+    for (const t of [result.title, result.version, o.name, o.description ?? '']) {
+      expect(t.endsWith('…')).toBe(true);
+      expect(wellFormed(t)).toBe(true);
+    }
+    expect(o.name).toBe(`${'a'.repeat(118)}…`);
+    const refused = importOpenApi(
+      JSON.stringify({ openapi: `x${'9'.repeat(118)}\u{1F600}`, paths: {} }),
+    );
+    expect(refused.ok ? '' : refused.message).toSatisfy(wellFormed);
+  });
 });

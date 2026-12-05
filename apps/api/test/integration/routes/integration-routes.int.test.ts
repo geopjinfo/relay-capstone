@@ -214,6 +214,24 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
     expect(await count(h, 'integrations', 'Nul')).toBe(0);
   });
 
+  it('REQ-493: an emoji where the importer cuts a long summary still imports', async () => {
+    const summary = `${'a'.repeat(118)}\u{1F600} and more`;
+    const spec = JSON.stringify({
+      openapi: '3.1.0',
+      info: { title: 'Emoji', version: '1' },
+      paths: { '/e': { get: { operationId: 'getE', summary, responses: {} } } },
+    });
+    const res = await put(h, 'Emoji', spec);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(Integration.parse(JSON.parse(res.body)).operations[0]?.name).toBe(`${'a'.repeat(118)}…`);
+  });
+
+  it('REQ-493: a spec holding an unpaired surrogate is refused as spec_refused', async () => {
+    const res = await put(h, 'Lone', PETS_JSON.replace('"title": "Pets"', '"title": "P\\ud800"'));
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).details?.[0]?.code).toBe('invalid_document');
+  });
+
   it('REQ-493: a refusal is logged by its code, never with spec text', async () => {
     const marker = 'sk_live_never_log_this';
     const res = await put(h, 'Leak', `{"openapi": "${marker}", "info": {}, "paths": {}}`);
