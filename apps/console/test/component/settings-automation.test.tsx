@@ -84,14 +84,24 @@ async function checkConfirmation(
   user: ReturnType<typeof userEvent.setup>,
   trigger: HTMLElement,
   action: string,
+  phrase?: string,
 ): Promise<void> {
   trigger.focus();
   await user.keyboard('{Enter}');
   const dialog = await screen.findByRole('alertdialog');
   const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  // A type-to-confirm (REQ-362) opens on its field; the button works once the name is typed.
+  const field =
+    phrase === undefined
+      ? null
+      : within(dialog).getByRole('textbox', { name: `Type ${phrase} to confirm` });
   await waitFor(() => {
-    expect(cancel).toHaveFocus();
+    expect(field ?? cancel).toHaveFocus();
   });
+  if (phrase !== undefined) {
+    await user.keyboard(phrase);
+    await user.tab();
+  }
   await user.tab();
   expect(within(dialog).getByRole('button', { name: action })).toHaveFocus();
   await user.keyboard('{Escape}');
@@ -99,11 +109,18 @@ async function checkConfirmation(
     expect(trigger).toHaveFocus();
   });
   await user.keyboard('{Enter}');
+  const again = within(screen.getByRole('alertdialog'));
   await waitFor(() => {
     expect(
-      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
+      phrase === undefined
+        ? again.getByRole('button', { name: 'Cancel' })
+        : again.getByRole('textbox', { name: `Type ${phrase} to confirm` }),
     ).toHaveFocus();
   });
+  if (phrase !== undefined) {
+    await user.keyboard(`${phrase}{Enter}`);
+    return;
+  }
   await user.tab();
   await user.keyboard('{Enter}');
 }
@@ -169,7 +186,7 @@ it.each(['light', 'dark'])(
     const revoke = await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' });
     expect(document.documentElement).toHaveAttribute('data-theme', color);
     expect(await axeViolations(document.body)).toEqual([]);
-    await checkConfirmation(user, revoke, 'Revoke');
+    await checkConfirmation(user, revoke, 'Revoke', 'DEPLOY');
     expect(await screen.findByText('Revoked', { exact: true })).toBeInTheDocument();
     expect(calls.filter((call) => call.path.endsWith('/revoke'))).toHaveLength(1);
   },
@@ -778,11 +795,13 @@ async function confirmAction(
   user: ReturnType<typeof userEvent.setup>,
   trigger: HTMLElement,
   action: string,
+  phrase?: string,
 ): Promise<void> {
   await user.click(trigger);
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: action }),
-  );
+  const dialog = within(await screen.findByRole('alertdialog'));
+  if (phrase !== undefined)
+    await user.type(dialog.getByRole('textbox', { name: `Type ${phrase} to confirm` }), phrase);
+  await user.click(dialog.getByRole('button', { name: action }));
 }
 
 it.each([
@@ -931,7 +950,7 @@ it('REQ-252: a failed revoke keeps the version active and prevents duplicate sub
   const versions = await screen.findByRole('button', { name: 'Versions for DEPLOY' });
   await user.click(versions);
   const revoke = await screen.findByRole('button', { name: 'Revoke DEPLOY version 1' });
-  await confirmAction(user, revoke, 'Revoke');
+  await confirmAction(user, revoke, 'Revoke', 'DEPLOY');
   expect(revoke).toHaveAttribute('aria-disabled', 'true');
   await user.click(revoke);
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();

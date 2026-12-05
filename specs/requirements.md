@@ -1532,6 +1532,25 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
 
+### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
+- Each console action that changes something gets one safety form, chosen by whether its effect can be taken back:
+
+  | Action | Form | Why |
+  |---|---|---|
+  | Approve, reject | Confirm naming the run, the gate and what happens to the run; no undo window | A decision is final once sent (D-G) |
+  | Cancel run (signed in) | Confirm naming what happens to the run | A cancelled run can't be resumed |
+  | Publish | Confirm, then a toast offering Roll back to the version that served before | The serving version can be put back |
+  | Roll back | Confirm, then a toast offering Undo to the version that served before | Same |
+  | Pause or resume a schedule | Pause confirms; both then offer Undo | Fires skipped while paused aren't replayed |
+  | Disable or enable an outbound webhook | Disable confirms; both then offer Undo | Deliveries missed while disabled aren't replayed |
+  | Revoke an API key | Confirm with the key's name typed to enable it | Can't be undone, and callers break at once |
+  | Revoke a secret version | Confirm with the secret's name typed to enable it | Can't be undone, and runs that need it fail |
+
+- Type-to-confirm: the confirm holds a labelled field, "Type {name} to confirm", and its button stays disabled until the field matches the name exactly (surrounding spaces ignored, case kept). Enter in the field confirms once it matches. Closing clears the field.
+- Cancel run in a signed-in session opens a confirm before sending; Cancel or Escape sends nothing and returns focus to the button. A token tab keeps v1's one-click Cancel run (REQ-035), and the confirm is a lazy chunk it never loads.
+- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and announces its result the way the original action does. A failure shows as an error toast.
+- There is no grace window on a decision: it is sent when its confirm is pressed and no Undo is offered.
+
 ## v2 G7g operator safety
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
