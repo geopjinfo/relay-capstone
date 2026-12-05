@@ -1525,6 +1525,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ## v2 G7f help and onboarding
 
+### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
+Part one: the switch, the shortcut and the run pages. The role default and the approvals inbox come in part two, once the signed-in session says the member's role.
+- The console reads the view from `<html data-view>` through one hook, so every open screen follows a change at once: from Appearance, from `Shift+D`, or from another tab.
+- `Shift+D` switches between Simple and Developer in a signed-in session and saves the choice like Appearance does; the polite announcer says "Simple view" or "Developer view". It does nothing while focus is in a text field, select or editable area, or with Ctrl, Alt or Meta held, and a token tab never listens for it.
+- One `TechnicalDetails` component holds what the Simple view hides: in the Developer view it renders its content in place, in the Simple view inside a closed "Technical details" disclosure, so nothing is removed, only tucked away.
+- On the signed-in run page, the Simple view tucks away the run id, the workflow id, the trigger input and the definition snapshot. The heading reads "Run".
+- In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
+- The v1 token pages keep their markup in both views.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.

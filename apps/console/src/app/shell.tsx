@@ -17,6 +17,7 @@ import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { ViewShortcut } from './view-shortcut.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
@@ -252,7 +253,10 @@ export function Shell(): JSX.Element {
       session={session.runEventSession}
       onSessionEnded={sessions.ended}
     >
-      <AnnouncerProvider>{shell}</AnnouncerProvider>
+      <AnnouncerProvider>
+        <ViewShortcut />
+        {shell}
+      </AnnouncerProvider>
     </LiveProvider>
   ) : (
     shell
