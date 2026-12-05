@@ -16,7 +16,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * would take a high run's delay or retry early. `failure_routing` guards RELAY_FAILURE_ROUTING
  * and is needed by runs with an `on_failure` field or trigger (REQ-238). `code_step` is needed by a
  * run whose snapshot holds a `code` node and guards RELAY_EXT_CATALOG: only a worker whose
- * extension catalog lists `code` can run one (REQ-497, D-1222).
+ * extension catalog lists `code` can run one (REQ-497, D-1222). `ai_input_guard` is needed by a
+ * run whose snapshot declares `guards.ai_input` and guards RELAY_AI_INPUT_GUARD: an older worker
+ * would run its ai steps unchecked (REQ-499, D-1195).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -25,6 +27,7 @@ export const ENGINE_FEATURES = [
   'failure_routing',
   'failed_run_recovery',
   'code_step',
+  'ai_input_guard',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -50,7 +53,7 @@ export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
-  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'> & {
+  readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
     readonly nodes?: readonly { readonly type: string }[];
   };
   readonly triggerType?: string;
@@ -59,6 +62,7 @@ export function requiredFeatures(run: {
   const needs: EngineFeature[] = [];
   if (run.recovery === true) needs.push('failed_run_recovery');
   if (run.snapshot?.nodes?.some((node) => node.type === 'code') === true) needs.push('code_step');
+  if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||

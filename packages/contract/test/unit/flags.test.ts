@@ -146,6 +146,7 @@ describe('profile and flag registry', () => {
       ['RELAY_WEBHOOKS', false, 'default'],
       ['RELAY_RECOVERY', false, 'default'],
       ['RELAY_FAILURE_ROUTING', false, 'default'],
+      ['RELAY_AI_INPUT_GUARD', false, 'default'],
     ]);
     expect(issuesOf({ OTEL_ENABLED: 'yes' })).toEqual([
       { path: 'OTEL_ENABLED', message: 'must be true or false' },
@@ -181,6 +182,17 @@ describe('profile and flag registry', () => {
     expect(enabled.ok && flagOn(enabled.flags, 'RELAY_FAILURE_ROUTING')).toBe(true);
     expect(issuesOf({ RELAY_FAILURE_ROUTING: 'true' })).toEqual([
       expect.objectContaining({ path: 'RELAY_FAILURE_ROUTING' }),
+    ]);
+  });
+
+  it('REQ-499: the input guard is opt-in for the production api and forced off under graded', () => {
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_AI_INPUT_GUARD: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_AI_INPUT_GUARD')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_AI_INPUT_GUARD')).toBe(true);
+    expect(issuesOf({ RELAY_AI_INPUT_GUARD: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_AI_INPUT_GUARD' }),
     ]);
   });
 

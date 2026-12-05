@@ -310,6 +310,7 @@ export {
 } from './settings.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
+  InputGuard,
   ProductionRunResponse,
   ProductionStep,
   RecoverRequest,

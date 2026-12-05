@@ -93,6 +93,14 @@ export {
   type EngineFeature,
 } from './features/engine-features.js';
 export {
+  INPUT_GUARD_POLICIES,
+  INPUT_GUARD_RULES,
+  inspectUntrusted,
+  type InputGuardPolicy,
+  type InputGuardRule,
+  type InputGuardVerdict,
+} from './guard/input-guard.js';
+export {
   canonicalTimeZone,
   checkCron,
   isTimeZone,
@@ -133,6 +141,7 @@ export type {
   AiCallRecord,
   AttemptRecord,
   HttpCallRecord,
+  InputGuardRecord,
   ErrorClass,
   StepError,
   StepErrorCode,

@@ -55,6 +55,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   // REQ-623: the same value and routing give the same answer on every try.
   no_route_matched: 'permanent',
   invalid_routing: 'permanent',
+  // REQ-499: the same input trips the same rules on every try.
+  ai_input_flagged: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

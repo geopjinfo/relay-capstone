@@ -446,6 +446,7 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
+    aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).

@@ -243,6 +243,8 @@ export function createWorkflowService(deps: {
   readonly priority?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
+  /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
+  readonly aiInputGuard?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
@@ -271,6 +273,7 @@ export function createWorkflowService(deps: {
     workflowUsage: deps.workflowUsage === true,
     priority: deps.priority === true,
     failureRouting: deps.failureRouting === true,
+    aiInputGuard: deps.aiInputGuard === true,
     // The worker caps AI tokens and the api's limits sweeper ends runs past their timeout.
     enforcedLimits: deps.enforceLimits === true ? ['max_ai_tokens', 'timeout_seconds'] : [],
     extension: deps.extension ?? null,

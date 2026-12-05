@@ -5,9 +5,10 @@ import { DomainError } from '../errors.js';
 import { gateAllows, type GateRow } from '../gate/gate.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { StepStatus } from '../state-machine/state-machine.js';
-import { resolveParams, type TemplateScope } from '../templates/resolve.js';
+import { inspectUntrusted } from '../guard/input-guard.js';
+import { resolveParams, templatedTexts, type TemplateScope } from '../templates/resolve.js';
 import { urlEncodersFor } from '../templates/url-encoding.js';
-import type { StepError, StepResult } from '../types.js';
+import type { InputGuardRecord, StepError, StepResult } from '../types.js';
 
 /** The run's one open step row (dispatching, retry_wait or waiting), as the step repository reads it. */
 export interface OpenStep {
@@ -62,6 +63,8 @@ export interface PlannedStep {
   readonly idempotencyKey: string | null;
   /** Set when the outcome is known without running the executor; such a step is never dispatched. */
   readonly result?: StepResult;
+  /** An `ai` step of a workflow with `guards.ai_input`: the verdict on what its templates pulled in (REQ-499). */
+  readonly guard?: InputGuardRecord;
 }
 
 export type PlanOutcome =
@@ -118,6 +121,7 @@ function buildStep(
   const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType), typed);
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
+  const guard = inputGuard(input, nodeType, params);
   return {
     ok: true,
     planned: {
@@ -129,8 +133,25 @@ function buildStep(
       input: resolved.value,
       isSideEffect: sideEffect,
       idempotencyKey: sideEffect ? keyFor(input.runId, stepSeq) : null,
+      ...(guard === undefined ? {} : { guard }),
     },
   };
+}
+
+/**
+ * Only the values the prompt's templates looked up are untrusted; the author's own words are
+ * not checked. Planned again on every attempt from the same scope, so a retry gets the same verdict.
+ */
+function inputGuard(
+  input: PlanInput,
+  nodeType: StepType,
+  params: Readonly<Record<string, unknown>>,
+): InputGuardRecord | undefined {
+  const policy = input.definition.guards?.ai_input;
+  if (policy === undefined || nodeType !== 'ai') return undefined;
+  const prompt = params['prompt'];
+  const texts = typeof prompt === 'string' ? templatedTexts(prompt, input.scope) : [];
+  return { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
 }
 
 function mismatch(message: string): PlanOutcome {

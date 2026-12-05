@@ -145,11 +145,21 @@ export const OnFailure = z.strictObject({
   workflow_id: z.string().min(1).max(100),
 });
 
+/** v2 (REQ-499): what the input guard does on this workflow's ai steps; needs RELAY_AI_INPUT_GUARD. */
+export const WorkflowGuards = z.strictObject({
+  ai_input: z
+    .enum(['record', 'block'])
+    .describe(
+      'record checks and stores a verdict; block also fails a flagged step before the model call',
+    ),
+});
+
 export const WorkflowDefinition = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
   description: z.string().optional(),
   usage: WorkflowUsage.optional(),
+  guards: WorkflowGuards.optional().describe("The input guard on this workflow's ai steps"),
   trigger: TriggerDefinition,
   on_failure: OnFailure.optional().describe('The workflow a failed run of this one starts'),
   entry: NodeRef,

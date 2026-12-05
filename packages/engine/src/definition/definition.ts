@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { toParseIssues, type ParseIssue } from '../parse-issues.js';
+import { INPUT_GUARD_POLICIES } from '../guard/input-guard.js';
 import {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
@@ -83,6 +84,12 @@ export const onFailureSchema = z.strictObject({
   workflow_id: z.string().min(1).max(100),
 });
 
+// v2 (REQ-499, D-1195): what the input guard does on this workflow's ai steps. Shape only here;
+// whether the flag allows it is publish's check.
+const guardsSchema = z.strictObject({
+  ai_input: z.enum(INPUT_GUARD_POLICIES),
+});
+
 const nodeSchema = z.strictObject({
   id: z.string().min(1),
   type: z.string(),
@@ -97,6 +104,7 @@ const definitionSchema = z.strictObject({
   name: z.string().min(1),
   description: z.string().optional(),
   usage: usageSchema.optional(),
+  guards: guardsSchema.optional(),
   trigger: triggerSchema,
   on_failure: onFailureSchema.optional(),
   entry: nodeRef,

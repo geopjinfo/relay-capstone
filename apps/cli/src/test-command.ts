@@ -20,6 +20,7 @@ const ALL_FEATURES: ValidateOptions = {
   workflowUsage: true,
   schedules: true,
   failureRouting: true,
+  aiInputGuard: true,
   priority: true,
   enforcedLimits: ['timeout_seconds', 'max_ai_tokens'],
 };
