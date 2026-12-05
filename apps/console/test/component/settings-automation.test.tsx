@@ -25,6 +25,7 @@ const SECRET_VERSION = {
 } satisfies SecretVersion;
 const WEBHOOK = {
   id: 'whk_1',
+  kind: 'standard',
   url: 'https://example.test/events',
   description: 'Deploy receiver',
   event_types: ['run.failed'],
