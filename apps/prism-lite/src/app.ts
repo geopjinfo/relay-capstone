@@ -2,7 +2,7 @@ import { fastify, type FastifyError } from 'fastify';
 import type { Logger } from 'pino';
 import type { AdminController } from './controllers/admin-controller.js';
 import type { ChatController } from './controllers/chat-controller.js';
-import { errorType } from './domain/errors.js';
+import { errorType, type AppErrorCode } from './domain/errors.js';
 import { adminRoutes } from './routes/admin-routes.js';
 import { chatRoutes, type PrismFastify } from './routes/chat-routes.js';
 
@@ -16,7 +16,7 @@ export interface AppDeps {
   readonly admin?: AdminController;
 }
 
-const fail = (code: string, message: string) => ({
+const fail = (code: AppErrorCode, message: string) => ({
   error: { code, type: errorType(code), message },
 });
 

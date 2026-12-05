@@ -26,5 +26,18 @@ BEGIN
       ADD CONSTRAINT requests_charge_status
         CHECK (charge_status IN ('none', 'settled', 'expired', 'failed')) NOT VALID;
   END IF;
+  -- A column added by hand would skip the ALTER above; refuse a half-built log rather than run on it.
+  IF (
+    SELECT count(*) FROM pg_attribute
+    WHERE attrelid = 'prism.requests'::regclass AND NOT attisdropped
+      AND attname IN ('cache', 'route_reason', 'attempts', 'charged_micros', 'charge_status')
+  ) <> 5 OR (
+    SELECT count(*) FROM pg_constraint
+    WHERE conrelid = 'prism.requests'::regclass
+      AND conname IN ('requests_cache', 'requests_route_reason', 'requests_attempts',
+        'requests_charged', 'requests_charge_status')
+  ) <> 5 THEN
+    RAISE EXCEPTION 'prism.requests has only part of 0011_request_reconcile; drop those columns and rerun';
+  END IF;
 END
 $$;

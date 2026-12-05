@@ -364,10 +364,20 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       // tried once more, then logged, and the reply still goes back: the sweeper expires the
       // hold later and the call goes uncharged (D-237).
       try {
-        const settled = await deps.meter
-          .settle(reservationId, charged)
-          .catch(() => deps.meter.settle(reservationId, charged));
-        if (settled) {
+        let settled: boolean;
+        let retried = false;
+        try {
+          settled = await deps.meter.settle(reservationId, charged);
+        } catch {
+          retried = true;
+          settled = await deps.meter.settle(reservationId, charged);
+        }
+        // A first settle can commit and still lose its reply; the retry then finds no hold.
+        // The reservation's own status tells that apart from a hold the sweeper took.
+        if (
+          settled ||
+          (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
+        ) {
           row.chargeStatus = 'settled';
           // The meter caps the charge at the hold (SETTLE_USAGE); the log says what it took.
           row.chargedMicros = charged < hold ? charged : hold;

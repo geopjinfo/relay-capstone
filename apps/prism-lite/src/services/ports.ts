@@ -49,6 +49,11 @@ export interface Meter {
   }): Promise<Admission>;
   /** Charges the real cost, capped at the hold. False when the sweeper expired it first. */
   settle(reservationId: string, actualMicros: bigint): Promise<boolean>;
+  /**
+   * Where a reservation ended up, or undefined when there is no such row. After a settle whose
+   * reply was lost, this tells a commit that landed from a hold the sweeper took (REQ-529).
+   */
+  reservationStatus(reservationId: string): Promise<string | undefined>;
 }
 
 export interface RequestRow {

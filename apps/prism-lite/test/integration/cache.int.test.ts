@@ -77,7 +77,14 @@ describe('prism cache repository', () => {
       chargedMicros: 0n,
       chargeStatus: 'none',
     });
-    const row = await db.pool.query(
+    const row = await db.pool.query<{
+      cache_hit: boolean;
+      cost_micros: string;
+      cache: string;
+      attempts: number;
+      charged_micros: string;
+      charge_status: string;
+    }>(
       `SELECT cache_hit, cost_micros::text, cache, attempts, charged_micros::text, charge_status
        FROM prism.requests WHERE id = 'req-cache-1'`,
     );

@@ -34,7 +34,9 @@ export class PrismError extends Error {
  * The OpenAI-style `type` beside each code, so a client written for that API can branch on it
  * (REQ-529). Codes outside PRISM_ERRORS are the app's own: not_found, request_too_large, internal.
  */
-export function errorType(code: string): string {
+export type AppErrorCode = PrismErrorCode | 'not_found' | 'request_too_large' | 'internal';
+
+export function errorType(code: AppErrorCode): string {
   switch (code) {
     case 'invalid_api_key':
       return 'authentication_error';
@@ -51,7 +53,10 @@ export function errorType(code: string): string {
     case 'request_too_large':
     case 'upstream_rejected':
       return 'invalid_request_error';
-    default:
+    case 'upstream_unavailable':
+    case 'upstream_timeout':
+    case 'deadline_exceeded':
+    case 'internal':
       return 'server_error';
   }
 }

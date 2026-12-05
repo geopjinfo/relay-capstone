@@ -131,6 +131,17 @@ describe('request log reconciliation fields (REQ-529)', () => {
     expect(log.rows[0]?.costMicros).toBeGreaterThan(0n);
   });
 
+  it('REQ-529: a settle that commits but loses its reply is still logged as settled', async () => {
+    const { gateway, log, meter } = setup(
+      scriptedUpstream([ok()]),
+      fakeMeter('admitted', 'lost-reply'),
+    );
+    expect((await gateway.chat(request())).status).toBe(200);
+    expect(meter.settles).toHaveLength(2);
+    const cost = costMicros('alpha-small', 10, 5);
+    expect(log.rows[0]).toMatchObject({ chargedMicros: cost, chargeStatus: 'settled' });
+  });
+
   it('REQ-529: a provider that reports more than the hold is charged the hold, and the log keeps both', async () => {
     const meter = fakeMeter();
     const { gateway, log } = setup(scriptedUpstream([ok('long', 10, 50_000)]), meter);
@@ -173,8 +184,9 @@ describe('error bodies carry an OpenAI-style type (REQ-529)', () => {
   };
 
   it('REQ-529: every error code maps to a type', () => {
-    for (const code of Object.keys(PRISM_ERRORS)) {
-      expect(errorType(code), code).toBe(Reflect.get(EXPECTED, code));
+    const isCode = (k: string): k is PrismErrorCode => Object.hasOwn(PRISM_ERRORS, k);
+    for (const code of Object.keys(PRISM_ERRORS).filter(isCode)) {
+      expect(errorType(code), code).toBe(EXPECTED[code]);
     }
     expect(errorType('not_found')).toBe('not_found_error');
     expect(errorType('request_too_large')).toBe('invalid_request_error');

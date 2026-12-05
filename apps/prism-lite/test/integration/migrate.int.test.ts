@@ -98,6 +98,58 @@ describe('prism migrate', () => {
     }
   }, 60_000);
 
+  it('REQ-529: rows logged before 0011 read NULL in the new columns, and the checks refuse bad values', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name = '0011_request_reconcile';
+        ALTER TABLE prism.requests DROP COLUMN cache, DROP COLUMN route_reason,
+          DROP COLUMN attempts, DROP COLUMN charged_micros, DROP COLUMN charge_status;
+        INSERT INTO prism.requests (id, status, latency_ms) VALUES ('before-0011', 200, 1);
+      `);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(['0011_request_reconcile']);
+      const old = await upgrade.pool.query(
+        `SELECT cache, route_reason, attempts, charged_micros, charge_status
+         FROM prism.requests WHERE id = 'before-0011'`,
+      );
+      expect(old.rows).toEqual([
+        {
+          cache: null,
+          route_reason: null,
+          attempts: null,
+          charged_micros: null,
+          charge_status: null,
+        },
+      ]);
+      const bad: readonly (readonly [string, string])[] = [
+        ['cache', "'foo'"],
+        ['route_reason', "repeat('x', 201)"],
+        ['attempts', '-1'],
+        ['charged_micros', '-1'],
+        ['charge_status', "'paid'"],
+      ];
+      for (const [column, value] of bad) {
+        await expect(
+          upgrade.pool.query(
+            `INSERT INTO prism.requests (id, status, latency_ms, ${column}) VALUES ('bad-${column}', 200, 1, ${value})`,
+          ),
+          column,
+        ).rejects.toThrow(/violates check constraint/);
+      }
+      // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name = '0011_request_reconcile';
+        ALTER TABLE prism.requests DROP COLUMN cache;
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
+        /only part of 0011_request_reconcile/,
+      );
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
   it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
     const upgrade = await createTestDatabase();
     try {
