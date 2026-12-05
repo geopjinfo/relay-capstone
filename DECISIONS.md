@@ -2901,3 +2901,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** with the api's extension on and a worker's off, a code run was claimed by a worker that couldn't plan it and failed with `unreachable`, and recovery promised eligibility it couldn't keep (#349). The feature mechanism (REQ-223b, D-313) already solves exactly this for secrets, priority and failure routing.
 - **Trade-off:** turning on `RELAY_EXT_CATALOG` now follows the two-step rollout in the RUNBOOK: workers first, then the api. Runs queued before this change carry no `code_step` need and get no backfill, so a worker without the extension can still claim one of those until they drain; the RUNBOOK says to let them finish first.
 
+## D-1230 A setting read names the author of each level, and the console shows the one in effect
+- **Date:** 2026-12-05
+- **Decision:** REQ-450 reads add `org_changed_by` and `org_changed_at` beside the workspace row's `changed_by` and `changed_at`. Runtime limits shows the pair for the level the value comes from: the org's when `source` is `org`, the workspace row's otherwise.
+- **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
+- **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
+

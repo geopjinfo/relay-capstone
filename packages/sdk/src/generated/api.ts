@@ -26849,6 +26849,8 @@ export interface paths {
               /** @enum {string} */
               key: 'hook_ip' | 'hook_workflow' | 'api_key';
               levels: ('org' | 'workspace')[];
+              org_changed_at: string | null;
+              org_changed_by: string | null;
               org_value: number | null;
               org_version: number;
               readonly: boolean;
@@ -28765,6 +28767,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;
@@ -29223,6 +29227,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;
@@ -29675,6 +29681,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;

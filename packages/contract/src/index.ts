@@ -284,6 +284,8 @@ export {
   WebhookList,
   WebhookParams,
   WebhookPayload,
+  WebhookTestPayload,
+  OutboundWebhookBody,
   WebhookUrl,
   WebhookWithSecret,
 } from './webhooks.js';
