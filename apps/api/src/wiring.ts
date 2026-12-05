@@ -792,7 +792,14 @@ export function wireApi(w: Wiring): WiredApi {
     localOn || oidcOn
       ? [
           authRoutes(
-            createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
+            createAuthController(
+              loginService,
+              { local: localOn, oidc: oidcOn },
+              {
+                ...eventsDep,
+                roleOf: async (userId) => (await access.accessOf(userId))?.role ?? null,
+              },
+            ),
             {
               ...eventsDep,
               validateSessionPolicy:

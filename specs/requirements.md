@@ -1564,13 +1564,17 @@ Depends on REQ-237. Decision D-1140.
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
-Part one: the switch, the shortcut and the run pages. The role default and the approvals inbox come in part two, once the signed-in session says the member's role.
+Part one is the switch, the shortcut and the run pages. Part two adds the role default and the approvals pane.
 - The console reads the view from `<html data-view>` through one hook, so every open screen follows a change at once: from Appearance, from `Shift+D`, or from another tab.
 - `Shift+D` switches between Simple and Developer in a signed-in session and saves the choice like Appearance does; the polite announcer says "Simple view" or "Developer view". It does nothing while focus is in a text field, select or editable area, or with Ctrl, Alt or Meta held, and a token tab never listens for it.
 - One `TechnicalDetails` component holds what the Simple view hides: in the Developer view it renders its content in place, in the Simple view inside a closed "Technical details" disclosure, so nothing is removed, only tucked away.
 - On the signed-in run page, the Simple view tucks away the run id, the workflow id, the trigger input and the definition snapshot. The heading reads "Run".
 - In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
 - The v1 token pages keep their markup in both views.
+- `GET /auth/session` and a successful `POST /auth/login` carry `workspace_role`, the member's role in the workspace this api serves, read when the answer is made. A signed-in person who isn't a member gets no `workspace_role`. The field is informational: every platform request still checks the role itself. The graded profile has no auth routes, so its OpenAPI document doesn't change.
+- With no view saved in this browser, a signed-in approver or viewer starts in the Simple view, and an owner, admin or editor starts in the Developer view. A session with no role, and the demo token, start in the Developer view. The default is applied before the first paint and is never saved, so a role change moves it on the next sign-in or reload. A saved choice, from Appearance or `Shift+D`, always wins. Clearing storage in another tab falls back to the role default.
+- Appearance's View select explains the two views, the role default and `Shift+D`.
+- In the approvals pane, the Simple view heads it "Approval", links the run as "Open the run", shows the trigger input and the previous step's output as fields instead of JSON, and tucks the approval id, the run id and the gate's node and step behind Technical details. The Developer view keeps the ids and JSON in place.
 
 ### REQ-360 Fields view (v2 Must, G7f, size M)
 - One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.

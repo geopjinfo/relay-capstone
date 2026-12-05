@@ -5,11 +5,14 @@ import type { Decision } from '../api/endpoints.js';
 import { useRunStep, useRunSummary } from '../hooks/use-approval-inbox.js';
 import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
+import { FieldsView } from './fields-view.js';
 import { IdCell } from './id-cell.js';
 import { JsonView } from './json-view.js';
 import { RelativeTime } from './relative-time.js';
 import { Skeleton } from './skeleton.js';
 import { StatusChip } from './status-chip.js';
+import { TechnicalDetails } from './technical-details.js';
+import { useView } from '../app/view.js';
 import { Time } from './time.js';
 
 const TERM = 'text-fg-muted';
@@ -30,8 +33,18 @@ function decidedBy(approval: Approval): string {
  * and shown as escaped JSON. A failed read shows its banner here only, so the decision buttons
  * still work.
  */
+/** Fields in the Simple view, the escaped JSON in the Developer view; both are text only. */
+function Context(props: { value: unknown; label: string; simple: boolean }): JSX.Element {
+  return props.simple ? (
+    <FieldsView value={props.value} label={props.label} />
+  ) : (
+    <JsonView value={props.value} label={props.label} />
+  );
+}
+
 function ApprovalContext(props: { approval: Approval }): JSX.Element {
   const { approval } = props;
+  const simple = useView() === 'simple';
   const run = useRunSummary(approval.run_id);
   const previousSeq = approval.step_seq > 1 ? approval.step_seq - 1 : null;
   const previous = useRunStep(approval.run_id, previousSeq);
@@ -47,7 +60,7 @@ function ApprovalContext(props: { approval: Approval }): JSX.Element {
           <p className="m-0 flex flex-wrap items-center gap-2 text-sm">
             <span className={TERM}>Run is</span> <StatusChip status={run.data.status} />
           </p>
-          <JsonView value={run.data.input} label="Trigger input" />
+          <Context value={run.data.input} label="Trigger input" simple={simple} />
         </>
       )}
       {previousSeq === null ? (
@@ -57,7 +70,8 @@ function ApprovalContext(props: { approval: Approval }): JSX.Element {
           {previous.isPending && <Skeleton label="Loading the previous step..." rows={2} />}
           {previous.isError && <ErrorBanner error={previous.error} />}
           {previous.data !== undefined && (
-            <JsonView
+            <Context
+              simple={simple}
               value={previous.data.output}
               label={`Output of step ${String(previous.data.step_seq)}, ${previous.data.node_id}`}
             />
@@ -86,6 +100,8 @@ export function ApprovalDetail(props: {
     title.current?.focus();
   }, [approval.id]);
   const pending = approval.status === 'pending';
+  const simple = useView() === 'simple';
+  const runHref = hrefFor({ name: 'run', runId: approval.run_id });
   return (
     <aside
       aria-labelledby="approval-detail-title"
@@ -93,7 +109,7 @@ export function ApprovalDetail(props: {
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="approval-detail-title" ref={title} tabIndex={-1} className="m-0 text-base">
-          Approval {approval.id}
+          {simple ? 'Approval' : `Approval ${approval.id}`}
         </h2>
         <span className="flex gap-3">
           <a href={hrefFor({ name: 'approval_card', approvalId: approval.id })}>Card view</a>
@@ -123,11 +139,11 @@ export function ApprovalDetail(props: {
         </dd>
         <dt className={TERM}>Run</dt>
         <dd className={VALUE}>
-          <IdCell id={approval.run_id} href={hrefFor({ name: 'run', runId: approval.run_id })} />
-        </dd>
-        <dt className={TERM}>Gate</dt>
-        <dd className={`${VALUE} font-mono text-xs`}>
-          {approval.node_id}, step {approval.step_seq}
+          {simple ? (
+            <a href={runHref}>Open the run</a>
+          ) : (
+            <IdCell id={approval.run_id} href={runHref} />
+          )}
         </dd>
         <dt className={TERM}>{pending ? 'Waiting since' : 'Created'}</dt>
         <dd className={VALUE}>
@@ -148,7 +164,7 @@ export function ApprovalDetail(props: {
               <Time value={approval.decided_at} />
             </dd>
             <dt className={TERM}>Decided by</dt>
-            <dd className={`${VALUE} font-mono text-xs`}>{decidedBy(approval)}</dd>
+            <dd className={simple ? VALUE : `${VALUE} font-mono text-xs`}>{decidedBy(approval)}</dd>
             {approval.comment !== undefined && (
               <>
                 <dt className={TERM}>Comment</dt>
@@ -158,6 +174,22 @@ export function ApprovalDetail(props: {
           </>
         )}
       </dl>
+      <TechnicalDetails about="approval">
+        <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
+          {simple && (
+            <>
+              <dt className={TERM}>Approval id</dt>
+              <dd className={`${VALUE} font-mono text-xs`}>{approval.id}</dd>
+              <dt className={TERM}>Run id</dt>
+              <dd className={`${VALUE} font-mono text-xs break-all`}>{approval.run_id}</dd>
+            </>
+          )}
+          <dt className={TERM}>Gate</dt>
+          <dd className={`${VALUE} font-mono text-xs`}>
+            {approval.node_id}, step {approval.step_seq}
+          </dd>
+        </dl>
+      </TechnicalDetails>
       {pending && (
         <div className="flex flex-wrap gap-2">
           <Button
