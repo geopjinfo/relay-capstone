@@ -1,7 +1,9 @@
-import { useId, useState, type JSX } from 'react';
-import type { WorkflowDefinition } from '@relay/contract';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
+import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
-import { approvalEdge, type Issue, type Severity } from './issues.js';
+import type { Fix } from './fixes.js';
+import type { Issue, Severity } from './issues.js';
+import { FixButtons } from './step-issues.js';
 import type { Checks } from './use-validation.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
@@ -37,8 +39,8 @@ export function checksSummary(checks: Checks): string {
 
 /**
  * The Issues drawer (REQ-323): every finding of the last check, grouped by what it means for
- * publish, each with a way to its step. An approval-path warning can show the run it describes
- * on the canvas, and add an approval on that run's last edge as one undo step.
+ * publish, each with a way to its step and its one-click fixes (REQ-516). An approval-path warning
+ * can also show the run it describes on the canvas. Next problem walks the flagged steps.
  */
 export function IssuesPanel(props: {
   checks: Checks;
@@ -46,15 +48,24 @@ export function IssuesPanel(props: {
   shownPath: string | null;
   onShowStep: (id: string) => void;
   onShowPath: (key: string | null) => void;
-  onAddApproval: (issue: Issue) => void;
+  catalog: readonly CatalogNode[];
+  /** Bumped to focus the heading after a fix that selects no step, since its button is gone. */
+  focusHeading?: number;
+  onFix: (fix: Fix) => void;
+  onNextProblem: () => void;
 }): JSX.Element {
   const { checks, definition } = props;
   const [open, setOpen] = useState(false);
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAsked = props.focusHeading ?? 0;
+  useEffect(() => {
+    if (focusAsked > 0) heading.current?.focus();
+  }, [focusAsked]);
   const ids = new Set(definition.nodes.map((n) => n.id));
   return (
     <section aria-labelledby={`${id}-title`} className="grid gap-2 rounded-control border p-3">
-      <h2 id={`${id}-title`} className="m-0 text-base">
+      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="m-0 text-base">
         Issues
       </h2>
       <p className="m-0 text-sm">{checksSummary(checks)}</p>
@@ -62,6 +73,11 @@ export function IssuesPanel(props: {
         {checks.status === 'failed' && (
           <Button variant="secondary" className={SMALL} onClick={checks.retry}>
             Check again
+          </Button>
+        )}
+        {checks.issues.some((i) => i.node_id !== null) && (
+          <Button variant="secondary" className={SMALL} onClick={props.onNextProblem}>
+            Next problem
           </Button>
         )}
         {checks.issues.length > 0 && (
@@ -120,17 +136,12 @@ export function IssuesPanel(props: {
                             Show the path
                           </Button>
                         )}
-                        {onPath && target !== null && approvalEdge(definition, issue) !== null && (
-                          <Button
-                            variant="secondary"
-                            className={SMALL}
-                            onClick={() => {
-                              props.onAddApproval(issue);
-                            }}
-                          >
-                            {`Add an approval before ${target}`}
-                          </Button>
-                        )}
+                        <FixButtons
+                          issue={issue}
+                          definition={definition}
+                          catalog={props.catalog}
+                          onFix={props.onFix}
+                        />
                       </span>
                     </li>
                   );

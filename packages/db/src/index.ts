@@ -110,6 +110,7 @@ export {
   type WebhookDeliveryRecord,
   type WebhookDeliveryState,
   type WebhookDeriveRepository,
+  type WebhookEndpointKind,
   type WebhookEndpointPatch,
   type WebhookEndpointRecord,
   type WebhookRepository,

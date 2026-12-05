@@ -101,6 +101,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
+  'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
   // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
@@ -127,6 +129,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /webhooks/:webhookId/rotate-secret': on('webhooks:manage'),
   'GET /webhooks/:webhookId/deliveries': on('webhooks:manage'),
   'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver': on('webhooks:manage'),
+  'POST /webhooks/:webhookId/test': on('webhooks:manage'),
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),

@@ -1,4 +1,4 @@
-import type { SettingKey } from '@relay/contract';
+import type { RuntimeSettingKey, SettingKey } from '@relay/contract';
 import type { AuthTrail } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
@@ -28,6 +28,16 @@ export function createSettingsController(service: ReturnType<typeof createSettin
       trail: AuthTrail,
     ) {
       const result = await service.put(key, body, actor, log, trail);
+      return result.ok ? { status: 200, body: result.value } : toErrorResult(result.error);
+    },
+    async putOrg(
+      key: RuntimeSettingKey,
+      body: unknown,
+      actor: Actor | undefined,
+      log: Logger,
+      trail: AuthTrail,
+    ) {
+      const result = await service.putOrg(key, body, actor, log, trail);
       return result.ok ? { status: 200, body: result.value } : toErrorResult(result.error);
     },
   };

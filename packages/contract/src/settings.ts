@@ -6,10 +6,14 @@ export type RuntimeSettingKey = z.infer<typeof RuntimeSettingKey>;
 
 const quotaBounds = { min: 1, max: 1_000_000 } as const;
 
+export const SETTING_LEVELS = ['org', 'workspace'] as const;
+export type SettingLevel = (typeof SETTING_LEVELS)[number];
+
 const quota = <Key extends RuntimeSettingKey, Env extends string>(
   key: Key,
   env: Env,
   defaultValue: number,
+  workspaceOverride: boolean,
 ) => ({
   key,
   schema: z.int().check(z.minimum(quotaBounds.min), z.maximum(quotaBounds.max)),
@@ -17,21 +21,80 @@ const quota = <Key extends RuntimeSettingKey, Env extends string>(
   default: defaultValue,
   env,
   scope: 'workspace' as const,
+  levels: SETTING_LEVELS,
+  workspace_override: workspaceOverride,
 });
 
 // Public request quotas only. Credentials belong in the secrets store.
 export const RUNTIME_SETTINGS = {
-  hook_ip: quota('hook_ip', 'RELAY_RATE_HOOK_IP', 300),
-  hook_workflow: quota('hook_workflow', 'RELAY_RATE_HOOK_WORKFLOW', 600),
-  api_key: quota('api_key', 'RELAY_RATE_API_KEY', 600),
+  // The per-address limit guards ingress every workspace shares, so an org value is binding.
+  hook_ip: quota('hook_ip', 'RELAY_RATE_HOOK_IP', 300, false),
+  hook_workflow: quota('hook_workflow', 'RELAY_RATE_HOOK_WORKFLOW', 600, true),
+  api_key: quota('api_key', 'RELAY_RATE_API_KEY', 600, true),
 } as const;
+
+export const SETTING_SOURCES = ['env', 'workspace', 'org', 'default'] as const;
+export type SettingSource = (typeof SETTING_SOURCES)[number];
+
+/** What a setting's definition says about where it may be set (REQ-450). */
+export interface SettingInheritance {
+  readonly default: number;
+  readonly levels: readonly SettingLevel[];
+  readonly workspace_override: boolean;
+}
+
+/**
+ * The effective value and where it came from (REQ-450). Env always wins. A workspace value beats
+ * the org's only where the setting allows it; otherwise it fills in while the org has none.
+ * Values passed in are already validated; undefined means not set at that level.
+ */
+export function resolveSetting(
+  def: SettingInheritance,
+  values: { readonly env?: number; readonly org?: number; readonly workspace?: number },
+): { readonly value: number; readonly source: SettingSource } {
+  if (values.env !== undefined) return { value: values.env, source: 'env' };
+  const org = def.levels.includes('org') ? values.org : undefined;
+  const workspace = def.levels.includes('workspace') ? values.workspace : undefined;
+  const order = def.workspace_override
+    ? ([
+        ['workspace', workspace],
+        ['org', org],
+      ] as const)
+    : ([
+        ['org', org],
+        ['workspace', workspace],
+      ] as const);
+  for (const [source, value] of order) {
+    if (value !== undefined) return { value, source };
+  }
+  return { value: def.default, source: 'default' };
+}
+
+/**
+ * One connection per provider: a workspace's own connection replaces the org's for the same
+ * provider (REQ-450). Within a level the first in input order wins, so callers sort first.
+ */
+export function pickByProvider<
+  T extends { readonly provider: string; readonly level: SettingLevel },
+>(items: readonly T[]): Map<string, T> {
+  const picked = new Map<string, T>();
+  for (const item of items) {
+    const held = picked.get(item.provider);
+    if (held === undefined || (held.level === 'org' && item.level === 'workspace')) {
+      picked.set(item.provider, item);
+    }
+  }
+  return picked;
+}
 
 export const SettingKey = z.enum([...RuntimeSettingKey.options, 'profile', 'rate_window_seconds']);
 export type SettingKey = z.infer<typeof SettingKey>;
 export const SettingParams = z.object({ key: SettingKey });
+export const OrgSettingParams = z.object({ key: RuntimeSettingKey });
 export const SettingWrite = z.strictObject({
   version: z.int().check(z.minimum(0), z.maximum(2_147_483_647)),
-  value: z.int(),
+  // Null clears the value at this level, so the next level down applies again.
+  value: z.nullable(z.int()),
 });
 export type SettingWrite = z.infer<typeof SettingWrite>;
 
@@ -39,11 +102,17 @@ export const WorkspaceSetting = z.object({
   key: RuntimeSettingKey,
   scope: z.literal('workspace'),
   value: z.int(),
-  source: z.enum(['env', 'database', 'default']),
+  source: z.enum(SETTING_SOURCES),
+  levels: z.array(z.enum(SETTING_LEVELS)),
+  workspace_override: z.boolean(),
   readonly: z.boolean(),
+  // The workspace's own row; null value means it inherits.
   version: z.int().check(z.nonnegative()),
+  workspace_value: z.nullable(z.int()),
   changed_by: z.nullable(z.string()),
   changed_at: z.nullable(z.iso.datetime()),
+  org_value: z.nullable(z.int()),
+  org_version: z.int().check(z.nonnegative()),
 });
 export type WorkspaceSetting = z.infer<typeof WorkspaceSetting>;
 

@@ -235,6 +235,58 @@ describe('webhook sender', () => {
     expect(received).toHaveLength(1);
   });
 
+  it('REQ-440: a slack or teams endpoint gets a chat message rendered from the event, still signed', async () => {
+    const id = await delivery({}, 'run.waiting_approval');
+    await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+      id,
+      {
+        type: 'run.failed',
+        data: {
+          run_id: 'run_1',
+          workflow_id: 'wf_<!channel>',
+          to_status: 'failed',
+          error_code: 'upstream_timeout',
+          current_node_id: 'pay',
+        },
+      },
+    ]);
+    try {
+      await db.pool.query(`UPDATE webhook_endpoints SET kind = 'slack' WHERE id = $1`, [ENDPOINT]);
+      expect(await sender().pass()).toBe(1);
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', attempts = 0 WHERE id = $1`,
+        [id],
+      );
+      await db.pool.query(`UPDATE webhook_endpoints SET kind = 'teams' WHERE id = $1`, [ENDPOINT]);
+      expect(await sender().pass()).toBe(1);
+    } finally {
+      await db.pool.query(`UPDATE webhook_endpoints SET kind = 'standard' WHERE id = $1`, [
+        ENDPOINT,
+      ]);
+    }
+    const text = 'Run run_1 of workflow wf___channel_ failed at step pay (upstream_timeout).';
+    const [slack, teams] = received;
+    if (slack === undefined || teams === undefined) throw new Error('nothing received');
+    expect(JSON.parse(slack.body)).toEqual({ text });
+    // The signature covers the bytes sent, so a receiver can still verify a chat body.
+    const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+    for (const got of [slack, teams]) {
+      expect(got.headers['webhook-id']).toBe(id);
+      const ts = String(got.headers['webhook-timestamp']);
+      const mac = createHmac('sha256', key).update(`${id}.${ts}.${got.body}`).digest('base64');
+      expect(got.headers['webhook-signature']).toBe(`v1,${mac}`);
+    }
+    expect(JSON.parse(teams.body)).toMatchObject({
+      type: 'message',
+      attachments: [
+        {
+          contentType: 'application/vnd.microsoft.card.adaptive',
+          content: { type: 'AdaptiveCard', body: [{ type: 'TextBlock', text }] },
+        },
+      ],
+    });
+  });
+
   it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {
     answer = 503;
     const id = await delivery();

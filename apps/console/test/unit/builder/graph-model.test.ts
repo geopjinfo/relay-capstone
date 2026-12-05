@@ -170,6 +170,28 @@ describe('builder graph model', () => {
     );
   });
 
+  it('REQ-320: a named branch shows its name on its edge, an edge to the End pill too', () => {
+    const oneSided = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'route' ? { ...n, on_false: null } : n)),
+    };
+    const graph = buildGraph(
+      oneSided,
+      undefined,
+      {},
+      {
+        route: { on_true: 'Refund', on_false: 'Anything else' },
+      },
+    );
+    const yes = graph.edges.find((e) => e.source === 'route' && e.data?.branch === 'Yes');
+    expect(yes?.label).toBe('Refund');
+    expect(yes?.ariaLabel).toMatch(/, Yes \(Refund\)$/);
+    const pill = graph.nodes.find((n) => n.data.after === 'route, No');
+    const end = edge(graph, 'route', pill?.id ?? '');
+    expect(end?.label).toBe('Anything else');
+    expect(end?.ariaLabel).toBe('route to the end, No (Anything else)');
+  });
+
   it('REQ-316: a workflow with no entry draws the trigger leading to an End pill', () => {
     const graph = buildGraph({ ...triage, entry: '', nodes: [] });
     expect(graph.nodes.map((n) => n.data.kind)).toEqual(['trigger', 'end']);

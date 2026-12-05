@@ -17,20 +17,30 @@ const admin: Actor = {
 const log = pino({ level: 'silent' });
 const trail = { requestId: 'request', traceId: null };
 
+function versioned(rows: Map<string, StoredSetting>) {
+  return (key: string, version: number, value: StoredSetting['value'], actor: string) => {
+    const before = rows.get(key);
+    if ((before?.version ?? 0) !== version) return Promise.resolve(undefined);
+    const after = { key, version: version + 1, value, changed_by: actor, changed_at: new Date() };
+    rows.set(key, after);
+    return Promise.resolve({ before, after });
+  };
+}
+
 function fixture(profile: RelayProfile = 'production', overrides = {}) {
   const rows = new Map<string, StoredSetting>();
+  const orgRows = new Map<string, StoredSetting>();
+  const orgAdmins = new Set(['admin']);
   const list = vi.fn(() => Promise.resolve([...rows.values()]));
   const append = vi.fn(async () => {});
+  const putOrg = versioned(orgRows);
   const settings: SettingsRepository = {
     list,
     get: (key) => Promise.resolve(rows.get(key)),
-    put(key, version, value, actor) {
-      const before = rows.get(key);
-      if ((before?.version ?? 0) !== version) return Promise.resolve(undefined);
-      const after = { key, version: version + 1, value, changed_by: actor, changed_at: new Date() };
-      rows.set(key, after);
-      return Promise.resolve({ before, after });
-    },
+    put: versioned(rows),
+    listOrg: () => Promise.resolve([...orgRows.values()]),
+    orgAdminOf: (userId) => Promise.resolve(orgAdmins.has(userId) ? 'org_home' : undefined),
+    putOrg: (_orgId, key, version, value, actor) => putOrg(key, version, value, actor),
   };
   let time = 0;
   const service = createSettingsService({
@@ -44,6 +54,8 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
   return {
     service,
     rows,
+    orgRows,
+    orgAdmins,
     append,
     list,
     advance(ms: number) {
@@ -51,6 +63,8 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     },
     put: (version: number, value: unknown) =>
       service.put('api_key', { version, value }, admin, log, trail),
+    putOrg: (key: 'api_key' | 'hook_ip', version: number, value: unknown, actor: Actor = admin) =>
+      service.putOrg(key, { version, value }, actor, log, trail),
   };
 }
 
@@ -124,7 +138,7 @@ describe('runtime settings', () => {
     await expect(f.put(0, 20)).resolves.toMatchObject({ ok: true });
     await expect(f.service.runtime('api_key')).resolves.toMatchObject({
       value: 20,
-      source: 'database',
+      source: 'workspace',
       version: 1,
     });
     await expect(f.put(0, 2)).resolves.toMatchObject({
@@ -186,7 +200,7 @@ describe('runtime settings', () => {
       ok: false,
       error: { code: 'revision_conflict' },
     });
-    const current = { key: 'api_key', value: 50, source: 'database', version: 2 };
+    const current = { key: 'api_key', value: 50, source: 'workspace', version: 2 };
     const setting = await f.service.get('api_key');
     expect(setting).toMatchObject(current);
     await expect(f.service.list()).resolves.toContainEqual(expect.objectContaining(current));
@@ -225,5 +239,100 @@ describe('runtime settings', () => {
     expect(f.rows.size + graded.rows.size).toBe(0);
     expect(f.append).not.toHaveBeenCalled();
     expect(graded.append).not.toHaveBeenCalled();
+  });
+
+  it('REQ-450: a workspace inherits the org value, overrides it where allowed and clears back to it', async () => {
+    const f = fixture();
+    await expect(f.putOrg('api_key', 0, 900)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 900, source: 'org', org_value: 900, org_version: 1, version: 0 },
+    });
+    expect(f.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'org_setting_changed',
+        summary: { value: { before: null, after: 900 }, version: 1 },
+      }),
+    );
+    await expect(f.put(0, 50)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 50, source: 'workspace', workspace_value: 50, org_value: 900 },
+    });
+    await expect(f.put(1, null)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 900, source: 'org', workspace_value: null, version: 2 },
+    });
+    expect(f.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'setting_changed',
+        summary: { value: { before: 50, after: null }, version: 2 },
+      }),
+    );
+    await expect(f.putOrg('api_key', 1, null)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 600, source: 'default', org_value: null, org_version: 2 },
+    });
+  });
+
+  it('REQ-450: an org value binds a setting a workspace may not override', async () => {
+    const f = fixture();
+    const put = (version: number, value: number) =>
+      f.service.put('hook_ip', { version, value }, admin, log, trail);
+    // With no org value a workspace may fill it in.
+    await expect(put(0, 100)).resolves.toMatchObject({
+      ok: true,
+      value: { source: 'workspace', readonly: false, workspace_override: false },
+    });
+    await expect(f.putOrg('hook_ip', 0, 200)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 200, source: 'org', readonly: true, workspace_value: 100 },
+    });
+    await expect(put(1, 150)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(f.rows.get('hook_ip')?.value).toBe(100);
+    await expect(f.service.runtime('hook_ip')).resolves.toMatchObject({
+      value: 200,
+      source: 'org',
+    });
+    // Env still wins over a binding org value.
+    const env = fixture('production', { hook_ip: 7 });
+    await env.putOrg('hook_ip', 0, 200);
+    await expect(env.service.runtime('hook_ip')).resolves.toMatchObject({
+      value: 7,
+      source: 'env',
+    });
+  });
+
+  it('REQ-450: only an org owner or admin session sets org values, never a key or graded', async () => {
+    const f = fixture();
+    const key = {
+      kind: 'api_key',
+      keyId: 'key_settings',
+      workspaceId: 'home',
+      scopes: ['settings:manage'],
+    } as const;
+    for (const actor of [key, { kind: 'demo_token' } as const, { ...admin, userId: 'member' }]) {
+      await expect(f.putOrg('api_key', 0, 900, actor)).resolves.toMatchObject({
+        ok: false,
+        error: { code: 'forbidden' },
+      });
+    }
+    await expect(f.putOrg('api_key', 0, 0)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    const graded = fixture('graded');
+    await expect(graded.putOrg('api_key', 0, 900)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(f.orgRows.size + graded.orgRows.size).toBe(0);
+    expect(f.append).not.toHaveBeenCalled();
+    await expect(f.putOrg('api_key', 0, 900)).resolves.toMatchObject({ ok: true });
+    await expect(f.putOrg('api_key', 0, 901)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'revision_conflict' },
+    });
   });
 });
