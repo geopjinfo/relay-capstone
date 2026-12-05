@@ -44,7 +44,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 
 ## Lease churn (reclaim storm)
 
-**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` warnings.
+**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` or `run released after a database failure` warnings.
 
 **Check.**
 1. Which runs: `SELECT id, reclaim_count, status FROM runs WHERE reclaim_count > 0 ORDER BY reclaim_count DESC LIMIT 20;`
@@ -53,6 +53,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 4. Lease numbers: `WORKER_HEARTBEAT_MS` must be under half of `WORKER_LEASE_MS` (config refuses otherwise).
 
 **Act.**
+- If the logs show `run released after a database failure`, then the database dropped connections or failed checkpoints and the worker handed those runs back (REQ-646). Go to "Postgres down" and the database's own logs; the runs resume without help.
 - If one run keeps coming back, then it's probably killing its worker or throwing in it. The reclaim cap ends it after 10. Capture its logs first.
 - If every run churns, then the heartbeat isn't landing: the database is slow or the worker is starved (laptop sleep, CPU). Fix that before touching lease numbers.
 - If the worker container keeps restarting, then read the first error in `docker compose logs worker`; a config error names the variable.

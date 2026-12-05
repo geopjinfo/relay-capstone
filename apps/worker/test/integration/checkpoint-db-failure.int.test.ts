@@ -98,7 +98,7 @@ async function trigger(): Promise<string> {
 }
 
 async function readRun(runId: string) {
-  const res = await db.pool.query<{ status: string; reclaim_count: number }>(
+  const res = await db.pool.query<{ status: string; reclaim_count: number; error: unknown }>(
     'SELECT status, reclaim_count, error FROM runs WHERE id = $1',
     [runId],
   );

@@ -712,7 +712,7 @@ erDiagram
 | `lease_owner` | text null | Worker id (`hostname:pid:random`) |
 | `lease_expires_at` | timestamptz null | Always computed with the database clock |
 | `lease_version` | bigint default 0 | Fencing token (D-003). +1 on every claim |
-| `claims` | int default 0 | How often it was claimed, for debugging. Reclaims (claims of an expired lease) are counted separately in `runs.reclaim_count` and `relay_lease_reclaims_total` |
+| `claims` | int default 0 | How often it was claimed, for debugging. Reclaims (claims of an expired lease, and hand-backs after a database failure, REQ-646) are counted separately in `runs.reclaim_count` and `relay_lease_reclaims_total` |
 | `last_error` | text null | **Added** (REQ-072): message of the last unexpected runner error for this run, cleared by the next successful checkpoint. Copied into `runs.error.message` if the reclaim cap ends the run |
 | `updated_at` | timestamptz | |
 
@@ -1466,7 +1466,7 @@ Logs never carry a secret, token, cookie, password, TOTP code or payload above d
 | `relay_step_attempt_failures_total` | counter | `node_type`, `class` (`transient`, `permanent`) | Failed attempts: transient ones are retried while attempts last, permanent ones aren't |
 | `relay_step_retries_total` | counter | `node_type` | Retries scheduled: +1 each time a `retry_wait` checkpoint commits (9b) |
 | `relay_ai_fallbacks_total` | counter | `provider` (from `x-prism-provider`) | `ai` calls that Prism-lite answered from a fallback provider: +1 when a response carries `x-prism-fallback: true` (addons.md section 3). Always 0 with `mock` and `direct` |
-| `relay_lease_reclaims_total` | counter | | Claims that took an expired lease |
+| `relay_lease_reclaims_total` | counter | | Claims that took an expired lease, plus leases handed back after a checkpoint failed on a database error (REQ-646) |
 | `relay_runs_ended_total` | counter | `status` (terminal statuses) | Runs the worker finished. The worker is its one owner (D-275) |
 | `relay_ai_tokens_total` | counter | `kind` (`prompt`, `completion`) | Token spend |
 | `relay_ai_schema_failures_total` | counter | `attempt` (`1` first reply, `2` repair) | Model replies that failed `output_schema`, so a provider drifting off the schema shows before runs fail |
