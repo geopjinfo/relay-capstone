@@ -2116,7 +2116,7 @@ Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
-Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950): the sandbox runtime in `packages/code-sandbox`, then the `code` node (catalog entry, executor, worker wiring, publish-time type stripping and output schema), then the simulator. Each part's criteria are below; the REQ is done when all three have landed.
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. Until the wiring part lands, a `code` node is listed by `GET /catalog` with `RELAY_EXT_CATALOG` on but refused at publish.
 
 Part one, the sandbox runtime (D-951, D-952):
 
@@ -2127,3 +2127,11 @@ Part one, the sandbox runtime (D-951, D-952):
 - A thrown error, a syntax error, a promise, `undefined`, a value JSON can't carry or one nested deeper than 64 levels ends the call with a `code_error` that carries the message and the guest stack trace, each capped at 4 KB of UTF-8. A `code_error` is never retried. Nothing the step returns or throws can make `runCode` throw in the host, and a returned key named `__proto__` stays a plain key.
 - `prepareSource` strips TypeScript types with Node's `module.stripTypeScriptTypes` (strip mode, so line and column numbers hold) and refuses TypeScript-only syntax such as `enum` with a `code_error`.
 - One call that hits a limit doesn't stop other calls: a test runs a `while (true) {}` call beside a normal one and the normal one finishes.
+
+Part two, the `code` node in the engine (D-954, D-955):
+
+- The extension catalog lists `code` (no side effect, no approval) with params `language` (`javascript` or `typescript`, required), `source` (required, never templated), `input` (object, required, templatable: the values the code gets), `output_schema` (object, required) and `clock` (`none` or `seeded`, optional).
+- Publish accepts a `code` node only when the extension catalog is loaded; without it, which graded forces, a `code` node is `invalid_node_type` as before and every pack check is unchanged. Publish refuses a `source` over 64 KB and one the caller's compile check refuses (`invalid_param_type`), and an `output_schema` that doesn't compile (`invalid_output_schema`). Templates in `input` get publish's template checks.
+- The planner plans a `code` node like any step with no side effect: no idempotency key, and a resume rebuilds it the same way. A string in `input` that is one whole `{{path}}` keeps the looked-up value's JSON type; any other string renders as text, as templates do for pack nodes.
+- The executor sends `source`, `language` and the resolved `input` to a `CodeRunner` port and checks the returned value against `output_schema` with no repair call. A runner failure or a schema miss ends the step `failed` with `code_error`, a permanent code that is never retried, its message naming the reason and its body carrying the reason and the stack or schema errors.
+- With `clock: seeded` the runner gets the run's `created_at` as the clock and a 32-bit seed derived from the step's `{run_id}:{step_seq}`, so every attempt and a reclaimed step get the same seed.
