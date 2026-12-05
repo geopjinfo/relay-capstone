@@ -1,3 +1,5 @@
+import type { UpstreamFailure } from '../services/ports.js';
+
 /** Every failure Prism-lite answers with, as `{error: {code, message}}` (REQ-122). */
 export const PRISM_ERRORS = {
   invalid_request: 400,
@@ -27,5 +29,16 @@ export class PrismError extends Error {
     super(message);
     this.name = 'PrismError';
     this.status = PRISM_ERRORS[code];
+  }
+}
+
+/** A stream that broke after its first event; the caller can no longer fail over (REQ-523). */
+export class StreamFailure extends Error {
+  override readonly name = 'StreamFailure';
+  constructor(
+    readonly failure: UpstreamFailure,
+    message: string,
+  ) {
+    super(message);
   }
 }

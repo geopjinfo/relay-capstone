@@ -1,3 +1,4 @@
+import { StreamFailure } from '../domain/errors.js';
 import type {
   StreamEvent,
   UpstreamFailure,
@@ -6,16 +7,7 @@ import type {
   UpstreamStreamResult,
 } from '../services/ports.js';
 
-/** A stream that broke after its first event; the caller can no longer fail over. */
-export class StreamFailure extends Error {
-  override readonly name = 'StreamFailure';
-  constructor(
-    readonly failure: UpstreamFailure,
-    message: string,
-  ) {
-    super(message);
-  }
-}
+export { StreamFailure };
 
 type Failed = Extract<UpstreamResult, { kind: 'failed' }>;
 
