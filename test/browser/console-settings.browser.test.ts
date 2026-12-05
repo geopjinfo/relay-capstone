@@ -179,13 +179,14 @@ it('REQ-252, REQ-432: login, the Admin nav, credentials and automation fit 320 p
           }
           if (name !== 'Inbound webhooks') {
             const dialog = page.getByRole('alertdialog');
-            await dialog.getByRole('button', { name: 'Cancel' }).waitFor();
+            // A secret revoke asks for the name first, so it opens on that field (REQ-362).
+            const first =
+              name === 'Secrets'
+                ? dialog.getByRole('textbox', { name: /^Type .+ to confirm$/ })
+                : dialog.getByRole('button', { name: 'Cancel' });
+            await first.waitFor();
             await expect
-              .poll(() =>
-                dialog
-                  .getByRole('button', { name: 'Cancel' })
-                  .evaluate((el) => document.activeElement === el),
-              )
+              .poll(() => first.evaluate((el) => document.activeElement === el))
               .toBe(true);
             expect(await fits()).toBe(true);
             await page.keyboard.press('Escape');

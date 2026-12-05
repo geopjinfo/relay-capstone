@@ -2462,6 +2462,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. An operator who skips the concurrent prebuild blocks gateway writes for the length of the index build.
 
+## D-960 Safety forms follow what an action can take back; type-to-confirm only for credentials
+- **Date:** 2026-12-05
+- **Decision:** REQ-362 gives each console action one safety form, listed as a matrix in the spec. Revoking an API key or a secret version needs the key's or secret's name typed into the confirm (exact, surrounding spaces ignored, case kept) before its button works; Enter in the field confirms. Cancel run gets a confirm that names what happens to the run, with "Keep running" as the way out, but only in a signed-in session: a token tab keeps v1's one click (REQ-035), and the confirm is a lazy chunk, so the token bundle doesn't grow. Decisions keep their confirm and get no undo window (D-G). `ConfirmDialog` grew two options, `typeToConfirm` and `dismiss`, and its button is now a form submit so Enter works from the field.
+- **Why:** typing a name is friction worth paying only where the action can't be undone and breaks callers at once. Everywhere else a plain confirm or an undo is enough, and too many type-to-confirms teach people to type without reading. The graded tests and token markup are fixed by the pack, so the cancel confirm stays out of the token tab.
+- **Trade-off:** a token-tab user can still cancel a run with one click. The name to type is shown in the dialog, so this guards against slips, not against someone determined.
+
 ## D-880 The approval card lives at `#/approve/{id}`, for a signed-in session only
 - **Date:** 2026-12-05
 - **Decision:** REQ-363's single-approval card gets its own address, `#/approve/{approvalId}`, instead of `#/approvals/{id}`. A token tab gets "Page not found" there, and `parseHash`, the v1 reference parser, keeps it not found. The inbox's detail pane links to the card.
