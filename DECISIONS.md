@@ -2554,7 +2554,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 
 ## D-1242 Keep the support desk's triage and decision state in the query client
 - **Date:** 2026-12-05
-- **Decision:** the desk keeps each ticket's trigger idempotency key and run id in a query-client entry (`['support-desk', 'triages']`, never stale, never collected) and locks a reply decision by a per-approval mutation key, read with `useIsMutating`. Both are written inside `mutationFn`, so a result lands even if the page unmounted.
+- **Decision:** the desk keeps each ticket's trigger idempotency key and run id in a query-client entry (`triages` in `support-desk/data.ts`: never stale, never collected) and locks a reply decision by a per-approval mutation key, read with `useIsMutating`. The cache writes happen inside `mutationFn`, so a result lands even if the page unmounted, but only while that mutation is still in the cache: a credential end clears it, and a late answer is then dropped. A decision cancels any approval poll in flight before it writes its result.
 - **Why:** page state and refs died on every remount, so "View run" and back offered Triage again with a fresh key, and switching tickets mid-decision re-enabled both buttons. The query client already outlives routes and is cleared when the credential ends (`app.tsx`), which is the scope this state needs. No new store or dependency.
 - **Trade-off:** a page reload still forgets the mapping. The trigger key then is new, so a reload and a second Triage can start a second run; persisting keys to storage would outlive the credential, which we don't want.
 

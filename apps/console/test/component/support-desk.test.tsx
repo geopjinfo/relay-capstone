@@ -285,3 +285,65 @@ it('REQ-548: ending the credential forgets which tickets have runs', async () =>
   });
   expect(view.queryClient.getQueryData(['support-desk', 'triages'])).toBeUndefined();
 });
+
+it('REQ-548: a triage answer arriving after the credential ends is not kept', async () => {
+  const started = later();
+  const view = renderConsole({
+    hash,
+    routes: {
+      ...routes,
+      ...waiting,
+      'POST /workflows/wf_trustdesk_triage/trigger': () => started.promise,
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  await waitFor(() => {
+    expect(view.calls.some(({ method }) => method === 'POST')).toBe(true);
+  });
+  act(() => {
+    view.tokens.clear();
+  });
+  started.resolve(json(202, { run_id: 'run_desk' }));
+  await waitFor(() => {
+    expect(view.queryClient.isMutating()).toBe(0);
+  });
+  await new Promise((done) => setTimeout(done, 20));
+  expect(view.queryClient.getQueryData(['support-desk', 'triages'])).toBeUndefined();
+});
+
+it('REQ-548: an approval poll from before the decision does not bring the buttons back', async () => {
+  const decided = later();
+  const slowPoll = later();
+  let gets = 0;
+  const view = renderSignedIn({
+    hash,
+    routes: {
+      ...twoTickets,
+      ...waiting,
+      'GET /approvals/apr_desk': () => {
+        gets += 1;
+        return gets === 1 ? json(200, { status: 'pending', run_id: 'run_desk' }) : slowPoll.promise;
+      },
+      'POST /approvals/apr_desk/approve': () => decided.promise,
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  fireEvent.click(screen.getByRole('button', { name: 'tkt_9002' }));
+  await screen.findByText('Late parcel');
+  fireEvent.click(screen.getByRole('button', { name: 'tkt_9001' }));
+  await waitFor(() => {
+    expect(gets).toBe(2);
+  });
+  decided.resolve(json(200, { status: 'approved' }));
+  expect(await screen.findByText('Reply approved.')).toBeVisible();
+  slowPoll.resolve(json(200, { status: 'pending', run_id: 'run_desk' }));
+  await new Promise((done) => setTimeout(done, 20));
+  expect(screen.getByText('Reply approved.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+  expect(
+    view.calls.filter(({ method, path }) => method === 'POST' && path.startsWith('/approvals/')),
+  ).toHaveLength(1);
+});

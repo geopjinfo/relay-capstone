@@ -7,20 +7,21 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { JsonView } from '../../components/json-view.js';
 import { Loading } from '../../components/loading.js';
-import { Context, Eval, PREFIX, TicketList, WORKFLOW } from './data.js';
+import {
+  Context,
+  Eval,
+  PREFIX,
+  stillCurrent,
+  TicketList,
+  triages as triageState,
+  WORKFLOW,
+} from './data.js';
 import { TriageResult } from './triage-result.js';
 
 const TAB =
   'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const key = (part: string, id?: string | null) => ['support-desk', part, id];
-
-/** Each ticket's trigger key, and its run once one started. */
-type Triages = ReadonlyMap<string, { idempotencyKey: string; runId?: string }>;
-// Kept in the query client, not the page, so "View run" and back keeps a ticket on its run and
-// a retry reuses its key. The client is cleared when the credential ends.
-const TRIAGES = ['support-desk', 'triages'];
 const TRIGGER = ['support-desk', 'trigger'];
-const NONE: Triages = new Map();
 
 function EvalPanel(): JSX.Element {
   const { client } = useApi();
@@ -120,13 +121,7 @@ function Tickets(): JSX.Element {
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const cursor = cursors.at(-1);
   const queryClient = useQueryClient();
-  const triages = useQuery({
-    queryKey: TRIAGES,
-    queryFn: () => queryClient.getQueryData<Triages>(TRIAGES) ?? NONE,
-    initialData: NONE,
-    staleTime: Infinity,
-    gcTime: Infinity,
-  }).data;
+  const triages = useQuery(triageState).data;
   const starting = useIsMutating({ mutationKey: TRIGGER }) > 0;
   const tickets = useQuery({
     queryKey: key('tickets', cursor),
@@ -138,14 +133,15 @@ function Tickets(): JSX.Element {
     },
   });
   const record = (ticketId: string, entry: { idempotencyKey: string; runId?: string }) =>
-    queryClient.setQueryData<Triages>(TRIAGES, (previous = NONE) =>
+    queryClient.setQueryData(triageState.queryKey, (previous) =>
       new Map(previous).set(ticketId, entry),
     );
   const triage = useMutation({
     mutationKey: TRIGGER,
-    // Recorded inside mutationFn so the run lands even if the page unmounted meanwhile.
+    // Recorded here, not in onSuccess, so the run lands even if the page unmounted meanwhile.
     mutationFn: async (ticketId: string) => {
-      const saved = queryClient.getQueryData<Triages>(TRIAGES)?.get(ticketId);
+      const current = stillCurrent(queryClient, TRIGGER);
+      const saved = queryClient.getQueryData(triageState.queryKey)?.get(ticketId);
       const idempotencyKey = saved?.idempotencyKey ?? crypto.randomUUID();
       record(ticketId, { idempotencyKey });
       const { run_id } = await triggerWorkflow(
@@ -154,7 +150,7 @@ function Tickets(): JSX.Element {
         { ticket_id: ticketId },
         idempotencyKey,
       );
-      record(ticketId, { idempotencyKey, runId: run_id });
+      if (current()) record(ticketId, { idempotencyKey, runId: run_id });
       return run_id;
     },
   });

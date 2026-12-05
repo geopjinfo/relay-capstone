@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Zod Mini is safe under the console CSP.
 import * as z from '@relay/contract/browser-zod';
 import type { Run } from '@relay/contract';
+import { queryOptions, type MutationKey, type QueryClient } from '@tanstack/react-query';
 
 export const PREFIX = '/showcases/support-data';
 export const WORKFLOW = 'wf_trustdesk_triage';
@@ -44,4 +45,26 @@ export function resultOf(run: Run) {
     escalation: Escalation.safeParse(escalation?.output).data?.body.reason,
     approvalId,
   };
+}
+
+/** Each ticket's trigger key, and its run once one started. */
+export type Triages = ReadonlyMap<string, { idempotencyKey: string; runId?: string }>;
+const NONE: Triages = new Map();
+// In the query client so it outlives the page and goes when the credential does (D-1242).
+export const triages = queryOptions({
+  queryKey: ['support-desk', 'triages'],
+  queryFn: ({ client, queryKey }): Triages => client.getQueryData<Triages>(queryKey) ?? NONE,
+  initialData: NONE,
+  staleTime: Infinity,
+  gcTime: Infinity,
+});
+
+/**
+ * Call at the start of a mutationFn: the result says whether that mutation is still in the
+ * cache. A credential end clears it, and its late answer must not land in the next session.
+ */
+export function stillCurrent(queryClient: QueryClient, mutationKey: MutationKey): () => boolean {
+  const cache = queryClient.getMutationCache();
+  const mine = cache.find({ mutationKey, exact: true, status: 'pending' });
+  return () => mine !== undefined && cache.getAll().includes(mine);
 }

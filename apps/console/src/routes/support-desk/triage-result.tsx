@@ -7,7 +7,7 @@ import { Button } from '../../components/button.js';
 import { ErrorBanner } from '../../components/error-banner.js';
 import { Loading } from '../../components/loading.js';
 import { isTerminal, RUN_POLL_MS } from '../../hooks/polling.js';
-import { resultOf } from './data.js';
+import { resultOf, stillCurrent } from './data.js';
 
 function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Element {
   const { client } = useApi();
@@ -27,15 +27,19 @@ function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Elemen
   });
   const decision = useMutation({
     mutationKey,
-    // The cache updates live here, not in onSuccess, so they land even if the card unmounted.
+    // Cache updates live here, not in onSuccess, so they land even if the card unmounted.
     mutationFn: async (action: Decision) => {
+      const current = stillCurrent(queryClient, mutationKey);
       try {
         const result = await decideApproval(client, id, action);
+        if (!current()) return result;
+        // A poll started by a remount could still answer "pending" over the decision.
+        await queryClient.cancelQueries({ queryKey: key });
         queryClient.setQueryData(key, result);
         void queryClient.invalidateQueries({ queryKey: ['support-desk', 'run', runId] });
         return result;
       } catch (err) {
-        void queryClient.invalidateQueries({ queryKey: key });
+        if (current()) void queryClient.invalidateQueries({ queryKey: key });
         throw err;
       }
     },
