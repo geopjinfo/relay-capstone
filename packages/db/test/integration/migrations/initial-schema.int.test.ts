@@ -96,6 +96,7 @@ describe('initial migration', () => {
       '0055_connections',
       '0056_approval_policies',
       '0057_approval_forms',
+      '0058_health_snapshot',
     ]);
   });
 

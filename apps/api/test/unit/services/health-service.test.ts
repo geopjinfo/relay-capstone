@@ -1,0 +1,193 @@
+import { describe, expect, it } from 'vitest';
+import type { HealthSnapshot } from '@relay/db';
+import {
+  clockCheck,
+  createHealthService,
+  HEALTH_LIMITS,
+  leasesCheck,
+  migrationsCheck,
+  queueCheck,
+  retentionCheck,
+  workersCheck,
+  type HealthRepos,
+} from '../../../src/services/health-service.js';
+
+const T0 = Date.parse('2026-12-05T12:00:00Z');
+
+function snapshot(over: Partial<HealthSnapshot> = {}): HealthSnapshot {
+  return {
+    dbNow: new Date(T0),
+    leased: 0,
+    expired: 0,
+    oldestExpiredSeconds: null,
+    reclaimed: 0,
+    due: 0,
+    workers: [{ owner: 'w1', version: 'relay-worker/2', features: ['secret_refs'] }],
+    migrations: ['0001_init', '0002_next'],
+    ...over,
+  };
+}
+
+function service(opts: {
+  snap?: HealthSnapshot;
+  days?: number | null;
+  backlog?: number;
+  retention?: { batch: number; purgeConfigured: boolean } | null;
+  times?: number[];
+}) {
+  const calls: string[] = [];
+  const times = [...(opts.times ?? [T0, T0])];
+  const repos: HealthRepos = {
+    health: {
+      snapshot: (fresh) => {
+        calls.push(`snapshot ${String(fresh)}`);
+        return Promise.resolve(opts.snap ?? snapshot());
+      },
+      retentionBacklog: (days, cap) => {
+        calls.push(`backlog ${String(days)} ${String(cap)}`);
+        return Promise.resolve(opts.backlog ?? 0);
+      },
+    },
+    retention: { runRetentionDays: () => Promise.resolve(opts.days ?? null) },
+  };
+  const svc = createHealthService({
+    uow: { transaction: (fn) => fn(repos) },
+    knownMigrations: ['0001_init', '0002_next'],
+    retention: opts.retention === undefined ? null : opts.retention,
+    freshSeconds: 60,
+    now: () => times.shift() ?? T0,
+  });
+  return { svc, calls };
+}
+
+describe('System health (REQ-375)', () => {
+  it('REQ-375: a healthy deployment is ok, with every check in order and retention off', async () => {
+    const { svc, calls } = service({});
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.status).toBe('ok');
+    expect(res.value.checked_at).toBe('2026-12-05T12:00:00.000Z');
+    expect(res.value.checks.map((c) => [c.name, c.status])).toEqual([
+      ['clock', 'ok'],
+      ['leases', 'ok'],
+      ['queue', 'ok'],
+      ['retention', 'off'],
+      ['migrations', 'ok'],
+      ['workers', 'ok'],
+    ]);
+    // Retention off: its setting is never read.
+    expect(calls).toEqual(['snapshot 60']);
+  });
+
+  it('REQ-375: clock skew is measured against the midpoint of the snapshot call', async () => {
+    // The call took 4 s; the database read T0 + 2.5 s, so it is 0.5 s ahead of the midpoint.
+    const { svc } = service({
+      snap: snapshot({ dbNow: new Date(T0 + 2_500) }),
+      times: [T0, T0 + 4_000],
+    });
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(res.value.checks[0]).toMatchObject({
+      name: 'clock',
+      status: 'ok',
+      details: { skew_ms: 500 },
+    });
+  });
+
+  it('REQ-375: clock skew within 1 s is ok, within 5 s warn, beyond fail, either way', () => {
+    expect(clockCheck(HEALTH_LIMITS.clockWarnMs).status).toBe('ok');
+    expect(clockCheck(-1_001).status).toBe('warn');
+    expect(clockCheck(HEALTH_LIMITS.clockFailMs).status).toBe('warn');
+    expect(clockCheck(5_001).status).toBe('fail');
+    expect(clockCheck(-7_000).summary).toContain('7000 ms behind');
+  });
+
+  it('REQ-375: a lease expired for more than 60 s warns that no worker is reclaiming', () => {
+    expect(leasesCheck(snapshot({ expired: 1, oldestExpiredSeconds: 59 })).status).toBe('ok');
+    const stale = leasesCheck(
+      snapshot({ leased: 3, expired: 2, oldestExpiredSeconds: 61.4, reclaimed: 1 }),
+    );
+    expect(stale).toMatchObject({
+      status: 'warn',
+      details: { leased: 3, expired: 2, oldest_expired_seconds: 61, reclaimed: 1 },
+    });
+  });
+
+  it('REQ-375: due work with no live worker fails; no due work or a worker is ok', () => {
+    expect(queueCheck(snapshot({ due: 4, workers: [] }))).toMatchObject({
+      status: 'fail',
+      details: { due: 4, live_workers: 0 },
+    });
+    expect(queueCheck(snapshot({ due: 0, workers: [] })).status).toBe('ok');
+    expect(queueCheck(snapshot({ due: 4 })).status).toBe('ok');
+  });
+
+  it('REQ-375: retention is off when not configured or unset; a backlog over ten batches warns', () => {
+    expect(retentionCheck(null, null, null).status).toBe('off');
+    const on = { batch: 500, purgeConfigured: true };
+    expect(retentionCheck(on, null, null).status).toBe('off');
+    expect(retentionCheck(on, 30, 5_000).status).toBe('ok');
+    expect(retentionCheck(on, 30, 5_001)).toMatchObject({
+      status: 'warn',
+      details: { run_retention_days: 30, backlog: 5_001, backlog_capped: false, batch: 500 },
+    });
+    expect(retentionCheck(on, 30, HEALTH_LIMITS.retentionCountCap)).toMatchObject({
+      details: { backlog_capped: true },
+    });
+    expect(retentionCheck(on, 30, HEALTH_LIMITS.retentionCountCap).summary).toContain('at least');
+  });
+
+  it('REQ-375: a retention backlog with no purge login warns, since nothing will be purged', () => {
+    const noPurge = { batch: 500, purgeConfigured: false };
+    expect(retentionCheck(noPurge, 30, 1).status).toBe('warn');
+    expect(retentionCheck(noPurge, 30, 1).summary).toContain('DATABASE_PURGE_URL');
+    expect(retentionCheck(noPurge, 30, 0).status).toBe('ok');
+  });
+
+  it('REQ-375: the retention backlog is read with the setting and the 10,000 cap', async () => {
+    const { svc, calls } = service({
+      days: 30,
+      backlog: 12,
+      retention: { batch: 500, purgeConfigured: true },
+    });
+    const res = await svc.check();
+    if (!res.ok) throw new Error('expected ok');
+    expect(calls).toEqual(['snapshot 60', 'backlog 30 10000']);
+    expect(res.value.checks[3]).toMatchObject({ name: 'retention', status: 'ok' });
+  });
+
+  it('REQ-375: a pending migration fails; an applied one this api does not know warns', () => {
+    expect(migrationsCheck(['a', 'b'], ['a', 'b']).status).toBe('ok');
+    expect(migrationsCheck(['a', 'b', 'c'], ['a', 'b'])).toMatchObject({
+      status: 'fail',
+      details: { pending: ['c'], unknown: [] },
+    });
+    expect(migrationsCheck(['a'], ['a', 'z'])).toMatchObject({
+      status: 'warn',
+      details: { pending: [], unknown: ['z'] },
+    });
+  });
+
+  it('REQ-375: no worker, mixed versions or feature sets, or a silent lease holder warns', () => {
+    expect(workersCheck([]).status).toBe('warn');
+    const a = { owner: 'a', version: 'v2', features: ['x', 'y'] };
+    expect(workersCheck([a, { owner: 'b', version: 'v2', features: ['y', 'x'] }]).status).toBe(
+      'ok',
+    );
+    const mixed = workersCheck([a, { owner: 'b', version: 'v1', features: ['x', 'y'] }]);
+    expect(mixed).toMatchObject({ status: 'warn', details: { versions: ['v1', 'v2'] } });
+    expect(workersCheck([a, { owner: 'b', version: 'v2', features: ['x'] }]).status).toBe('warn');
+    const silent = workersCheck([a, { owner: 'old', version: null, features: null }]);
+    expect(silent.status).toBe('warn');
+    expect(silent.summary).toContain('old');
+  });
+
+  it('REQ-375: the top status is the worst check, and fail wins over warn', async () => {
+    const warn = await service({ snap: snapshot({ workers: [] }) }).svc.check();
+    if (!warn.ok) throw new Error('expected ok');
+    expect(warn.value.status).toBe('warn');
+    const failing = await service({ snap: snapshot({ workers: [], due: 2 }) }).svc.check();
+    if (!failing.ok) throw new Error('expected ok');
+    expect(failing.value.status).toBe('fail');
+  });
+});

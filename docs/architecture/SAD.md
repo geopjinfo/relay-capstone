@@ -423,6 +423,7 @@ Paths on the api, for reference:
 | `/docs` | Swagger UI and the OpenAPI JSON | None. The docs describe routes and carry no data |
 | `/health` | Liveness | None |
 | `/ready` | Readiness: Postgres answers (13.1.6) | None |
+| `/ops/health` | System health, production only (REQ-375, [D-1262](../../DECISIONS.md)): clock skew, leases, due work, retention backlog, migrations and live workers, from the owner function `relay_health_snapshot` | Platform auth, `health:read` (owner, admin, or a key with `settings:manage`) |
 | `/metrics` | Prometheus | See section 11 |
 
 **Response headers and CSP (REQ-083).** Set in one Fastify `onSend` hook, no new dependency. `@fastify/helmet` is the alternative and needs George's OK.
