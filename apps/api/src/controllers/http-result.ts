@@ -67,6 +67,7 @@ export const SUCCESS_STATUS = {
   createApiKey: 201,
   listApiKeys: 200,
   listAuditEvents: 200,
+  listAiRequests: 200,
   verifyAudit: 200,
   exportAudit: 200,
   simulate: 200,
@@ -90,6 +91,11 @@ export const SUCCESS_STATUS = {
   authMethods: 200,
   oidcStart: 302,
   oidcCallback: 302,
+  getHierarchy: 200,
+  renameHierarchy: 200,
+  createProject: 201,
+  deleteProject: 204,
+  assignProject: 204,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

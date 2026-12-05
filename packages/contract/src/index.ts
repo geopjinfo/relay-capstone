@@ -21,6 +21,13 @@ export {
   type SignInError,
 } from './auth.js';
 export {
+  AI_REQUEST_PAGE_DEFAULT,
+  AI_REQUEST_PAGE_MAX,
+  AiRequestEntry,
+  AiRequestList,
+  AiRequestListQuery,
+} from './ai-requests.js';
+export {
   AUDIT_ACTOR_TYPES,
   AUDIT_AREAS,
   AUDIT_BREAKS,
@@ -50,6 +57,15 @@ export {
   SecretVersion,
   SecretVersionParams,
 } from './secrets.js';
+export {
+  InviteAccept,
+  InviteCreated,
+  InviteWrite,
+  MemberParams,
+  MemberRoleWrite,
+  WorkspaceMember,
+  WorkspaceMembers,
+} from './members.js';
 export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,
@@ -62,6 +78,7 @@ export {
 } from './common.js';
 export {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ErrorBody,
   ErrorDetail,
   PUBLISH_ERROR_CODES,
@@ -191,6 +208,7 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
+export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -264,13 +282,41 @@ export {
   WebhookWithSecret,
 } from './webhooks.js';
 export {
+  pickByProvider,
+  resolveSetting,
   RUNTIME_SETTINGS,
   RuntimeSettingKey,
+  OrgSettingParams,
   Setting,
+  SETTING_LEVELS,
+  SETTING_SOURCES,
   SettingKey,
   SettingParams,
   SettingsList,
   SettingWrite,
   type BootSetting,
-  type WorkspaceSetting,
+  type SettingInheritance,
+  type SettingLevel,
+  type SettingSource,
+  WorkspaceSetting,
 } from './settings.js';
+export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export {
+  ProductionRunResponse,
+  ProductionStep,
+  RecoverRequest,
+  RecoveryChild,
+  RecoveryCreated,
+  RecoveryConflict,
+  RecoveryPreview,
+} from './recovery.js';
+export {
+  HierarchyNameWrite,
+  Organization,
+  Project,
+  ProjectId,
+  ProjectParams,
+  Projects,
+  WorkflowProjectWrite,
+  Workspace,
+} from './hierarchy.js';

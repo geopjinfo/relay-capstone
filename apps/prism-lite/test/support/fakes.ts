@@ -1,5 +1,5 @@
 import type { VirtualKey } from '../../src/domain/keys.js';
-import { hashKey } from '../../src/domain/keys.js';
+import { hashKey, RELAY_KEY_POLICY } from '../../src/domain/keys.js';
 import type {
   Admission,
   CachedReply,
@@ -21,6 +21,7 @@ export const VKEY: VirtualKey = {
   allowedModels: ['fast', 'smart'],
   rpmLimit: 10,
   monthlyBudgetMicros: 1_000_000n,
+  policy: RELAY_KEY_POLICY,
 };
 
 export function fakeKeys(keys: Readonly<Record<string, VirtualKey>> = { [KEY]: VKEY }): KeyStore {

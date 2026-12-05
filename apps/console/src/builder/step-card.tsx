@@ -2,8 +2,10 @@ import { createContext, useContext, type JSX } from 'react';
 import { Handle, Position, useReactFlow, useStoreApi, type NodeProps } from '@xyflow/react';
 import { Button } from '../components/button.js';
 import { StatusChip } from '../components/status-chip.js';
+import { plainText } from '../narrator/narrate.js';
+import { CategoryContext, CategoryMark } from './categories.js';
 import { branchKey, type Branch } from './collapse.js';
-import { BACK_IN, BACK_OUT, type StepNode } from './graph-model.js';
+import { BACK_IN, BACK_OUT, countLabel, type StepNode } from './graph-model.js';
 import { CARD } from './layout.js';
 
 /** How a card links to a step on a run. Null on a workflow's graph, where there's no step. */
@@ -31,11 +33,34 @@ const keepKeys = (e: { stopPropagation: () => void }): void => {
 const BASE =
   'graph-card grid h-full w-full content-start gap-1 rounded-control border bg-surface px-3 py-2 text-left text-sm';
 
+// The card is a fixed size, so it shows the first few and counts the rest.
+const SHOWN_ANSWERS = 3;
+
+function AnswerChips(props: { answers: readonly string[] }): JSX.Element {
+  const shown = props.answers.slice(0, SHOWN_ANSWERS);
+  const more = props.answers.length - shown.length;
+  return (
+    <ul
+      aria-label="Answers"
+      className="m-0 flex min-w-0 list-none gap-1 overflow-hidden p-0 text-xs"
+      title={plainText(props.answers.join(', '))}
+    >
+      {shown.map((key) => (
+        <li key={key} className="truncate rounded-full border px-1.5 font-mono">
+          {plainText(key)}
+        </li>
+      ))}
+      {more > 0 && <li className="shrink-0 text-fg-muted">{`+${String(more)} more`}</li>}
+    </ul>
+  );
+}
+
 /** One card on the canvas: what the node is, and on a run, how its latest step went. */
 export function StepCard(props: NodeProps<StepNode>): JSX.Element {
   const { data } = props;
   const stepHref = useContext(StepHrefContext);
   const fold = useContext(FoldContext);
+  const categoryOf = useContext(CategoryContext);
   const visit = data.visit;
   const flow = useReactFlow();
   // Read on focus only, so panning and zooming don't re-render every card.
@@ -79,7 +104,7 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         }}
         variant="secondary"
         className={FOLD_BUTTON}
-        aria-label={`${action} the ${branch} branch of ${name}${count}`}
+        aria-label={`${action} ${branch} branch of ${name}${count}`}
         onFocus={(event) => {
           if (fold?.isPointerPressed() === false && event.currentTarget.matches(':focus-visible'))
             showCard();
@@ -115,6 +140,11 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       </div>
     );
   }
+  // Only steps carry a category on the card; the trigger shows its icon beside its word.
+  const category =
+    data.kind === 'step' && categoryOf !== null && data.type !== null
+      ? categoryOf(data.type)
+      : null;
   const foldable =
     fold === null
       ? []
@@ -128,22 +158,53 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
       data-kind={data.kind}
       data-status={visit === undefined ? undefined : (visit?.status ?? 'not_reached')}
       data-current={data.current ? 'true' : undefined}
+      data-on-path={data.onPath === true ? 'true' : undefined}
     >
       {data.kind !== 'trigger' && (
         <Handle type="target" position={Position.Top} isConnectable={false} />
       )}
-      <span className="truncate font-mono text-xs" title={data.label}>
-        {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
-      </span>
-      <span className="text-xs text-fg-muted">
-        {data.kind === 'step'
-          ? data.type
-          : data.kind === 'trigger'
-            ? 'Trigger'
-            : 'Not in this definition'}
-      </span>
+      {data.name === undefined ? (
+        <>
+          <span className="flex min-w-0 items-center justify-between gap-2">
+            <span className="truncate font-mono text-xs" title={data.label}>
+              {data.kind === 'missing' ? `Missing: ${data.label}` : data.label}
+            </span>
+            {category !== null && <CategoryMark category={category} />}
+          </span>
+          <span className="flex items-center gap-1 text-xs text-fg-muted">
+            {data.kind === 'trigger' && categoryOf !== null && (
+              <CategoryMark category="trigger" iconOnly />
+            )}
+            {data.kind === 'step'
+              ? data.type
+              : data.kind === 'trigger'
+                ? 'Trigger'
+                : 'Not in this definition'}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="flex min-w-0 items-center justify-between gap-2">
+            <span className="truncate font-medium" title={data.name}>
+              {data.name}
+            </span>
+            {category !== null && <CategoryMark category={category} />}
+          </span>
+          <span className="truncate font-mono text-xs text-fg-muted" title={data.label}>
+            {`${data.label} · ${data.type ?? ''}`}
+          </span>
+        </>
+      )}
+      {data.answers !== undefined && <AnswerChips answers={data.answers} />}
       {data.duplicate === true && (
         <span className="text-xs text-danger-text">Duplicate id: publish refuses this</span>
+      )}
+      {data.issues !== undefined && (
+        <span
+          className={`justify-self-start rounded-full border px-1.5 text-xs ${data.issues.fix > 0 ? 'border-danger-solid text-danger-text' : 'border-warning-solid text-warning-text'}`}
+        >
+          {countLabel(data.issues)}
+        </span>
       )}
       {visit === null && <span className="text-xs text-fg-subtle">Not reached</span>}
       {foldable.length > 0 && fold !== null && (

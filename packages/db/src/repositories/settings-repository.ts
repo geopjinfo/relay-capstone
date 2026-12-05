@@ -7,17 +7,27 @@ export type StoredSetting = Pick<
   Selectable<Database['workspace_settings']>,
   (typeof COLUMNS)[number]
 >;
+export type SettingValue = number | null | Record<string, unknown>;
+type Changed = { before: StoredSetting | undefined; after: StoredSetting } | undefined;
 
 export interface SettingsRepository {
+  get(key: string): Promise<StoredSetting | undefined>;
   list(): Promise<StoredSetting[]>;
-  /** Serialize changes to either session limit, including when neither row exists yet. */
+  /** Serialize org and workspace writes to either session limit. */
   lockSessionPolicy(): Promise<void>;
-  put(
+  listLevels(): Promise<{ workspace: StoredSetting[]; org: StoredSetting[] }>;
+  put(key: string, version: number, value: SettingValue, actor: string): Promise<Changed>;
+  /** The workspace's org settings (REQ-450). */
+  listOrg(): Promise<StoredSetting[]>;
+  /** The workspace's org id when `userId` is an owner or admin of it, else undefined. */
+  orgAdminOf(userId: string): Promise<string | undefined>;
+  putOrg(
+    orgId: string,
     key: string,
     version: number,
-    value: number,
+    value: SettingValue,
     actor: string,
-  ): Promise<{ before: StoredSetting | undefined; after: StoredSetting } | undefined>;
+  ): Promise<Changed>;
 }
 
 export function createSettingsRepository(
@@ -29,12 +39,31 @@ export function createSettingsRepository(
       .selectFrom('workspace_settings')
       .select(COLUMNS)
       .where('workspace_id', '=', scope.workspaceId);
+  const scopedOrg = db
+    .selectFrom('workspaces')
+    .select('org_id')
+    .where('id', '=', scope.workspaceId);
+  const readOrg = () =>
+    db.selectFrom('org_settings').select(COLUMNS).where('org_id', 'in', scopedOrg);
   return {
+    get: (key) => read().where('key', '=', key).executeTakeFirst(),
     list: () => read().execute(),
+    async listLevels() {
+      // One statement sees both levels at the same Postgres snapshot.
+      const rows = await read()
+        .select(sql<'workspace' | 'org'>`'workspace'`.as('level'))
+        .unionAll(readOrg().select(sql<'org'>`'org'`.as('level')))
+        .execute();
+      return {
+        workspace: rows.filter((row) => row.level === 'workspace'),
+        org: rows.filter((row) => row.level === 'org'),
+      };
+    },
     async lockSessionPolicy() {
-      await sql`select pg_advisory_xact_lock(hashtext('relay.session_policy'), hashtext(${scope.workspaceId}))`.execute(
-        db,
-      );
+      await sql`select pg_advisory_xact_lock(
+        hashtext('relay.session_policy'),
+        hashtext(coalesce((${scopedOrg}), ${scope.workspaceId}))
+      )`.execute(db);
     },
     async put(key, version, value, actor) {
       const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };
@@ -56,6 +85,46 @@ export function createSettingsRepository(
         .updateTable('workspace_settings')
         .set({ ...fields, changed_at: sql`now()` })
         .where('workspace_id', '=', scope.workspaceId)
+        .where('key', '=', key)
+        .where('version', '=', version)
+        .returning(COLUMNS)
+        .executeTakeFirst();
+      return after === undefined ? undefined : { before, after };
+    },
+    listOrg: () => readOrg().execute(),
+    async orgAdminOf(userId) {
+      const row = await db
+        .selectFrom('org_memberships')
+        .select('org_id')
+        .where('org_id', 'in', scopedOrg)
+        .where('user_id', '=', userId)
+        .where('role', 'in', ['owner', 'admin'])
+        .executeTakeFirst();
+      return row?.org_id;
+    },
+    async putOrg(orgId, key, version, value, actor) {
+      const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };
+      if (version === 0) {
+        const after = await db
+          .insertInto('org_settings')
+          .values({ ...fields, org_id: orgId, key })
+          .onConflict((oc) => oc.columns(['org_id', 'key']).doNothing())
+          .returning(COLUMNS)
+          .executeTakeFirst();
+        return after === undefined ? undefined : { before: undefined, after };
+      }
+      const current = db
+        .selectFrom('org_settings')
+        .select(COLUMNS)
+        .where('org_id', '=', orgId)
+        .where('key', '=', key)
+        .where('version', '=', version);
+      const before = await current.executeTakeFirst();
+      if (before === undefined) return undefined;
+      const after = await db
+        .updateTable('org_settings')
+        .set({ ...fields, changed_at: sql`now()` })
+        .where('org_id', '=', orgId)
         .where('key', '=', key)
         .where('version', '=', version)
         .returning(COLUMNS)

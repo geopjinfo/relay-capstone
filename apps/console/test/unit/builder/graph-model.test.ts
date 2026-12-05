@@ -178,4 +178,34 @@ describe('builder graph model', () => {
       [TRIGGER_ID, graph.nodes[1]?.id],
     ]);
   });
+
+  it('REQ-318: a plain step name rides on the card beside the id, and a blank one is left out', () => {
+    const graph = buildGraph(triage, undefined, { refund_gate: 'Refund approval', route: '  ' });
+    const data = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(data('refund_gate')).toMatchObject({ label: 'refund_gate', name: 'Refund approval' });
+    expect(data('route')).not.toHaveProperty('name');
+    expect(data('classify')).not.toHaveProperty('name');
+  });
+
+  it('REQ-321: an AI card lists its answer keys, and only an AI card', () => {
+    const graph = buildGraph(triage);
+    expect(graph.nodes.find((n) => n.id === 'classify')?.data.answers).toEqual([
+      'category',
+      'priority',
+      'summary',
+    ]);
+    expect(graph.nodes.filter((n) => n.data.answers !== undefined).map((n) => n.id)).toEqual([
+      'classify',
+    ]);
+    const odd = (schema: unknown) =>
+      buildGraph({
+        ...triage,
+        nodes: triage.nodes.map((n) =>
+          n.id === 'classify' ? { ...n, params: { prompt: 'x', output_schema: schema } } : n,
+        ),
+      }).nodes.find((n) => n.id === 'classify')?.data.answers;
+    expect(odd({ type: 'object', properties: [] })).toBeUndefined();
+    expect(odd({ type: 'object' })).toBeUndefined();
+    expect(odd('nope')).toBeUndefined();
+  });
 });

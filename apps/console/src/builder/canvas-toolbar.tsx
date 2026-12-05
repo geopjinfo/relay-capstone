@@ -13,7 +13,12 @@ export function CanvasToolbar(props: { onTidy?: () => void }): JSX.Element {
   const flow = useReactFlow();
   const { onTidy } = props;
   return (
-    <Panel position="top-right" role="toolbar" aria-label="Canvas" className="flex gap-1">
+    <Panel
+      position="top-right"
+      role="toolbar"
+      aria-label="Canvas"
+      className="flex max-w-[calc(100%-2rem)] flex-wrap justify-end gap-1"
+    >
       {onTidy !== undefined && (
         <Button
           variant="secondary"

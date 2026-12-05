@@ -21,6 +21,7 @@ const SCOPES = {
   'runs:write': true,
   'approvals:read': true,
   'approvals:decide': true,
+  'settings:manage': true,
 } satisfies Record<ApiKeyScope, true>;
 
 function isScope(value: string): value is ApiKeyScope {
@@ -252,11 +253,13 @@ export function ApiKeysPage(): JSX.Element {
                 title: 'Revoke API key?',
                 description: (
                   <span className="wrap-anywhere">
-                    Requests using {confirm.name} will stop working immediately.
+                    Requests using {confirm.name} will stop working immediately. A revoked key can't
+                    be restored; callers need a new one.
                   </span>
                 ),
                 confirm: 'Revoke',
                 destructive: true,
+                typeToConfirm: confirm.name,
               }
         }
         onCancel={() => {

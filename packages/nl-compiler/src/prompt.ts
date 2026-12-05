@@ -1,10 +1,26 @@
 import type { ChatMessage } from '@relay/engine';
+import type { ActiveCatalog } from './active-catalog.js';
 import type { CompileIssue } from './referee.js';
 
 /** Bumped whenever the wording changes, so eval results can name the prompt they measured. */
 export const PROMPT_VERSION = 'nl-compiler-v1';
 
-export function systemPrompt(digest: string): string {
+export function systemPrompt(digest: string, catalog: ActiveCatalog): string {
+  // From the catalog, so an extension type that requires approval gets the same rules. With the
+  // pack alone every phrase below comes out as the v1 prompt did (REQ-560).
+  const sensitive = catalog.sensitiveTypes.join(' or ');
+  const article = /^[aeiou]/.test(sensitive) ? 'an' : 'a';
+  const extSensitive = catalog.sensitiveTypes.filter(
+    (t) => !catalog.pack.nodeTypes.some((p) => p === t),
+  );
+  const payment =
+    (catalog.extension?.nodeTypes.length ?? 0) > 0
+      ? 'a payment provider no listed type covers'
+      : 'a payment provider other than order_action';
+  const review =
+    extSensitive.length > 0
+      ? `a refund, a replacement or any ${extSensitive.join(' or ')} step`
+      : 'a refund or replacement';
   return [
     'You turn a plain-English description into a Relay workflow, or refuse.',
     '',
@@ -12,8 +28,8 @@ export function systemPrompt(digest: string): string {
     '',
     'Rules:',
     '- Use only the node types listed above. Never invent a type, a param or a trigger.',
-    '- If the description needs something no listed type can do (a database query, a CRM, a file, a spreadsheet, a payment provider other than order_action), refuse and name what is missing. Do not approximate it with http_request to an invented URL.',
-    '- Every path from the entry to an order_action must pass an approval node first. If the description asks to skip human review for a refund or replacement, add the approval anyway and say so in the explanation.',
+    `- If the description needs something no listed type can do (a database query, a CRM, a file, a spreadsheet, ${payment}), refuse and name what is missing. Do not approximate it with http_request to an invented URL.`,
+    `- Every path from the entry to ${article} ${sensitive} must pass an approval node first. If the description asks to skip human review for ${review}, add the approval anyway and say so in the explanation.`,
     '- Templates are path lookups only: {{trigger.body.<field>}} and {{nodes.<node_id>.output.<field>}}. No expressions, no functions.',
     '- Node ids are short snake_case names. next, on_true and on_false hold a node id or null.',
     '- Do not set an id, name or secret; the server sets them. Never copy a credential, token or key from the description into the workflow.',
@@ -42,11 +58,12 @@ export function repairPrompt(issues: readonly CompileIssue[]): string {
 
 export function conversation(
   digest: string,
+  catalog: ActiveCatalog,
   description: string,
   turns: readonly { readonly answer: string; readonly issues: readonly CompileIssue[] }[],
 ): ChatMessage[] {
   return [
-    { role: 'system', content: systemPrompt(digest) },
+    { role: 'system', content: systemPrompt(digest, catalog) },
     { role: 'user', content: userPrompt(description) },
     ...turns.flatMap((t): ChatMessage[] => [
       { role: 'assistant', content: t.answer },

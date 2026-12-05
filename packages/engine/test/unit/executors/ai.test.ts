@@ -342,6 +342,26 @@ describe('ai executor', () => {
   });
 });
 
+describe('ai executor step link (REQ-419)', () => {
+  it('REQ-419: the first call and the repair carry the step key and the run trace id', async () => {
+    const provider = new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 });
+    await aiExecutor({ provider, ...config }).execute(aiStep(), { ...ctx, traceId: 'trace-abc' });
+    expect(provider.calls).toHaveLength(2);
+    for (const request of provider.calls) {
+      // The same {run_id}:{step_seq} for the repair (D-004); the gateway never dedupes on it.
+      expect(request.stepKey).toBe('run_1:1');
+      expect(request.traceId).toBe('trace-abc');
+    }
+  });
+
+  it('REQ-419: a run without a trace id sends no trace field', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    await aiExecutor({ provider, ...config }).execute(aiStep(), ctx);
+    expect(provider.calls[0]?.stepKey).toBe('run_1:1');
+    expect(provider.calls[0] !== undefined && 'traceId' in provider.calls[0]).toBe(false);
+  });
+});
+
 describe('ai executor under max_ai_tokens (REQ-234)', () => {
   const capped = (aiTokensLeft: number) => ({ ...ctx, aiTokensLeft });
 

@@ -1,6 +1,6 @@
 import { sql, type Kysely } from 'kysely';
-import { sqlState } from '../errors.js';
 import type { Database, WorkspaceRoleColumn } from '../schema/tables.js';
+import { lockWorkspaceMembers } from './workspace-membership-lock.js';
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 
@@ -30,12 +30,13 @@ export interface NewSsoUser {
   readonly displayName: string | null;
   readonly orgId: string;
   readonly orgRole: OrgRole;
-  /** The workspace the user joins, and their role there (REQ-213). */
+  /** The workspace and initial role. Null leaves access to invitation redemption. */
   readonly workspaceId: string;
-  readonly workspaceRole: WorkspaceRoleColumn;
+  readonly workspaceRole: WorkspaceRoleColumn | null;
 }
 
 export interface NewLocalUser extends NewSsoUser {
+  readonly workspaceRole: WorkspaceRoleColumn;
   readonly passwordHash: string;
   readonly totp: StoredTotp;
 }
@@ -81,7 +82,7 @@ export interface UserRepository {
   linkIdentity(userId: string, issuer: string, subject: string): Promise<boolean>;
   /** The operator's create (scripts/user-create): user, credentials and both memberships. */
   createLocal(user: NewLocalUser): Promise<CreateUserOutcome>;
-  /** The operator's create for a user who signs in only through OIDC: user and membership. */
+  /** The operator's create for an OIDC user, optionally with a workspace membership. */
   createSsoOnly(user: NewSsoUser): Promise<CreateUserOutcome>;
   /** Every stored TOTP secret, for `secrets-rewrap`; only the owner may read them in bulk. */
   totpSecrets(): Promise<readonly { readonly userId: string; readonly totp: StoredTotp }[]>;
@@ -91,8 +92,6 @@ export interface UserRepository {
    */
   storeTotp(userId: string, expected: StoredTotp, next: StoredTotp): Promise<boolean>;
 }
-
-const UNIQUE_VIOLATION = '23505';
 
 /**
  * Users are organization-level identities (D1), so this repository has no workspace scope.
@@ -191,25 +190,8 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
       return row !== undefined;
     },
 
-    async createLocal(user) {
-      if ((await insertUser(user)) === 'email_taken') return 'email_taken';
-      await db
-        .insertInto('user_credentials')
-        .values({
-          user_id: user.id,
-          password_hash: user.passwordHash,
-          ...totpColumns(user.totp),
-        })
-        .execute();
-      await insertMembership(user);
-      return 'created';
-    },
-
-    async createSsoOnly(user) {
-      if ((await insertUser(user)) === 'email_taken') return 'email_taken';
-      await insertMembership(user);
-      return 'created';
-    },
+    createLocal: (user) => provision(user, user),
+    createSsoOnly: (user) => provision(user),
 
     async totpSecrets() {
       const rows = await db
@@ -234,29 +216,42 @@ export function createUserRepository(db: Kysely<Database>): UserRepository {
     },
   };
 
-  async function insertUser(user: NewSsoUser): Promise<CreateUserOutcome> {
-    try {
-      await db
+  async function provision(
+    user: NewSsoUser,
+    credentials?: Pick<NewLocalUser, 'passwordHash' | 'totp'>,
+  ): Promise<CreateUserOutcome> {
+    const create = async (executor: Kysely<Database>): Promise<CreateUserOutcome> => {
+      if (user.workspaceRole !== null) await lockWorkspaceMembers(executor, user.workspaceId);
+      const inserted = await executor
         .insertInto('users')
         .values({ id: user.id, email: user.email, display_name: user.displayName })
+        .onConflict((oc) => oc.expression(sql`lower(email)`).doNothing())
+        .returning('id')
+        .executeTakeFirst();
+      if (inserted === undefined) return 'email_taken';
+      if (credentials !== undefined) {
+        await executor
+          .insertInto('user_credentials')
+          .values({
+            user_id: user.id,
+            password_hash: credentials.passwordHash,
+            ...totpColumns(credentials.totp),
+          })
+          .execute();
+      }
+      await executor
+        .insertInto('org_memberships')
+        .values({ user_id: user.id, org_id: user.orgId, role: user.orgRole })
         .execute();
+      if (user.workspaceRole !== null) {
+        await executor
+          .insertInto('workspace_memberships')
+          .values({ workspace_id: user.workspaceId, user_id: user.id, role: user.workspaceRole })
+          .execute();
+      }
       return 'created';
-    } catch (err) {
-      // The transaction is aborted after this, so the caller must roll back.
-      if (sqlState(err) === UNIQUE_VIOLATION) return 'email_taken';
-      throw err;
-    }
-  }
-
-  async function insertMembership(user: NewSsoUser): Promise<void> {
-    await db
-      .insertInto('org_memberships')
-      .values({ user_id: user.id, org_id: user.orgId, role: user.orgRole })
-      .execute();
-    await db
-      .insertInto('workspace_memberships')
-      .values({ workspace_id: user.workspaceId, user_id: user.id, role: user.workspaceRole })
-      .execute();
+    };
+    return db.isTransaction ? create(db) : db.transaction().execute(create);
   }
 }
 

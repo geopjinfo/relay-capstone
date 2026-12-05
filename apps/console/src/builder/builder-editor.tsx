@@ -12,8 +12,14 @@ import type { WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { FormDialog } from '../components/form-dialog.js';
 import { useCatalog } from '../hooks/use-catalog.js';
+import { Narration } from '../narrator/narration.js';
+import { overlayOf } from '../simulator/simulation.js';
+import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
+import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
 import {
   connect,
   deleteSteps,
@@ -21,16 +27,24 @@ import {
   isCondition,
   portsOf,
   setEntry,
+  setParam,
   type BranchChoice,
   type EdgeRef,
   type EditResult,
   type NodeDef,
   type Port,
 } from './edits.js';
-import { buildGraph } from './graph-model.js';
+import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
+import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.js';
+import { IssuesPanel } from './issues-panel.js';
+import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
+import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
+import { said as selectionSaid, StepsList } from './steps-list.js';
+import { useSampleData } from './use-sample-data.js';
+import { useValidation } from './use-validation.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -107,7 +121,10 @@ function WayOut(props: {
  * and copy and paste as plain text. Edits are page state until the builder saves drafts
  * (REQ-314).
  */
-export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.Element {
+export function BuilderEditor(props: {
+  workflowId: string;
+  definition: WorkflowDefinition;
+}): JSX.Element {
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -138,7 +155,50 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       ? "The step list didn't load. Close this and try again."
       : null;
   const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
-  const graph = useMemo(() => buildGraph(definition), [definition]);
+  const typeNames = useMemo(
+    () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
+    [catalog.data],
+  );
+  // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
+  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
+  const forget = (ids: readonly string[]): void => {
+    setNames((prev) =>
+      ids.some((id) => Object.hasOwn(prev, id))
+        ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
+        : prev,
+    );
+  };
+  // Bumped when a field loses focus, which choosing another step always does, so a later edit
+  // to the same field is its own undo step.
+  const [typingRound, setTypingRound] = useState(0);
+  const endTyping = useCallback(() => {
+    setTypingRound((n) => n + 1);
+  }, []);
+  // A simulation's path shows on the cards until the draft changes under it (REQ-335).
+  const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const overlay = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? overlayOf(simulation.events, simulation.shown)
+        : undefined,
+    [simulation, definition],
+  );
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
+  const [saved, setSaved] = useState(props.definition);
+  const [publishing, setPublishing] = useState(false);
+  const checks = useValidation(definition);
+  const [shownPath, setShownPath] = useState<string | null>(null);
+  const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
+  const graph = useMemo(() => buildGraph(definition, overlay, names), [definition, overlay, names]);
+  const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
+  const drawn = useMemo(
+    () => decorate(graph, counts, new Set(pathIds ?? [])),
+    [graph, counts, pathIds],
+  );
+  // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
+  const [showCanvas, setShowCanvas] = useState(false);
+  const canvasId = useId();
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
@@ -168,8 +228,70 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     );
   }, []);
 
+  // Example values: the samples store's, else the trigger example the definition carries.
+  // Read once a picker first opens, so a builder session that never inserts data costs nothing.
+  const [wantSamples, setWantSamples] = useState(false);
+  const stored = useSampleData(props.workflowId, ids, wantSamples);
+  const example = definition.usage?.examples?.[0]?.input;
+  const samples = useMemo(
+    (): SampleData =>
+      stored.data.trigger === undefined && example !== undefined
+        ? { ...stored.data, trigger: example }
+        : stored.data,
+    [stored.data, example],
+  );
+  // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
+  const fieldData = useMemo((): FieldData | undefined => {
+    if (only === undefined) return undefined;
+    const sources = dataSources(definition, only.id, {
+      catalog: catalog.data?.nodes ?? [],
+      names,
+      samples,
+    });
+    const available = sources.flatMap((s) =>
+      s.id === null ? [] : [{ id: s.id, availability: s.availability }],
+    );
+    return {
+      sources,
+      label: (part) => refLabel(part.ref, { names, sources }),
+      state: (part) => refState(part.ref, definition, available),
+      onOpen: () => {
+        setWantSamples(true);
+      },
+      ...(stored.failed
+        ? { notice: "Some example values didn't load. The fields are still right." }
+        : {}),
+    };
+  }, [definition, only, catalog.data, names, samples, stored.failed]);
+  const formCatalog: CatalogEntry = catalog.isPending
+    ? { state: 'loading' }
+    : catalog.isError
+      ? { state: 'error' }
+      : { state: 'ready', node: catalog.data.nodes.find((n) => n.type === only?.type) };
+  const setParamOf = (id: string, key: string, value: unknown): void => {
+    const result = setParam(definition, id, key, value);
+    if (!result.ok) {
+      setStatus(result.message);
+      return;
+    }
+    // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
+    // the whole value typed into one field.
+    setHistory((h) =>
+      record(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
+    );
+  };
+
+  // The new schema and every reference to the old name change together, as one undo step.
+  const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
+    const moved =
+      rename.kind === 'answer'
+        ? renameAnswerRefs(definition, id, rename.from, rename.to)
+        : renameChoiceCompares(definition, id, rename.field, rename.from, rename.to);
+    apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
+  };
   const insert = (edge: EdgeRef, type: string): void => {
     const result = insertStep(definition, edge, { type });
+    if (result.id !== undefined) forget([result.id]);
     apply(
       result,
       `Added ${result.ok ? (result.id ?? type) : type}.`,
@@ -177,6 +299,8 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     );
   };
   const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
+    // Names stay, so undoing a delete brings the step back named; insert and paste clear a
+    // reused id's name instead.
     apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
   };
   const startDelete = (): void => {
@@ -208,6 +332,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       return;
     }
     const result = pasteSteps(definition, clip.nodes, target);
+    if (result.ok) forget(result.ids ?? []);
     apply(
       result,
       `Pasted ${String(clip.nodes.length)} ${clip.nodes.length === 1 ? 'step' : 'steps'}.`,
@@ -249,9 +374,34 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         >
           Redo
         </Button>
+        <Button
+          className={SMALL}
+          onClick={() => {
+            setPublishing(true);
+          }}
+        >
+          Publish…
+        </Button>
       </div>
+      {overlay !== undefined && (
+        <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
+          Simulation: the cards show the path this draft would take. Nothing ran for real.
+        </p>
+      )}
+      <Button
+        variant="secondary"
+        className={`${SMALL} min-h-6 justify-self-start md:hidden`}
+        aria-expanded={showCanvas}
+        aria-controls={canvasId}
+        onClick={() => {
+          setShowCanvas((v) => !v);
+        }}
+      >
+        {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
+      </Button>
       <InsertContext.Provider value={openPalette}>
         <div
+          className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem]"
           onKeyDown={onKeyDown}
           onCopy={(e) => {
             const text = copySteps(definition, picked);
@@ -265,15 +415,32 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
             paste(e.clipboardData.getData('text/plain'));
           }}
         >
-          <Canvas
-            graph={graph}
-            label="Builder canvas"
-            mode="edit"
-            developer
-            heightClass="h-[70vh]"
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
+          <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
+            <Canvas
+              graph={drawn}
+              label="Builder canvas"
+              mode="edit"
+              developer
+              heightClass="h-[70vh]"
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </div>
+          <div className="order-first md:order-none">
+            <StepsList
+              definition={definition}
+              names={names}
+              typeNames={typeNames}
+              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+              selected={selected}
+              onSelect={(next) => {
+                setSelected(new Set(next));
+                setStatus(selectionSaid(next));
+              }}
+              onAdd={openPalette}
+              onDelete={startDelete}
+            />
+          </div>
         </div>
       </InsertContext.Provider>
       <p role="status" className="m-0 min-h-5 text-sm">
@@ -291,8 +458,8 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         {picked.length === 0 && (
           <>
             <p className="m-0 text-sm text-fg-muted">
-              Select a step on the canvas to change it. Shift+click adds a step to the selection.
-              Ctrl+V pastes copied steps at the start.
+              Select a step on the canvas or in the Steps list to change it. Shift+click adds a step
+              to the selection. Ctrl+V pastes copied steps at the start.
             </p>
             <div className="flex flex-wrap gap-1">
               <Button
@@ -309,6 +476,24 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         )}
         {only !== undefined && (
           <>
+            <StepForm
+              key={only.id}
+              node={only}
+              catalog={formCatalog}
+              name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
+              onName={(name) => {
+                setNames((prev) => ({ ...prev, [only.id]: name }));
+              }}
+              onLeave={endTyping}
+              issues={stepIssues(checks.issues, only.id)}
+              {...(fieldData === undefined ? {} : { data: fieldData })}
+              onParam={(key, value) => {
+                setParamOf(only.id, key, value);
+              }}
+              onRename={(rename, schema) => {
+                renameAnswer(only.id, rename, schema);
+              }}
+            />
             {portsOf(only).map((port) => (
               <WayOut
                 key={`${only.id}:${port}`}
@@ -362,6 +547,52 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           </div>
         )}
       </section>
+      <IssuesPanel
+        checks={checks}
+        definition={definition}
+        shownPath={pathIds === undefined ? null : shownPath}
+        onShowStep={(id) => {
+          setSelected(new Set([id]));
+          setStatus(selectionSaid([id]));
+          toHeading();
+        }}
+        onShowPath={setShownPath}
+        onAddApproval={(issue) => {
+          const result = addApprovalBefore(definition, issue);
+          if (result.id !== undefined) forget([result.id]);
+          apply(
+            result,
+            `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
+            result.id === undefined ? undefined : [result.id],
+          );
+          // The fix's button goes once the approval is in.
+          toHeading();
+        }}
+      />
+      <TestPanel
+        definition={definition}
+        workflowId={props.workflowId}
+        selected={only?.id ?? null}
+        result={simulation}
+        onResult={setSimulation}
+      />
+      <Narration definition={definition} names={typeNames} />
+      <PublishDialog
+        open={publishing}
+        workflowId={props.workflowId}
+        saved={saved}
+        definition={definition}
+        checks={checks}
+        names={typeNames}
+        onCancel={() => {
+          setPublishing(false);
+        }}
+        onSaved={setSaved}
+        onPublished={() => {
+          setPublishing(false);
+          setStatus('Published. Triggers and hooks now run this definition.');
+        }}
+      />
       <StepPalette
         open={palette !== null}
         where={palette === null ? '' : whereOf(palette)}

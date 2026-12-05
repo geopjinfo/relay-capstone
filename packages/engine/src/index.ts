@@ -4,7 +4,9 @@ export { DomainError, type DomainErrorCode } from './errors.js';
 export type { ParseIssue } from './parse-issues.js';
 export {
   BRANCHES,
+  EXTENSION_NODE_TYPES,
   EXTENSION_TYPES,
+  isExtensionNodeType,
   isNodeType,
   isTriggerType,
   NODE_TYPES,
@@ -15,17 +17,20 @@ export {
   type Branch,
   type Catalog,
   type ExtensionCatalog,
+  type ExtensionNodeType,
   type ExtensionTypes,
   type LoadedCatalogs,
   type NodeSpec,
   type NodeType,
   type ParamSpec,
   type ParamType,
+  type StepType,
   type TriggerSpec,
   type TriggerType,
 } from './catalog/catalog.js';
 export { EXTENSION_CATALOG_FILE } from './catalog/extension-catalog.js';
 export { loadCatalog, loadCatalogs, loadExtensionCatalog } from './catalog/load-catalog.js';
+export { stepSpec } from './catalog/step-spec.js';
 export {
   onFailureSchema,
   parseDefinition,
@@ -48,6 +53,7 @@ export {
   USAGE_JSON_MAX_DEPTH,
 } from './schema/json-schema.js';
 export {
+  MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type PublishError,
   type PublishErrorCode,
@@ -81,6 +87,7 @@ export {
   ENGINE_FEATURES,
   PRESENCE_FRESH_SECONDS,
   PRESENCE_INTERVAL_MS,
+  recoveryCeilingFeature,
   requiredFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
@@ -132,6 +139,7 @@ export type {
   TokenUsage,
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
+export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
 export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';
@@ -166,6 +174,7 @@ export {
 } from './retry/retry-policy.js';
 export { maxReclaimsError, reclaimBackoffMs, reclaimCapExceeded } from './reclaim/reclaim-cap.js';
 export type { AiProvider, AiRequest, AiResponse, ChatMessage } from './ports/ai-provider.js';
+export type { CodeRunner, CodeRunOutcome, CodeRunRequest, CodeSeed } from './ports/code-runner.js';
 export {
   type SecretCipher,
   type SecretRef,

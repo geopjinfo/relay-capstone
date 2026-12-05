@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import type { GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
 import { RELAY_PROFILES } from './relay-profiles.js';
 
+export { FLAG_SOURCES, FlagsResponse, GRADED_POLICIES, ResolvedFlag } from './feature-flags.js';
 export { RELAY_PROFILES } from './relay-profiles.js';
 
 /** `graded` keeps v1 behaviour for the pack's checks; `production` is the hosted shape (REQ-201). */
@@ -12,7 +14,6 @@ export type RelayProfile = z.infer<typeof RelayProfile>;
  * their v1 default; `forced_off` flags are v2 behaviour, and setting one on under graded is a
  * startup error rather than a silent ignore, so a misconfigured stack fails loudly.
  */
-export const GRADED_POLICIES = ['settable', 'forced_off'] as const;
 export type GradedPolicy = (typeof GRADED_POLICIES)[number];
 
 export interface FlagDefinition {
@@ -23,6 +24,8 @@ export interface FlagDefinition {
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
+  /** Omit production-only presentation flags from the graded flag response after validation, so the pinned graded /ops/flags list stays as v1 shipped it. */
+  readonly reportInGraded?: false;
 }
 
 /**
@@ -59,6 +62,14 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['worker'],
+  },
+  {
+    name: 'RELAY_AI_GATEWAY',
+    description:
+      'ai steps go through the AI gateway: needs AI_PROVIDER=prism, and under production AI_PROVIDER=prism needs this on (REQ-410, ADR-0006); the api serves the gateway request log (REQ-419)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api', 'worker'],
   },
   {
     name: 'RELAY_API_KEYS',
@@ -238,12 +249,45 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api', 'worker'],
   },
   {
+    name: 'RELAY_RECOVERY',
+    description: 'Preview and recover a failed run from its committed prefix (REQ-581)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
+    name: 'RELAY_SETUP_WIZARD',
+    description: 'First-run setup for production workspace owners (REQ-431)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_FAILURE_ROUTING',
     description:
       'Failure routing: a workflow may name an on_failure workflow, which the api starts once for each failed run, and GET /stats/failures groups failed runs by error code (REQ-238)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
+  },
+  {
+    name: 'RELAY_WORKSPACE_PROJECTS',
+    description:
+      'Organization, workspace and project management and workflow project filters (REQ-448)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_ADMIN_INTEGRATIONS',
+    description:
+      'Explain disabled integration sections in Admin using the API boot flags (REQ-437)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
   },
 ];
 
@@ -253,6 +297,7 @@ export const FLAG_NAMES = [
   'OTEL_ENABLED',
   'RELAY_EXT_CATALOG',
   'RELAY_AI_STRUCTURED_OUTPUT',
+  'RELAY_AI_GATEWAY',
   'RELAY_API_KEYS',
   'RELAY_DEMO_TOKEN_DISABLED',
   'RELAY_LOCAL_LOGIN',
@@ -274,7 +319,11 @@ export const FLAG_NAMES = [
   'RELAY_RETENTION',
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
+  'RELAY_RECOVERY',
+  'RELAY_SETUP_WIZARD',
   'RELAY_FAILURE_ROUTING',
+  'RELAY_WORKSPACE_PROJECTS',
+  'RELAY_ADMIN_INTEGRATIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
@@ -282,24 +331,6 @@ export type FlagName = (typeof FLAG_NAMES)[number];
 export function flagOn(flags: readonly ResolvedFlag[], name: FlagName): boolean {
   return flags.some((f) => f.name === name && f.value);
 }
-
-export const FLAG_SOURCES = ['default', 'env'] as const;
-
-export const ResolvedFlag = z.strictObject({
-  name: z.string(),
-  value: z.boolean(),
-  source: z.enum(FLAG_SOURCES),
-  graded: z.enum(GRADED_POLICIES),
-  description: z.string(),
-});
-export type ResolvedFlag = z.infer<typeof ResolvedFlag>;
-
-/** `GET /ops/flags`: the profile and every flag's value as this api process resolved it. */
-export const FlagsResponse = z.strictObject({
-  profile: RelayProfile,
-  flags: z.array(ResolvedFlag),
-});
-export type FlagsResponse = z.infer<typeof FlagsResponse>;
 
 export type ProfileResult =
   | { readonly ok: true; readonly profile: RelayProfile; readonly flags: readonly ResolvedFlag[] }
@@ -345,6 +376,7 @@ export function resolveProfile(
       issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
       continue;
     }
+    if (profile === 'graded' && def.reportInGraded === false) continue;
     flags.push({
       name: def.name,
       value: on,

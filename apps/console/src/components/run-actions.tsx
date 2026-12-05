@@ -14,8 +14,8 @@ const RerunButton = lazy(async () => {
  * A run's actions (REQ-251), sized to drop into a run header: v1's Cancel run (REQ-035) and, for
  * a signed-in session once the run has finished, Re-run (REQ-230). Cancel always sits at the same
  * place in the tree, outside any Suspense, so neither the re-run chunk arriving nor a sign-in
- * remounts it and loses a cancel in flight, and its outcome stays announced beside Re-run. A token
- * tab renders exactly v1's button.
+ * remounts it and loses a cancel in flight, and its outcome stays announced beside Re-run. A
+ * signed-in cancel confirms first (REQ-362); a token tab renders exactly v1's button.
  */
 export function RunActions(props: { run: Run }): JSX.Element {
   const { run } = props;
@@ -27,7 +27,7 @@ export function RunActions(props: { run: Run }): JSX.Element {
           <RerunButton run={run} />
         </Suspense>
       )}
-      <CancelRunButton run={run} />
+      <CancelRunButton run={run} confirm={signedIn} />
     </>
   );
 }

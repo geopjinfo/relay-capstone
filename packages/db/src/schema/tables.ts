@@ -38,7 +38,7 @@ export interface WorkflowsTable {
   updated_at: Defaulted<Date>;
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
-  project_id: string | null;
+  project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
 }
@@ -79,6 +79,9 @@ export interface RunsTable {
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */
   event_seq: Defaulted<number>;
+  recovery_of: Defaulted<string | null>;
+  recovery_failure_of: Defaulted<string | null>;
+  recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface StepsTable {
@@ -101,6 +104,11 @@ export interface StepsTable {
   started_at: Defaulted<Date>;
   finished_at: Timestamp | null;
   duration_ms: number | null;
+  carried_from_run_id: Defaulted<string | null>;
+  carried_from_step_seq: Defaulted<number | null>;
+  carried_send: Defaulted<boolean>;
+  approval_message: Defaulted<string | null>;
+  dispatch_state: Defaulted<'pending' | 'unknown' | 'no_effect' | null>;
   workspace_id: Defaulted<string>;
 }
 
@@ -157,6 +165,7 @@ export interface ProjectsTable {
   id: string;
   workspace_id: string;
   name: string;
+  is_default: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -212,6 +221,7 @@ export interface SessionsTable {
   last_seen_at: Defaulted<Date>;
   expires_at: Timestamp;
   user_agent: string | null;
+  verified_email: Defaulted<string | null>;
 }
 
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
@@ -232,6 +242,15 @@ export interface WorkspaceMembershipsTable {
   role: WorkspaceRoleColumn;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+export interface WorkspaceInvitesTable {
+  workspace_id: string;
+  id: string;
+  email: string;
+  role: WorkspaceRoleColumn;
+  token_sha256: Buffer;
+  expires_at: Timestamp;
 }
 
 /** A member raised to editor or approver on one workflow (REQ-213). */
@@ -504,8 +523,19 @@ interface WorkspaceSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** Org-level runtime settings (REQ-450); a JSON null value means cleared. */
+interface OrgSettingsTable {
+  org_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
+  org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
@@ -521,6 +551,7 @@ export interface Database {
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
+  workspace_invites: WorkspaceInvitesTable;
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;

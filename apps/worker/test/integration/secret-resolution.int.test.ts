@@ -286,6 +286,40 @@ describe('secret resolution at step time', () => {
     expect((await stepOf(runId)).run?.status).toBe('succeeded');
   });
 
+  it('REQ-581: a pre-send secret retry preserves unknown evidence through the terminal failure', async () => {
+    const version = await put('RETRY_THEN_REVOKE', 'v');
+    const runId = await trigger(callWith({ Authorization: { $secret: 'RETRY_THEN_REVOKE' } }), {
+      RETRY_THEN_REVOKE: version,
+    });
+    // The first attempt entered retry_wait without proof of the upstream outcome.
+    await db.pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+       VALUES ($1, 1, 'call', 'http_request', 'dispatching', $1 || ':1')`,
+      [runId],
+    );
+    await db.pool.query(
+      `UPDATE steps SET status = 'retry_wait', next_attempt_at = now() WHERE run_id = $1`,
+      [runId],
+    );
+    await db.pool.query('UPDATE runs SET steps_executed = 1 WHERE id = $1', [runId]);
+    const wrongKek = createLocalSecretCipher(Buffer.alloc(32, 9));
+    await service(wrongKek).runHandler(await claim(runId), ctx());
+    const evidence = () =>
+      db.pool.query('SELECT status, attempt, dispatch_state FROM steps WHERE run_id = $1', [runId]);
+    expect((await evidence()).rows).toEqual([
+      { status: 'retry_wait', attempt: 2, dispatch_state: 'unknown' },
+    ]);
+    await db.pool.query(
+      `UPDATE secrets SET status = 'revoked', revoked_at = now() WHERE name = 'RETRY_THEN_REVOKE'`,
+    );
+    await db.pool.query('UPDATE jobs SET run_at = now() WHERE run_id = $1', [runId]);
+    await service(createLocalSecretCipher(KEK)).runHandler(await claim(runId), ctx());
+    expect((await evidence()).rows).toEqual([
+      { status: 'failed', attempt: 3, dispatch_state: 'unknown' },
+    ]);
+    expect(sent).toEqual([]);
+  });
+
   it('REQ-223b: a worker with the store off declares no features and never claims a pinned run', async () => {
     const version = await put('NOT_HERE', 'v');
     const runId = await trigger(callWith({ Authorization: { $secret: 'NOT_HERE' } }), {

@@ -1,16 +1,22 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import type { WorkspaceRole } from '@relay/contract';
-import { APPEARANCE, readPreference, savePreference, type Preference } from '../app/settings.js';
+import {
+  APPEARANCE,
+  readPreference,
+  savePreference,
+  subscribePreferences,
+  type Preference,
+} from '../app/settings.js';
 
 const ROLES: Record<WorkspaceRole, string> = {
-  owner: 'Has the same workspace permissions as an admin.',
+  owner: 'Also runs first-run setup, on top of every admin permission.',
   admin: 'Also manages API keys, secrets and outbound webhooks, and reads audit history.',
   editor: 'Also creates, edits and publishes workflows, and starts and cancels runs.',
   approver: 'Also approves or rejects runs waiting for a decision.',
   viewer: 'Reads workflows, runs and approvals.',
 };
 
-export function Members({ audit }: { audit: boolean }): JSX.Element {
+export function MemberRoleGuidance(): JSX.Element {
   return (
     <>
       <p>
@@ -24,22 +30,39 @@ export function Members({ audit }: { audit: boolean }): JSX.Element {
           </div>
         ))}
       </dl>
-      {audit && <a href="#/settings/audit?area=members">Member audit log</a>}
     </>
   );
 }
 
-function PreferenceField(props: { name: Preference; label: string }): JSX.Element {
-  const { name, label } = props;
+function PreferenceField(props: { name: Preference; label: string; hint?: string }): JSX.Element {
+  const { name, label, hint } = props;
+  const hintId = `${name}-hint`;
   const [value, setValue] = useState(
     () => document.documentElement.dataset[name] ?? readPreference(name),
   );
-  return (
+  // Another tab saved a choice: storage already holds it, and main.tsx puts it on <html>.
+  useEffect(() => {
+    const follow = (): void => {
+      setValue(readPreference(name));
+    };
+    window.addEventListener('storage', follow);
+    // The view shortcut (REQ-359) changes a choice without touching this select.
+    const stop = subscribePreferences((changed) => {
+      if (changed === name)
+        setValue(document.documentElement.dataset[name] ?? readPreference(name));
+    });
+    return () => {
+      window.removeEventListener('storage', follow);
+      stop();
+    };
+  }, [name]);
+  const field = (
     <label className="grid max-w-60 gap-1 label-caps">
       {label}
       <select
         className="min-h-8 rounded-control border border-border-strong bg-surface px-2 font-sans text-sm tracking-normal text-fg normal-case"
         value={value}
+        aria-describedby={hint === undefined ? undefined : hintId}
         onChange={(event) => {
           const next = event.currentTarget.value;
           savePreference(name, next);
@@ -54,7 +77,20 @@ function PreferenceField(props: { name: Preference; label: string }): JSX.Elemen
       </select>
     </label>
   );
+  if (hint === undefined) return field;
+  // Outside the label, so the select's name stays just the label.
+  return (
+    <div className="grid gap-1">
+      {field}
+      <p id={hintId} className="m-0 max-w-prose text-sm text-fg-muted">
+        {hint}
+      </p>
+    </div>
+  );
 }
+
+const MOTION_HINT =
+  "System follows your device's reduce motion setting. Reduced keeps the console still. Full keeps motion on even when the device asks for less.";
 
 export function AppearancePage(): JSX.Element {
   return (
@@ -63,7 +99,7 @@ export function AppearancePage(): JSX.Element {
         Appearance
       </h1>
       <PreferenceField name="theme" label="Theme" />
-      <PreferenceField name="motion" label="Motion" />
+      <PreferenceField name="motion" label="Motion" hint={MOTION_HINT} />
       <PreferenceField name="view" label="View" />
     </section>
   );

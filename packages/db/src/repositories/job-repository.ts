@@ -415,6 +415,7 @@ export function createJobRepository(
         .selectFrom('jobs')
         .select(['state', 'lease_version', 'run_at'])
         .where('run_id', '=', runId)
+        .$if(ws !== undefined, (qb) => qb.where('workspace_id', '=', ws ?? ''))
         .forUpdate()
         .executeTakeFirst();
       return row === undefined

@@ -292,6 +292,28 @@ describe('step service', () => {
     expect(seen).toEqual([{ status: 'dispatching', idempotency_key: `${runId}:1` }]);
   });
 
+  it('REQ-581: a reclaimed dispatch has unknown evidence before the replacement sends', async () => {
+    const runId = await trigger(definition([say('first', 'one')]));
+    const crashed = await claim(runId);
+    client.respond = () => Promise.reject(new Error('worker killed mid-call'));
+    await expect(service().runHandler(crashed, ctx())).rejects.toThrow('worker killed mid-call');
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    client = fakeClient();
+    const respond = client.respond;
+    client.respond = async (request) => {
+      const { rows } = await db.pool.query('SELECT dispatch_state FROM steps WHERE run_id = $1', [
+        runId,
+      ]);
+      expect(rows).toEqual([{ dispatch_state: 'unknown' }]);
+      return respond(request);
+    };
+    await service().runHandler(await claim(runId), ctx());
+    expect(client.sent).toHaveLength(1);
+  });
+
   it('REQ-053: a reclaimed dispatching row is re-sent with its stored key and counted once', async () => {
     const runId = await trigger(definition([say('first', 'one', 'second'), say('second', 'two')]));
     // The first worker crashed after its dispatching checkpoint and before the result.
@@ -966,6 +988,15 @@ describe('step attempts and tokens', () => {
     const total = (step?.tokens_prompt ?? 0) + (step?.tokens_completion ?? 0);
     expect(total).toBeGreaterThan(0);
     expect(u.run).toMatchObject({ status: 'succeeded', ai_tokens_used: total });
+  });
+
+  it('REQ-419: each model call carries the step key {run_id}:{step_seq} and the run trace id', async () => {
+    const provider = new FakeAiProvider({ mode: 'canned' });
+    const runId = await trigger(definition([triage]), { message: 'where is my order?' });
+    await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
+    expect(provider.calls.map((c) => [c.stepKey, c.traceId])).toEqual([
+      [`${runId}:1`, 'a'.repeat(32)],
+    ]);
   });
 
   const capped = (cap: number): WorkflowDefinition => {

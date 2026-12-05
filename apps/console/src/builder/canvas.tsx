@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -12,10 +21,17 @@ import {
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
+import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
-import { TRIGGER_ID, type Graph, type GraphEdge, type StepNode } from './graph-model.js';
+import {
+  countLabel,
+  TRIGGER_ID,
+  type Graph,
+  type GraphEdge,
+  type StepNode,
+} from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
@@ -61,15 +77,21 @@ function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[]
   );
 }
 
-function ariaLabelOf(node: StepNode): string {
+function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string {
   const { data } = node;
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
-  const name = `${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
-  return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
+  // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
+  const named = data.name === undefined ? '' : `${data.name}, `;
+  const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
+  const kind = category === null ? '' : `, ${categoryLabel(category)}`;
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
+  const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
+  const onPath = data.onPath === true ? ', on the shown path' : '';
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${issues}${onPath}`;
 }
 
 export interface CanvasProps {
@@ -97,6 +119,7 @@ function placed(
   laid: readonly StepNode[],
   stepHref: CanvasProps['stepHref'],
   editing: boolean,
+  categoryOf: CategoryLookup | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
@@ -114,11 +137,20 @@ function placed(
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n),
+      ariaLabel: ariaLabelOf(n, categoryOf),
       // React Flow describes every node with the move help; a marker can't be moved.
       ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
   });
+}
+
+// Step cards only, and the same array when nothing changes, so React Flow's own selection
+// events can't loop back.
+function syncSelection(nodes: StepNode[], selected: ReadonlySet<string>): StepNode[] {
+  const off = (n: StepNode): boolean =>
+    n.data.kind === 'step' && (n.selected === true) !== selected.has(n.id);
+  if (!nodes.some(off)) return nodes;
+  return nodes.map((n) => (off(n) ? { ...n, selected: selected.has(n.id) } : n));
 }
 
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
@@ -190,33 +222,62 @@ export function Canvas(props: CanvasProps): JSX.Element {
     [graph, collapsed, editing],
   );
   const laid = useMemo(() => layoutGraph(shown), [shown]);
-  const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
+  const categoryOf = useContext(CategoryContext);
+  const initial = useMemo(
+    () => placed(laid.nodes, stepHref, editing, categoryOf),
+    [laid, stepHref, editing, categoryOf],
+  );
+  const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
-  const [state, setState] = useState({ from: initial, nodes: initial });
-  // After an edit the new graph keeps the editor's selection, so the step actions stay put.
+  const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
+  // After an edit the new graph keeps the editor's selection, so the step actions stay put; a
+  // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
-    state.from === initial
-      ? state.nodes
-      : withSelection(initial, editing ? props.selected : undefined);
-  if (state.from !== initial) setState({ from: initial, nodes });
+    state.from !== initial
+      ? withSelection(initial, selectedIds)
+      : state.sel !== selectedIds && selectedIds !== undefined
+        ? syncSelection(state.nodes, selectedIds)
+        : state.nodes;
+  if (state.from !== initial || state.sel !== selectedIds) {
+    setState({ from: initial, nodes, sel: selectedIds });
+  }
 
   const edges = useMemo(() => {
     const laned = withLanes(nodes, laid.edges);
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
 
+  // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
+  // it's current before React Flow's passive effect reports a selection.
+  const chosen = useRef<{ ids: ReadonlySet<string> | undefined; cards: readonly StepNode[] }>({
+    ids: undefined,
+    cards: [],
+  });
+  useLayoutEffect(() => {
+    chosen.current = { ids: selectedIds, cards: nodes };
+  }, [selectedIds, nodes]);
   // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
   const onSelect = useCallback(
     ({ nodes: picked }: { nodes: StepNode[] }): void => {
-      onSelectionChange?.(
-        picked.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
-      );
+      const ids = picked
+        .filter((n) => n.data.kind === 'step' && n.data.duplicate !== true)
+        .map((n) => n.id);
+      // A selection made in the Steps list can name a step a collapsed branch hides. React Flow
+      // only reports the cards it draws, so when those match what the editor chose, it's the
+      // echo of that choice and must not drop the hidden steps (REQ-317).
+      const { ids: wanted, cards } = chosen.current;
+      if (wanted !== undefined) {
+        const drawn = new Set(cards.filter((n) => n.data.kind === 'step').map((n) => n.id));
+        const shown = [...wanted].filter((w) => drawn.has(w));
+        if (shown.length === ids.length && shown.every((w) => ids.includes(w))) return;
+      }
+      onSelectionChange?.(ids);
     },
     [onSelectionChange],
   );
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
-    setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));
+    setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
   };
 
   return (
@@ -267,7 +328,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               {...(editing
                 ? {
                     onTidy: () => {
-                      setState({ from: initial, nodes: initial });
+                      setState({ from: initial, nodes: initial, sel: selectedIds });
                     },
                   }
                 : {})}

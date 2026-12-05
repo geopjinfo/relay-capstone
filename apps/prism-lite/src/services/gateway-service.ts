@@ -3,8 +3,10 @@ import { chainFor, type Target } from '../domain/aliases.js';
 import { PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
+import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
+  CaptureStore,
   ChatBody,
   GatewayLog,
   KeyStore,
@@ -19,7 +21,7 @@ import type {
 export interface ChatRequest {
   readonly apiKey: string | undefined;
   readonly model: string;
-  readonly messages: readonly { readonly content: string }[];
+  readonly messages: readonly { readonly role?: string; readonly content: string }[];
   readonly maxTokens: number | undefined;
   /** The optional fields the controller allows (D-237), forwarded unchanged. */
   readonly body: ChatBody;
@@ -55,6 +57,8 @@ export interface GatewayDeps {
   readonly upstream: Upstream;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
+  /** Prompt capture (REQ-419); absent, nothing is ever captured. */
+  readonly capture?: CaptureStore;
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
@@ -86,6 +90,21 @@ function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBod
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
 }
 
+// How long a read of the capture toggle is reused, so a call doesn't pay a query for it.
+export const CAPTURE_CHECK_MS = 5_000;
+
+/** The first choice's message text in an OpenAI-shaped body, or null. */
+function answerOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('choices' in body)) return null;
+  const choices = body.choices;
+  if (!Array.isArray(choices)) return null;
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null || !('message' in first)) return null;
+  const message = first.message;
+  if (typeof message !== 'object' || message === null || !('content' in message)) return null;
+  return typeof message.content === 'string' ? message.content : null;
+}
+
 function errorReply(err: PrismError): ChatReply {
   return {
     status: err.status,
@@ -101,6 +120,41 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // A missing, unknown and disabled key look the same to the caller.
     if (key?.enabled !== true) throw new PrismError('invalid_api_key', 'invalid API key');
     return key;
+  }
+
+  let captureOn: { readonly value: boolean; readonly at: number } | undefined;
+  /** A failed read counts as off: capture stores content, so it must never start by accident. */
+  async function capturing(): Promise<boolean> {
+    if (deps.capture === undefined) return false;
+    const now = deps.now();
+    if (captureOn !== undefined && now - captureOn.at < CAPTURE_CHECK_MS) return captureOn.value;
+    try {
+      captureOn = { value: (await deps.capture.settings()).enabled, at: now };
+    } catch (err) {
+      deps.log.warn({ err }, 'capture settings read failed; not capturing');
+      captureOn = { value: false, at: now };
+    }
+    return captureOn.value;
+  }
+
+  /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
+  async function capture(row: RequestRow, req: ChatRequest, reply: ChatReply): Promise<void> {
+    if (row.keyId === null || !(await capturing())) return;
+    const answer = reply.status === 200 ? answerOf(reply.body) : null;
+    try {
+      await deps.capture?.write({
+        requestId: row.id,
+        messages: req.messages.map((m) => ({
+          role: m.role ?? 'user',
+          content: captureText(m.content),
+        })),
+        answer: answer === null ? null : captureText(answer),
+      });
+    } catch (err) {
+      // The code only: a database error's context can quote the text it refused.
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      deps.log.warn({ code, request_id: row.id }, 'prompt capture write failed');
+    }
   }
 
   return {
@@ -142,7 +196,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      await writeRow(row);
+      if (await writeRow(row)) await capture(row, req, reply);
       return reply;
     },
   };
@@ -151,11 +205,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
    * A lost log row is logged, never turned into an error: the reply may already carry a paid
    * answer, and a 500 would make Relay call upstream again.
    */
-  async function writeRow(row: RequestRow): Promise<void> {
+  async function writeRow(row: RequestRow): Promise<boolean> {
     try {
       await deps.requests.write(row);
+      return true;
     } catch (err) {
       deps.log.warn({ err, request_id: row.id }, 'request log write failed');
+      return false;
     }
   }
 

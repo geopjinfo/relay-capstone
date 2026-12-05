@@ -65,6 +65,22 @@
   --color-status-cancelled-dot: var(--status-cancelled-dot);
   --color-chart-other: var(--chart-other);
   --color-chart-failed: var(--chart-failed);
+  --color-cat-trigger-fg: var(--cat-trigger-fg);
+  --color-cat-trigger-bg: var(--cat-trigger-bg);
+  --color-cat-ai-fg: var(--cat-ai-fg);
+  --color-cat-ai-bg: var(--cat-ai-bg);
+  --color-cat-condition-fg: var(--cat-condition-fg);
+  --color-cat-condition-bg: var(--cat-condition-bg);
+  --color-cat-approval-fg: var(--cat-approval-fg);
+  --color-cat-approval-bg: var(--cat-approval-bg);
+  --color-cat-app-fg: var(--cat-app-fg);
+  --color-cat-app-bg: var(--cat-app-bg);
+  --color-cat-code-fg: var(--cat-code-fg);
+  --color-cat-code-bg: var(--cat-code-bg);
+  --color-cat-wait-fg: var(--cat-wait-fg);
+  --color-cat-wait-bg: var(--cat-wait-bg);
+  --color-cat-end-fg: var(--cat-end-fg);
+  --color-cat-end-bg: var(--cat-end-bg);
 
   --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -185,6 +201,10 @@
     cursor: not-allowed;
   }
 
+  summary {
+    min-height: 24px;
+  }
+
   /* The sign-in form: one field per line, label above. */
   form[aria-label='Sign in with email'] {
     display: grid;
@@ -224,6 +244,9 @@
   }
 
   pre {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     padding: 0.5rem;
     overflow: auto;
     color: var(--fg);
@@ -333,6 +356,13 @@
     white-space: nowrap;
     border: 0;
   }
+}
+
+/* Wide tables scroll within the page, with room for the focus ring on their controls. */
+@utility table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0.3125rem;
 }
 
 /*

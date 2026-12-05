@@ -22,7 +22,7 @@ export interface ApiMetrics {
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
   /** One trigger refused by queue admission (REQ-261), by trigger type. */
-  queueFull(triggerType: 'manual' | 'webhook'): void;
+  queueFull(triggerType: 'manual' | 'webhook' | 'recovery'): void;
   /**
    * One change feed pass for a consumer (REQ-235): the events it handled, and the age of the
    * oldest one it hasn't.

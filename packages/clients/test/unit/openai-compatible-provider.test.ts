@@ -32,7 +32,11 @@ const completion = {
 };
 let agent: MockAgent | undefined;
 
-function provider(baseUrl = 'http://llm.test/v1/', structuredOutput?: boolean) {
+function provider(
+  baseUrl = 'http://llm.test/v1/',
+  structuredOutput?: boolean,
+  stepHeaders?: boolean,
+) {
   agent = new MockAgent();
   agent.disableNetConnect();
   return {
@@ -43,6 +47,7 @@ function provider(baseUrl = 'http://llm.test/v1/', structuredOutput?: boolean) {
       maxResponseBytes: 64 * 1024,
       dispatcher: agent,
       ...(structuredOutput === undefined ? {} : { structuredOutput }),
+      ...(stepHeaders === undefined ? {} : { stepHeaders }),
     }),
   };
 }
@@ -338,5 +343,64 @@ describe('OpenAiCompatibleProvider structured output (REQ-428)', () => {
       { ...closed({ a: { $ref: '#/$defs/x' } }), $defs: { x: { type: 'object' } } },
     ])
       expect(strictCompatible(bad), JSON.stringify(bad)).toBe(false);
+  });
+});
+
+describe('OpenAiCompatibleProvider step link (REQ-419)', () => {
+  const linked: AiRequest = { ...request, stepKey: 'run_7:3', traceId: 'trace-7' };
+
+  async function headersOf(ai: OpenAiCompatibleProvider, pool: ReturnType<MockAgent['get']>) {
+    let seen: Record<string, string> = {};
+    let raw = '';
+    pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+      seen = Object.fromEntries(
+        Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+      );
+      raw = typeof opts.body === 'string' ? opts.body : '';
+      return { statusCode: 200, data: completion, responseOptions: json };
+    });
+    await ai.complete(linked, signal);
+    return { headers: seen, raw };
+  }
+
+  it('REQ-419: with step headers on, the step key goes out as Idempotency-Key and the trace id as X-Relay-Trace-Id', async () => {
+    const { pool, ai } = provider(undefined, undefined, true);
+    const { headers, raw } = await headersOf(ai, pool);
+    expect(headers['idempotency-key']).toBe('run_7:3');
+    expect(headers['x-relay-trace-id']).toBe('trace-7');
+    // The key and trace are headers only; the body keeps its four v1 fields.
+    expect(Object.keys(bodyOf(raw))).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
+  });
+
+  it('REQ-419: with step headers off, which graded forces, neither header is sent', async () => {
+    for (const flag of [undefined, false]) {
+      const off = provider(undefined, undefined, flag);
+      const { headers, raw } = await headersOf(off.ai, off.pool);
+      expect(headers['idempotency-key']).toBeUndefined();
+      expect(headers['x-relay-trace-id']).toBeUndefined();
+      // The whole request is v1's, not just these two headers.
+      expect(
+        Object.keys(headers)
+          .filter((k) => !['host', 'content-length'].includes(k))
+          .sort(),
+      ).toEqual(['accept', 'authorization', 'content-type', DEADLINE_HEADER].sort());
+      expect(Object.keys(bodyOf(raw))).toEqual(['model', 'messages', 'temperature', 'max_tokens']);
+      await agent?.close();
+      agent = undefined;
+    }
+  });
+
+  it('REQ-419: a request without a trace id sends the key alone', async () => {
+    const { pool, ai } = provider(undefined, undefined, true);
+    let seen: Record<string, string> = {};
+    pool.intercept({ path: '/v1/chat/completions', method: 'POST' }).reply((opts) => {
+      seen = Object.fromEntries(
+        Object.entries(opts.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]),
+      );
+      return { statusCode: 200, data: completion, responseOptions: json };
+    });
+    await ai.complete({ ...request, stepKey: 'run_7:4' }, signal);
+    expect(seen['idempotency-key']).toBe('run_7:4');
+    expect(seen['x-relay-trace-id']).toBeUndefined();
   });
 });

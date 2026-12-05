@@ -163,18 +163,16 @@ describe('builder canvas', () => {
     );
     await screen.findByText('refund_gate');
     const user = userEvent.setup();
-    await user.click(
-      screen.getByRole('button', { name: 'Collapse the Yes branch of route, 3 steps' }),
-    );
+    await user.click(screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }));
     expect(await screen.findByText('3 steps')).toBeInTheDocument();
     expect(screen.queryByText('refund_gate')).toBeNull();
-    expect(screen.queryByRole('button', { name: /Collapse the Yes branch/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Collapse Yes branch/ })).toBeNull();
     const chip = element(container, '.react-flow__node:has(.graph-chip)');
     expect(chip).toHaveAttribute('aria-label', 'Yes branch of route, collapsed: 3 steps');
     expect(chip).not.toHaveAttribute('tabindex');
     expect(chip).not.toHaveAttribute('aria-describedby');
     expect(await axeViolations(container)).toEqual([]);
-    await user.click(screen.getByRole('button', { name: 'Expand the Yes branch of route' }));
+    await user.click(screen.getByRole('button', { name: 'Expand Yes branch of route' }));
     expect(await screen.findByText('refund_gate')).toBeInTheDocument();
     expect(screen.queryByText('3 steps')).toBeNull();
   });
@@ -188,12 +186,12 @@ describe('builder canvas', () => {
           <PanAway />
         </ReactFlowProvider>,
       );
-      const collapseName = 'Collapse the Yes branch of route, 3 steps';
+      const collapseName = 'Collapse Yes branch of route, 3 steps';
       const collapse = await screen.findByRole('button', { name: collapseName });
       const user = userEvent.setup();
       if (action === 'Expand') await user.click(collapse);
       const button = await screen.findByRole('button', {
-        name: action === 'Expand' ? 'Expand the Yes branch of route' : collapseName,
+        name: action === 'Expand' ? 'Expand Yes branch of route' : collapseName,
       });
       const viewport = element(container, '.react-flow__viewport');
       await user.click(screen.getByRole('button', { name: 'Pan away' }));
@@ -222,8 +220,8 @@ describe('builder canvas', () => {
       </ReactFlowProvider>,
     );
     const user = userEvent.setup();
-    const collapseName = 'Collapse the Yes branch of route, 3 steps';
-    const expandName = 'Expand the Yes branch of route';
+    const collapseName = 'Collapse Yes branch of route, 3 steps';
+    const expandName = 'Expand Yes branch of route';
     const collapse = await screen.findByRole('button', { name: collapseName });
     if (action === 'Expand') await user.click(collapse);
     const button = await screen.findByRole('button', {
@@ -261,12 +259,10 @@ describe('builder canvas', () => {
     await user.keyboard('{Enter}');
     expect(card).toHaveClass('selected');
     await user.tab();
-    const collapseName = 'Collapse the Yes branch of route, 3 steps';
+    const collapseName = 'Collapse Yes branch of route, 3 steps';
     expect(screen.getByRole('button', { name: collapseName })).toHaveFocus();
     await user.keyboard('{Enter}');
-    expect(
-      await screen.findByRole('button', { name: 'Expand the Yes branch of route' }),
-    ).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Expand Yes branch of route' })).toHaveFocus();
     expect(screen.queryByText('refund_gate')).toBeNull();
     expect(viewport.style.transform).toContain('scale(0.2)');
     await user.keyboard('{Enter}');
@@ -277,14 +273,14 @@ describe('builder canvas', () => {
 
   it('REQ-315: keyboard collapse and expand focus the replacement button for the same branch', async () => {
     render(<Canvas graph={buildGraph(workflowFor(WF).definition)} label="g" mode="edit" />);
-    const collapseName = 'Collapse the No branch of route, 1 step';
+    const collapseName = 'Collapse No branch of route, 1 step';
     const collapse = await screen.findByRole('button', { name: collapseName });
     const user = userEvent.setup();
     act(() => {
       collapse.focus();
     });
     await user.keyboard('{Enter}');
-    const expand = await screen.findByRole('button', { name: 'Expand the No branch of route' });
+    const expand = await screen.findByRole('button', { name: 'Expand No branch of route' });
     await waitFor(() => {
       expect(expand).toHaveFocus();
     });

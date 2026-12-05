@@ -272,4 +272,42 @@ describe('builder editing', () => {
       within(canvas).getByRole('button', { name: 'Add a step: Webhook trigger to hello_copy' }),
     ).toBeInTheDocument();
   });
+
+  it('REQ-327: the builder narrates the workflow and the narration follows each edit', async () => {
+    const { canvas, user } = await openBuilder();
+    const story = screen.getByRole('region', { name: 'What this workflow does' });
+    expect(story).toHaveTextContent('Starts when a webhook arrives.');
+    expect(story).toHaveTextContent(
+      'route Checks whether classify\'s category is "refund_request".',
+    );
+    expect(story).toHaveTextContent('A run takes at most 50 steps.');
+    await user.click(within(canvas).getByRole('button', { name: 'Add a step: classify to route' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(dialog).getByRole('radio', { name: /Wait/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    expect(await within(story).findByText('delay')).toBeInTheDocument();
+    expect(story).toHaveTextContent('delay Waits (not set).');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(within(story).queryByText('delay')).toBeNull();
+    });
+  });
+
+  it('REQ-327: the narration shows a hostile step id as capped text on one line', async () => {
+    const wf = workflowFor(WF);
+    const id = `evil\u202e${'z'.repeat(200)}`;
+    const nodes = wf.definition.nodes.map((n) => (n.id === 'notify_support' ? { ...n, id } : n));
+    const route = nodes.map((n) => (n.id === 'route' ? { ...n, on_false: id } : n));
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        [`GET /workflows/${WF}`]: () =>
+          json(200, { ...wf, definition: { ...wf.definition, nodes: route } }),
+        'GET /catalog': () => json(200, CATALOG),
+      },
+    });
+    const story = await screen.findByRole('region', { name: 'What this workflow does' });
+    const shown = within(story).getByText(/^evil z+…$/);
+    expect(shown.textContent).toHaveLength(80);
+  });
 });

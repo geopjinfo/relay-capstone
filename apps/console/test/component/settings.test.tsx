@@ -3,6 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
+import { followPreferencesFromOtherTabs } from '../../src/app/settings.js';
 import { queryKeys } from '../../src/hooks/query-keys.js';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json } from '../support/fake-api.js';
@@ -18,6 +19,13 @@ const KEY = {
   revoked_at: null,
   last_used_at: null,
 };
+
+/** Revoking a key asks for its name first (REQ-362). */
+async function typeAndRevoke(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const dialog = within(await screen.findByRole('alertdialog'));
+  await user.type(dialog.getByRole('textbox', { name: 'Type Deploy to confirm' }), 'Deploy');
+  await user.click(dialog.getByRole('button', { name: 'Revoke' }));
+}
 
 afterEach(() => {
   window.localStorage.clear();
@@ -38,7 +46,7 @@ it('REQ-252, REQ-084: the keyboard account menu closes and Members and roles is 
   await user.click(screen.getByRole('link', { name: 'Settings' }));
   await user.click(await screen.findByRole('link', { name: 'Members and roles' }));
   expect(await screen.findByRole('heading', { name: 'Members and roles' })).toBeInTheDocument();
-  expect(screen.getByText('viewer')).toBeInTheDocument();
+  expect(await screen.findByText('viewer', { selector: 'td' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Member audit log' })).toHaveAttribute(
     'href',
     '#/settings/audit?area=members',
@@ -125,9 +133,7 @@ it('REQ-252, REQ-084: API keys can be created, copied once by keyboard, audited 
   );
   expect(calls.some((call) => call.path.endsWith('/revoke'))).toBe(false);
   await user.click(screen.getByRole('button', { name: 'Revoke Deploy' }));
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
-  );
+  await typeAndRevoke(user);
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
 });
 
@@ -276,6 +282,23 @@ it('REQ-252, REQ-084: Appearance applies and restores theme, motion and view wit
   expect(document.documentElement).toHaveAttribute('data-motion', 'full');
 });
 
+it('REQ-348: Motion explains its choices and follows a choice made in another tab', async () => {
+  renderSignedIn({ hash: '#/settings/appearance' });
+  const motion = await screen.findByLabelText('Motion');
+  expect(motion).toHaveValue('system');
+  expect(motion).toHaveAccessibleDescription(/System follows your device's reduce motion setting/);
+  window.localStorage.setItem('relay.appearance.motion', 'reduced');
+  const stop = followPreferencesFromOtherTabs(window);
+  window.dispatchEvent(
+    new StorageEvent('storage', { key: 'relay.appearance.motion', newValue: 'reduced' }),
+  );
+  await waitFor(() => {
+    expect(motion).toHaveValue('reduced');
+  });
+  expect(document.documentElement).toHaveAttribute('data-motion', 'reduced');
+  stop();
+});
+
 it('REQ-252: API keys explains a disabled endpoint and hides the create form', async () => {
   renderSignedIn({
     hash: '#/settings/api-keys',
@@ -347,9 +370,7 @@ it('REQ-252: a failed API key refresh and revoke leave the key visible with sepa
     expect(refreshError).not.toBeInTheDocument();
   });
   await user.click(revoke);
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
-  );
+  await typeAndRevoke(user);
   expect(await screen.findByText('Could not revoke the key')).toBeInTheDocument();
   expect(revoke).toBeEnabled();
   expect(screen.queryByText('Revoked', { exact: true })).not.toBeInTheDocument();

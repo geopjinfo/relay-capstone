@@ -793,6 +793,8 @@ test/e2e/mock-world-drills.e2e.test.ts > mock world drills on wf_slow_fulfillmen
 test/e2e/pack-verification.e2e.test.ts > pack verification against the in-process stack > REQ-026, REQ-027: smoke_test.py passes every check, duplication_check.py exits 0, and the worker exports the SAD 12 metrics
 test/e2e/refund-approval.e2e.test.ts > approval -> refund against the mock world > REQ-016, REQ-017, REQ-009: nothing reaches the world while parked; an approved refund lands once with {run_id}:{step_seq} and duplication_check exits 0
 test/e2e/refund-approval.e2e.test.ts > approval -> refund against the mock world > REQ-016, REQ-017: a rejected refund ends the run cancelled and the order and ledger stay untouched
+test/e2e/simulator-parity.e2e.test.ts > simulator parity and isolation (REQ-339) > REQ-339: $name matches a real graded run and leaves nothing behind
+test/e2e/simulator-parity.e2e.test.ts > simulator parity and isolation (REQ-339) > REQ-339: every cell simulated in this process opens no socket
 test/unit/packaging/compose-baseline.test.ts > compose baseline > D-016: the worker pipes the seeds' localhost:9210 to the mock world
 test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-066: the worker gets longer than its drain to stop
 test/unit/packaging/compose-baseline.test.ts > compose baseline > REQ-067: api and worker start only after migrate exits 0, and migrate after Postgres is healthy

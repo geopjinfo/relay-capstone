@@ -65,6 +65,12 @@ export const WORKER_ENV_SCHEMA = z
     MOCK_WORLD_URL: url
       .refine((v) => !v.endsWith('/'), 'must not end with /')
       .default('http://localhost:9210'),
+    // REQ-545: sent as a bearer token on order_action calls only, so the mock world (TrustDesk's
+    // refund review tool) can tell the gated node from any other step. Unset sends none.
+    ORDER_ACTION_TOKEN: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().min(32).regex(/^\S+$/, 'must not contain whitespace').optional(),
+    ),
     HTTP_TIMEOUT_MS: int().default(5_000),
     HTTP_MAX_RETRIES: int(0, 10).default(5),
     RETRY_BASE_MS: int().default(2_000),
@@ -165,6 +171,8 @@ export interface WorkerConfig {
   };
   readonly mockWorld: {
     readonly baseUrl: string;
+    /** ORDER_ACTION_TOKEN (REQ-545), or null. Never logged. */
+    readonly orderActionToken: string | null;
     readonly timeoutMs: number;
     readonly maxResponseBytes: number;
   };
@@ -178,6 +186,8 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;
+    /** RELAY_AI_GATEWAY: send the step key and trace id with each call (REQ-419). */
+    readonly stepHeaders: boolean;
   };
   readonly otel: {
     readonly enabled: boolean;
@@ -215,8 +225,9 @@ export function loadWorkerConfig(
   rawEnv: Readonly<Record<string, string | undefined>>,
   readFile?: (path: string) => string,
 ): WorkerConfig {
-  // The model key may come from a file as AI_API_KEY_FILE (REQ-276, D-409).
-  const files = resolveSecretFiles(rawEnv, ['AI_API_KEY'], readFile);
+  // The model key and the order_action token may come from files, as AI_API_KEY_FILE and
+  // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
+  const files = resolveSecretFiles(rawEnv, ['AI_API_KEY', 'ORDER_ACTION_TOKEN'], readFile);
   const env = files.env;
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
@@ -258,6 +269,20 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT') &&
     parsed.data.AI_PROVIDER !== 'direct'
       ? [{ path: 'RELAY_AI_STRUCTURED_OUTPUT', message: 'needs AI_PROVIDER=direct' }]
+      : []),
+    // ADR-0006: the flag and the provider label must agree, so a half-set pair fails loudly.
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
+    parsed.data.AI_PROVIDER !== 'prism'
+      ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'production' &&
+    parsed.data.AI_PROVIDER === 'prism' &&
+    !flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? [{ path: 'AI_PROVIDER', message: 'prism needs RELAY_AI_GATEWAY=true under production' }]
       : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
@@ -313,6 +338,7 @@ export function loadWorkerConfig(
     },
     mockWorld: {
       baseUrl: e.MOCK_WORLD_URL,
+      orderActionToken: e.ORDER_ACTION_TOKEN ?? null,
       timeoutMs: e.HTTP_TIMEOUT_MS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
     },
@@ -325,6 +351,7 @@ export function loadWorkerConfig(
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
+      stepHeaders: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
     },
     otel: {
       enabled: e.OTEL_ENABLED,

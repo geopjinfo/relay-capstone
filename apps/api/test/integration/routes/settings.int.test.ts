@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { sql } from 'kysely';
-import { SessionView, Setting, SettingsList } from '@relay/contract';
+import {
+  CreatedApiKey,
+  ErrorBody,
+  SessionView,
+  Setting,
+  SettingsList,
+  type ApiKeyScope,
+} from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -23,9 +30,11 @@ beforeAll(async () => {
 });
 afterAll(async () => h.close());
 
-async function signIn(role: WorkspaceRole, suffix = '') {
+let signIns = 0;
+async function signIn(role: WorkspaceRole, orgRole: 'owner' | 'admin' | 'member' = 'member') {
   const password = 'correct horse battery staple';
-  const email = `settings-${role}${suffix}@example.com`;
+  signIns += 1;
+  const email = `settings-${role}-${String(signIns)}@example.com`;
   const users = createUserAdminService({
     uow: createUnitOfWork(h.db, (ex) => ({
       users: createUserRepository(ex),
@@ -38,7 +47,7 @@ async function signIn(role: WorkspaceRole, suffix = '') {
     password,
     displayName: null,
     orgId: DEFAULT_ORG_ID,
-    orgRole: 'member',
+    orgRole,
     workspaceId: DEFAULT_WORKSPACE_ID,
     workspaceRole: role,
   });
@@ -57,7 +66,7 @@ async function signIn(role: WorkspaceRole, suffix = '') {
 }
 
 const base = '/settings/runtime';
-const put = (key: string, version: number, value: number, headers: Record<string, string>) =>
+const put = (key: string, version: number, value: number | null, headers: Record<string, string>) =>
   h.app.inject({ method: 'PUT', url: `${base}/${key}`, headers, payload: { version, value } });
 
 it('REQ-430: a committed admin write takes effect on the running limiter and the loser leaves no audit', async () => {
@@ -93,7 +102,7 @@ it('REQ-430: a committed admin write takes effect on the running limiter and the
   const setting = Setting.parse(current.json());
   expect(setting).toMatchObject({
     value: 1,
-    source: 'database',
+    source: 'workspace',
     version: 1,
     changed_by: admin.id,
   });
@@ -147,7 +156,7 @@ it('REQ-436: changing the session limits expires existing idle and old sessions'
     expect((await get('/runs', headers)).statusCode).toBe(401);
     expect((await get('/auth/session', headers)).statusCode).toBe(401);
   }
-  const next = await signIn('viewer', '-policy');
+  const next = await signIn('viewer');
   const session = SessionView.parse((await get('/auth/session', next.headers)).json());
   expect(session.idle_timeout_seconds).toBe(300);
   expect(Date.parse(session.expires_at) - Date.parse(session.created_at)).toBeCloseTo(
@@ -157,7 +166,7 @@ it('REQ-436: changing the session limits expires existing idle and old sessions'
 });
 
 it('REQ-436: startup validates the idle override against the stored absolute limit', async () => {
-  const owner = await signIn('owner', '-restart');
+  const owner = await signIn('owner');
   const current = Setting.parse(
     (await h.app.inject({ url: `${base}/session_absolute_hours`, headers: owner.headers })).json(),
   );
@@ -189,7 +198,7 @@ async function currentVersion(key: string, headers: Record<string, string>) {
 }
 
 it('REQ-436: concurrent writes serialize across session limit keys', async () => {
-  const { headers } = await signIn('owner', '-concurrent');
+  const { headers } = await signIn('owner');
   const idleKey = 'session_idle_minutes';
   const absoluteKey = 'session_absolute_hours';
   expect((await put(idleKey, await currentVersion(idleKey, headers), 30, headers)).statusCode).toBe(
@@ -229,16 +238,231 @@ it('REQ-436: concurrent writes serialize across session limit keys', async () =>
 });
 
 it('REQ-436: raising the absolute limit cannot revive a session that expired while it was lower', async () => {
-  const { headers } = await signIn('owner', '-raise');
+  const { headers } = await signIn('owner');
   const key = 'session_absolute_hours';
   const change = async (hours: number) =>
     put(key, await currentVersion(key, headers), hours, headers);
   expect((await change(12)).statusCode).toBe(200);
-  const viewer = await signIn('viewer', '-expired-before-raise');
+  const viewer = await signIn('viewer');
   expect((await change(2)).statusCode).toBe(200);
   await sql`UPDATE sessions SET created_at = now() - interval '3 hours'
     WHERE user_id = ${viewer.id}`.execute(h.db);
   expect((await change(4)).statusCode).toBe(200);
   const response = await h.app.inject({ url: '/auth/session', headers: viewer.headers });
   expect(response.statusCode).toBe(401);
+});
+
+it('REQ-446: only keys with settings:manage can read and write runtime settings', async () => {
+  const owner = await signIn('owner');
+  async function issue(scope: ApiKeyScope) {
+    const response = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: owner.headers,
+      payload: { name: scope, scopes: [scope] },
+    });
+    expect(response.statusCode, response.body).toBe(201);
+    const created = CreatedApiKey.parse(response.json());
+    return { id: created.id, headers: { authorization: `Bearer ${created.key}` } };
+  }
+
+  const scoped = await issue('settings:manage');
+  const unscoped = await issue('runs:read');
+  const key = 'hook_workflow';
+  const read = (url: string, headers: Record<string, string>) =>
+    h.app.inject({ method: 'GET', url, headers });
+  const url = `${base}/${key}`;
+  const listed = await read(base, scoped.headers);
+  expect(listed.statusCode).toBe(200);
+  expect(SettingsList.parse(listed.json())).toContainEqual(expect.objectContaining({ key }));
+  const initial = await read(url, scoped.headers);
+  expect(initial.statusCode).toBe(200);
+  expect(Setting.parse(initial.json())).toMatchObject({ key, version: 0 });
+
+  for (const denied of [
+    await read(base, unscoped.headers),
+    await read(url, unscoped.headers),
+    await put(key, 0, 700, unscoped.headers),
+  ]) {
+    expect(denied.statusCode).toBe(403);
+    expect(ErrorBody.parse(denied.json()).error.message).toContain(
+      'lacks the settings:manage scope',
+    );
+  }
+  expect((await read('/api-keys', scoped.headers)).statusCode).toBe(403);
+
+  const written = await put(key, 0, 700, scoped.headers);
+  expect(written.statusCode).toBe(200);
+  const current = await read(url, scoped.headers);
+  expect(current.statusCode).toBe(200);
+  expect(Setting.parse(current.json())).toMatchObject({
+    key,
+    value: 700,
+    source: 'workspace',
+    version: 1,
+    changed_by: scoped.id,
+  });
+  expect(Setting.parse(written.json())).toEqual(Setting.parse(current.json()));
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'actor_type', 'channel'])
+    .where('action', '=', 'setting_changed')
+    .where('target_id', '=', key)
+    .execute();
+  expect(audit).toEqual([{ actor_id: scoped.id, actor_type: 'api_key', channel: 'api' }]);
+});
+
+it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides only where allowed', async () => {
+  const orgOwner = await signIn('admin', 'owner');
+  const admin = await signIn('admin', 'admin');
+  const member = await signIn('owner', 'member');
+  const putOrg = (
+    key: string,
+    version: number,
+    value: number | null,
+    headers: Record<string, string>,
+  ) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${key}`,
+      headers,
+      payload: { version, value },
+    });
+  const read = async (key: string) =>
+    Setting.parse(
+      (
+        await h.app.inject({ method: 'GET', url: `${base}/${key}`, headers: orgOwner.headers })
+      ).json(),
+    );
+
+  // Give the workspace its own values first, at whatever versions earlier tests left.
+  const own = async (key: 'hook_workflow' | 'hook_ip', value: number) => {
+    const setting = await read(key);
+    const res = await put(
+      key,
+      setting.scope === 'workspace' ? setting.version : 0,
+      value,
+      admin.headers,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    return Setting.parse(res.json());
+  };
+  const workflowRow = await own('hook_workflow', 700);
+  await own('hook_ip', 2);
+
+  // A workspace owner who is only an org member can't set org values, nor can the demo token.
+  expect((await putOrg('hook_workflow', 0, 900, member.headers)).statusCode).toBe(403);
+  expect((await putOrg('hook_workflow', 0, 900, AUTH)).statusCode).toBe(403);
+
+  // hook_workflow lets a workspace override: the workspace's 700 wins.
+  const orgWrite = await putOrg('hook_workflow', 0, 900, orgOwner.headers);
+  expect(orgWrite.statusCode, orgWrite.body).toBe(200);
+  expect(await read('hook_workflow')).toMatchObject({
+    value: 700,
+    source: 'workspace',
+    org_value: 900,
+    org_version: 1,
+    workspace_override: true,
+  });
+  // Clearing the workspace value falls back to the org's.
+  const workflowVersion = workflowRow.scope === 'workspace' ? workflowRow.version : -1;
+  const cleared = await h.app.inject({
+    method: 'PUT',
+    url: `${base}/hook_workflow`,
+    headers: admin.headers,
+    payload: { version: workflowVersion, value: null },
+  });
+  expect(cleared.statusCode, cleared.body).toBe(200);
+  expect(Setting.parse(cleared.json())).toMatchObject({
+    value: 900,
+    source: 'org',
+    workspace_value: null,
+    version: workflowVersion + 1,
+  });
+
+  // hook_ip is bound by an org value: the workspace's own value stays stored but no longer applies.
+  expect((await putOrg('hook_ip', 0, 250, admin.headers)).statusCode).toBe(200);
+  const bound = await read('hook_ip');
+  expect(bound).toMatchObject({ value: 250, source: 'org', readonly: true, workspace_value: 2 });
+  const refused = await put(
+    'hook_ip',
+    bound.scope === 'workspace' ? bound.version : -1,
+    3,
+    orgOwner.headers,
+  );
+  expect(refused.statusCode).toBe(403);
+  expect(ErrorBody.parse(refused.json()).error.message).toContain('cannot override');
+  // Two org writes at the same version: exactly one wins.
+  const raced = await Promise.all([
+    putOrg('hook_workflow', 1, 800, orgOwner.headers),
+    putOrg('hook_workflow', 1, 801, admin.headers),
+  ]);
+  expect(raced.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+  const winner =
+    raced[0].statusCode === 200 ? { id: orgOwner.id, value: 800 } : { id: admin.id, value: 801 };
+  expect(await read('hook_workflow')).toMatchObject({ org_value: winner.value, org_version: 2 });
+  // Env still beats the org.
+  expect((await putOrg('api_key', 0, 900, orgOwner.headers)).statusCode).toBe(200);
+  expect(await read('api_key')).toMatchObject({ value: 42, source: 'env', org_value: 900 });
+
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'target_id', 'summary'])
+    .where('action', '=', 'org_setting_changed')
+    .orderBy('id')
+    .execute();
+  expect(audit).toEqual([
+    {
+      actor_id: orgOwner.id,
+      target_id: 'hook_workflow',
+      summary: { value: { before: null, after: 900 }, version: 1 },
+    },
+    {
+      actor_id: admin.id,
+      target_id: 'hook_ip',
+      summary: { value: { before: null, after: 250 }, version: 1 },
+    },
+    {
+      actor_id: winner.id,
+      target_id: 'hook_workflow',
+      summary: { value: { before: 900, after: winner.value }, version: 2 },
+    },
+    {
+      actor_id: orgOwner.id,
+      target_id: 'api_key',
+      summary: { value: { before: null, after: 900 }, version: 1 },
+    },
+  ]);
+});
+
+it('REQ-436: a workspace timeout and an inherited org timeout share the policy lock', async () => {
+  const { headers } = await signIn('owner', 'owner');
+  const idleKey = 'session_idle_minutes';
+  const absoluteKey = 'session_absolute_hours';
+  expect((await put(idleKey, await currentVersion(idleKey, headers), 30, headers)).statusCode).toBe(
+    200,
+  );
+  expect(
+    (await put(absoluteKey, await currentVersion(absoluteKey, headers), null, headers)).statusCode,
+  ).toBe(200);
+  const idleVersion = await currentVersion(idleKey, headers);
+  const writes = await Promise.all([
+    put(idleKey, idleVersion, 90, headers),
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${absoluteKey}`,
+      headers,
+      payload: { version: 0, value: 1 },
+    }),
+  ]);
+  expect(writes.map((response) => response.statusCode).sort()).toEqual([200, 400]);
+  const list = await h.app.inject({ url: base, headers });
+  expect(list.statusCode).toBe(200);
+  const settings = SettingsList.parse(list.json());
+  const idle = settings.find((setting) => setting.key === idleKey);
+  const absolute = settings.find((setting) => setting.key === absoluteKey);
+  expect(idle).toMatchObject({ value: writes[0].statusCode === 200 ? 90 : 30 });
+  expect(absolute).toMatchObject(
+    writes[1].statusCode === 200 ? { value: 1, source: 'org' } : { value: 12, source: 'default' },
+  );
 });

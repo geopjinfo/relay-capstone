@@ -27,7 +27,8 @@ const LABELS: Record<RuntimeSettingKey, string> = {
 
 const SOURCES: Record<WorkspaceSetting['source'], string> = {
   env: 'Environment variable',
-  database: 'Database',
+  workspace: 'Workspace',
+  org: 'Organization',
   default: 'Default',
 };
 
@@ -52,7 +53,7 @@ function SettingEditor({
   const { bounds, schema } = RUNTIME_SETTINGS[setting.key];
   const parsed = schema.safeParse(Number(value));
   const canSave =
-    parsed.success && !busy && (setting.source !== 'database' || parsed.data !== setting.value);
+    parsed.success && !busy && (setting.source !== 'workspace' || parsed.data !== setting.value);
 
   return (
     <form
@@ -202,7 +203,11 @@ export function RuntimeSettingsPage({ section }: { section: 'limits' | 'security
                   in the API environment.
                 </p>
               ) : setting.readonly ? (
-                <p className="mb-0">Read-only</p>
+                <p className="mb-0">
+                  {setting.source === 'org' && !setting.workspace_override
+                    ? 'Set by the organization. Workspaces cannot override it.'
+                    : 'Read-only'}
+                </p>
               ) : (
                 <SettingEditor
                   key={`${String(setting.version)}-${String(setting.value)}`}

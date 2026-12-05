@@ -65,6 +65,17 @@ export interface LeaseService {
     message: string,
     backoffMs: (reclaimCount: number) => number,
   ): Promise<PoisonRelease | null>;
+  /**
+   * After a checkpoint failed on a database error (REQ-646, D-1003): the same fenced release as
+   * releasePoisoned, so the run resumes from what committed without waiting out the lease, and
+   * the bumped reclaim_count keeps the reclaim cap over a checkpoint that always fails. Null when
+   * the lease was already lost, for example because the failed COMMIT landed and ended it.
+   */
+  releaseAfterDatabaseFailure(
+    lease: Lease,
+    message: string,
+    backoffMs: (reclaimCount: number) => number,
+  ): Promise<PoisonRelease | null>;
 }
 
 /** Bounds one claim() call, so a backlog of capped runs can't hold the loop. */
@@ -156,37 +167,8 @@ export function createLeaseService(
         return { ok: true };
       });
     },
-    async releasePoisoned(lease, message, backoffMs) {
-      try {
-        const res = await uow.transaction(async (repos) => {
-          // The job row first (D-067). The fence clears last_error; the release writes it again.
-          await repos.jobs.fence(lease);
-          await repos.runs.advance(lease, { countReclaim: true });
-          const run = await repos.runs.load(lease.runId);
-          if (run === null) {
-            throw new DomainError('unreachable', `leased run ${lease.runId} is missing`);
-          }
-          const open = await repos.steps.findOpen(lease.runId);
-          const delayMs = backoffMs(run.reclaimCount);
-          await repos.jobs.releaseAfterError(lease, delayMs, message);
-          return {
-            ok: true,
-            released: {
-              // No open row: the error came while planning or running the next step.
-              stepSeq: open?.stepSeq ?? run.stepsExecuted + 1,
-              stepOpen: open !== null,
-              reclaimCount: run.reclaimCount,
-              delayMs,
-            },
-          };
-        });
-        return res.released;
-      } catch (err) {
-        // Another worker owns the run now, or it ended: nothing of ours to release.
-        if (err instanceof LeaseLostError) return null;
-        throw err;
-      }
-    },
+    releasePoisoned: releaseWithReclaim,
+    releaseAfterDatabaseFailure: releaseWithReclaim,
     async release(lease, delayMs) {
       // No fence: release has the same lease guard, and the fence would clear last_error.
       await uow.transaction(async (repos) => {
@@ -195,4 +177,40 @@ export function createLeaseService(
       });
     },
   };
+
+  async function releaseWithReclaim(
+    lease: Lease,
+    message: string,
+    backoffMs: (reclaimCount: number) => number,
+  ): Promise<PoisonRelease | null> {
+    try {
+      const res = await uow.transaction(async (repos) => {
+        // The job row first (D-067). The fence clears last_error; the release writes it again.
+        await repos.jobs.fence(lease);
+        await repos.runs.advance(lease, { countReclaim: true });
+        const run = await repos.runs.load(lease.runId);
+        if (run === null) {
+          throw new DomainError('unreachable', `leased run ${lease.runId} is missing`);
+        }
+        const open = await repos.steps.findOpen(lease.runId);
+        const delayMs = backoffMs(run.reclaimCount);
+        await repos.jobs.releaseAfterError(lease, delayMs, message);
+        return {
+          ok: true,
+          released: {
+            // No open row: the error came while planning or running the next step.
+            stepSeq: open?.stepSeq ?? run.stepsExecuted + 1,
+            stepOpen: open !== null,
+            reclaimCount: run.reclaimCount,
+            delayMs,
+          },
+        };
+      });
+      return res.released;
+    } catch (err) {
+      // Another worker owns the run now, or it ended: nothing of ours to release.
+      if (err instanceof LeaseLostError) return null;
+      throw err;
+    }
+  }
 }

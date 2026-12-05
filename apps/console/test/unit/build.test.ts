@@ -113,6 +113,7 @@ describe('console build', () => {
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual([
+      '/admin/features',
       '/api-keys',
       '/approvals',
       '/audit-events',
@@ -123,11 +124,13 @@ describe('console build', () => {
       '/hooks',
       '/ops/flags',
       '/runs',
+      '/sandbox',
       '/secrets',
       '/settings/retention',
       '/settings/runtime',
       '/webhooks',
       '/workflows',
+      '/workspace',
     ]);
     for (const route of CONTRACT_ROUTES) {
       const entry = proxy[route];
@@ -139,6 +142,12 @@ describe('console build', () => {
 
   it('REQ-432: dev server proxies the Admin boot settings route to the api unchanged', () => {
     const entry = (consoleConfig.server?.proxy ?? {})['/ops/flags'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
+  it('REQ-443: dev server proxies the production Features route to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/admin/features'];
     expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
     expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
   });
@@ -172,6 +181,17 @@ describe('console build', () => {
     for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
       expect(url).toMatch(/^\/console\//);
     }
+  });
+
+  it('REQ-362: the confirm dialog is a lazy chunk the first load never fetches', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/(?:src|href)="\/console\/assets\/([^"]+)"/g)].map(
+      ([, file]) => file ?? '',
+    );
+    expect(readdirSync(join(outDir, 'assets')).some((f) => /^confirm-dialog-.+\.js$/.test(f))).toBe(
+      true,
+    );
+    expect(loaded.filter((f) => f.startsWith('confirm-dialog-'))).toEqual([]);
   });
 
   it('REQ-083: the bundle needs no eval and injects no style tag', () => {

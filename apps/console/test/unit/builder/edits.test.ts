@@ -6,6 +6,7 @@ import {
   freeId,
   insertStep,
   setEntry,
+  setParam,
   type EditResult,
 } from '../../../src/builder/edits.js';
 import { buildGraph, TRIGGER_ID } from '../../../src/builder/graph-model.js';
@@ -227,5 +228,37 @@ describe('builder editing commands', () => {
     expect(setEntry(def, 'a')).toMatchObject(refused);
     // Steps with ids of their own still edit.
     expect(ok(connect(def, { from: 'x', port: 'next' }, 'y')).nodes[2]?.next).toBe('y');
+  });
+});
+
+describe('builder param edits', () => {
+  it('REQ-318: setParam sets one param on a new definition and leaves the rest alone', () => {
+    const before = structuredClone(triage);
+    const after = ok(setParam(triage, 'issue_refund', 'amount_usd', 12.5));
+    expect(triage).toEqual(before);
+    expect(node(after, 'issue_refund')?.params).toEqual({
+      action: 'refund',
+      order_id: '{{trigger.body.order_id}}',
+      amount_usd: 12.5,
+    });
+    expect(node(after, 'route')).toBe(node(triage, 'route'));
+  });
+
+  it('REQ-318: setParam with no value removes the param, and works on a step with no params yet', () => {
+    const removed = ok(setParam(triage, 'notify_customer', 'subject', undefined));
+    expect(node(removed, 'notify_customer')?.params).not.toHaveProperty('subject');
+    const fresh = ok(insertStep(triage, { trigger: true }, { type: 'delay' }));
+    expect(node(ok(setParam(fresh, 'delay', 'seconds', 60)), 'delay')?.params).toEqual({
+      seconds: 60,
+    });
+  });
+
+  it('REQ-318: setParam refuses an unknown step and an id two steps share', () => {
+    expect(setParam(triage, 'nope', 'x', 1)).toMatchObject({ ok: false, reason: 'unknown_node' });
+    const twice = { ...triage, nodes: [...triage.nodes, { id: 'route', type: 'delay' }] };
+    expect(setParam(twice, 'route', 'op', 'equals')).toMatchObject({
+      ok: false,
+      reason: 'duplicate_id',
+    });
   });
 });

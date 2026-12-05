@@ -148,7 +148,12 @@ export async function openSession(
   sessions: SessionRepository,
   user: SessionDetails['user'],
   method: SessionMethod,
-  opts: { lifetimes: SessionLifetimes; nowMs: number; userAgent: string | null },
+  opts: {
+    lifetimes: SessionLifetimes;
+    nowMs: number;
+    userAgent: string | null;
+    verifiedEmail?: string;
+  },
 ): Promise<SignedIn> {
   const minted = mintSessionToken();
   const created = await sessions.create({
@@ -158,6 +163,7 @@ export async function openSession(
     method,
     expiresAt: new Date(opts.nowMs + opts.lifetimes.absoluteSeconds * 1_000),
     userAgent: opts.userAgent?.slice(0, MAX_USER_AGENT) ?? null,
+    ...(opts.verifiedEmail === undefined ? {} : { verifiedEmail: opts.verifiedEmail }),
   });
   const view = { id: user.id, email: user.email, displayName: user.displayName };
   return {

@@ -16,6 +16,13 @@ export interface AiRequest {
    * config allows; one that doesn't must leave the request body exactly as without it.
    */
   readonly outputSchema?: Readonly<Record<string, unknown>>;
+  /**
+   * The step's `{run_id}:{step_seq}` (D-004), the same for the repair call. A provider sends it
+   * only when its config asks, so the gateway can link its log row to the step (REQ-419).
+   */
+  readonly stepKey?: string;
+  /** The run's `trace_id`, sent beside `stepKey` under the same config (REQ-419). */
+  readonly traceId?: string;
 }
 
 export interface AiResponse {

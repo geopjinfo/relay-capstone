@@ -5,6 +5,7 @@ import { createSessionStore } from './api/session-store.js';
 import { createTokenStore } from './api/token-store.js';
 import { App } from './app/app.js';
 import { installGlobalErrorLogging } from './app/global-errors.js';
+import { applyStoredPreferences, followPreferencesFromOtherTabs } from './app/settings.js';
 import { createQueryClient } from './app/query-client.js';
 import { pauseWhileHidden } from './motion/visibility.js';
 // Self-hosted fonts: Vite emits each woff2 as its own file under /console/assets (REQ-240).
@@ -14,6 +15,10 @@ import './styles/global.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html is missing #root');
 
+// Before the first render, so nothing animates under a saved "Reduced" (REQ-348). The CSP
+// forbids an inline script in index.html, so the entry module is the earliest place.
+applyStoredPreferences();
+followPreferencesFromOtherTabs(window);
 installGlobalErrorLogging(window);
 pauseWhileHidden();
 const tokens = createTokenStore(window.sessionStorage);

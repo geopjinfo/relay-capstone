@@ -59,6 +59,24 @@
   --chart-other: #017a9b;
   --chart-failed: #c52b30;
 
+  /* Builder step categories (REQ-510, D-830): muted hues kept 30 degrees or more off ultraviolet. */
+  --cat-trigger-fg: #27685b;
+  --cat-trigger-bg: #e9f7f4;
+  --cat-ai-fg: #682762;
+  --cat-ai-bg: #f7e9f5;
+  --cat-condition-fg: #685727;
+  --cat-condition-bg: #f7f3e9;
+  --cat-approval-fg: #68273d;
+  --cat-approval-bg: #f7e9ed;
+  --cat-app-fg: #274c68;
+  --cat-app-bg: #e9f1f7;
+  --cat-code-fg: #276832;
+  --cat-code-bg: #e9f7eb;
+  --cat-wait-fg: #4a6827;
+  --cat-wait-bg: #f0f7e9;
+  --cat-end-fg: #683727;
+  --cat-end-bg: #f7ece9;
+
   /* Elevation and dimming (REQ-303): a hairline ring plus a soft shadow in light, ring only in dark. */
   --elevation-popover: 0 0 0 1px var(--border), 0 8px 24px rgb(10 11 14 / 0.12);
   --scrim: rgb(10 11 14 / 0.4);
@@ -133,6 +151,22 @@
     --status-cancelled-dot: #b1b3b6;
     --chart-other: #3aa5cb;
     --chart-failed: #e8746f;
+    --cat-trigger-fg: #b3e6db;
+    --cat-trigger-bg: #162d28;
+    --cat-ai-fg: #e6b3e1;
+    --cat-ai-bg: #2d162b;
+    --cat-condition-fg: #e6d9b3;
+    --cat-condition-bg: #2d2716;
+    --cat-approval-fg: #e6b3c3;
+    --cat-approval-bg: #2d161d;
+    --cat-app-fg: #b3cfe6;
+    --cat-app-bg: #16232d;
+    --cat-code-fg: #b3e6bb;
+    --cat-code-bg: #162d19;
+    --cat-wait-fg: #cee6b3;
+    --cat-wait-bg: #222d16;
+    --cat-end-fg: #e6bfb3;
+    --cat-end-bg: #2d1b16;
 
     --elevation-popover: 0 0 0 1px var(--border);
     --scrim: rgb(0 0 0 / 0.6);
@@ -191,6 +225,22 @@
   --status-cancelled-dot: #b1b3b6;
   --chart-other: #3aa5cb;
   --chart-failed: #e8746f;
+  --cat-trigger-fg: #b3e6db;
+  --cat-trigger-bg: #162d28;
+  --cat-ai-fg: #e6b3e1;
+  --cat-ai-bg: #2d162b;
+  --cat-condition-fg: #e6d9b3;
+  --cat-condition-bg: #2d2716;
+  --cat-approval-fg: #e6b3c3;
+  --cat-approval-bg: #2d161d;
+  --cat-app-fg: #b3cfe6;
+  --cat-app-bg: #16232d;
+  --cat-code-fg: #b3e6bb;
+  --cat-code-bg: #162d19;
+  --cat-wait-fg: #cee6b3;
+  --cat-wait-bg: #222d16;
+  --cat-end-fg: #e6bfb3;
+  --cat-end-bg: #2d1b16;
 
   --elevation-popover: 0 0 0 1px var(--border);
   --scrim: rgb(0 0 0 / 0.6);

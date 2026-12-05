@@ -11,10 +11,12 @@ import {
   loadSeeds,
   type Database,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalogs } from '@relay/engine';
+import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -116,11 +118,15 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  const catalogs = loadCatalogs(catalogJson, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  });
   const wired = wireApi({
     db,
-    catalog: loadCatalog(catalogJson),
+    catalog: catalogs.pack,
+    extension: catalogs.extension,
     stepCeiling: config.stepCeiling,
-    catalogFiles: catalogFilesFor(catalogJson, false),
+    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },
     metrics,
@@ -141,6 +147,7 @@ export async function startApi(
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
     ...(config.secrets === null
       ? {}
       : {

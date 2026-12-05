@@ -209,11 +209,15 @@ describe('run detail v2', () => {
       within(tabs)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['Overview', 'Input and output', 'Attempts']);
+    ).toEqual(['Overview', 'Input and output', 'Attempts', 'JSON']);
     await user.click(within(tabs).getByRole('tab', { name: 'Attempts' }));
     expect(screen.getByRole('table', { name: 'Send attempts' })).toBeInTheDocument();
     await user.click(within(tabs).getByRole('tab', { name: 'Input and output' }));
-    expect(screen.getByLabelText('Input of step 3')).toHaveTextContent('"order_id": "o_1"');
+    const input = screen.getByRole('group', { name: 'Input of step 3' });
+    expect(within(input).getByText('Order ID', { selector: 'dt' })).toBeVisible();
+    expect(within(input).getByText('o_1', { selector: 'dd *' })).toBeVisible();
+    await user.click(within(tabs).getByRole('tab', { name: 'JSON' }));
+    expect(screen.getByLabelText('Input of step 3 as JSON')).toHaveTextContent('"order_id": "o_1"');
     // Opening a step reads nothing new: the run already holds it.
     expect(runCalls(calls).every((c) => c === 'GET /runs/run_1')).toBe(true);
   });

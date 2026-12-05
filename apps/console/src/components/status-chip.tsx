@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { useLive } from '../app/live.js';
 import { statusLabel } from '../copy/copy.js';
 import {
   CircleCheck,
@@ -47,14 +48,17 @@ export function StatusChip(props: {
   labelled?: boolean;
 }): JSX.Element {
   const { status } = props;
+  // Paused live updates stop the running indicator too (WCAG 2.2.2, REQ-352).
+  const paused = useLive()?.paused === true;
+  const turns = SPINS.has(status) && !paused;
   const label = props.labelled === true ? statusLabel(status) : status;
   const Icon = STATUS_ICONS[status] ?? CircleDot;
   return (
     <span
-      className="status-badge inline-flex items-center gap-1 whitespace-nowrap"
+      className="status-badge inline-flex max-w-full items-center gap-1 wrap-anywhere"
       data-status={status}
     >
-      {SPINS.has(status) ? (
+      {turns ? (
         <>
           {/* Turns in eight steps, like the brand's plotter; still under reduced motion. */}
           <Icon {...ICON} className="animate-[spin_1.6s_steps(8)_infinite] motion-cut:hidden" />

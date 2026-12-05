@@ -75,8 +75,8 @@ const refuse = (reason: OidcFailureReason, detail: string, userId?: string): Oid
  * OIDC sign-in (REQ-211 part two, D-289). A user signs in through the provider only if an
  * operator created them first: there is no sign-up. The provider account is found by its
  * issuer and `sub`. On an account's first sign-in it is linked to the SSO-only user (no local
- * password) with the same email, and only when the provider says that email is verified; after that the email claim is never
- * read again, so a changed or reassigned address at the provider can't move the account.
+ * password) with the same verified email. Later sign-ins still identify the user by issuer and subject.
+ * A matching verified claim on that sign-in may also be used for invite acceptance (REQ-435).
  */
 export function createOidcLoginService(deps: {
   readonly provider: OidcProvider;
@@ -217,6 +217,9 @@ export function createOidcLoginService(deps: {
         lifetimes,
         nowMs: now(),
         userAgent: attempt.userAgent,
+        ...(account.emailVerified && account.email?.toLowerCase() === user.email.toLowerCase()
+          ? { verifiedEmail: user.email.toLowerCase() }
+          : {}),
       });
       await recordSignIn(audit, attempt.trail ?? NO_TRAIL, user.id, {
         method: 'oidc',

@@ -334,3 +334,17 @@ export {
   type SettingsRepository,
   type StoredSetting,
 } from './repositories/settings-repository.js';
+export {
+  createRecoveryRepository,
+  type RecoveryRepository,
+} from './repositories/recovery-repository.js';
+export {
+  createMembersRepository,
+  type MembersRepository,
+} from './repositories/members-repository.js';
+export {
+  createHierarchyRepository,
+  type HierarchyRepository,
+  type ProjectDeletion,
+  type Renamed,
+} from './repositories/hierarchy-repository.js';

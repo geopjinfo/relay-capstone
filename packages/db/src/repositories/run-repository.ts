@@ -88,7 +88,17 @@ export interface RunState {
   readonly rerunOf?: string | null;
   /** The failed run a handler run was started for (REQ-238); null for other runs. */
   readonly failureOf?: string | null;
+  readonly recoveryOf?: string | null;
+  readonly recoveryContinuation?: RecoveryContinuation | null;
 }
+
+const recoveryContinuation = z.strictObject({
+  gateStepSeq: z.int().positive(),
+  gateNodeId: z.string(),
+  message: z.string(),
+  targetNodeId: z.string(),
+});
+export type RecoveryContinuation = z.infer<typeof recoveryContinuation>;
 
 export interface NewRun {
   readonly runId: string;
@@ -234,7 +244,10 @@ export interface RunRepository {
    * (REQ-230): a retention purge then skips it, or, if the purge locked it first, this waits and
    * finds it gone (REQ-267, D-328).
    */
-  load(runId: string, opts?: { readonly keyShare?: boolean }): Promise<RunState | null>;
+  load(
+    runId: string,
+    opts?: { readonly keyShare?: boolean; readonly forUpdate?: boolean },
+  ): Promise<RunState | null>;
   /** Reads routing data and holds the source against a purge until the cursor commits (REQ-238). */
   loadFailureSource(runId: string): Promise<FailureSource | null>;
   /** A fenced checkpoint write; a terminal status also sets finished_at. */
@@ -312,6 +325,9 @@ const COLUMNS = [
   'workflow_version',
   'rerun_of',
   'failure_of',
+  'recovery_of',
+  'recovery_failure_of',
+  'recovery_continuation',
 ] as const;
 
 const secretPins = z.record(z.string(), z.number().int().min(1));
@@ -364,7 +380,11 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     triggeredByUserId: row.triggered_by_user_id,
     workflowVersion: row.workflow_version,
     rerunOf: row.rerun_of,
-    failureOf: row.failure_of,
+    failureOf: row.recovery_failure_of ?? row.failure_of,
+    ...(row.recovery_of == null ? {} : { recoveryOf: row.recovery_of }),
+    ...(row.recovery_continuation == null
+      ? {}
+      : { recoveryContinuation: recoveryContinuation.parse(row.recovery_continuation) }),
   };
 }
 
@@ -559,7 +579,9 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
 
     async load(runId, opts) {
       const q = db.selectFrom('runs').select(COLUMNS).where('id', '=', runId).where(runInWorkspace);
-      const row = await (opts?.keyShare === true ? q.forKeyShare() : q).executeTakeFirst();
+      const locked =
+        opts?.forUpdate === true ? q.forUpdate() : opts?.keyShare === true ? q.forKeyShare() : q;
+      const row = await locked.executeTakeFirst();
       return row === undefined ? null : toRunState(row);
     },
 

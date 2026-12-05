@@ -1,0 +1,290 @@
+import { readdir } from 'node:fs/promises';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import {
+  createDb,
+  createPool,
+  createHierarchyRepository,
+  createWorkflowRepository,
+  migrate,
+  withWorkspace,
+} from '@relay/db';
+import { insertWorkflow } from '../../../../../test/harness/builders.js';
+import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
+
+let db: TestDatabase;
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await db.pool.query(`INSERT INTO organizations (id, name) VALUES ('org_other', 'Other');
+    INSERT INTO workspaces (id, org_id, name) VALUES ('ws_other', 'org_other', 'Other')`);
+});
+afterAll(async () => db.drop());
+
+it('REQ-448: the upgrade backfills every workspace, retains assignments and validates separately', async () => {
+  const old = await createTestDatabase({ empty: true });
+  try {
+    const files = (await readdir(new URL('../../../migrations/', import.meta.url))).sort();
+    await migrate({ databaseUrl: old.url, count: files.indexOf('0046_workspace_projects.sql') });
+    await old.pool.query(`INSERT INTO workspaces (id, org_id, name)
+      VALUES ('ws_old', 'org_default', 'Old workspace');
+      INSERT INTO projects (id, workspace_id, name) VALUES ('prj_kept', 'ws_old', 'Kept')`);
+    const unassigned = await insertWorkflow(old.pool);
+    const assigned = await insertWorkflow(old.pool, { workspaceId: 'ws_old' });
+    await old.pool.query('UPDATE workflows SET project_id = $1 WHERE id = $2', [
+      'prj_kept',
+      assigned,
+    ]);
+    await migrate({ databaseUrl: old.url, count: 3 });
+    const constraint = `SELECT convalidated FROM pg_constraint
+      WHERE conrelid = 'workflows'::regclass AND conname = 'workflows_project_required'`;
+    expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: false }]);
+    expect(await migrate({ databaseUrl: old.url })).toEqual([
+      '0049_validate_workflow_project',
+      '0050_org_settings',
+    ]);
+    expect(await migrate({ databaseUrl: old.url })).toEqual([]);
+    expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);
+    expect((await old.pool.query('SELECT id FROM organizations')).rows).toEqual([
+      { id: 'org_default' },
+    ]);
+    expect(
+      (await old.pool.query('SELECT workspace_id FROM projects WHERE is_default ORDER BY 1')).rows,
+    ).toEqual([{ workspace_id: 'ws_default' }, { workspace_id: 'ws_old' }]);
+    const assignedDefault = `SELECT p.is_default FROM workflows w JOIN projects p
+      ON p.id = w.project_id AND p.workspace_id = w.workspace_id WHERE w.id = $1`;
+    expect((await old.pool.query(assignedDefault, [unassigned])).rows).toEqual([
+      { is_default: true },
+    ]);
+    expect(
+      (await old.pool.query('SELECT project_id FROM workflows WHERE id = $1', [assigned])).rows,
+    ).toEqual([{ project_id: 'prj_kept' }]);
+    const newId = await insertWorkflow(old.pool, { workspaceId: 'ws_old' });
+    expect((await old.pool.query(assignedDefault, [newId])).rows).toEqual([{ is_default: true }]);
+  } finally {
+    await old.drop();
+  }
+});
+
+it('REQ-448: workspace RLS denies unscoped and foreign reads and writes, with no worker grant', async () => {
+  const client = await db.pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE relay_api');
+    for (const table of ['organizations', 'workspaces', 'projects', 'org_memberships']) {
+      expect((await client.query(`SELECT * FROM ${table}`)).rowCount).toBe(0);
+    }
+    await client.query("SELECT set_config('relay.workspace_id', 'ws_default', true)");
+    expect((await client.query('SELECT id FROM organizations')).rows).toEqual([
+      { id: 'org_default' },
+    ]);
+    expect((await client.query('SELECT id FROM workspaces')).rows).toEqual([{ id: 'ws_default' }]);
+    expect(
+      (await client.query("SELECT id FROM projects WHERE workspace_id = 'ws_other'")).rowCount,
+    ).toBe(0);
+    expect(
+      (await client.query("UPDATE organizations SET name = 'foreign' WHERE id = 'org_other'"))
+        .rowCount,
+    ).toBe(0);
+    expect((await client.query('DELETE FROM projects WHERE is_default')).rowCount).toBe(0);
+    await expect(
+      client.query(
+        "INSERT INTO projects (id, workspace_id, name) VALUES ('prj_no', 'ws_other', 'No')",
+      ),
+    ).rejects.toMatchObject({ code: '42501' });
+    await client.query('ROLLBACK');
+    await client.query('BEGIN');
+    await client.query('SET LOCAL ROLE relay_worker');
+    await expect(client.query('SELECT id FROM projects')).rejects.toMatchObject({ code: '42501' });
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
+
+it('REQ-448: default project assignment preserves RLS denials for unscoped and foreign workflow writes', async () => {
+  const client = await db.pool.connect();
+  try {
+    for (const workspaceId of [null, 'ws_default']) {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_api');
+      if (workspaceId !== null) {
+        await client.query("SELECT set_config('relay.workspace_id', $1, true)", [workspaceId]);
+      }
+      await expect(
+        client.query(`INSERT INTO workflows (id, name, status, definition, workspace_id)
+          VALUES ('wf_denied', 'Denied', 'draft', '{}', 'ws_other')`),
+      ).rejects.toMatchObject({ code: '42501' });
+      await client.query('ROLLBACK');
+    }
+  } finally {
+    await client.query('ROLLBACK');
+    client.release();
+  }
+});
+
+it('REQ-448: project management and workflow filters obey workspace and organization roles', async () => {
+  const workflow = await insertWorkflow(db.pool, { id: 'wf_project_first' });
+  await insertWorkflow(db.pool);
+  const second = await insertWorkflow(db.pool, { id: 'wf_project_second' });
+  await db.pool.query('UPDATE workflows SET created_at = $1 WHERE id IN ($2, $3)', [
+    '2026-12-05T00:00:00.000Z',
+    workflow,
+    second,
+  ]);
+  await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
+  await db.pool.query(`INSERT INTO users (id, email) VALUES ('usr_org_admin', 'admin@example.test');
+    INSERT INTO org_memberships (user_id, org_id, role) VALUES ('usr_org_admin', 'org_default', 'admin')`);
+  const api = new URL(db.url);
+  api.searchParams.set('options', '-c role=relay_api');
+  const connection = createDb(
+    createPool(
+      {
+        connectionString: api.toString(),
+        max: 1,
+        applicationName: 'relay-hierarchy-test',
+        statementTimeoutMs: 5000,
+        idleInTransactionTimeoutMs: 5000,
+      },
+      { onIdleClientError: () => undefined },
+    ),
+  );
+  try {
+    await withWorkspace(connection, 'ws_default', async (tx) => {
+      const hierarchy = createHierarchyRepository(tx, 'ws_default');
+      const workflows = createWorkflowRepository(tx, { workspaceId: 'ws_default' });
+      expect(await hierarchy.renameOrganization('New org', 'usr_outsider')).toBeUndefined();
+      expect(await hierarchy.renameOrganization('New org', 'usr_org_admin')).toEqual({
+        before: 'Default organization',
+        after: { id: 'org_default', name: 'New org' },
+      });
+      expect(await hierarchy.renameWorkspace('New workspace')).toMatchObject({
+        before: 'Default workspace',
+        after: { name: 'New workspace' },
+      });
+      const project = await hierarchy.createProject('Delivery');
+      expect(await hierarchy.renameProject(project.id, 'Updated')).toMatchObject({
+        before: 'Delivery',
+        after: { name: 'Updated' },
+      });
+      expect(await hierarchy.renameProject('prj_missing', 'Updated')).toBeUndefined();
+      const other = await db.pool.query<{ id: string }>(
+        "SELECT id FROM projects WHERE workspace_id = 'ws_other' AND is_default",
+      );
+      expect(other.rows).toHaveLength(1);
+      expect(await hierarchy.assignProject(workflow, other.rows[0]?.id ?? '')).toBeUndefined();
+      expect(await hierarchy.assignProject('wf_missing', project.id)).toBeUndefined();
+      expect(await workflows.list(other.rows[0]?.id ?? '')).toEqual([]);
+      const defaultProjectId =
+        (await hierarchy.projects()).find((item) => item.is_default)?.id ?? '';
+      expect(await hierarchy.assignProject(workflow, project.id)).toEqual({
+        before: defaultProjectId,
+      });
+      expect(await hierarchy.assignProject(second, project.id)).toEqual({
+        before: defaultProjectId,
+      });
+      expect((await workflows.list(project.id)).map(({ id }) => id)).toEqual([workflow, second]);
+      const firstPage = await workflows.listPage({ limit: 1, projectId: project.id });
+      expect(firstPage.workflows.map(({ id }) => id)).toEqual([workflow]);
+      if (firstPage.next === null) throw new Error('expected another project workflow');
+      const secondPage = await workflows.listPage({
+        limit: 1,
+        projectId: project.id,
+        after: firstPage.next,
+      });
+      expect(secondPage.workflows.map(({ id }) => id)).toEqual([second]);
+      expect(secondPage.next).toBeNull();
+      expect(await hierarchy.deleteProject(project.id)).toEqual({ kind: 'occupied' });
+      expect(await hierarchy.deleteProject(defaultProjectId)).toEqual({ kind: 'default' });
+      expect(await hierarchy.deleteProject('prj_missing')).toEqual({ kind: 'missing' });
+      await hierarchy.assignProject(workflow, defaultProjectId);
+      await hierarchy.assignProject(second, defaultProjectId);
+      expect(await hierarchy.deleteProject(project.id)).toEqual({
+        kind: 'deleted',
+        name: 'Updated',
+      });
+    });
+  } finally {
+    await connection.destroy();
+  }
+});
+
+it('REQ-448: the API can edit hierarchy names but cannot change ownership or default markers', async () => {
+  const privileges = await db.pool.query<{
+    table_name: string;
+    column_name: string;
+    privilege_type: string;
+  }>(
+    `SELECT table_name, column_name, privilege_type
+     FROM information_schema.role_column_grants
+     WHERE grantee = 'relay_api' AND table_schema = current_schema()
+       AND table_name IN ('organizations', 'workspaces', 'projects', 'org_memberships')
+       AND privilege_type IN ('INSERT', 'UPDATE')
+     ORDER BY 1, 2, 3`,
+  );
+  expect(privileges.rows).toEqual([
+    { table_name: 'organizations', column_name: 'name', privilege_type: 'UPDATE' },
+    { table_name: 'projects', column_name: 'id', privilege_type: 'INSERT' },
+    { table_name: 'projects', column_name: 'name', privilege_type: 'INSERT' },
+    { table_name: 'projects', column_name: 'name', privilege_type: 'UPDATE' },
+    { table_name: 'projects', column_name: 'workspace_id', privilege_type: 'INSERT' },
+    { table_name: 'workspaces', column_name: 'name', privilege_type: 'UPDATE' },
+  ]);
+});
+
+it('REQ-448: a delete racing an uncommitted assignment waits and then reports the project occupied', async () => {
+  const workflow = await insertWorkflow(db.pool, { id: 'wf_project_race' });
+  const api = new URL(db.url);
+  api.searchParams.set('options', '-c role=relay_api');
+  const connect = () =>
+    createDb(
+      createPool(
+        {
+          connectionString: api.toString(),
+          max: 1,
+          applicationName: 'relay-hierarchy-race',
+          statementTimeoutMs: 5000,
+          idleInTransactionTimeoutMs: 5000,
+        },
+        { onIdleClientError: () => undefined },
+      ),
+    );
+  const assigner = connect();
+  const deleter = connect();
+  let release = (): void => undefined;
+  let assignment: Promise<void> | undefined;
+  let deletion: Promise<unknown> | undefined;
+  try {
+    const project = await withWorkspace(assigner, 'ws_default', (tx) =>
+      createHierarchyRepository(tx, 'ws_default').createProject('Race'),
+    );
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let assigned = (): void => undefined;
+    const ready = new Promise<void>((resolve) => {
+      assigned = resolve;
+    });
+    assignment = withWorkspace(assigner, 'ws_default', async (tx) => {
+      await createHierarchyRepository(tx, 'ws_default').assignProject(workflow, project.id);
+      assigned();
+      await held;
+    });
+    await ready;
+    let settled = false;
+    deletion = withWorkspace(deleter, 'ws_default', (tx) =>
+      createHierarchyRepository(tx, 'ws_default').deleteProject(project.id),
+    ).finally(() => {
+      settled = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(settled).toBe(false);
+    release();
+    await assignment;
+    expect(await deletion).toEqual({ kind: 'occupied' });
+  } finally {
+    // On a failed assertion, end the held transaction so the clients close promptly.
+    release();
+    await Promise.allSettled([assignment, deletion]);
+    await assigner.destroy();
+    await deleter.destroy();
+  }
+});

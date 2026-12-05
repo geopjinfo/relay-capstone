@@ -1,0 +1,359 @@
+import { pino } from 'pino';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { WorkspaceRole } from '@relay/contract';
+import { buildApi, type RelayFastify } from '../../../src/app.js';
+import { loadApiConfig } from '../../../src/config.js';
+import type { WorkflowController } from '../../../src/controllers/workflow-controller.js';
+import { createHierarchyController } from '../../../src/controllers/hierarchy-controller.js';
+import { hierarchyRoutes } from '../../../src/routes/hierarchy-routes.js';
+import {
+  createHierarchyService,
+  type HierarchyRepos,
+} from '../../../src/services/hierarchy-service.js';
+import { workflowRoutes } from '../../../src/routes/workflow-routes.js';
+import { mintApiKey } from '../../../src/lib/api-key.js';
+
+const key = mintApiKey('test').key;
+const cookie = `__Host-relay_session=${'s'.repeat(43)}`;
+const name = 'Delivery';
+const project = { id: 'prj_delivery', workspace_id: 'ws_default', name, is_default: false };
+const organization = vi.fn().mockResolvedValue({ id: 'org_default', name: 'Default organization' });
+const workspace = vi
+  .fn()
+  .mockResolvedValue({ id: 'ws_default', org_id: 'org_default', name: 'Default workspace' });
+const renameOrganization = vi.fn().mockResolvedValue(undefined);
+const renameWorkspace = vi.fn().mockResolvedValue({
+  before: 'Default workspace',
+  after: { id: 'ws_default', org_id: 'org_default', name },
+});
+const renameProject = vi.fn().mockResolvedValue({ before: 'Old', after: project });
+const deleteProject = vi.fn().mockResolvedValue({ kind: 'occupied' });
+const assignProject = vi.fn().mockResolvedValue(undefined);
+const append = vi.fn().mockResolvedValue(undefined);
+const transactions = vi.fn<(workspaceId: string) => void>();
+const projects = vi.fn().mockResolvedValue([project]);
+const createProject = vi.fn().mockResolvedValue(project);
+const list = vi.fn<WorkflowController['list']>().mockResolvedValue({ status: 200, body: [] });
+const listPage = vi.fn<WorkflowController['listPage']>().mockResolvedValue({
+  status: 200,
+  body: { workflows: [], next_cursor: null },
+});
+const config = (env: Record<string, string> = {}) =>
+  loadApiConfig({
+    NODE_ENV: 'test',
+    DATABASE_URL: 'postgres://relay:relay@127.0.0.1:1/relay',
+    RELAY_PROFILE: 'production',
+    RELAY_LOCAL_LOGIN: 'true',
+    RELAY_API_KEYS: 'true',
+    RELAY_DEMO_TOKEN: 't'.repeat(43),
+    RELAY_DEMO_TOKEN_DISABLED: 'false',
+    ...env,
+  });
+
+let app: RelayFastify | undefined;
+afterEach(async () => {
+  await app?.close();
+  vi.clearAllMocks();
+});
+
+function build(role: WorkspaceRole, enabled = true) {
+  const repos: HierarchyRepos = {
+    hierarchy: {
+      organization,
+      workspace,
+      projects,
+      renameOrganization,
+      renameWorkspace,
+      createProject,
+      renameProject,
+      deleteProject,
+      assignProject,
+    },
+    audit: { append },
+  };
+  const controller = createHierarchyController(
+    createHierarchyService({
+      uow: (workspaceId) => ({
+        transaction: (fn) => {
+          transactions(workspaceId);
+          return fn(repos);
+        },
+      }),
+    }),
+  );
+  const settings = config(enabled ? { RELAY_WORKSPACE_PROJECTS: 'true' } : {});
+  app = buildApi(settings, {
+    logger: pino({ level: 'silent' }),
+    platformRoutes: [
+      hierarchyRoutes(controller, settings),
+      workflowRoutes(
+        {
+          list,
+          listPage,
+          get: vi.fn(),
+          discover: vi.fn(),
+          create: vi.fn(),
+          update: vi.fn(),
+          publish: vi.fn(),
+          validate: vi.fn(),
+        },
+        enabled,
+      ),
+    ],
+    publicRoutes: [],
+    apiKeys: {
+      env: 'test',
+      servedWorkspaceId: 'ws_default',
+      find: () =>
+        Promise.resolve({ id: 'key_test', workspaceId: 'ws_default', scopes: ['workflows:read'] }),
+      touch: () => undefined,
+    },
+    sessions: {
+      find: () => Promise.resolve({ userId: 'usr_test', sessionId: 'ses_test' }),
+      touch: () => undefined,
+    },
+    access: {
+      workspaceId: 'ws_default',
+      accessOf: () => Promise.resolve({ role, grants: new Map() }),
+      workflowOf: () => Promise.resolve(null),
+    },
+  });
+  return app;
+}
+
+it('REQ-448: the production flag defaults off and graded rejects enabling it', async () => {
+  const api = build('owner', false);
+  expect((await api.inject({ url: '/projects', headers: { cookie } })).statusCode).toBe(404);
+  expect(
+    (await api.inject({ url: '/workflows?project_id=prj_delivery', headers: { cookie } })).json(),
+  ).toEqual([]);
+  expect(list).toHaveBeenCalledExactlyOnceWith();
+  expect(() =>
+    config({
+      RELAY_PROFILE: 'graded',
+      RELAY_LOCAL_LOGIN: 'false',
+      RELAY_API_KEYS: 'false',
+      RELAY_WORKSPACE_PROJECTS: 'true',
+    }),
+  ).toThrow(/RELAY_WORKSPACE_PROJECTS/);
+  await api.ready();
+  expect(api.swagger().paths?.['/workflows']?.get?.parameters).not.toEqual(
+    expect.arrayContaining([expect.objectContaining({ name: 'project_id' })]),
+  );
+});
+
+it('REQ-448: viewers can read projects and neither a key nor the demo token can read them', async () => {
+  const api = build('viewer');
+  expect((await api.inject({ url: '/projects', headers: { cookie } })).json()).toEqual({
+    projects: [project],
+  });
+  expect((await api.inject({ url: '/projects' })).statusCode).toBe(401);
+  for (const bearer of [key, 't'.repeat(43)]) {
+    expect(
+      (await api.inject({ url: '/projects', headers: { authorization: `Bearer ${bearer}` } }))
+        .statusCode,
+    ).toBe(403);
+  }
+  expect(projects).toHaveBeenCalledOnce();
+});
+
+it('REQ-448: a viewer cannot manage projects even with a CSRF header', async () => {
+  const api = build('viewer');
+  expect(
+    (
+      await api.inject({
+        method: 'POST',
+        url: '/projects',
+        headers: { cookie, 'x-relay-csrf': '1' },
+        payload: { name },
+      })
+    ).statusCode,
+  ).toBe(403);
+  expect(createProject).not.toHaveBeenCalled();
+});
+
+it('REQ-448: a project write validates the body and requires CSRF even for an admin', async () => {
+  const api = build('admin');
+  const req = { method: 'POST', url: '/projects' } as const;
+  expect((await api.inject({ ...req, headers: { cookie }, payload: { name } })).statusCode).toBe(
+    403,
+  );
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  expect(
+    (await api.inject({ ...req, headers, payload: { name, workspace_id: 'ws_other' } })).statusCode,
+  ).toBe(400);
+  const result = await api.inject({ ...req, headers, payload: { name } });
+  expect(result.statusCode).toBe(201);
+  expect(result.json()).toEqual(project);
+  expect(createProject).toHaveBeenCalledExactlyOnceWith(name);
+});
+
+it('REQ-448: project filters require sessions and preserve the paged and unpaged workflow replies', async () => {
+  const api = build('viewer');
+  const url = '/workflows?project_id=prj_delivery';
+  for (const bearer of [key, 't'.repeat(43)]) {
+    expect(
+      (await api.inject({ url, headers: { authorization: `Bearer ${bearer}` } })).statusCode,
+    ).toBe(403);
+  }
+  expect(
+    (await api.inject({ url: '/workflows?project_id=other', headers: { cookie } })).statusCode,
+  ).toBe(400);
+  expect((await api.inject({ url, headers: { cookie } })).json()).toEqual([]);
+  expect(list).toHaveBeenCalledExactlyOnceWith('prj_delivery');
+  expect((await api.inject({ url: `${url}&limit=1`, headers: { cookie } })).json()).toEqual({
+    workflows: [],
+    next_cursor: null,
+  });
+  expect(listPage).toHaveBeenCalledExactlyOnceWith({ limit: 1, projectId: 'prj_delivery' });
+  expect(
+    (await api.inject({ url: '/workflows', headers: { authorization: `Bearer ${key}` } }))
+      .statusCode,
+  ).toBe(200);
+  expect(list).toHaveBeenLastCalledWith();
+});
+
+it('REQ-448: an admin can rename the active workspace and a project in it', async () => {
+  const api = build('admin');
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  const patch = { method: 'PATCH', headers, payload: { name: ` ${name} ` } } as const;
+  const renamed = await api.inject({ ...patch, url: '/workspace' });
+  expect(renamed.statusCode).toBe(200);
+  expect(renamed.json()).toEqual({ id: 'ws_default', org_id: 'org_default', name });
+  expect(renameWorkspace).toHaveBeenCalledExactlyOnceWith(name);
+
+  const url = `/projects/${project.id}`;
+  const updated = await api.inject({ ...patch, url });
+  expect(updated.statusCode).toBe(200);
+  expect(updated.json()).toEqual(project);
+  expect(renameProject).toHaveBeenCalledExactlyOnceWith(project.id, name);
+  renameProject.mockResolvedValueOnce(undefined);
+  expect((await api.inject({ ...patch, url })).statusCode).toBe(404);
+});
+
+it('REQ-448: sessions read their active workspace and organization and org renames require org membership', async () => {
+  const api = build('admin');
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  expect((await api.inject({ url: '/workspace', headers })).json()).toEqual({
+    id: 'ws_default',
+    org_id: 'org_default',
+    name: 'Default workspace',
+  });
+  expect((await api.inject({ url: '/organization', headers })).json()).toEqual({
+    id: 'org_default',
+    name: 'Default organization',
+  });
+  const rename = { method: 'PATCH', url: '/organization', headers, payload: { name } } as const;
+  expect((await api.inject(rename)).statusCode).toBe(403);
+  expect(renameOrganization).toHaveBeenCalledExactlyOnceWith(name, 'usr_test');
+  renameOrganization.mockResolvedValueOnce({
+    before: 'Default organization',
+    after: { id: 'org_default', name },
+  });
+  expect((await api.inject(rename)).json()).toEqual({ id: 'org_default', name });
+});
+
+it('REQ-448: occupied and default projects yield 409 and foreign assignment yields 404', async () => {
+  const api = build('owner');
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  const remove = { method: 'DELETE', url: '/projects/prj_delivery', headers } as const;
+  expect((await api.inject(remove)).statusCode).toBe(409);
+  deleteProject.mockResolvedValueOnce({ kind: 'default' });
+  expect((await api.inject(remove)).statusCode).toBe(409);
+  deleteProject.mockResolvedValueOnce({ kind: 'missing' });
+  expect((await api.inject(remove)).statusCode).toBe(404);
+  expect(append).not.toHaveBeenCalled();
+  deleteProject.mockResolvedValueOnce({ kind: 'deleted', name });
+  expect((await api.inject(remove)).statusCode).toBe(204);
+  const assign = {
+    method: 'PUT',
+    url: '/workflows/wf_example/project',
+    headers,
+    payload: { project_id: project.id },
+  } as const;
+  expect((await api.inject(assign)).statusCode).toBe(404);
+  assignProject.mockResolvedValueOnce({ before: 'prj_default' });
+  expect((await api.inject(assign)).statusCode).toBe(204);
+  expect(assignProject).toHaveBeenLastCalledWith('wf_example', project.id);
+});
+
+it('REQ-448: every hierarchy write appends one audit row as the session user in its workspace', async () => {
+  const api = build('owner');
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  const source = { actorType: 'user', actorId: 'usr_test', channel: 'console', outcome: 'success' };
+  renameOrganization.mockResolvedValueOnce({
+    before: 'Default organization',
+    after: { id: 'org_default', name },
+  });
+  deleteProject.mockResolvedValueOnce({ kind: 'deleted', name });
+  assignProject.mockResolvedValueOnce({ before: 'prj_default' });
+  const writes = [
+    { method: 'PATCH', url: '/organization', payload: { name } },
+    { method: 'PATCH', url: '/workspace', payload: { name } },
+    { method: 'POST', url: '/projects', payload: { name } },
+    { method: 'PATCH', url: `/projects/${project.id}`, payload: { name } },
+    { method: 'DELETE', url: `/projects/${project.id}` },
+    { method: 'PUT', url: '/workflows/wf_example/project', payload: { project_id: project.id } },
+  ] as const;
+  for (const write of writes) {
+    expect((await api.inject({ ...write, headers })).statusCode).toBeLessThan(300);
+  }
+  const renamed = (before: string) => ({ name: { before, after: name } });
+  expect(append.mock.calls.map(([row]: unknown[]) => row)).toEqual([
+    expect.objectContaining({
+      ...source,
+      area: 'platform',
+      action: 'organization_renamed',
+      targetType: 'organization',
+      targetId: 'org_default',
+      summary: renamed('Default organization'),
+    }),
+    expect.objectContaining({
+      ...source,
+      action: 'workspace_renamed',
+      targetId: 'ws_default',
+      summary: renamed('Default workspace'),
+    }),
+    expect.objectContaining({
+      ...source,
+      action: 'project_created',
+      targetType: 'project',
+      targetId: project.id,
+      summary: { name },
+    }),
+    expect.objectContaining({ ...source, action: 'project_renamed', summary: renamed('Old') }),
+    expect.objectContaining({ ...source, action: 'project_deleted', summary: { name } }),
+    expect.objectContaining({
+      ...source,
+      area: 'workflows',
+      action: 'workflow_project_set',
+      targetType: 'workflow',
+      targetId: 'wf_example',
+      summary: { project_id: { before: 'prj_default', after: project.id } },
+    }),
+  ]);
+  expect(new Set(transactions.mock.calls.map(([id]) => id))).toEqual(new Set(['ws_default']));
+});
+
+it('REQ-448: refused and missing hierarchy writes leave no audit row', async () => {
+  const api = build('owner');
+  const headers = { cookie, 'x-relay-csrf': '1' };
+  renameWorkspace.mockResolvedValueOnce(undefined);
+  renameProject.mockResolvedValueOnce(undefined);
+  const refused = [
+    { method: 'PATCH', url: '/organization', payload: { name }, status: 403 },
+    { method: 'PATCH', url: '/workspace', payload: { name }, status: 404 },
+    { method: 'PATCH', url: `/projects/${project.id}`, payload: { name }, status: 404 },
+    { method: 'DELETE', url: `/projects/${project.id}`, status: 409 },
+    {
+      method: 'PUT',
+      url: '/workflows/wf_example/project',
+      payload: { project_id: project.id },
+      status: 404,
+    },
+  ] as const;
+  for (const { status, ...write } of refused) {
+    expect((await api.inject({ ...write, headers })).statusCode).toBe(status);
+  }
+  expect(append).not.toHaveBeenCalled();
+});

@@ -29,6 +29,16 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
  */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
+  'GET /admin/features': on('features:read'),
+  'GET /organization': on('hierarchy:read'),
+  'PATCH /organization': on('hierarchy:manage'),
+  'GET /workspace': on('hierarchy:read'),
+  'PATCH /workspace': on('hierarchy:manage'),
+  'GET /projects': on('hierarchy:read'),
+  'POST /projects': on('hierarchy:manage'),
+  'PATCH /projects/:projectId': on('hierarchy:manage'),
+  'DELETE /projects/:projectId': on('hierarchy:manage'),
+  'PUT /workflows/:workflowId/project': on('hierarchy:manage'),
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
   'POST /sandbox/simulate': on('workflows:read'),
@@ -75,14 +85,24 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
   'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
+  'GET /runs/:runId/recover': on('runs:trigger', 'run'),
+  'POST /runs/:runId/recover': on('runs:trigger', 'run'),
   // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
   'POST /bulk-actions/cancel': on('runs:cancel'),
   'POST /bulk-actions/rerun': on('runs:trigger'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /workspace/setup': on('setup:read'),
+  'PUT /workspace/setup': on('setup:manage'),
+  'GET /workspace/members': on('members:manage'),
+  'PATCH /workspace/members/:userId': on('members:manage'),
+  'DELETE /workspace/members/:userId': on('members:manage'),
+  'POST /workspace/invites': on('members:manage'),
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
+  'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
   // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
@@ -112,6 +132,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
+  'GET /ai/requests': on('ai:read'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */

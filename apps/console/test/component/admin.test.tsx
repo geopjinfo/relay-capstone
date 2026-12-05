@@ -1,10 +1,19 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { FLAG_REGISTRY, resolveProfile } from '@relay/contract';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { createMemoryHistory, RouterContextProvider } from '@tanstack/react-router';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import { ApiProvider } from '../../src/api/api-context.js';
+import { createApiClient } from '../../src/api/api-fetch.js';
+import { createTokenStore } from '../../src/api/token-store.js';
+import { createQueryClient } from '../../src/app/query-client.js';
+import { createConsoleRouter } from '../../src/app/route-tree.js';
+import { AdminPage } from '../../src/routes/admin-page.js';
 import { axeViolations } from '../support/axe.js';
-import { apiError, json } from '../support/fake-api.js';
+import { apiError, fakeFetch, json } from '../support/fake-api.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
 
 it('REQ-432: Settings opens Admin with keyboard links grouped by purpose', async () => {
@@ -253,15 +262,256 @@ it('REQ-432: a demo-token tab cannot use Admin and keeps its existing navigation
   expect(calls).toHaveLength(0);
 });
 
+const featuresPath = '/admin/features';
+
+function featureRegistry() {
+  return FLAG_REGISTRY.map(({ name, description, graded, defaults }) => ({
+    name,
+    description,
+    graded,
+    default: defaults.production,
+  }));
+}
+
+it('REQ-443: System renders and rechecks Admin access after returning from Features', async () => {
+  let canManage = true;
+  const { fetch, calls } = fakeFetch({
+    'GET /ops/flags': () => json(200, { profile: 'production', flags: [] }),
+    [`GET ${featuresPath}`]: () =>
+      json(200, { profile: 'production', flags: [], registry: featureRegistry() }),
+    'GET /audit-events?limit=1': () =>
+      canManage
+        ? json(200, { events: [], next_cursor: null })
+        : apiError(403, 'forbidden', 'Viewer role'),
+  });
+  const tokens = createTokenStore(window.sessionStorage);
+  const services = { client: createApiClient({ fetch, tokens }), tokens };
+  const queryClient = createQueryClient();
+  const router = createConsoleRouter(
+    createMemoryHistory({ initialEntries: ['/settings/admin/system'] }),
+  );
+  const view = (page: 'system' | 'features') => (
+    <ApiProvider services={services}>
+      <QueryClientProvider client={queryClient}>
+        <RouterContextProvider router={router}>
+          <AdminPage page={page} />
+        </RouterContextProvider>
+      </QueryClientProvider>
+    </ApiProvider>
+  );
+  // Exercise the same mounted page instance without the shell's keyed error boundary.
+  const { rerender } = render(view('system'));
+  expect(await screen.findByText('RELAY_PROFILE')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'API keys' })).toBeInTheDocument();
+  rerender(view('features'));
+  expect(await screen.findByRole('article', { name: 'RELAY_API_KEYS' })).toBeInTheDocument();
+  expect(await screen.findByRole('link', { name: 'API keys' })).toBeInTheDocument();
+
+  const auditCalls = () => calls.filter(({ path }) => path === '/audit-events?limit=1').length;
+  const previousAuditCalls = auditCalls();
+  canManage = false;
+  rerender(view('system'));
+  expect(await screen.findByText('RELAY_PROFILE')).toBeInTheDocument();
+  expect(auditCalls()).toBeGreaterThan(previousAuditCalls);
+  expect(screen.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+});
+
+it('REQ-443: Features under System lists registry flags with live API values and profile defaults', async () => {
+  const user = userEvent.setup();
+  const boot = resolveProfile({ RELAY_PROFILE: 'production', RELAY_API_KEYS: 'false' }, 'api');
+  if (!boot.ok) throw new Error('Invalid test boot configuration');
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/system',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: boot.profile, flags: boot.flags }),
+      [`GET ${featuresPath}`]: () =>
+        json(200, {
+          profile: boot.profile,
+          flags: boot.flags,
+          registry: featureRegistry(),
+        }),
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+    },
+  });
+  await screen.findByText('RELAY_PROFILE');
+  const systemGroup = screen.getByRole('heading', { name: 'System', level: 2 }).parentElement;
+  if (systemGroup === null) throw new Error('Missing System navigation group');
+  const featuresLink = within(systemGroup).getByRole('link', { name: 'Features' });
+  featuresLink.focus();
+  await user.keyboard('{Enter}');
+  const features = within(await screen.findByRole('region', { name: 'Features' }));
+  expect(featuresLink).toHaveAttribute('aria-current', 'page');
+  expect(window.location.hash).toBe('#/settings/admin/features');
+  expect(await features.findAllByRole('heading', { level: 2 })).toHaveLength(FLAG_REGISTRY.length);
+  for (const { name, description } of FLAG_REGISTRY) {
+    const flag = within(features.getByRole('article', { name }));
+    expect(flag.getByText(description)).toBeInTheDocument();
+  }
+
+  const keys = within(features.getByRole('article', { name: 'RELAY_API_KEYS' }));
+  expect(keys.getByText('Current value').nextElementSibling).toHaveTextContent(/^Off$/);
+  expect(keys.getByText('Source').nextElementSibling).toHaveTextContent('Environment variable');
+  expect(keys.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(keys.getByText('Profiles').nextElementSibling).toHaveTextContent('Production only');
+  const tracing = within(features.getByRole('article', { name: 'OTEL_ENABLED' }));
+  expect(tracing.getByText('Source').nextElementSibling).toHaveTextContent('Profile default');
+  expect(tracing.getByText('Profiles').nextElementSibling).toHaveTextContent(
+    'Graded and production',
+  );
+  const worker = within(features.getByRole('article', { name: 'RELAY_SSRF_GUARD' }));
+  expect(worker.getByText('Current value').nextElementSibling).toHaveTextContent(/^Unavailable$/);
+  expect(worker.getByText('Source').nextElementSibling).toHaveTextContent(/^Unavailable$/);
+  expect(worker.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(features.getByText(/environment variable named in its heading/)).toBeInTheDocument();
+  expect(features.queryByRole('button')).not.toBeInTheDocument();
+  expect(features.queryByRole('switch')).not.toBeInTheDocument();
+  expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+  expect(calls.some(({ path }) => path === '/settings/runtime')).toBe(false);
+  expect(await axeViolations(document.body)).toEqual([]);
+});
+
+it('REQ-443: Features validates the production response and retries in a viewer session', async () => {
+  const user = userEvent.setup();
+  let valid = false;
+  const boot = resolveProfile({ RELAY_PROFILE: 'production', OTEL_ENABLED: 'true' }, 'api');
+  if (!boot.ok) throw new Error('Invalid test boot configuration');
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: boot.profile, flags: boot.flags }),
+      [`GET ${featuresPath}`]: () =>
+        json(200, {
+          profile: boot.profile,
+          flags: valid ? boot.flags : [{ value: 'true' }],
+          registry: featureRegistry(),
+        }),
+      'GET /audit-events?limit=1': () => apiError(403, 'forbidden', 'Viewer role'),
+    },
+  });
+  const alert = within(await screen.findByRole('alert'));
+  expect(alert.getByText('Could not verify the deployment flags.')).toBeInTheDocument();
+  expect(screen.queryByRole('article', { name: 'OTEL_ENABLED' })).not.toBeInTheDocument();
+  valid = true;
+  await user.click(alert.getByRole('button', { name: 'Retry' }));
+  const tracing = within(await screen.findByRole('article', { name: 'OTEL_ENABLED' }));
+  expect(tracing.getByText('Current value').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(tracing.getByText('Default').nextElementSibling).toHaveTextContent(/^Off$/);
+  const keys = within(screen.getByRole('article', { name: 'RELAY_API_KEYS' }));
+  expect(keys.getByText('Default').nextElementSibling).toHaveTextContent(/^On$/);
+  expect(calls.filter(({ path }) => path === featuresPath)).toHaveLength(2);
+  expect(calls.every(({ method }) => method === 'GET')).toBe(true);
+  expect(calls.some(({ path }) => path === '/settings/runtime')).toBe(false);
+});
+
+it('REQ-443: graded shows Features availability without requesting the production route', async () => {
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: { 'GET /ops/flags': () => json(200, { profile: 'graded', flags: [] }) },
+  });
+  expect(await screen.findByText('Features are available in production.')).toBeInTheDocument();
+  expect(screen.getByText('Admin is read-only in the graded profile.')).toBeInTheDocument();
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+  expect(calls.some(({ path }) => path === featuresPath)).toBe(false);
+});
+
+it('REQ-443: Features reports an error when the API omits the registry', async () => {
+  renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: { [`GET ${featuresPath}`]: () => json(200, { profile: 'production', flags: [] }) },
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not verify the deployment flags.',
+  );
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
+});
+
+it('REQ-443: an expired session on the Features request returns to sign-in and clears the cache', async () => {
+  const { queryClient } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: {
+      [`GET ${featuresPath}`]: () => apiError(401, 'unauthorized', 'Session expired'),
+    },
+  });
+  queryClient.setQueryData(['previous-session-data'], true);
+
+  expect(await screen.findByRole('heading', { name: 'Sign in to Relay' })).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('Your session ended. Sign in again.');
+  expect(queryClient.getQueryCache().getAll()).toEqual([]);
+});
+
+it('REQ-443: Features renders flags while the management access check is pending or fails', async () => {
+  let completeAudit: (response: Response) => void = () => undefined;
+  const audit = new Promise<Response>((resolve) => {
+    completeAudit = resolve;
+  });
+  const { calls, queryClient } = renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: {
+      [`GET ${featuresPath}`]: () =>
+        json(200, { profile: 'production', flags: [], registry: featureRegistry() }),
+      'GET /audit-events?limit=1': () => audit,
+    },
+  });
+  const flag = await screen.findByRole('article', { name: 'RELAY_API_KEYS' });
+  const nav = within(screen.getByRole('navigation', { name: 'Admin' }));
+  await waitFor(() => {
+    expect(calls.some(({ path }) => path === '/audit-events?limit=1')).toBe(true);
+  });
+  expect(nav.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+
+  completeAudit(apiError(500, 'internal_error', 'Could not load audit events'));
+  await waitFor(() => {
+    expect(queryClient.isFetching()).toBe(0);
+  });
+  expect(flag).toBeInTheDocument();
+  expect(nav.queryByRole('link', { name: 'API keys' })).not.toBeInTheDocument();
+});
+
+it('REQ-443: Features shows the API error code and request ID and can retry', async () => {
+  const user = userEvent.setup();
+  let available = false;
+  renderSignedIn({
+    hash: '#/settings/admin/features',
+    routes: {
+      [`GET ${featuresPath}`]: () =>
+        available
+          ? json(200, { profile: 'production', flags: [], registry: featureRegistry() })
+          : apiError(503, 'database_unavailable', 'Database unavailable', {
+              'x-request-id': 'req-features',
+              'retry-after': '0',
+            }),
+    },
+  });
+  const alert = within(await screen.findByRole('alert'));
+  expect(alert.getByText('Database unavailable')).toBeInTheDocument();
+  expect(alert.getByText('database_unavailable')).toBeInTheDocument();
+  expect(alert.getByText('req-features')).toBeInTheDocument();
+  available = true;
+  await user.click(alert.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('article', { name: 'RELAY_API_KEYS' })).toBeInTheDocument();
+});
+
+it('REQ-443: a demo-token tab cannot open Features or fetch settings', async () => {
+  const { calls } = renderConsole({ hash: '#/settings/admin/features' });
+  expect(await screen.findByText('Settings need a signed-in session.')).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Features' })).not.toBeInTheDocument();
+  expect(calls).toHaveLength(0);
+});
+
 const storedLimit = {
   key: 'hook_ip',
   scope: 'workspace',
   value: 450,
-  source: 'database',
+  source: 'workspace',
+  levels: ['org', 'workspace'],
+  workspace_override: true,
   readonly: false,
   version: 4,
+  workspace_value: 450,
   changed_by: 'usr_operator',
   changed_at: '2026-12-04T12:30:00.000Z',
+  org_value: null,
+  org_version: 0,
 };
 
 const limits = [
@@ -287,6 +537,32 @@ const limits = [
 
 const runtimePath = '/settings/runtime';
 
+it('REQ-450: Limits names an organization value and says when a workspace cannot override it', async () => {
+  const bound = {
+    ...storedLimit,
+    value: 200,
+    source: 'org',
+    workspace_override: false,
+    readonly: true,
+    org_value: 200,
+    org_version: 2,
+  };
+  const inherited = { ...storedLimit, key: 'api_key', value: 900, source: 'org', org_value: 900 };
+  renderSignedIn({
+    hash: '#/settings/admin/limits',
+    routes: { [`GET ${runtimePath}`]: () => json(200, [bound, inherited]) },
+  });
+  const locked = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
+  expect(locked.getByText('Organization')).toBeInTheDocument();
+  expect(
+    locked.getByText('Set by the organization. Workspaces cannot override it.'),
+  ).toBeInTheDocument();
+  expect(locked.queryByRole('spinbutton')).not.toBeInTheDocument();
+  const open = within(screen.getByRole('article', { name: 'Requests per API key' }));
+  expect(open.getByText('Organization')).toBeInTheDocument();
+  expect(open.getByRole('spinbutton')).toBeEnabled();
+});
+
 it('REQ-434: Workspace overview shows the provisioned workspace identity without an API call', async () => {
   const { calls } = renderSignedIn({ hash: '#/settings/admin' });
   const overview = within(await screen.findByRole('region', { name: 'Admin' }));
@@ -305,7 +581,7 @@ it('REQ-434: Limits shows effective values, provenance and read-only env and boo
   });
   const stored = within(await screen.findByRole('article', { name: 'Hooks per client address' }));
   expect(stored.getByText('450')).toBeInTheDocument();
-  expect(stored.getByText('Database')).toBeInTheDocument();
+  expect(stored.getByText('Workspace')).toBeInTheDocument();
   expect(stored.getByText('usr_operator')).toBeInTheDocument();
   expect(stored.getByText(storedLimit.changed_at)).toHaveAttribute(
     'datetime',
@@ -399,7 +675,7 @@ it('REQ-434: saves the effective default as a workspace override at version 0', 
   await user.click(save);
 
   expect(await screen.findByText('Setting saved.')).toBeInTheDocument();
-  expect(row.getByText('Database')).toBeInTheDocument();
+  expect(row.getByText('Workspace')).toBeInTheDocument();
   expect(row.getByRole('spinbutton')).toHaveValue(600);
   expect(row.getByRole('button', { name: 'Save' })).toBeDisabled();
   expect(calls.filter(({ method }) => method === 'PUT')).toMatchObject([

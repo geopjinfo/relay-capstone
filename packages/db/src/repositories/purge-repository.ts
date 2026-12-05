@@ -165,15 +165,17 @@ export function createPurgeRepository(
       if (!Number.isInteger(limit) || limit < 1)
         throw new DomainError('invalid_argument', 'limit must be a positive integer');
       const has = (col: ReturnType<typeof sql.ref>) =>
-        sql<boolean>`strpos(lower(${col}::text), lower(${subject}::text)) > 0`;
+        sql<boolean>`strpos(lower((${col})::text), lower(${subject}::text)) > 0`;
       const res = await sql<{ finished: string[]; live: number }>`
         WITH m AS (
           SELECT r.id, r.status, r.finished_at FROM runs r
            WHERE r.workspace_id = ${ws}
              AND (${has(sql.ref('r.input'))} OR ${has(sql.ref('r.error'))}
+               OR ${has(sql`r.recovery_continuation->>'message'`)}
                OR EXISTS (SELECT 1 FROM steps st WHERE st.run_id = r.id
                    AND (${has(sql.ref('st.resolved_input'))} OR ${has(sql.ref('st.output'))}
-                     OR ${has(sql.ref('st.error'))} OR ${has(sql.ref('st.attempts'))}))
+                     OR ${has(sql.ref('st.error'))} OR ${has(sql.ref('st.attempts'))}
+                     OR ${has(sql.ref('st.approval_message'))}))
                OR EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id
                    AND (${has(sql.ref('a.message'))} OR ${has(sql.ref('a.comment'))})))
         )

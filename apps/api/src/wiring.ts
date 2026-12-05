@@ -3,11 +3,15 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
   createSecretRepository,
+  createHierarchyRepository,
   createRepositories,
+  createWorkflowRepository,
+  createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
   createPostgresEventBus,
@@ -43,7 +47,13 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  type Catalog,
+  type ExtensionCatalog,
+  type SecretCipher,
+} from '@relay/engine';
+import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
 import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
@@ -129,10 +139,24 @@ import { createSampleService } from './services/sample-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
+import { createRecoveryController } from './controllers/recovery-controller.js';
+import { recoveryRoutes } from './routes/recovery-routes.js';
+import { createRecoveryService } from './services/recovery-service.js';
+import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
 import { createSettingsController } from './controllers/settings-controller.js';
+import { createMembersController } from './controllers/members-controller.js';
+import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
+import { createMembersService } from './services/members-service.js';
+import { createHierarchyController } from './controllers/hierarchy-controller.js';
+import { hierarchyRoutes } from './routes/hierarchy-routes.js';
+import { createHierarchyService } from './services/hierarchy-service.js';
+import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
+import { setupRoutes } from './routes/setup-routes.js';
+import { createSetupService } from './services/setup-service.js';
+import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
@@ -153,6 +177,10 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createAiRequestController } from './controllers/ai-request-controller.js';
+import { createAiRequestService } from './services/ai-request-service.js';
+import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 
@@ -163,12 +191,22 @@ function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
   return metrics === undefined ? {} : { metrics };
 }
 
+/** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
+async function compileCodeStep(
+  source: string,
+  language: 'javascript' | 'typescript',
+): Promise<string | null> {
+  return (await checkCode(source, language))?.message ?? null;
+}
+
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
@@ -212,6 +250,8 @@ export interface Wiring {
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
+  readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
@@ -417,6 +457,9 @@ export function wireApi(w: Wiring): WiredApi {
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
     catalog: w.catalog,
+    ...(w.extension?.nodeTypes.includes('code') === true
+      ? { extension: w.extension, codeCheck: compileCodeStep }
+      : {}),
     pageKey: toWorkflowPageKey,
     ...eventsDep,
     ...publishFlags,
@@ -554,6 +597,22 @@ export function wireApi(w: Wiring): WiredApi {
         ),
       ]
     : [];
+  // The gateway's request log (REQ-419) exists only with its flag on, and then it needs the client.
+  if (flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway === undefined) {
+    throw new Error(
+      'RELAY_AI_GATEWAY is on but the api was wired without the gateway admin client',
+    );
+  }
+  const aiRoutes =
+    flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
+      ? [
+          aiRequestRoutes(
+            createAiRequestController(
+              createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
+            ),
+          ),
+        ]
+      : [];
   // The secrets store (REQ-223) exists only with its flag on, and then it needs the KEKs.
   if (flagOn(flags.flags, 'RELAY_SECRETS') && w.secretCipher === undefined) {
     throw new Error('RELAY_SECRETS is on but the api was wired without a secret cipher');
@@ -718,6 +777,25 @@ export function wireApi(w: Wiring): WiredApi {
       : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
+  const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
+  const members = production
+    ? createMembersService({
+        workspaceId: DEFAULT_SCOPE.workspaceId,
+        lifetimesFor,
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({
+            access: createAccessRepository(ex, DEFAULT_SCOPE),
+            members: createMembersRepository(ex, DEFAULT_SCOPE),
+            sessions: createSessionRepository(ex),
+            audit: createAuditRepository(ex),
+          }),
+          hooks,
+        ),
+      })
+    : undefined;
+  const membersController =
+    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -741,6 +819,16 @@ export function wireApi(w: Wiring): WiredApi {
         log: w.logger,
         ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
       })
+    : undefined;
+  const recoveryUow = production
+    ? createUnitOfWork(
+        w.db,
+        (ex) => ({
+          ...createRepositories(ex, DEFAULT_SCOPE),
+          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+        }),
+        hooks,
+      )
     : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
@@ -836,10 +924,33 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
-      ...(production ? [settingsRoutes(createSettingsController(settings))] : []),
+      ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
+        ? [
+            setupRoutes(
+              createSetupController(
+                createSetupService(
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : []),
+      ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
+      ...(production
+        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        : []),
       compileRoutes(
         createCompileController(
           w.compile === undefined
@@ -853,6 +964,7 @@ export function wireApi(w: Wiring): WiredApi {
         createSandboxController(
           createSandboxService({
             catalog: w.catalog,
+            code: w.extension?.nodeTypes.includes('code') === true,
             ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
             validation: {
               ...publishFlags,
@@ -861,7 +973,23 @@ export function wireApi(w: Wiring): WiredApi {
           }),
         ),
       ),
-      workflowRoutes(workflowController),
+      hierarchyRoutes(
+        createHierarchyController(
+          createHierarchyService({
+            uow: (workspaceId) =>
+              createUnitOfWork(
+                w.db,
+                (tx) => ({
+                  hierarchy: createHierarchyRepository(tx, workspaceId),
+                  audit: createAuditRepository(tx, { workspaceId }),
+                }),
+                { ...hooks, workspaceId },
+              ),
+          }),
+        ),
+        flags,
+      ),
+      workflowRoutes(workflowController, production && workflowProjects),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(
         createApprovalController(
@@ -876,10 +1004,38 @@ export function wireApi(w: Wiring): WiredApi {
         { comments: flags.profile === 'production' },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
-      runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
+      runRoutes(
+        createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
+        production,
+      ),
+      ...(recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
+        ? [
+            recoveryRoutes(
+              createRecoveryController(
+                createRecoveryService({
+                  uow: recoveryUow,
+                  catalog: w.catalog,
+                  stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+                  ...(priorityOn
+                    ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
+                    : {}),
+                  ...(admissionOn
+                    ? {
+                        admission: {
+                          maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+                          onRefused: () => w.metrics?.queueFull('recovery'),
+                        },
+                      }
+                    : {}),
+                }),
+              ),
+            ),
+          ]
+        : []),
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],

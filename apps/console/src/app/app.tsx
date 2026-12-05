@@ -1,12 +1,13 @@
 import { CSPProvider } from '@base-ui/react/csp-provider';
 import { QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
-import { useEffect, useMemo, useState, type JSX } from 'react';
+import { useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { ApiProvider, type ApiServices } from '../api/api-context.js';
-import { ToastProvider } from '../components/toaster.js';
+import { CloseToastsOnEnd, ToastProvider } from '../components/toaster.js';
+import { endUndoOffers } from '../components/undo-toast.js';
 import { createSessionStore } from '../api/session-store.js';
 import { createConsoleRouter } from './route-tree.js';
-import { applyPreference, readPreference, type Preference } from './settings.js';
+import { applyStoredPreferences } from './settings.js';
 import { SessionsContext } from './shell.js';
 
 export function App(props: { services: ApiServices; queryClient: QueryClient }): JSX.Element {
@@ -15,9 +16,9 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
   const sessions = services.sessions ?? fallback;
   // One router, and so one hash history, per mount: it starts from the address bar as it is.
   const [router] = useState(() => createConsoleRouter());
+  // main.tsx already applied them before the first render; this covers other mounts (tests).
   useEffect(() => {
-    const preferences: Preference[] = ['theme', 'motion', 'view'];
-    for (const name of preferences) applyPreference(name, readPreference(name));
+    applyStoredPreferences();
   }, []);
   // Cached answers and in-flight calls belong to the old token; drop them when it goes.
   useEffect(
@@ -43,6 +44,29 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
       queryClient.clear();
     });
   }, [sessions, queryClient]);
+  // The same ends as above: a token removed, or a cookie session leaving signed_in.
+  const onCredentialEnd = useCallback(
+    (onEnd: () => void) => {
+      let was = sessions.get().status;
+      const end = (): void => {
+        endUndoOffers();
+        onEnd();
+      };
+      const offToken = services.tokens.subscribe(() => {
+        if (services.tokens.get() === null) end();
+      });
+      const offSession = sessions.subscribe(() => {
+        const now = sessions.get().status;
+        if (was === 'signed_in' && now !== 'signed_in') end();
+        was = now;
+      });
+      return () => {
+        offToken();
+        offSession();
+      };
+    },
+    [services.tokens, sessions],
+  );
   return (
     // Base UI may not add style elements: the console's CSP has no 'unsafe-inline' (REQ-083).
     <CSPProvider disableStyleElements>
@@ -50,6 +74,7 @@ export function App(props: { services: ApiServices; queryClient: QueryClient }):
         <QueryClientProvider client={queryClient}>
           <SessionsContext value={sessions}>
             <ToastProvider>
+              <CloseToastsOnEnd subscribe={onCredentialEnd} />
               <RouterProvider router={router} />
             </ToastProvider>
           </SessionsContext>

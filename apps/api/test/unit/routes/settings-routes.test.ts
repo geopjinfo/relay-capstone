@@ -4,11 +4,13 @@ import { ErrorBody } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import type { createSettingsController } from '../../../src/controllers/settings-controller.js';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { settingsRoutes } from '../../../src/routes/settings-routes.js';
 
 const url = '/settings/runtime/api_key';
 const cookie = `__Host-relay_session=${'s'.repeat(43)}`;
 const headers = { cookie, 'x-relay-csrf': '1', 'content-type': 'application/json' };
+const key = mintApiKey('test');
 type SettingsController = ReturnType<typeof createSettingsController>;
 const put = vi.fn<SettingsController['put']>().mockResolvedValue({
   status: 200,
@@ -16,11 +18,16 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
     key: 'api_key',
     scope: 'workspace',
     value: 50,
-    source: 'database',
+    source: 'workspace',
+    levels: ['org', 'workspace'],
+    workspace_override: true,
     readonly: false,
     version: 1,
+    workspace_value: 50,
     changed_by: 'admin',
     changed_at: null,
+    org_value: null,
+    org_version: 0,
   },
 });
 
@@ -32,13 +39,19 @@ beforeEach(() => {
       NODE_ENV: 'test',
       DATABASE_URL: 'postgres://relay:relay@127.0.0.1:1/relay',
       RELAY_PROFILE: 'production',
-      RELAY_API_KEYS: 'false',
       RELAY_LOCAL_LOGIN: 'true',
     }),
     {
       logger: pino({ level: 'silent' }),
-      platformRoutes: [settingsRoutes({ list: vi.fn(), get: vi.fn(), put })],
+      platformRoutes: [settingsRoutes({ list: vi.fn(), get: vi.fn(), put, putOrg: vi.fn() })],
       publicRoutes: [],
+      apiKeys: {
+        env: 'test',
+        servedWorkspaceId: 'home',
+        find: () =>
+          Promise.resolve({ id: 'key_settings', workspaceId: 'home', scopes: ['settings:manage'] }),
+        touch: () => undefined,
+      },
       sessions: {
         find: () => Promise.resolve({ userId: 'admin', sessionId: 'session' }),
         touch: () => undefined,
@@ -68,14 +81,9 @@ it('REQ-430: rejects a settings body over 1 KiB before parsing and documents the
   expect(writeOperation()?.responses['413']).toBeDefined();
 });
 
-it('REQ-430: documents the required CSRF header and checks it on admin writes', async () => {
+it('REQ-430, REQ-446: documents and enforces the CSRF header for session writes', async () => {
   await app.ready();
-  expect(writeOperation()?.parameters).toContainEqual({
-    in: 'header',
-    name: 'x-relay-csrf',
-    required: true,
-    schema: { type: 'string', enum: ['1'] },
-  });
+  expect(writeOperation()?.description).toContain('Cookie sessions require x-relay-csrf: 1.');
   const payload = { value: 50, version: 0 };
   const forbidden = await app.inject({ method: 'PUT', url, headers: { cookie }, payload });
   expect(forbidden.statusCode).toBe(403);
@@ -83,4 +91,22 @@ it('REQ-430: documents the required CSRF header and checks it on admin writes', 
   const allowed = await app.inject({ method: 'PUT', url, headers, payload });
   expect(allowed.statusCode).toBe(200);
   expect(put).toHaveBeenCalledOnce();
+});
+
+it('REQ-446: a scoped bearer write skips CSRF even if a session cookie is sent', async () => {
+  const res = await app.inject({
+    method: 'PUT',
+    url,
+    headers: { authorization: `Bearer ${key.key}`, cookie },
+    payload: { value: 50, version: 0 },
+  });
+  expect(res.statusCode).toBe(200);
+  expect(writeOperation()?.security).toEqual([{ session: [] }, { bearer: [] }]);
+  expect(put).toHaveBeenCalledWith(
+    'api_key',
+    { value: 50, version: 0 },
+    expect.objectContaining({ kind: 'api_key', keyId: 'key_settings' }),
+    expect.anything(),
+    expect.anything(),
+  );
 });

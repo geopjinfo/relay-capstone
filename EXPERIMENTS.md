@@ -93,7 +93,49 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   No arm kept up at 65 runs/s. Twelve slots against 200 ms of upstream latency cap throughput near 60 runs/s, so the upstream sets the ceiling, not the claim. Batching cut claim statements by about 0.5% and made each one slower. Jitter added its expected 12 to 15 ms to schedule-to-start and bought nothing, because claims never contended at this size. No arm duplicated a side effect.
 - **Decision:** keep `RELAY_CLAIM_BATCH=1` and `RELAY_WAKE_JITTER_MS=0`. Revisit when claim p95 nears the ADR-0008 20 ms trigger or many more workers share one NOTIFY, which this host can't reproduce.
 
+## E-018 Fault-injection suite (REQ-593)
+
+- **Question:** Do runs finish or fail cleanly, with no duplicate sends, within a stated time when Postgres restarts, PgBouncer connections drop, the network slows or partitions, the worker clock drifts by 5 minutes or the Postgres disk fills?
+- **Setup:** branch `feature/fault-injection-suite` at `22fc410`, the `relay-faults` Compose project (graded profile), 2 workers at `WORKER_CONCURRENCY=2`, lease 20 s, PgBouncer 1.24.1 in transaction mode, mock world latency 1.5 s, 8 runs per scenario. Toxiproxy 2.13.0 built from the release tag, because this host can't pull from ghcr.io (D-1000). Docker 29.9 on a 4 vCPU, 15 GB Linux cloud container.
+- **Command:** `docker compose build`, then `pnpm chaos:faults --out faults.json`. About 4.5 minutes.
+- **Result:**
+
+  | Scenario | Succeeded | Duplicates | Reclaims | Recovery | Bound |
+  |---|---:|---:|---:|---:|---:|
+  | `postgres-restart` | 8/8 | 0 | 2 | 20.1 s | 60 s |
+  | `pgbouncer-drop` | 8/8 | 0 | 2 | 18.7 s | 30 s |
+  | `latency` | 8/8 | 0 | 0 | 26.9 s from first submit | 60 s |
+  | `postgres-partition` (30 s) | 8/8 | 0 | 4 | 7.5 s | 60 s |
+  | `upstream-partition` (12 s) | 8/8 | 0 | 0 | 7.7 s | 60 s |
+  | `clock-skew-ahead` | 8/8 | 0 | 0 | 3.8 s from first submit | 60 s |
+  | `clock-skew-behind` | 8/8 | 0 | 0 | 3.8 s from first submit | 60 s |
+  | `disk-full` | 8/8 | 0 | 6 | 19.8 s | 90 s |
+
+  Two earlier full runs on the same host, before the review fixes, also passed every scenario with zero duplicates. Restart and connection-cut recovery stayed between 18.7 and 19.4 s.
+- **Against target:** met. Every run succeeded, `duplication_check.py` passed after every scenario, and every recovery is inside its bound.
+- **What the numbers say:** a restart, a cut connection or a full disk costs one lease. The checkpoint that loses its connection leaves the lease to expire, and the next claim resumes the run (RUNBOOK "Postgres failover and PgBouncer"). That is why those scenarios sit near 19 s whatever the outage length. A partition longer than the lease recovers faster after the heal, because the leases have already expired by then. The full disk showed as `could not extend file … No space left on device` errors, not a PANIC, since WAL segments were already allocated. The response-path partition produced replayed sends at the mock world, so the retried step reused its key. Skew in either direction caused no reclaim, because leases and retries run on the database clock.
+- **Decision:** keep the bounds in D-1001. A faster reconnect would need the worker to retry a failed checkpoint on a fresh connection before giving up its lease; that is a follow-up, not part of REQ-593.
+- **Follow-up, PgBouncer login retry (D-1004):** the overlay now sets `SERVER_LOGIN_RETRY=1`. On main at `7df3be8`, with images rebuilt from it, two runs each gave `postgres-restart` 19.2 and 19.4 s and `pgbouncer-drop` 18.4 and 18.9 s, all 8/8 with 0 duplicates. The lease still sets those times, so the setting changes nothing on its own yet. With the worker from REQ-646 (E-019) on the same overlay, three runs gave `postgres-restart` 3.8 to 4.3 s and `pgbouncer-drop` 5.1 to 5.4 s, all 8/8 with 0 duplicates.
+
+## E-019 Early lease hand-back after a database failure (REQ-646)
+
+- **Question:** How much faster do runs recover from database faults once a checkpoint lost to a database error hands its lease back instead of waiting it out?
+- **Setup:** `fix/checkpoint-reconnect` at `2f53b0a` (worker image built from it) under the REQ-593 fault suite from `feature/fault-injection-suite`, on the same host and settings as E-018: 2 workers at concurrency 2, lease 20 s, PgBouncer 1.24.1 in transaction mode, 8 runs per scenario. The last row adds `SERVER_LOGIN_RETRY: "1"` to PgBouncer in a local copy of the overlay.
+- **Command:** `pnpm chaos:faults --only postgres-restart,pgbouncer-drop,postgres-partition,disk-full`.
+- **Result:** recovery from the heal, every scenario 8/8 succeeded with 0 duplicates.
+
+  | Scenario | Before (E-018, REQ-593) | After | After, PgBouncer `server_login_retry` 1 s |
+  |---|---:|---:|---:|
+  | `postgres-restart` | 20.1 s | 18.4 s | 6.2 s |
+  | `pgbouncer-drop` | 18.7 s | 6.2 s | 5.1 s |
+  | `postgres-partition` | 7.5 s | 4.5 s | not run |
+  | `disk-full` | 19.8 s | 3.9 s | not run |
+
+- **What the numbers say:** a dropped connection or a full disk now costs the outage plus the reclaim backoff, not a lease. After a restart the worker logged its hand-backs 15 s after the failure: PgBouncer's `server_login_retry` (15 s by default) kept returning the last login error that long, so the release waited on it. With 1 s the restart recovers like the others.
+- **Decision:** keep the hand-back on (REQ-646) and recommend `server_login_retry = 1` in the RUNBOOK's PgBouncer settings. The fault drill overlay takes the same setting once REQ-593 is merged.
+
 ## E-014 Point-in-time recovery and rollback drills
+
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
 - **Result:**
@@ -257,6 +299,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Run** — branch `feature/jobs-hygiene` at `44ab09b`, Postgres 16 from the shared compose stack, apis and workers as Node 22.23 processes on a Kubuntu laptop (8 cores, 15 GB RAM). Each arm saw 407 heartbeat UPDATEs and 49 samples. Both arms completed 0.9, 1.9, 2 and 2 runs/s at the four stages: 12 worker slots at 6 s per call cap the work at 2 runs/s, so the arms did the same work.
 - **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
 - **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
+
+## E-018 Code step start-up cost (REQ-497)
+- **Question:** what does a fresh worker thread and QuickJS module per code call (D-951) cost, before the `code` node puts it on the step path?
+- **Setup:** branch `feature/code-step-sandbox`, compiled `packages/code-sandbox/dist`, Node 22.23.5, a 4-core cloud VM. The step body is `return input.n * 2;` with default limits.
+- **Command:** `pnpm typecheck`, then a Node script that calls `runCode` 30 times in a row and then 20 times at once from `packages/code-sandbox/dist/index.js`.
+- **Result:** sequential p50 59 ms, p95 73 ms, max 81 ms; 20 parallel calls finish in 425 ms in total.
+- **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
+- **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
 
 ## Planned
 

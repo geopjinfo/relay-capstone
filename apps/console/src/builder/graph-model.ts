@@ -31,6 +31,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly after?: string;
   /** The open step's number, when it belongs to this card's node. */
   readonly openSeq?: number;
+  /** The plain step name the author gave it, shown above the id (REQ-318). */
+  readonly name?: string;
   /** A second node with an id already used: publish refuses the definition. */
   readonly duplicate?: boolean;
   /** A collapsed branch's chip: which branch, of which condition card (`after` names it). */
@@ -40,6 +42,12 @@ export interface StepCardData extends Record<string, unknown> {
   readonly hidden?: number;
   /** On a condition card in the builder: the open branches that can collapse, by step count. */
   readonly foldable?: { readonly Yes?: number; readonly No?: number };
+  /** In the builder: what the last check found on this step (REQ-323). */
+  readonly issues?: { readonly fix: number; readonly check: number };
+  /** On the run an approval-path warning names, while it's shown (REQ-323). */
+  readonly onPath?: boolean;
+  /** An AI step's answer keys, as chips on the card (REQ-321). */
+  readonly answers?: readonly string[];
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {
@@ -52,6 +60,15 @@ export interface GraphEdgeData extends Record<string, unknown> {
   readonly laneX?: number;
   /** The edge's accessible name, for the builder's "+" on it (REQ-316). */
   readonly name?: string;
+}
+
+/** A card's check counts in words: "1 to fix, 2 to check" (REQ-323). */
+export function countLabel(c: { readonly fix: number; readonly check: number }): string {
+  const parts = [
+    c.fix > 0 ? `${String(c.fix)} to fix` : '',
+    c.check > 0 ? `${String(c.check)} to check` : '',
+  ];
+  return parts.filter((p) => p !== '').join(', ');
 }
 
 export type StepNode = Node<StepCardData, 'step'>;
@@ -102,6 +119,19 @@ function endSlots(
     ];
   }
   return node.next == null ? [{ edge: 'next' }] : [];
+}
+
+/** The keys an AI step answers with, read from its own schema; untrusted, so shapes are checked. */
+function answersOf(node: WorkflowDefinition['nodes'][number]): { answers?: string[] } {
+  if (node.type !== 'ai') return {};
+  const schema: unknown = node.params?.['output_schema'];
+  const props: unknown =
+    typeof schema === 'object' && schema !== null && !Array.isArray(schema)
+      ? Object.getOwnPropertyDescriptor(schema, 'properties')?.value
+      : undefined;
+  if (typeof props !== 'object' || props === null || Array.isArray(props)) return {};
+  const keys = Object.keys(props);
+  return keys.length === 0 ? {} : { answers: keys };
 }
 
 function goesTo(links: readonly Link[]): string {
@@ -196,7 +226,11 @@ function edgeId(source: string, label: Link['label']): string {
  * A definition as cards and edges, positions left at zero for `layoutGraph`. With a run, each
  * card carries its latest step and the edges the run took are marked (REQ-249).
  */
-export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Graph {
+export function buildGraph(
+  definition: WorkflowDefinition,
+  run?: RunOverlay,
+  names: Readonly<Record<string, string>> = {},
+): Graph {
   const ids = new Set(definition.nodes.map((n) => n.id));
   const missingId = (id: string): string => {
     let candidate = `\u0000missing:${id}`;
@@ -254,6 +288,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
     },
   ];
   for (const { node, cardId, duplicate } of cards) {
+    const named = Object.hasOwn(names, node.id) ? names[node.id] : undefined;
     const visit =
       visits === undefined ? undefined : duplicate ? null : (visits.get(node.id) ?? null);
     nodes.push({
@@ -264,6 +299,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
         kind: 'step',
         label: node.id,
         type: node.type,
+        ...(named === undefined || named.trim() === '' ? {} : { name: named }),
         goesTo: goesTo(links.get(cardId) ?? []),
         ...(visit === undefined ? {} : { visit }),
         current: !duplicate && selectedNode === node.id,
@@ -271,6 +307,7 @@ export function buildGraph(definition: WorkflowDefinition, run?: RunOverlay): Gr
           ? { openSeq: run.selectedStep }
           : {}),
         ...(duplicate ? { duplicate: true } : {}),
+        ...answersOf(node),
       },
     });
   }
