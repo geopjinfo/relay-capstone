@@ -1,12 +1,8 @@
 import { useRef, useState, type JSX } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { RerunPreview, Run } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
-import { getRerunPreview } from '../api/endpoints.js';
 import { parseJsonObject } from '../app/json-input.js';
-import { queryKeys } from '../hooks/query-keys.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
-import { useRerun } from '../hooks/use-run-actions.js';
+import { useRerun, useRerunPreview } from '../hooks/use-run-actions.js';
 import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 import { FormDialog, JsonField } from './form-dialog.js';
@@ -74,15 +70,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
   const { run } = props;
   const rerun = useRerun(run.run_id);
   const [open, setOpen] = useState(false);
-  const { client } = useApi();
-  const preview = useQuery({
-    queryKey: queryKeys.rerunPreview(run.run_id),
-    queryFn: ({ signal }) => getRerunPreview(client, run.run_id, signal),
-    enabled: open,
-    subscribed: open,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
+  const preview = useRerunPreview(run.run_id, open);
   const previewSettled = preview.fetchStatus === 'idle';
   const canConfirm = previewSettled && preview.isSuccess;
   const previewFailed = previewSettled && preview.isError;
