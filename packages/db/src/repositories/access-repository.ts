@@ -64,8 +64,15 @@ export interface AccessRepository {
     role: ProjectCap,
     by: string,
   ): Promise<{ outcome: ProjectGrantOutcome; previous: ProjectCap | null }>;
-  /** The removed grant's role, or null when the member had none on that project. */
-  removeProjectGrant(userId: string, projectId: string): Promise<ProjectCap | null>;
+  /**
+   * Lifts a member's cap in a project. Like setting one, it first checks under the membership
+   * lock that `by` is still an admin or owner, since lifting a cap widens access.
+   */
+  removeProjectGrant(
+    userId: string,
+    projectId: string,
+    by: string,
+  ): Promise<{ outcome: 'removed' | 'missing' | 'not_admin'; role: ProjectCap | null }>;
 }
 
 // Indexed by the cap rank capsOf's SQL computes, lowest first.
@@ -116,6 +123,17 @@ export function createAccessRepository(
       if (cap !== undefined) caps.set(row.workflow_id, cap);
     }
     return caps;
+  }
+
+  /** Read after the membership lock, so a demotion committed since the hook ran is seen. */
+  async function isAdmin(executor: Kysely<Database>, userId: string): Promise<boolean> {
+    const caller = await executor
+      .selectFrom('workspace_memberships')
+      .select('role')
+      .where('workspace_id', '=', workspaceId)
+      .where('user_id', '=', userId)
+      .executeTakeFirst();
+    return caller?.role === 'admin' || caller?.role === 'owner';
   }
 
   return {
@@ -232,14 +250,7 @@ export function createAccessRepository(
           .where('user_id', '=', userId)
           .executeTakeFirst();
         // The hook read the caller's role before this lock; a demotion since then must win.
-        const caller = await executor
-          .selectFrom('workspace_memberships')
-          .select('role')
-          .where('workspace_id', '=', workspaceId)
-          .where('user_id', '=', by)
-          .executeTakeFirst();
-        if (caller?.role !== 'admin' && caller?.role !== 'owner')
-          return { outcome: 'not_admin', previous: null };
+        if (!(await isAdmin(executor, by))) return { outcome: 'not_admin', previous: null };
         if (member === undefined) return { outcome: 'not_member', previous: null };
         if (member.role === 'admin' || member.role === 'owner')
           return { outcome: 'privileged', previous: null };
@@ -278,15 +289,19 @@ export function createAccessRepository(
         return { outcome: 'set', previous: before?.role ?? null };
       }),
 
-    async removeProjectGrant(userId, projectId) {
-      const row = await db
-        .deleteFrom('project_grants')
-        .where('workspace_id', '=', workspaceId)
-        .where('user_id', '=', userId)
-        .where('project_id', '=', projectId)
-        .returning('role')
-        .executeTakeFirst();
-      return row?.role ?? null;
-    },
+    removeProjectGrant: (userId, projectId, by) =>
+      writeMembership(async (executor) => {
+        if (!(await isAdmin(executor, by))) return { outcome: 'not_admin', role: null };
+        const row = await executor
+          .deleteFrom('project_grants')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', userId)
+          .where('project_id', '=', projectId)
+          .returning('role')
+          .executeTakeFirst();
+        return row === undefined
+          ? { outcome: 'missing', role: null }
+          : { outcome: 'removed', role: row.role };
+      }),
   };
 }

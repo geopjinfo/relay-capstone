@@ -64,6 +64,7 @@ const routes: RouteRegistrar = (app) => {
   app.post('/approvals/:approvalId/approve', () => ({ ok: true }));
   app.post('/runs/:runId/cancel', () => ({ ok: true }));
   app.post('/bulk-actions/cancel', () => ({ ok: true }));
+  app.post('/bulk-actions/:bulkActionId/stop', () => ({ ok: true }));
   app.get('/ops/flags', () => ({ ok: true }));
   app.get('/not-in-the-table', () => ({ ok: true }));
   app.post('/api-keys', () => ({ ok: true }));
@@ -444,6 +445,13 @@ describe('platform auth for sessions (REQ-213)', () => {
       headers: cookie,
     });
     expect(res.statusCode).toBe(403);
+    // Stopping one is refused too: it could halt a cancel inside the capped project.
+    const stop = await capped.inject({
+      method: 'POST',
+      url: '/bulk-actions/bulk_1/stop',
+      headers: cookie,
+    });
+    expect(stop.statusCode).toBe(403);
     await capped.close();
     // An approver cap doesn't allow cancelling, so it narrows too; a cap that allows it doesn't.
     const editorCap = buildWith(resolver(member('editor', {}, { wf_a: 'editor' })));

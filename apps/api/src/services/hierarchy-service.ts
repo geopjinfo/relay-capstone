@@ -302,16 +302,22 @@ export function createHierarchyService(deps: {
       }),
 
     removeProjectGrant: (actor, source, projectId, userId) =>
-      inSession(actor, async (repos) => {
-        const removed = await repos.access.removeProjectGrant(userId, projectId);
-        if (removed === null) return notFound();
-        return audited(repos, source, undefined, {
-          area: 'members',
-          action: 'project_grant_removed',
-          targetType: 'project',
-          targetId: projectId,
-          summary: { user_id: userId, role: removed },
-        });
+      inSession(actor, async (repos, session) => {
+        const removed = await repos.access.removeProjectGrant(userId, projectId, session.userId);
+        switch (removed.outcome) {
+          case 'not_admin':
+            return fail('forbidden', 'An admin or owner is required');
+          case 'missing':
+            return notFound();
+          case 'removed':
+            return audited(repos, source, undefined, {
+              area: 'members',
+              action: 'project_grant_removed',
+              targetType: 'project',
+              targetId: projectId,
+              summary: { user_id: userId, role: removed.role },
+            });
+        }
       }),
   };
 }

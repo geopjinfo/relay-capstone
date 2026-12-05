@@ -48,7 +48,7 @@ const projectGrants = vi
   .fn()
   .mockResolvedValue([{ userId: 'usr_editor', email: 'editor@example.com', role: 'viewer' }]);
 const setProjectGrant = vi.fn().mockResolvedValue({ outcome: 'set', previous: null });
-const removeProjectGrant = vi.fn().mockResolvedValue('viewer');
+const removeProjectGrant = vi.fn().mockResolvedValue({ outcome: 'removed', role: 'viewer' });
 const list = vi.fn<WorkflowController['list']>().mockResolvedValue({ status: 200, body: [] });
 const listPage = vi.fn<WorkflowController['listPage']>().mockResolvedValue({
   status: 200,
@@ -588,8 +588,10 @@ describe('REQ-451: project grants', () => {
         summary: { user_id: 'usr_editor', role: 'viewer' },
       }),
     );
-    removeProjectGrant.mockResolvedValueOnce(null);
+    removeProjectGrant.mockResolvedValueOnce({ outcome: 'missing', role: null });
     expect((await api.inject({ method: 'DELETE', url, headers })).statusCode).toBe(404);
+    removeProjectGrant.mockResolvedValueOnce({ outcome: 'not_admin', role: null });
+    expect((await api.inject({ method: 'DELETE', url, headers })).statusCode).toBe(403);
   });
 
   it('REQ-451: only admins and owners manage grants, and only with a session', async () => {

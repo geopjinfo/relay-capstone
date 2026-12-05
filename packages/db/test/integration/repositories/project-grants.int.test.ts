@@ -196,8 +196,15 @@ describe('REQ-451: project grants', () => {
       createHierarchyRepository(tx, 'ws_default').deleteProject(doomed),
     );
     expect(deleted.kind).toBe('deleted');
-    expect(await asApi((a) => a.removeProjectGrant(user, doomed))).toBeNull();
-    expect(await asApi((a) => a.removeProjectGrant(user, kept))).toBe('approver');
+    expect(await asApi((a) => a.removeProjectGrant(user, doomed, admin))).toEqual({
+      outcome: 'missing',
+      role: null,
+    });
+    expect((await asApi((a) => a.removeProjectGrant(user, kept, user))).outcome).toBe('not_admin');
+    expect(await asApi((a) => a.removeProjectGrant(user, kept, admin))).toEqual({
+      outcome: 'removed',
+      role: 'approver',
+    });
     await asApi((a) => a.setProjectGrant(user, kept, 'viewer', admin));
     await db.pool.query(
       `DELETE FROM workspace_memberships WHERE workspace_id = 'ws_default' AND user_id = $1`,
