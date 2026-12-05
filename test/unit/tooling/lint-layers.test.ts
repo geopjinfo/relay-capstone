@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 19;
+const BASELINE_CEILING = 17;
 
 interface BaselineEntry {
   readonly file: string;
