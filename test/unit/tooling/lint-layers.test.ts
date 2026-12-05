@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 20;
+const BASELINE_CEILING = 13;
 
 interface BaselineEntry {
   readonly file: string;
@@ -147,7 +147,6 @@ describe('layer baseline (D-1310)', () => {
     ['apps/worker/src/services/step-service.ts', "import { compile } from '@relay/nl-compiler';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import { x } from '@relay/engine';"],
     ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
-    ['apps/trustdesk/src/clients/relay-auth-client.ts', "import { x } from '@relay/db';"],
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],
     ['apps/api/src/lib/totp-vault.ts', "import { x } from '../services/run-service.js';"],
   ])('REQ-650: baselined %s still rejects %s', async (file, code) => {

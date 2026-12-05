@@ -1,6 +1,6 @@
 import { TrustdeskError } from '../domain/errors.js';
 import { searchWords } from '../domain/kb.js';
-import type { KbHit, KbRepository, TicketRepository } from './ports.js';
+import type { KbHit, KbRepository, TicketRepository } from '../domain/ports.js';
 
 export interface KbService {
   search(query: string, limit: number): Promise<KbHit[]>;

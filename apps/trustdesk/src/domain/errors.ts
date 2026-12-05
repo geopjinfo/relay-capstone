@@ -14,6 +14,11 @@ export const TRUSTDESK_ERRORS = {
 } as const;
 
 export type TrustdeskErrorCode = keyof typeof TRUSTDESK_ERRORS;
+
+/** The HTTP shell's own answers, in the same shape: no such route, a body over the limit, a bug. */
+export const SHELL_ERRORS = { not_found: 404, request_too_large: 413, internal: 500 } as const;
+
+export type ShellErrorCode = keyof typeof SHELL_ERRORS;
 export type TrustdeskErrorStatus = (typeof TRUSTDESK_ERRORS)[TrustdeskErrorCode];
 
 export class TrustdeskError extends Error {

@@ -6,7 +6,7 @@ import {
   type GuardRule,
 } from '../domain/guard.js';
 import { maskText } from '../domain/pii.js';
-import type { KbPassage, KbRepository, TicketRepository } from './ports.js';
+import type { KbPassage, KbRepository, TicketRepository } from '../domain/ports.js';
 
 export interface GuardFlag {
   readonly rule: GuardRule;

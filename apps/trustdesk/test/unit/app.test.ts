@@ -3,7 +3,8 @@ import { fileURLToPath } from 'node:url';
 import { pino } from 'pino';
 import { format, resolveConfig } from 'prettier';
 import { afterEach, describe, expect, it } from 'vitest';
-import { buildApp } from '../../src/app.js';
+import { BODY_LIMIT_BYTES, buildApp } from '../../src/app.js';
+import { SHELL_ERRORS, TRUSTDESK_ERRORS } from '../../src/domain/errors.js';
 import type { DeskController } from '../../src/controllers/desk-controller.js';
 import type { GuardController } from '../../src/controllers/guard-controller.js';
 import type { KbController } from '../../src/controllers/kb-controller.js';
@@ -18,7 +19,7 @@ afterEach(async () => {
   await Promise.all(apps.splice(0).map((a) => a.close()));
 });
 
-const denied = { status: 401 as const, body: { error: { code: 'unauthorized', message: 'no' } } };
+const denied = { status: 401, body: { error: { code: 'unauthorized', message: 'no' } } } as const;
 const tickets: TicketController = {
   authorize: () => Promise.resolve(denied),
   list: () => Promise.resolve(denied),
@@ -45,9 +46,9 @@ const desk: DeskController = {
 };
 
 const forbidden = {
-  status: 403 as const,
+  status: 403,
   body: { error: { code: 'tool_forbidden', message: 'no' } },
-};
+} as const;
 const tools: ToolController = {
   authorize: () => forbidden,
   startRefundReview: () => Promise.resolve(forbidden),
@@ -75,6 +76,28 @@ describe('trustdesk http shell', () => {
     const res = await app().inject({ method: 'GET', url: '/nope' });
     expect(res.statusCode).toBe(404);
     expect(res.json()).toEqual({ error: { code: 'not_found', message: 'no such route' } });
+  });
+
+  it('REQ-540: shell errors use codes from the closed list, each with its own status', async () => {
+    const answers = [
+      await app().inject({ method: 'GET', url: '/nope' }),
+      await app().inject({
+        method: 'POST',
+        url: '/guard/check',
+        headers: { 'content-type': 'application/json' },
+        payload: 'x'.repeat(BODY_LIMIT_BYTES + 1),
+      }),
+    ];
+    for (const res of answers) {
+      const body: unknown = res.json();
+      const code =
+        typeof body === 'object' && body !== null && 'error' in body ? body.error : undefined;
+      const known = Object.entries({ ...TRUSTDESK_ERRORS, ...SHELL_ERRORS }).find(
+        ([k]) => typeof code === 'object' && code !== null && 'code' in code && code.code === k,
+      );
+      expect(known, res.body).toBeDefined();
+      expect(res.statusCode).toBe(known?.[1]);
+    }
   });
 
   it('REQ-540: serves its OpenAPI document, and the committed openapi.json matches it', async () => {

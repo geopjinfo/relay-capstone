@@ -11,7 +11,7 @@ import { createKbRepository } from '../../src/repositories/kb-repository.js';
 import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
 import { createKbService } from '../../src/services/kb-service.js';
-import type { AuthVerdict } from '../../src/services/ports.js';
+import type { AuthVerdict } from '../../src/domain/ports.js';
 
 let db: TestDatabase;
 let pool: pg.Pool;

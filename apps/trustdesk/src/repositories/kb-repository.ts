@@ -1,6 +1,6 @@
 import type pg from 'pg';
 import { z } from 'zod';
-import type { KbRepository } from '../services/ports.js';
+import type { KbRepository } from '../domain/ports.js';
 
 const Hit = z.object({
   chunk_id: z.string(),

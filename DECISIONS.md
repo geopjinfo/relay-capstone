@@ -3249,3 +3249,9 @@ When the gateway's answer to a change is lost, the api reads the setting back an
 - **Decision:** `createArgon2Hasher().verify` returns false for a wrong password and for the binding's `InvalidArg` error (a stored hash it can't decode), and rethrows any other error. Local sign-in catches it: it logs once at error, writes the `auth` audit row with reason `hash_check_failed`, sends a `login_failed` security note, does not record a lockout failure, and answers 500 `internal_error`.
 - **Why:** the audit (finding E1) found a catch-all that turned every argon2 failure, out-of-memory and native binding errors included, into "wrong password". Users would see a refused sign-in with nothing in the logs, and the failure counter behind the lockout would climb for a server fault. The throttle's per-attempt admission still counts each try, so a long outage can still answer 429 after ten attempts in 15 minutes.
 - **Trade-off:** a server-side argon2 fault now shows as a 500 on sign-in rather than a 401. That is the honest answer for a server fault.
+
+## D-1313 Add-on ports live in the add-on's domain folder
+- **Date:** 2026-12-05
+- **Decision:** an add-on app built in layers (TrustDesk now, Prism-lite once #371 has merged) declares the interfaces its services need from repositories and clients in `src/domain/ports.ts`, the way the engine keeps them in `packages/engine/src/ports/`. Services, repositories and clients all import that file downward. TrustDesk's `services/ports.ts` moved there unchanged.
+- **Why:** with the ports in `services/`, every repository and client imported the service layer, and the domain did too (audit finding A5). REQ-650 bans those edges. Moving the file is the smallest change that makes every edge point down, with no new abstraction.
+- **Trade-off:** the domain folder now holds interfaces that name storage shapes (`TicketSummary`, `KbHit`). They were already domain types in all but location.

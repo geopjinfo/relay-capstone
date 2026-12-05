@@ -9,7 +9,7 @@ import { findPiiLeaks } from '../../src/domain/pii.js';
 import { migrateTrustdesk } from '../../src/migrate.js';
 import { createTicketRepository } from '../../src/repositories/ticket-repository.js';
 import { createAuthService } from '../../src/services/auth-service.js';
-import type { AuthVerdict } from '../../src/services/ports.js';
+import type { AuthVerdict } from '../../src/domain/ports.js';
 import { createTicketService } from '../../src/services/ticket-service.js';
 
 let db: TestDatabase;
