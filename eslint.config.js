@@ -137,10 +137,18 @@ const ABOVE = {
   repositories: ['**/routes/**', '**/controllers/**', '**/runner/**', '**/services/**'],
 };
 const LIB_IO = ban(
-  ['@relay/db', '@relay/clients', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
+  ['@relay/db', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
   'lib holds pure helpers; a data source or client goes in its own layer.',
   true,
 );
+// The clients package also holds pure crypto (envelope sealing, webhook signing) that a lib
+// helper may wrap; its transports and clients stay out of lib (D-1314).
+const LIB_CLIENTS = {
+  group: ['@relay/clients'],
+  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey'],
+  allowTypeImports: true,
+  message: 'lib may use only the pure crypto exports of @relay/clients.',
+};
 const UP = {
   controllers: ban(
     [...ABOVE.controllers, '**/repositories/**', '**/clients/**', '**/datasource/**'],
@@ -212,16 +220,19 @@ const LAYERS = {
   data: [UP.dataSources],
   domain: [UP.domain],
   // Pure helpers used inside one app (CODING_STANDARDS §1.4).
-  lib: [UP.lib, LIB_IO],
+  lib: [UP.lib, LIB_IO, LIB_CLIENTS],
 };
 
 // Files that broke a row above when it was added, each with the row it may still break and the
 // audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
 // needed, and another caps its length (REQ-650, D-1310).
 export const LAYER_BASELINE = [
-  { file: 'apps/api/src/lib/totp-vault.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
-  { file: 'apps/api/src/lib/standard-webhooks.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
-  { file: 'apps/api/src/lib/gateway-admin-client.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
+  {
+    file: 'apps/api/src/lib/gateway-admin-client.ts',
+    layer: 'lib',
+    waive: [LIB_CLIENTS],
+    fix: 'A2',
+  },
   {
     file: 'apps/worker/src/services/step-service.ts',
     layer: 'services',

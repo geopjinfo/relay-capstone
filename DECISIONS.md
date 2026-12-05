@@ -3255,3 +3255,9 @@ When the gateway's answer to a change is lost, the api reads the setting back an
 - **Decision:** an add-on app built in layers (TrustDesk now, Prism-lite once #371 has merged) declares the interfaces its services need from repositories and clients in `src/domain/ports.ts`, the way the engine keeps them in `packages/engine/src/ports/`. Services, repositories and clients all import that file downward. TrustDesk's `services/ports.ts` moved there unchanged.
 - **Why:** with the ports in `services/`, every repository and client imported the service layer, and the domain did too (audit finding A5). REQ-650 bans those edges. Moving the file is the smallest change that makes every edge point down, with no new abstraction.
 - **Trade-off:** the domain folder now holds interfaces that name storage shapes (`TicketSummary`, `KbHit`). They were already domain types in all but location.
+
+## D-1314 `lib/` may wrap the pure crypto in `@relay/clients`
+- **Date:** 2026-12-05
+- **Decision:** the REQ-650 lib row bans `@relay/clients` by value except `sign`, `signingKey`, `totpAad` and `KeyUnavailableError`, which are HMAC signing and envelope helpers built on `node:crypto` alone. `lib/totp-vault.ts` and `lib/standard-webhooks.ts` stay where they are and leave the baseline. `lib/gateway-admin-client.ts` calls `exchange`, a real transport, so it stays in the baseline until it moves out of `lib/` (after #371, which edits it).
+- **Why:** audit finding A2 flagged these files because the row banned the whole package. The package holds both outbound transports and the crypto that outbound webhooks and the secrets store share. Moving that crypto to a new package would touch the secrets and webhook code for no change in what can do I/O. An allowlist of named exports keeps the ban on the transports exact.
+- **Trade-off:** a new pure export needs a config edit before lib can use it. That is one line, and it makes each new name a reviewed choice.
