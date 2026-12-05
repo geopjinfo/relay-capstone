@@ -1212,6 +1212,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
 
+### REQ-256 WCAG 2.2 AA and responsive checks (v2 Must, G4b, size M)
+- Playwright and axe-core report zero WCAG 2.2 A and AA violations, including colour contrast, on every console route in Chromium in light and dark at desktop width and at 320 CSS px.
+- Every route reflows at 320 CSS px in both themes without page-level horizontal scrolling or clipped controls. Content that needs two dimensions, such as data tables and graphs, stays within its own viewport. Horizontally scrolling tables have named, keyboard-focusable scroll regions.
+- At 400% browser zoom from a 1280 CSS px desktop viewport, every route keeps its content and controls available through the same reflow in both themes.
+
 ### REQ-253a Live updates by polling (v2 Must, G4b)
 - A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
 - The top bar shows a Live toggle (a button with `aria-pressed`, named "Live updates") that pauses and resumes every poll on the page (WCAG 2.2.2); resuming reads what is on screen at once. Beside it, how fresh the data is ("Updated 12 s ago", ticking each second, not a live region), or Paused, Offline, or "Can't reach Relay. Retrying." when the last poll of something on screen failed on the network or a 5xx.
