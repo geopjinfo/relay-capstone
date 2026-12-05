@@ -1,6 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { ErrorBody, SlackLinkPreview, TriggerResponse, type WorkspaceRole } from '@relay/contract';
+import {
+  ApprovalPolicyList,
+  ErrorBody,
+  SlackLinkPreview,
+  TriggerResponse,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   createAuditRepository,
   createSessionRepository,
@@ -13,7 +19,7 @@ import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-tok
 import { signSlackRequest } from '../../../src/lib/slack-signature.js';
 import type { SlackReply } from '../../../src/services/slack-interaction-service.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
-import { startApi, type ApiHarness } from '../../support/api-harness.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { pauseAtApproval } from '../../support/pause.js';
 
 // REQ-461 part two, D-1332: Slack's Approve and Reject presses, signed by Slack, decide as the
@@ -29,6 +35,7 @@ const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
 let h: ApiHarness;
 let seq = 0;
 const replies: { url: string; reply: SlackReply }[] = [];
+let slackDown = false;
 
 async function member(
   role: WorkspaceRole,
@@ -177,10 +184,11 @@ beforeAll(async () => {
       RELAY_SLACK_APPROVALS: 'true',
       RELAY_SLACK_SIGNING_SECRET: SECRET,
       RELAY_PUBLIC_URL: 'https://relay.example.com',
+      RELAY_APPROVAL_POLICIES: 'true',
     },
     slackRespond: (url, reply) => {
       replies.push({ url, reply });
-      return Promise.resolve();
+      return slackDown ? Promise.reject(new Error('slack is down')) : Promise.resolve();
     },
   });
   await h.seed();
@@ -190,7 +198,33 @@ afterAll(async () => {
 });
 beforeEach(() => {
   replies.length = 0;
+  slackDown = false;
 });
+
+/** Sets how many approvals the finance gate needs; a run keeps the policy it started under. */
+async function requireApprovals(required: number): Promise<void> {
+  const listed = await h.app.inject({
+    method: 'GET',
+    url: `/workflows/${EXPENSE}/approval-policies`,
+    headers: AUTH,
+  });
+  const version =
+    ApprovalPolicyList.parse(JSON.parse(listed.body)).policies.find((p) => p.node_id === GATE)
+      ?.version ?? 0;
+  const res = await h.app.inject({
+    method: 'PUT',
+    url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+    headers: { ...AUTH, ...JSON_TYPE },
+    payload: JSON.stringify({
+      version,
+      required_approvals: required,
+      approver_user_ids: [],
+      form_schema: null,
+      expires_after_seconds: null,
+    }),
+  });
+  expect(res.statusCode, res.body).toBe(200);
+}
 
 describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on)', () => {
   it('REQ-461: an unsigned, wrongly signed or stale request is refused and decides nothing', async () => {
@@ -355,6 +389,90 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
       text: 'Nothing is waiting for approval here.',
     });
     expect(replies).toHaveLength(1);
+  });
+
+  it('REQ-461: a request without Slack headers is a 401 before its body is read', async () => {
+    const plainText = await h.app.inject({
+      method: 'POST',
+      url: '/integrations/slack/interactions',
+      headers: { 'content-type': 'text/plain' },
+      payload: 'hello',
+    });
+    expect(plainText.statusCode).toBe(401);
+    expect(errorOf(plainText.body).code).toBe('webhook_signature_missing');
+    const huge = await h.app.inject({
+      method: 'POST',
+      url: '/integrations/slack/interactions',
+      headers: FORM,
+      payload: `payload=${'x'.repeat(300 * 1024)}`,
+    });
+    expect(huge.statusCode).toBe(401);
+  });
+
+  it('REQ-461: the form parser stays on the Slack route, so a form post to a hook is still a 415', async () => {
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/hooks/${EXPENSE}`,
+      headers: { ...FORM, 'x-relay-secret': 'whsec_expense_774' },
+      payload: 'employee_email=dev1%40example.com',
+    });
+    expect(res.statusCode).toBe(415);
+  });
+
+  it('REQ-461: on a 2-of-N gate a vote is private, a repeat vote keeps the buttons, and the last vote decides', async () => {
+    await linked('approver', 'U0VOTE1');
+    const second = await linked('approver', 'U0VOTE2');
+    await requireApprovals(2);
+    const { runId, approvalId } = await pending();
+    await requireApprovals(1);
+    await press({ slackUser: 'U0VOTE1', action: 'relay_approve', runId });
+    expect((await lastReply()).reply).toEqual({
+      kind: 'private',
+      text: 'Your vote is recorded; the approval needs more votes.',
+    });
+    replies.length = 0;
+    await press({ slackUser: 'U0VOTE1', action: 'relay_approve', runId });
+    expect((await lastReply()).reply).toEqual({
+      kind: 'private',
+      text: 'You have already voted on this approval; it still needs more votes.',
+    });
+    expect((await approval(approvalId)).status).toBe('pending');
+    replies.length = 0;
+    await press({ slackUser: 'U0VOTE2', action: 'relay_approve', runId });
+    expect((await lastReply()).reply.kind).toBe('final');
+    expect(await approval(approvalId)).toMatchObject({
+      status: 'approved',
+      decided_via: 'slack',
+      decided_by_user_id: second.id,
+    });
+  });
+
+  it('REQ-461: a press on an approval decided in the console replaces the message with where it ended', async () => {
+    await linked('approver', 'U0LATE');
+    const { runId, approvalId } = await pending();
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/approvals/${approvalId}/reject`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ comment: 'not this month' }),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    await press({ slackUser: 'U0LATE', action: 'relay_approve', runId });
+    expect((await lastReply()).reply).toEqual({
+      kind: 'final',
+      text: `Approval for run ${runId} of workflow ${EXPENSE} at step ${GATE}: rejected in Relay.`,
+    });
+    expect((await approval(approvalId)).status).toBe('rejected');
+  });
+
+  it('REQ-461: a reply Slack fails to take leaves the 200 and the decision in place', async () => {
+    await linked('approver', 'U0DOWN');
+    const { runId, approvalId } = await pending();
+    slackDown = true;
+    const res = await press({ slackUser: 'U0DOWN', action: 'relay_approve', runId });
+    expect(res.statusCode).toBe(200);
+    await lastReply();
+    expect((await approval(approvalId)).status).toBe('approved');
   });
 
   it('REQ-461: a body that is not a Slack payload is a 400 once signed', async () => {

@@ -2425,12 +2425,12 @@ Part one (link and identity):
 
 Part two (interactions, D-1332):
 
-- `POST /integrations/slack/interactions` is public, like `/hooks`: Slack's signature is the credential. A request without `X-Slack-Request-Timestamp` and `X-Slack-Signature` is 401 `webhook_signature_missing`; a signature that doesn't match the exact body under the signing secret, or a timestamp more than 5 minutes off, is 403 `webhook_signature_invalid`. Both are refused before the body is read. A signed body that isn't a form with a JSON `payload` is 400.
+- `POST /integrations/slack/interactions` is public, like `/hooks`: Slack's signature is the credential. A request without `X-Slack-Request-Timestamp` and `X-Slack-Signature` is 401 `webhook_signature_missing`; a signature that doesn't match the exact body under the signing secret, or a timestamp more than 5 minutes off, is 403 `webhook_signature_invalid`. The missing headers are refused before the body is read, and a bad signature before the body is parsed. A signed body that isn't a form with a JSON `payload` is 400.
 - Every signed press answers 200 with no body. The answer to the person goes to the press's `response_url`, which must be on `https://hooks.slack.com`; a press with another `response_url`, an unusable button value, or a payload other than an Approve or Reject press is logged and dropped.
 - The button value names the run and the node (`{"r","n"}`), never an approval id; the press decides the run's pending approval at that node.
 - A Slack user with no link gets a private reply with a one-time link code and the console's link address. A linked person who is no longer a member, still has to enrol TOTP, or whose role doesn't allow `approvals:decide` on the workflow gets a private refusal and nothing is decided.
 - Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
-- A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending is answered privately.
+- A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
 
 Part three (the message and the console link page) follows on this branch's successor.
 

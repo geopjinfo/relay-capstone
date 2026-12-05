@@ -121,6 +121,16 @@ export function slackInteractionRoutes(deps: {
           parsed(null, typeof body === 'string' ? body : body.toString('utf8'));
         },
       );
+      // A request without Slack's headers is refused before its body is read or parsed.
+      slack.addHook('onRequest', async (req, reply) => {
+        if (
+          header(req.headers['x-slack-request-timestamp']) === undefined ||
+          header(req.headers['x-slack-signature']) === undefined
+        ) {
+          return sendResult(reply, refused('webhook_signature_missing'));
+        }
+        return undefined;
+      });
       slack.post(
         '/integrations/slack/interactions',
         {
@@ -166,7 +176,10 @@ export function slackInteractionRoutes(deps: {
           const action = p.actions?.[0];
           const kind = action === undefined ? undefined : ACTIONS[action.action_id];
           // Anything else Slack sends (typing in the box, other surfaces) needs no answer.
-          if (p.type !== 'block_actions' || kind === undefined) return reply.code(200).send(null);
+          if (p.type !== 'block_actions' || kind === undefined) {
+            req.log.debug({ slack_type: p.type }, 'slack payload other than a press; dropped');
+            return reply.code(200).send(null);
+          }
           const target = SlackButtonValue.safeParse(parseJson(action?.value ?? null));
           const responseUrl = responseUrlOf(p.response_url);
           const teamId = p.team?.id ?? p.user.team_id;

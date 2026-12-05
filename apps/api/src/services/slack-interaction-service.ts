@@ -85,7 +85,15 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
           userName: click.userName,
           teamDomain: click.teamDomain,
         });
-        if (!offer.ok) throw new Error(offer.error.message);
+        if (!offer.ok) {
+          // Slack retries a press that doesn't get its 200, and each retry would mint a code,
+          // so a failed offer is answered like any other press.
+          log.error({ ...ctx, code: offer.error.code }, 'slack link offer failed');
+          return {
+            kind: 'private',
+            text: 'Relay could not make a link for your Slack account just now. Press again in a minute.',
+          };
+        }
         log.info(ctx, 'slack press from an unlinked account; link offered');
         const url = `${deps.publicUrl}/#/link/slack/${offer.value.code}`;
         return {
@@ -166,6 +174,18 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
       );
       if (!res.ok) {
         if (res.error.code === 'approval_already_decided' || res.error.code === 'not_found') {
+          // A second vote by the same person on an N-of-M gate is refused the same way, but the
+          // gate still waits for the others, so their buttons must stay.
+          const still = await uow.transaction(async (r) => ({
+            ok: true as const,
+            approvalId: await r.approvals.pendingAt(click.runId, click.nodeId),
+          }));
+          if (still.approvalId === found.approvalId) {
+            return {
+              kind: 'private',
+              text: 'You have already voted on this approval; it still needs more votes.',
+            };
+          }
           return {
             kind: 'final',
             text: `Approval for ${subject(click, workflowId)}: already decided.`,
