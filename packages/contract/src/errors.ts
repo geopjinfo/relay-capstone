@@ -21,6 +21,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_usage',
   'invalid_input_schema',
   'invalid_on_failure',
+  'invalid_guards',
   'invalid_redaction',
   'invalid_connection_ref',
 ] as const;
@@ -84,6 +85,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'connection_secrets_required',
   'project_grant_invalid',
   'waitpoint_not_pending',
+  // A guards block is production-only (REQ-499), so graded publish never sends this.
+  'invalid_guards',
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
   'invalid_connection_ref',

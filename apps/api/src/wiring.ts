@@ -531,6 +531,7 @@ export function wireApi(w: Wiring): WiredApi {
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
     priority: priorityOn,
     failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
+    aiInputGuard: flagOn(flags.flags, 'RELAY_AI_INPUT_GUARD'),
   };
   const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
@@ -540,6 +541,7 @@ export function wireApi(w: Wiring): WiredApi {
   const workflows = createWorkflowService({
     uow,
     workspaceId: DEFAULT_SCOPE.workspaceId,
+    guardsField: flags.profile === 'production',
     catalog: w.catalog,
     ...(w.extension?.nodeTypes.includes('code') === true
       ? { extension: w.extension, codeCheck: compileCodeStep }

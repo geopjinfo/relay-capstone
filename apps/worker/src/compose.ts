@@ -95,7 +95,8 @@ export function guardedDispatcher(
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
  * so `priority_credit` is always declared (REQ-265). Every worker can read failure routing
- * snapshots, so it also declares `failure_routing` (REQ-238).
+ * snapshots, so it also declares `failure_routing` (REQ-238), and every worker's ai executor
+ * applies the input guard, so it declares `ai_input_guard` (REQ-499).
  */
 export function declaredFeatures(on: {
   readonly secrets: boolean;
@@ -111,6 +112,7 @@ export function declaredFeatures(on: {
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
+    'ai_input_guard',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),

@@ -2536,3 +2536,16 @@ Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part 
 - Under a version with a form, approve and reject need `form`. A missing form, or one that doesn't match, is 422 `input_invalid` with the first failing field as `form.<field>`, and stores no vote, answer or decision. A `form` sent to a gate whose version has none is 400. With the flag off the decision body has no `form` at all.
 - Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
+### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
+
+Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
+
+- A workflow may declare `guards: { "ai_input": "record" | "block" }`. Under production, publish and validate accept the field only with `RELAY_AI_INPUT_GUARD` on and otherwise refuse it as `invalid_guards`, a production-only code. A workflow without the field runs exactly as before.
+- The untrusted input of an `ai` step is the text each `{{…}}` in its `prompt` looked up, never the author's own prompt text. A looked-up object or array is checked string by string, keys included. The planner checks it with fixed rules (no model call): `instruction_override`, `secret_request`, `hidden_instructions` (HTML comments, zero-width and direction-control characters) and `template_injection`. The rules are the general ones from the triage corpus (REQ-546); the corpus's dev cases for those rules are flagged and its controls are not.
+- The verdict is stored on the step attempt as `{kind: "input_guard", policy, flagged, score, rules}`, where `score` is the number of rules matched. It never quotes the input. Every attempt of a guarded `ai` step gets one, flagged or not.
+- `record` calls the model as usual. `block` fails a flagged step as permanent `ai_input_flagged`, naming the matched rules. The model is not called and no tokens are spent.
+- A run whose snapshot declares `guards.ai_input` needs the `ai_input_guard` engine feature. Every worker of this version declares it, and the api refuses to start with `RELAY_AI_INPUT_GUARD` on while a live worker lacks it.
+- In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
+- With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
+- Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.
