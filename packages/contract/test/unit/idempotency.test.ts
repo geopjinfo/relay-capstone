@@ -14,7 +14,7 @@ const http = (url: unknown, headers?: unknown) => ({
 
 describe('idempotency support badge (REQ-480)', () => {
   it('REQ-480: a step with no side effect gets no badge', () => {
-    for (const type of ['ai_completion', 'condition', 'transform', 'approval', 'wait'])
+    for (const type of ['ai', 'condition', 'approval', 'delay', 'transform'])
       expect(stepIdempotency({ type, params: {} }, none)).toBeNull();
   });
 

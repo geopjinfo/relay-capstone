@@ -1,4 +1,4 @@
-import { createContext, useMemo, type JSX } from 'react';
+import { createContext, useMemo, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { WorkflowDefinition } from '@relay/contract';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Plain TypeScript with no schema library, loaded with the builder chunk only.
@@ -13,6 +13,11 @@ import { useApi } from '../api/api-context.js';
 import { useProfile } from '../hooks/use-profile.js';
 
 type Declared = ReadonlyMap<string, IdempotencySupport>;
+
+/** Each side-effect step's badge by node id. */
+export type StepBadges = ReadonlyMap<string, StepIdempotency>;
+
+export { idempotencyLabel };
 
 const NONE: Declared = new Map();
 
@@ -55,19 +60,18 @@ export function useConnectionDeclarations(): Declared {
         return NONE;
       }
     },
+    // A lowered declaration must reach an open builder, so it rereads when the tab comes back.
     staleTime: 60_000,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: true,
     retry: false,
   });
   return query.data ?? NONE;
 }
 
 /** Each node's badge by id; side-effect steps only. */
-export function useStepIdempotency(
-  definition: WorkflowDefinition,
-): ReadonlyMap<string, StepIdempotency> {
+export function useStepIdempotency(definition: WorkflowDefinition): StepBadges {
   const declared = useConnectionDeclarations();
-  return useMemo(() => {
+  const badges = useMemo(() => {
     const out = new Map<string, StepIdempotency>();
     for (const node of definition.nodes) {
       const badge = stepIdempotency(node, declared);
@@ -75,10 +79,21 @@ export function useStepIdempotency(
     }
     return out;
   }, [definition, declared]);
+  // Same map while no badge changes, so typing in a step doesn't redraw the canvas (REQ-326).
+  const key = [...badges]
+    .map(([id, b]) => `${id}\u0000${b.support}\u0000${b.source}\u0000${b.by ?? ''}`)
+    .join('\u0001');
+  // React's documented way to keep derived state across renders.
+  const [kept, setKept] = useState({ key, badges });
+  if (kept.key !== key) {
+    setKept({ key, badges });
+    return badges;
+  }
+  return kept.badges;
 }
 
 /** A card's badge by node id. Null where nothing provides one, such as a run's graph. */
-export const IdempotencyContext = createContext<ReadonlyMap<string, StepIdempotency> | null>(null);
+export const IdempotencyContext = createContext<StepBadges | null>(null);
 
 const TONE: Readonly<Record<IdempotencySupport, string>> = {
   honoured: 'border-success-solid text-success-text',
@@ -114,7 +129,7 @@ function why(badge: StepIdempotency): string {
 
 function meaning(support: IdempotencySupport): string {
   return support === 'honoured'
-    ? 'If this step is retried or resumed after a crash, Relay resends the same key and the target acts once.'
+    ? 'If this step is retried or resumed after a crash, Relay resends the same key and the target acts once, as long as it still remembers the key (vendors keep keys for about a day).'
     : 'If this step is retried or resumed after a crash, Relay resends the same key, but the target may act again.';
 }
 

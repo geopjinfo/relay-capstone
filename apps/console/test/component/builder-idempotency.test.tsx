@@ -76,6 +76,9 @@ describe('idempotency support badge (REQ-480)', () => {
     expect(await within(card(canvas, 'notify_support')).findByText('May repeat')).toBeVisible();
     expect(within(card(canvas, 'issue_refund')).getByText('Sent once')).toBeVisible();
     expect(within(card(canvas, 'notify_customer')).getByText('Sent once')).toBeVisible();
+    // The words on the card are in its accessible name too (WCAG 2.5.3).
+    expect(card(canvas, 'notify_support')).toHaveAccessibleName(/May repeat/);
+    expect(card(canvas, 'issue_refund')).toHaveAccessibleName(/Sent once/);
     for (const id of ['classify', 'route', 'refund_gate'])
       expect(card(canvas, id).querySelector('[data-idempotency]')).toBeNull();
   });

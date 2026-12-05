@@ -292,7 +292,15 @@ export function createConnectionRepository(
     async versions(name) {
       const rows = await db
         .selectFrom('connection_versions')
-        .select(['version', 'type', 'config', 'allowed_origins', 'secrets_from', 'idempotency', 'created_at'])
+        .select([
+          'version',
+          'type',
+          'config',
+          'allowed_origins',
+          'secrets_from',
+          'idempotency',
+          'created_at',
+        ])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .orderBy('version', 'desc')
