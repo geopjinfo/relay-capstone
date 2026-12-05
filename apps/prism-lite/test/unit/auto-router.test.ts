@@ -95,6 +95,7 @@ describe('REQ-527: auto router', () => {
   it('REQ-527: an ask ending in a colon, or after a greeting, is still read as the ask', () => {
     expect(scorePrompt(`Sort these lines alphabetically:\n${PASTE}`).alias).toBe('fast');
     expect(extractFeatures(`Hi there,\n\n${HARD}`)).toEqual(extractFeatures(HARD));
+    expect(scorePrompt(`Fix the typos!\n\n${PASTE}`).alias).toBe('fast');
   });
 
   it('REQ-527: a hostile prompt at the body limit scores in well under a second', () => {

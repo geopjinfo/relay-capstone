@@ -42,7 +42,11 @@ const logScale = (n: number, max: number): number => Math.min(Math.log1p(n) / Ma
  * isn't read as the whole ask.
  */
 function split(text: string): { instruction: string; payload: string } {
-  const greeting = /^[^\n]{0,30}[,!]\s*\n\s*\n/.exec(text);
+  // A closed list: any short line ending in "!" would also swallow "Fix the typos!".
+  const greeting =
+    /^(hi|hello|hey|dear|thanks|thank you|good (morning|afternoon|evening))\b[^\n]{0,30}\s*\n\s*\n/i.exec(
+      text,
+    );
   const body = greeting === null ? text : text.slice(greeting[0].length);
   const at = body.search(/\n\s*\n|:[ \t]*\n/);
   if (at === -1) return { instruction: body, payload: '' };
