@@ -7,6 +7,7 @@ import {
   SecretIntegrityError,
   SecretsUnavailableError,
   type PlannedStep,
+  type RequestSigning,
   type SecretCipher,
   type StepResult,
 } from '@relay/engine';
@@ -14,7 +15,12 @@ import {
 type Failed = Extract<StepResult, { kind: 'failed' }>;
 
 export type Materialized =
-  | { readonly ok: true; readonly input: Readonly<Record<string, unknown>> }
+  | {
+      readonly ok: true;
+      readonly input: Readonly<Record<string, unknown>>;
+      /** An hmac connection's key for this call only (REQ-465); the executor signs with it. */
+      readonly signing?: RequestSigning;
+    }
   | { readonly ok: false; readonly result: Failed };
 
 /** Puts secret values into a step's input just before it runs (REQ-223 part two, D-311). */

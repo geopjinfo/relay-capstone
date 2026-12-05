@@ -266,6 +266,7 @@ export const LAYER_BASELINE = [
     fix: 'A5',
   })),
   ...[
+    'apps/console/src/builder/idempotency-badge.tsx',
     'apps/console/src/builder/publish-dialog.tsx',
     'apps/console/src/components/rerun-button.tsx',
     'apps/console/src/components/workflow-operations.tsx',
@@ -276,6 +277,7 @@ export const LAYER_BASELINE = [
     'apps/console/src/routes/runtime-settings-page.tsx',
     'apps/console/src/routes/schedules-page.tsx',
     'apps/console/src/routes/secrets-page.tsx',
+    'apps/console/src/routes/setting-history-panel.tsx',
     'apps/console/src/routes/settings-controls.tsx',
     'apps/console/src/routes/setup-wizard.tsx',
     'apps/console/src/routes/sign-in-page.tsx',
