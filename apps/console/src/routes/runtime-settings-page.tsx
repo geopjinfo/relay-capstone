@@ -142,6 +142,10 @@ export function RuntimeSettingsPage(): JSX.Element {
         .filter((setting) => setting.scope === 'workspace')
         .map((setting) => {
           const title = `limit-${setting.key}`;
+          // Name whoever set the value in effect, so an inherited value isn't credited to the workspace.
+          const fromOrg = setting.source === 'org';
+          const changedBy = fromOrg ? setting.org_changed_by : setting.changed_by;
+          const changedAt = fromOrg ? setting.org_changed_at : setting.changed_at;
           return (
             <article key={setting.key} aria-labelledby={title} className={PANEL}>
               <h2 id={title} className="mt-0">
@@ -153,14 +157,10 @@ export function RuntimeSettingsPage(): JSX.Element {
                 <dt>Source</dt>
                 <dd className="m-0">{SOURCES[setting.source]}</dd>
                 <dt>Changed by</dt>
-                <dd className="m-0 wrap-anywhere">{setting.changed_by ?? '—'}</dd>
+                <dd className="m-0 wrap-anywhere">{changedBy ?? '—'}</dd>
                 <dt>Changed at</dt>
                 <dd className="m-0">
-                  {setting.changed_at === null ? (
-                    '—'
-                  ) : (
-                    <time dateTime={setting.changed_at}>{setting.changed_at}</time>
-                  )}
+                  {changedAt === null ? '—' : <time dateTime={changedAt}>{changedAt}</time>}
                 </dd>
               </dl>
               {setting.source === 'env' ? (

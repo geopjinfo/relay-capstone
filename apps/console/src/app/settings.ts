@@ -35,6 +35,7 @@ const LEGACY_SETTINGS_PAGES = {
 export const SETTINGS_PAGES = {
   ...LEGACY_SETTINGS_PAGES,
   admin: 'Admin',
+  projects: 'Projects',
   data: 'Data and retention',
   limits: 'Runtime limits',
   system: 'System',
@@ -53,6 +54,7 @@ export function isLegacySettingsPage(
 
 export function isAdminSection(value: string | undefined): value is AdminSectionId {
   return (
+    value === 'projects' ||
     value === 'data' ||
     value === 'limits' ||
     value === 'system' ||
