@@ -10,6 +10,7 @@ import {
   WebhookList,
   WebhookPayload,
   WebhookTestPayload,
+  OutboundWebhookBody,
   WebhookWithSecret,
 } from '@relay/contract';
 import {
@@ -719,6 +720,8 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       'SELECT payload FROM webhook_deliveries WHERE id = $1',
       [delivery.id],
     );
+    // A receiver validating against the published body type accepts the test too.
+    expect(OutboundWebhookBody.safeParse(payload.rows[0]?.payload).success).toBe(true);
     expect(WebhookTestPayload.parse(payload.rows[0]?.payload)).toMatchObject({
       type: 'notification.test',
       data: { webhook_id: teams.id },

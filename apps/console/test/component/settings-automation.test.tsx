@@ -571,6 +571,31 @@ it('REQ-440: a channel shows its kind, keeps its kind on edit and sends a test m
   ]);
 });
 
+it('REQ-440: the queued note goes once Undo disables the endpoint', async () => {
+  const user = userEvent.setup();
+  const off = { ...WEBHOOK, enabled: false, disabled_reason: 'manual' } satisfies Webhook;
+  let webhook: Webhook = off;
+  renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [webhook] }),
+      'PATCH /webhooks/whk_1': ({ body }) => {
+        webhook = body === '{"enabled":false}' ? off : WEBHOOK;
+        return json(200, webhook);
+      },
+      'POST /webhooks/whk_1/test': () =>
+        json(202, { ...DELIVERY, event_type: 'notification.test', state: 'pending', attempts: 0 }),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Enable webhook' }));
+  await user.click(await screen.findByRole('button', { name: 'Send test' }));
+  expect(await screen.findByText(/^Test message queued/, { selector: 'li p' })).toBeVisible();
+  const notices = within(screen.getByRole('region', { name: 'Notifications' }));
+  await user.click(notices.getByRole('button', { name: 'Undo' }));
+  expect(await screen.findByRole('button', { name: 'Enable webhook' })).toBeInTheDocument();
+  expect(screen.queryByText(/^Test message queued/, { selector: 'li p' })).toBeNull();
+});
+
 it('REQ-440: a refused test send is shown and the row is read again', async () => {
   const user = userEvent.setup();
   let webhook: Webhook = WEBHOOK;
