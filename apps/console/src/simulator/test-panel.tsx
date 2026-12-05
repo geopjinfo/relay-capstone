@@ -1,20 +1,23 @@
 import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { SimulationEvent, WorkflowDefinition } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { simulate } from '../api/endpoints.js';
+import { createSample, deletePin, getSample, putPin, simulate } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { useProfile } from '../hooks/use-profile.js';
 import {
   aiSteps,
   approvalSteps,
   buildRequest,
   describeEvent,
   emptySettings,
+  pinnableOutput,
   SIMULATION_NOTICE,
   type AiSetting,
   type TestMode,
   type TestSettings,
 } from './simulation.js';
+import { useStoredTestData } from './use-test-data.js';
 
 const SMALL = 'px-2! py-0.5! text-xs';
 const FIELD = 'rounded-control border px-2 py-1 font-mono text-xs';
@@ -24,7 +27,12 @@ export interface SimulationResult {
   readonly events: readonly SimulationEvent[];
   /** The draft it ran, so an edit afterwards marks it out of date. */
   readonly definition: WorkflowDefinition;
+  /** How many events the canvas shows: playback steps through them. */
+  readonly shown: number;
 }
+
+// Slow enough to read each card's change; playback only moves when the author presses Play.
+const PLAYBACK_MS = 700;
 
 /** "category: refund_request, complaint or question", from the step's output schema enums. */
 function enumHints(node: WorkflowDefinition['nodes'][number]): string[] {
@@ -116,6 +124,8 @@ function AiChoice(props: {
  */
 export function TestPanel(props: {
   definition: WorkflowDefinition;
+  /** Saved samples and pins need it; without one they stay on this page. */
+  workflowId?: string;
   /** The one selected step, if exactly one is. */
   selected: string | null;
   result: SimulationResult | null;
@@ -124,6 +134,21 @@ export function TestPanel(props: {
   const { definition, selected, result, onResult } = props;
   const { client } = useApi();
   const [settings, setSettings] = useState<TestSettings>(emptySettings);
+  const profile = useProfile();
+  const storeId = profile === 'production' ? (props.workflowId ?? null) : null;
+  const stored = useStoredTestData(storeId);
+  // Saved pins replace the page's own whenever they're read: after a pin write, they agree.
+  const storedPins = stored.query.data?.pins;
+  const [seenPins, setSeenPins] = useState(storedPins);
+  if (storedPins !== seenPins) {
+    setSeenPins(storedPins);
+    if (storedPins !== undefined) setSettings((s) => ({ ...s, pins: storedPins }));
+  }
+  const [playing, setPlaying] = useState(false);
+  const [sampleName, setSampleName] = useState('');
+  const [personal, setPersonal] = useState(true);
+  const sampleId = useId();
+  const nameId = useId();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<{ error: unknown } | { message: string } | null>(null);
   const triggerId = useId();
@@ -148,7 +173,8 @@ export function TestPanel(props: {
     setProblem(null);
     try {
       const events = await simulate(client, built.body, controller.signal);
-      onResult({ events, definition });
+      setPlaying(false);
+      onResult({ events, definition, shown: events.length });
     } catch (error) {
       if (controller.signal.aborted) return;
       setProblem({ error });
@@ -164,7 +190,78 @@ export function TestPanel(props: {
     void run(go(selected));
   };
 
+  // Failures land in the panel's alert; the action that failed says what it was.
+  const attempt = async (what: () => Promise<void>): Promise<void> => {
+    setProblem(null);
+    try {
+      await what();
+    } catch (error) {
+      setProblem({ error });
+    }
+  };
+  const setPin = (node: string, data: Record<string, unknown> | null): void => {
+    setSettings((s) => {
+      const pins = Object.fromEntries(Object.entries(s.pins).filter(([id]) => id !== node));
+      return { ...s, pins: data === null ? pins : { ...pins, [node]: data } };
+    });
+    if (storeId === null) return;
+    void attempt(async () => {
+      if (data === null) await deletePin(client, storeId, node);
+      else await putPin(client, storeId, node, data);
+      await stored.refresh();
+    });
+  };
+  const loadSample = (id: string): void => {
+    if (storeId === null || id === '') return;
+    void attempt(async () => {
+      const sample = await getSample(client, storeId, id);
+      setSettings((s) => ({ ...s, triggerText: JSON.stringify(sample.data, null, 2) }));
+    });
+  };
+  const saveSample = (): void => {
+    if (storeId === null) return;
+    const built = buildRequest(definition, settings, { kind: 'run' });
+    if (!built.ok) {
+      setProblem({ message: built.message });
+      return;
+    }
+    if (sampleName.trim() === '') {
+      setProblem({ message: 'Name the sample first.' });
+      return;
+    }
+    const data = built.body.trigger?.body ?? {};
+    void attempt(async () => {
+      await createSample(client, storeId, {
+        name: sampleName.trim(),
+        data,
+        contains_personal_data: personal,
+      });
+      setSampleName('');
+      await stored.refresh();
+    });
+  };
+
+  const total = result?.events.length ?? 0;
+  const shown = result?.shown ?? 0;
+  const show = (n: number): void => {
+    if (result !== null) onResult({ ...result, shown: Math.max(1, Math.min(total, n)) });
+  };
   const stale = result !== null && result.definition !== definition;
+  // Playback ends by itself at the last event, or when an edit makes the result stale.
+  const moving = playing && result !== null && !stale && result.shown < result.events.length;
+  useEffect(() => {
+    if (!moving) return;
+    const timer = setTimeout(() => {
+      onResult({ ...result, shown: result.shown + 1 });
+    }, PLAYBACK_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [moving, result, onResult]);
+
+  const pinned = Object.keys(settings.pins).filter((id) =>
+    definition.nodes.some((n) => n.id === id),
+  );
   const ais = aiSteps(definition);
   const gates = approvalSteps(definition);
   return (
@@ -185,6 +282,60 @@ export function TestPanel(props: {
           className={FIELD}
         />
       </label>
+      {storeId !== null && (stored.query.data?.triggers.length ?? 0) > 0 && (
+        <label htmlFor={sampleId} className="grid gap-1 text-sm">
+          Use a saved sample
+          <select
+            id={sampleId}
+            value=""
+            onChange={(e) => {
+              loadSample(e.target.value);
+            }}
+            className="w-fit rounded-control border px-2 py-1"
+          >
+            <option value="">Choose a sample…</option>
+            {stored.query.data?.triggers.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.contains_personal_data ? `${t.name} (personal data)` : t.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {storeId !== null && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label htmlFor={nameId} className="grid gap-1 text-sm">
+            Sample name
+            <input
+              id={nameId}
+              value={sampleName}
+              maxLength={120}
+              onChange={(e) => {
+                setSampleName(e.target.value);
+              }}
+              className="rounded-control border px-2 py-1"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={personal}
+              onChange={(e) => {
+                setPersonal(e.target.checked);
+              }}
+            />
+            Contains personal data
+          </label>
+          <Button variant="secondary" className={SMALL} onClick={saveSample}>
+            Save as a sample
+          </Button>
+        </div>
+      )}
+      {storeId !== null && stored.query.isError && (
+        <p className="m-0 text-sm text-fg-muted">
+          {"Saved samples and pins didn't load, so pins last only while this page is open."}
+        </p>
+      )}
       {gates.map((n) => (
         <label key={n.id} className="grid gap-1 text-sm">
           {`Simulated decision for ${n.id}`}
@@ -211,6 +362,35 @@ export function TestPanel(props: {
           }}
         />
       ))}
+      {pinned.length > 0 && (
+        <section aria-labelledby="simulation-pins" className="grid gap-1">
+          <h3 id="simulation-pins" className="m-0 text-sm">
+            Pinned outputs
+          </h3>
+          <p className="m-0 text-xs text-fg-muted">
+            {storeId === null
+              ? 'A pinned step uses this output in simulations instead of running. Pins last while this page is open.'
+              : 'A pinned step uses this output in simulations instead of running. Real runs never read pins.'}
+          </p>
+          <ul className="m-0 grid gap-1 pl-5 text-sm">
+            {pinned.map((id) => (
+              <li key={id} className="flex items-center gap-2">
+                {id}
+                <Button
+                  variant="ghost"
+                  className={SMALL}
+                  aria-label={`Unpin ${id}`}
+                  onClick={() => {
+                    setPin(id, null);
+                  }}
+                >
+                  Unpin
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <p className="m-0 text-sm">
         {selected === null ? 'No step selected.' : `Selected step: ${selected}.`}
       </p>
@@ -279,10 +459,75 @@ export function TestPanel(props: {
               Your draft changed after this simulation. Run it again to see the new path.
             </p>
           )}
+          <div role="group" aria-label="Playback" className="flex flex-wrap items-center gap-1">
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale}
+              onClick={() => {
+                if (stale) return;
+                if (!moving && shown >= total) show(1);
+                setPlaying(!moving);
+              }}
+            >
+              {moving ? 'Pause' : 'Play'}
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown <= 1}
+              onClick={() => {
+                setPlaying(false);
+                show(shown - 1);
+              }}
+            >
+              Previous
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown >= total}
+              onClick={() => {
+                setPlaying(false);
+                show(shown + 1);
+              }}
+            >
+              Next
+            </Button>
+            <Button
+              variant="secondary"
+              className={SMALL}
+              aria-disabled={stale || shown >= total}
+              onClick={() => {
+                setPlaying(false);
+                show(total);
+              }}
+            >
+              Show the end
+            </Button>
+            <span className="text-xs">{`Showing ${String(shown)} of ${String(total)}`}</span>
+          </div>
           <ol className="m-0 grid gap-1 pl-5 text-sm">
             {result.events.map((e, i) => (
-              <li key={i}>
+              <li
+                key={i}
+                aria-current={i === shown - 1 && shown < total ? 'step' : undefined}
+                className={i < shown ? undefined : 'text-fg-subtle'}
+              >
                 {describeEvent(e)}
+                {e.type === 'step' &&
+                  pinnableOutput(e) !== null &&
+                  !Object.hasOwn(settings.pins, e.node_id) && (
+                    <Button
+                      variant="ghost"
+                      className={`${SMALL} ml-2`}
+                      onClick={() => {
+                        setPin(e.node_id, pinnableOutput(e));
+                      }}
+                    >
+                      {`Pin ${e.node_id}'s output`}
+                    </Button>
+                  )}
                 {e.type === 'step' && (
                   <details className="mt-1">
                     <summary className="cursor-pointer text-xs">{`${e.node_id}: input and output`}</summary>

@@ -37,7 +37,11 @@ export function BuilderPage(props: { workflowId: string }): JSX.Element {
         // The first read seeds the edits; a background refetch must not throw them away.
         <>
           <CategoryContext value={categoryOf}>
-            <BuilderEditor key={workflowId} definition={workflow.data.definition} />
+            <BuilderEditor
+              key={workflowId}
+              workflowId={workflowId}
+              definition={workflow.data.definition}
+            />
           </CategoryContext>
           <CategoryLegend />
         </>

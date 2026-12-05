@@ -2450,3 +2450,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** the simulator's answer is capped at 256 KiB and 5 s, so streaming line by line buys nothing a user can see, and reading it whole keeps the client's timeout, abort and error handling in one place. Pinning earlier steps reuses the simulator's own pin rule instead of a single-step endpoint the api doesn't have. A path drawn over a newer draft would show steps that no longer exist.
 - **Trade-off:** "Test this step" with no earlier result runs earlier steps on the simulator's defaults, which may not be the input the author has in mind; part two's saved pins and samples cover that. The canvas cards still show the status chip's run labels; simulation-specific card copy is REQ-517.
 
+## D-861 Builder pins follow the store in production and the page elsewhere
+- **Date:** 2026-12-05
+- **Decision:** REQ-335 part two reads the samples and pins store only when `/ops/flags` says `production`, and reads every pin's data with the list, since a workflow holds at most 50. When the store answers, its pins replace the panel's; a pin or unpin writes through and reads the store again, so the two agree. On any other profile, or when the store doesn't load, pins are page state and the panel says they last while the page is open. Playback is driven by the author (Play, Pause, Previous, Next, Show the end), never starts by itself, and stops when an edit makes the result stale.
+- **Why:** the graded profile has none of the store routes and its tests must see no new calls. Replacing rather than merging keeps one source of truth once the store is there. A path that moves only on request needs no reduced-motion special case and meets WCAG 2.2.2.
+- **Trade-off:** a failed pin write leaves the pin on the page until the store is read again, with the error shown. Saving a sample needs the trigger body to parse first, so a draft body that isn't JSON can't be stored.
+

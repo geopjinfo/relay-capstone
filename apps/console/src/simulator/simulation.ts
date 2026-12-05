@@ -41,6 +41,12 @@ export type BuiltRequest =
 // The simulator ignores pins on these, so branches, waits and gates still decide.
 const UNPINNABLE = new Set(['condition', 'delay', 'approval']);
 
+/** A step result the author can pin: it succeeded with an object output, on a step pins replace. */
+export function pinnableOutput(e: SimulationEvent): JsonObject | null {
+  if (e.type !== 'step' || e.status !== 'succeeded' || UNPINNABLE.has(e.node_type)) return null;
+  return isObject(e.output) ? e.output : null;
+}
+
 function isObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

@@ -1,0 +1,232 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { json, type Recorded, type Responder } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+const AT = '2026-12-05T00:00:00.000Z';
+
+const ndjson = (lines: unknown[]): Response =>
+  new Response(lines.map((l) => `${JSON.stringify(l)}\n`).join(''), {
+    status: 200,
+    headers: { 'content-type': 'application/x-ndjson' },
+  });
+
+const stepEvent = (seq: number, node_id: string, node_type: string, output: unknown = {}) => ({
+  type: 'step',
+  seq,
+  node_id,
+  node_type,
+  attempt: 1,
+  status: 'succeeded',
+  input: {},
+  output,
+  sent: [],
+  at_ms: seq,
+});
+
+const CLASSIFIED = { category: 'refund_request', priority: 'high', summary: 's' };
+const PATH = [
+  stepEvent(1, 'classify', 'ai', CLASSIFIED),
+  stepEvent(2, 'route', 'condition', { result: true }),
+  { ...stepEvent(3, 'refund_gate', 'approval'), status: 'waiting', output: undefined },
+  { type: 'approval', node_id: 'refund_gate', message: 'm', decision: 'reject', at_ms: 4 },
+  { type: 'end', status: 'cancelled', steps_executed: 3, at_ms: 4 },
+];
+
+const summary = (over: Record<string, unknown>) => ({
+  node_id: null,
+  contains_personal_data: true,
+  source_run_id: null,
+  created_by: 'usr_1',
+  created_at: AT,
+  updated_at: AT,
+  expires_at: AT,
+  ...over,
+});
+
+async function openBuilder(
+  options: { profile?: 'graded' | 'production'; routes?: Record<string, Responder> } = {},
+) {
+  const sent: unknown[] = [];
+  const view = renderSignedIn({
+    hash: `#/workflows/${WF}/builder`,
+    routes: {
+      'GET /ops/flags': () => json(200, { profile: options.profile ?? 'production', flags: [] }),
+      [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+      'GET /catalog': () => json(200, { nodes: [] }),
+      [`GET /workflows/${WF}/samples`]: () => json(200, { samples: [] }),
+      'POST /sandbox/simulate': (call: Recorded) => {
+        sent.push(JSON.parse(call.body ?? 'null'));
+        return ndjson(PATH);
+      },
+      ...options.routes,
+    },
+  });
+  const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+  await within(canvas).findByText('refund_gate');
+  const panel = screen.getByRole('region', { name: 'Simulation' });
+  return { ...view, canvas, panel, sent, user: userEvent.setup() };
+}
+
+const statusOf = (canvas: HTMLElement, id: string): string | null =>
+  canvas.querySelector(`[data-id="${id}"] .graph-card`)?.getAttribute('data-status') ?? null;
+
+const calledWith = (calls: Recorded[], method: string, path: string): Recorded[] =>
+  calls.filter((c) => c.method === method && c.path === path);
+
+describe('builder test playback, pins and samples', () => {
+  it('REQ-335: playback steps the simulated path across the canvas cards', async () => {
+    const { panel, canvas, user } = await openBuilder();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    const playback = await within(panel).findByRole('group', { name: 'Playback' });
+    expect(within(playback).getByText('Showing 5 of 5')).toBeInTheDocument();
+    // Two back, before the decision: the gate is still waiting.
+    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
+    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
+    expect(statusOf(canvas, 'refund_gate')).toBe('waiting');
+    await user.click(within(playback).getByRole('button', { name: 'Previous' }));
+    expect(within(playback).getByText('Showing 2 of 5')).toBeInTheDocument();
+    expect(statusOf(canvas, 'route')).toBe('succeeded');
+    expect(statusOf(canvas, 'refund_gate')).toBe('not_reached');
+    expect(within(panel).getByText('route would succeed.').closest('li')).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
+    await user.click(within(playback).getByRole('button', { name: 'Next' }));
+    expect(within(playback).getByText('Showing 3 of 5')).toBeInTheDocument();
+    await user.click(within(playback).getByRole('button', { name: 'Show the end' }));
+    expect(statusOf(canvas, 'refund_gate')).toBe('cancelled');
+    // Play from the end starts over and moves on by itself until paused.
+    await user.click(within(playback).getByRole('button', { name: 'Play' }));
+    expect(within(playback).getByText('Showing 1 of 5')).toBeInTheDocument();
+    await within(playback).findByText('Showing 2 of 5', {}, { timeout: 3_000 });
+    await user.click(within(playback).getByRole('button', { name: 'Pause' }));
+    const held = within(playback).getByText(/^Showing \d of 5$/).textContent;
+    await new Promise((r) => setTimeout(r, 900));
+    expect(within(playback).getByText(/^Showing \d of 5$/).textContent).toBe(held);
+  });
+
+  it('REQ-335: pinning an output saves it in production and later simulations use it', async () => {
+    let stored: unknown[] = [];
+    const { panel, sent, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () => json(200, { samples: stored }),
+        [`PUT /workflows/${WF}/pins/classify`]: () => {
+          stored = [summary({ id: 'smp_pin', kind: 'pin', node_id: 'classify', name: 'classify' })];
+          return json(200, {});
+        },
+        [`GET /workflows/${WF}/samples/smp_pin`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_pin', kind: 'pin', node_id: 'classify' }),
+            data: CLASSIFIED,
+          }),
+        [`DELETE /workflows/${WF}/pins/classify`]: () => {
+          stored = [];
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    const pins = await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    expect(within(pins).getByText('classify')).toBeInTheDocument();
+    expect(within(pins).getByText(/Real runs never read pins/)).toBeInTheDocument();
+    const put = calledWith(calls, 'PUT', `/workflows/${WF}/pins/classify`);
+    expect(JSON.parse(put[0]?.body ?? 'null')).toEqual({ data: CLASSIFIED });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({ pins: { classify: CLASSIFIED } });
+    await user.click(within(pins).getByRole('button', { name: 'Unpin classify' }));
+    await waitFor(() => {
+      expect(within(panel).queryByRole('region', { name: 'Pinned outputs' })).toBeNull();
+    });
+    expect(calledWith(calls, 'DELETE', `/workflows/${WF}/pins/classify`)).toHaveLength(1);
+  });
+
+  it('REQ-335: pins saved earlier load with the builder', async () => {
+    const { panel, sent, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () =>
+          json(200, {
+            samples: [
+              summary({ id: 'smp_pin', kind: 'pin', node_id: 'classify', name: 'classify' }),
+            ],
+          }),
+        [`GET /workflows/${WF}/samples/smp_pin`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_pin', kind: 'pin', node_id: 'classify' }),
+            data: { category: 'question' },
+          }),
+      },
+    });
+    await within(panel).findByRole('region', { name: 'Pinned outputs' });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toMatchObject({ pins: { classify: { category: 'question' } } });
+  });
+
+  it('REQ-335: on the graded profile pins stay on the page and no store route is called', async () => {
+    const { panel, sent, calls, user } = await openBuilder({ profile: 'graded' });
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await user.click(await within(panel).findByRole('button', { name: "Pin classify's output" }));
+    const pins = within(panel).getByRole('region', { name: 'Pinned outputs' });
+    expect(within(pins).getByText(/Pins last while this page is open/)).toBeInTheDocument();
+    await user.click(within(panel).getByRole('button', { name: 'Run with sample' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toMatchObject({ pins: { classify: CLASSIFIED } });
+    expect(calls.some((c) => c.path.includes('/samples') || c.path.includes('/pins/'))).toBe(false);
+    expect(within(panel).queryByRole('button', { name: 'Save as a sample' })).toBeNull();
+  });
+
+  it('REQ-335: a saved sample fills the trigger body, and the body can be saved as one', async () => {
+    const { panel, calls, user } = await openBuilder({
+      routes: {
+        [`GET /workflows/${WF}/samples`]: () =>
+          json(200, { samples: [summary({ id: 'smp_1', kind: 'trigger', name: 'Refund ask' })] }),
+        [`GET /workflows/${WF}/samples/smp_1`]: () =>
+          json(200, {
+            ...summary({ id: 'smp_1', kind: 'trigger', name: 'Refund ask' }),
+            data: { message: 'refund' },
+          }),
+        [`POST /workflows/${WF}/samples`]: () =>
+          json(201, { ...summary({ id: 'smp_2', kind: 'trigger', name: 'Copy' }), data: {} }),
+      },
+    });
+    const pick = await within(panel).findByRole('combobox', { name: 'Use a saved sample' });
+    expect(
+      within(pick).getByRole('option', { name: 'Refund ask (personal data)' }),
+    ).toBeInTheDocument();
+    await user.selectOptions(pick, 'smp_1');
+    const body = within(panel).getByRole('textbox', { name: 'Sample trigger body (JSON)' });
+    await waitFor(() => {
+      expect(body).toHaveValue(JSON.stringify({ message: 'refund' }, null, 2));
+    });
+    await user.click(within(panel).getByRole('button', { name: 'Save as a sample' }));
+    expect(within(panel).getByRole('alert')).toHaveTextContent('Name the sample first.');
+    await user.type(within(panel).getByRole('textbox', { name: 'Sample name' }), 'Copy');
+    await user.click(within(panel).getByRole('checkbox', { name: 'Contains personal data' }));
+    await user.click(within(panel).getByRole('button', { name: 'Save as a sample' }));
+    await waitFor(() => {
+      expect(calledWith(calls, 'POST', `/workflows/${WF}/samples`)).toHaveLength(1);
+    });
+    expect(
+      JSON.parse(calledWith(calls, 'POST', `/workflows/${WF}/samples`)[0]?.body ?? ''),
+    ).toEqual({
+      name: 'Copy',
+      data: { message: 'refund' },
+      contains_personal_data: false,
+    });
+  });
+});

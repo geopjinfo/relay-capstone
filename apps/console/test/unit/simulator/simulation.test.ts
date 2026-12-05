@@ -7,6 +7,7 @@ import {
   describeEvent,
   emptySettings,
   overlayOf,
+  pinnableOutput,
   SIMULATION_NOTICE,
   type TestSettings,
 } from '../../../src/simulator/simulation.js';
@@ -235,5 +236,17 @@ describe('simulation overlay and words', () => {
     expect(SIMULATION_NOTICE).not.toMatch(
       /exactly.once|effectively.once|durab|guarantee|recover|safe to/i,
     );
+  });
+});
+
+describe('pinnable outputs', () => {
+  it('REQ-335: only a succeeded step with an object output on a pinnable type can be pinned', () => {
+    expect(pinnableOutput(step(1, 'classify', 'ai', 'succeeded', { a: 1 }))).toEqual({ a: 1 });
+    expect(pinnableOutput(step(1, 'classify', 'ai', 'failed', { a: 1 }))).toBeNull();
+    expect(pinnableOutput(step(1, 'classify', 'ai', 'succeeded', [1]))).toBeNull();
+    expect(pinnableOutput(step(1, 'route', 'condition', 'succeeded', { result: true }))).toBeNull();
+    expect(
+      pinnableOutput({ type: 'end', status: 'succeeded', steps_executed: 1, at_ms: 1 }),
+    ).toBeNull();
   });
 });

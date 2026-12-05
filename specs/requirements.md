@@ -1814,7 +1814,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - It writes no row and makes no network call: `packages/sandbox` (shared by the api and the `relay` CLI, D-743) may not import `@relay/db`, `@relay/clients`, `undici`, `pg` or Node's network, file and process modules (lint). One api process runs at most 4 simulations at once; the next gets 429 `rate_limited` with `Retry-After: 1`.
 
 ### REQ-335 Test UX (v2 Must, G7c)
-Depends on REQ-333, REQ-315 and REQ-334. Decision D-860.
+Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
 - The builder has a Simulation panel that runs the draft being edited through `POST /sandbox/simulate`: "Run with sample" sends a sample trigger body, a JSON object typed in the panel; `{}` when empty.
 - "Test up to here" sends `stop_after` for the one selected step. "Test this step" does the same and pins every earlier step that succeeded in the last result to that output, so only the selected step runs fresh; condition, delay and approval steps are never pinned. With no step selected, both say so and send nothing.
 - Each approval step gets a simulated decision, Approve by default, and Reject is sent as `approvals`. Each AI step answers with the value built from its output schema, or with an answer the author types (the schema's enum values are listed beside it), and can have a first answer that isn't JSON (`malformed_once`).
@@ -1822,6 +1822,9 @@ Depends on REQ-333, REQ-315 and REQ-334. Decision D-860.
 - The result is a list in words that say what would happen ("classify would succeed.", "refund_gate would be rejected (simulated decision).", "The run would be cancelled after 3 steps."), each step with its input and output. The path shows on the canvas cards (a rejected gate as cancelled), under a banner that says it is a simulation and nothing ran for real.
 - An edit after a simulation takes the path off the canvas and marks the result out of date.
 - The panel, its result and the canvas banner say "Simulation", and no copy claims anything about delivery or recovery.
+- Playback: Play, Pause, Previous, Next and "Show the end" step the result's events across the canvas cards one at a time ("Showing 2 of 5"), with the current result line marked. Play from the end starts over, moves on every 700 ms and stops at the last event, on Pause, or when an edit makes the result stale.
+- Pin: a step that succeeded with an object output, other than a condition, delay or approval, can be pinned from the result, and every later simulation sends it in `pins` until unpinned. Under `RELAY_PROFILE=production` pins are kept with `PUT` and `DELETE /workflows/{id}/pins/{nodeId}` and load with the builder; elsewhere, or when they don't load, they last while the page is open, and the panel says which.
+- Saved samples (production only): "Use a saved sample" lists the workflow's trigger samples, marking personal data, and fills the trigger body from the one picked. "Save as a sample" posts the current body with a name and the personal-data choice, checked by default. The graded profile calls none of the samples or pins routes.
 
 ### REQ-339 Simulator parity and isolation suite (v2 Must, G7)
 - A parity matrix in `test/e2e/simulator-parity.e2e.test.ts` names one cell per seed path: triage with the schema-synthesised answer, a complaint, a refund approved and a refund rejected; expense large approved, large rejected and small; slow fulfillment; and the runaway loop. Seeds hold only pack nodes, so each cell compares against a real graded-profile run. Templates with extension nodes join the matrix, against a production-profile run, when they exist (REQ-340).

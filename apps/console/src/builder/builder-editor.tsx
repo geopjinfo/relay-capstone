@@ -112,7 +112,10 @@ function WayOut(props: {
  * and copy and paste as plain text. Edits are page state until the builder saves drafts
  * (REQ-314).
  */
-export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.Element {
+export function BuilderEditor(props: {
+  definition: WorkflowDefinition;
+  workflowId?: string;
+}): JSX.Element {
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -168,7 +171,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   const overlay = useMemo(
     () =>
       simulation !== null && simulation.definition === definition
-        ? overlayOf(simulation.events)
+        ? overlayOf(simulation.events, simulation.shown)
         : undefined,
     [simulation, definition],
   );
@@ -438,6 +441,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
       </section>
       <TestPanel
         definition={definition}
+        {...(props.workflowId === undefined ? {} : { workflowId: props.workflowId })}
         selected={only?.id ?? null}
         result={simulation}
         onResult={setSimulation}
