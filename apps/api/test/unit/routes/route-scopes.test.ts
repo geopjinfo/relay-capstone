@@ -286,6 +286,35 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-431: setup is absent under graded and production defaults', async () => {
+    const graded = await platformRoutesFor({});
+    const production = await platformRoutesFor({ RELAY_PROFILE: 'production' });
+    const enabled = await platformRoutesFor({
+      RELAY_PROFILE: 'production',
+      RELAY_SETUP_WIZARD: 'true',
+      RELAY_DEMO_TOKEN_DISABLED: 'false',
+    });
+    try {
+      for (const api of [graded, production]) {
+        expect(api.routes).not.toContain('GET /workspace/setup');
+        expect(api.routes).not.toContain('PUT /workspace/setup');
+      }
+      expect(enabled.routes).toContain('GET /workspace/setup');
+      expect(enabled.routes).toContain('PUT /workspace/setup');
+      const headers = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
+      const flags = await graded.inject({ url: '/ops/flags', headers });
+      expect(
+        FlagsResponse.parse(flags.json()).flags.find(({ name }) => name === 'RELAY_SETUP_WIZARD'),
+      ).toMatchObject({ value: false, graded: 'forced_off' });
+      expect((await enabled.inject({ url: '/workspace/setup', headers })).statusCode).toBe(403);
+      expect(() => loadApiConfig({ ...ENV, RELAY_SETUP_WIZARD: 'true' })).toThrow(
+        /RELAY_SETUP_WIZARD/,
+      );
+    } finally {
+      await Promise.all([graded.close(), production.close(), enabled.close()]);
+    }
+  });
+
   it('REQ-212, REQ-213: the permission table lists exactly the platform routes the production api registers', async () => {
     // Every v2 flag that adds routes is on, so the table must cover them all.
     const api = await platformRoutesFor({
@@ -295,6 +324,7 @@ describe('route scopes', () => {
       RELAY_WEBHOOKS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
       RELAY_RECOVERY: 'true',
+      RELAY_SETUP_WIZARD: 'true',
       RELAY_AI_GATEWAY: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
@@ -377,6 +407,8 @@ describe('route scopes', () => {
       'GET /audit-events': 'no_key',
       'GET /audit-events/verify': 'no_key',
       'GET /audit-events/export': 'no_key',
+      'GET /workspace/setup': NO_KEY,
+      'PUT /workspace/setup': NO_KEY,
       'GET /workspace/members': 'no_key',
       'PATCH /workspace/members/:userId': 'no_key',
       'DELETE /workspace/members/:userId': 'no_key',
@@ -505,6 +537,8 @@ describe('route scopes', () => {
         'POST /webhooks/:webhookId/rotate-secret',
         'GET /webhooks/:webhookId/deliveries',
         'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver',
+        'GET /workspace/setup',
+        'PUT /workspace/setup',
         'GET /workspace/members',
         'PATCH /workspace/members/:userId',
         'DELETE /workspace/members/:userId',

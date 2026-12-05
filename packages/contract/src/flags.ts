@@ -256,6 +256,13 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_SETUP_WIZARD',
+    description: 'First-run setup for production workspace owners (REQ-431)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+  },
+  {
     name: 'RELAY_FAILURE_ROUTING',
     description:
       'Failure routing: a workflow may name an on_failure workflow, which the api starts once for each failed run, and GET /stats/failures groups failed runs by error code (REQ-238)',
@@ -303,6 +310,7 @@ export const FLAG_NAMES = [
   'RELAY_NOTIFY_WAKE',
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',
+  'RELAY_SETUP_WIZARD',
   'RELAY_FAILURE_ROUTING',
   'RELAY_ADMIN_INTEGRATIONS',
 ] as const;

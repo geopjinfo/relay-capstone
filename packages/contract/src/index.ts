@@ -291,6 +291,7 @@ export {
   type BootSetting,
   type WorkspaceSetting,
 } from './settings.js';
+export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   ProductionRunResponse,
   ProductionStep,
