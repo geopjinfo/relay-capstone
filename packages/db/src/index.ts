@@ -341,3 +341,9 @@ export {
   createMembersRepository,
   type MembersRepository,
 } from './repositories/members-repository.js';
+export {
+  createHierarchyRepository,
+  type HierarchyRepository,
+  type ProjectDeletion,
+  type Renamed,
+} from './repositories/hierarchy-repository.js';

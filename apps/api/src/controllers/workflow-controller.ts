@@ -36,8 +36,12 @@ function toDiscovered({ serving, facts }: DiscoveredView): DiscoveredWorkflow {
 }
 
 export interface WorkflowController {
-  list(): Res<WorkflowSummary[]>;
-  listPage(req: { readonly limit: number; readonly cursor?: string }): Res<WorkflowPage>;
+  list(projectId?: string): Res<WorkflowSummary[]>;
+  listPage(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+    readonly projectId?: string;
+  }): Res<WorkflowPage>;
   get(id: string): Res<Workflow>;
   discover(req: { readonly limit: number; readonly cursor?: string }): Res<DiscoveryPage>;
   create(body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
@@ -54,8 +58,8 @@ export interface WorkflowController {
 
 export function createWorkflowController(service: WorkflowService): WorkflowController {
   return {
-    async list() {
-      const res = await service.list();
+    async list(projectId) {
+      const res = await service.list(projectId);
       return res.ok
         ? { status: SUCCESS_STATUS.listWorkflows, body: res.value.map(toWorkflowSummary) }
         : toErrorResult(res.error);

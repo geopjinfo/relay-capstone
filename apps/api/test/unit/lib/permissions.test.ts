@@ -30,6 +30,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
   viewer: [
     'flags:read',
     'features:read',
+    'hierarchy:read',
     'workflows:read',
     'runs:read',
     'approvals:read',
@@ -38,6 +39,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
   approver: [
     'flags:read',
     'features:read',
+    'hierarchy:read',
     'workflows:read',
     'runs:read',
     'approvals:read',
@@ -47,6 +49,7 @@ const ALLOWED: Record<WorkspaceRole, readonly Action[]> = {
   editor: [
     'flags:read',
     'features:read',
+    'hierarchy:read',
     'workflows:read',
     'workflows:write',
     'workflows:publish',

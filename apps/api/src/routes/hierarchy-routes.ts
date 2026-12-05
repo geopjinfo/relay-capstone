@@ -1,0 +1,173 @@
+import {
+  CSRF_HEADER,
+  ErrorBody,
+  HierarchyNameWrite,
+  NoBody,
+  Organization,
+  Project,
+  ProjectParams,
+  Projects,
+  WorkflowParams,
+  WorkflowProjectWrite,
+  Workspace,
+  flagOn,
+  type RelayProfile,
+  type ResolvedFlag,
+} from '@relay/contract';
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { RouteRegistrar } from '../app.js';
+import type { HierarchyController } from '../controllers/hierarchy-controller.js';
+import type { HttpResult } from '../controllers/http-result.js';
+import { auditSourceFor } from './audit-source.js';
+import { actorOf } from './auth-prehandler.js';
+import { SMALL_BODY_BYTES } from './body-limits.js';
+import { sendResult } from './send-result.js';
+
+const errors = {
+  400: ErrorBody,
+  401: ErrorBody,
+  403: ErrorBody,
+  404: ErrorBody,
+  500: ErrorBody,
+  503: ErrorBody,
+};
+const tags = ['hierarchy'];
+const csrfHeaders = z.looseObject({ [CSRF_HEADER]: z.literal('1') });
+const writes = { ...errors, 413: ErrorBody, 415: ErrorBody };
+const nameWrite = { tags, headers: csrfHeaders, body: HierarchyNameWrite };
+
+/** Organization, workspace and project routes (REQ-448): production, behind the flag. */
+export function hierarchyRoutes(
+  controller: HierarchyController,
+  config: { readonly profile: RelayProfile; readonly flags: readonly ResolvedFlag[] },
+): RouteRegistrar {
+  return (app) => {
+    if (config.profile !== 'production' || !flagOn(config.flags, 'RELAY_WORKSPACE_PROJECTS'))
+      return;
+
+    function send(req: FastifyRequest, reply: FastifyReply, result: HttpResult<unknown>) {
+      if (result.status < 400 && req.method !== 'GET') {
+        req.log.info(
+          { route: req.routeOptions.url, method: req.method },
+          'workspace hierarchy updated',
+        );
+      }
+      return sendResult(reply, result);
+    }
+
+    app.get(
+      '/organization',
+      { schema: { tags, response: { 200: Organization, ...errors } } },
+      async (req, reply) => send(req, reply, await controller.organization(actorOf(req))),
+    );
+    app.get(
+      '/workspace',
+      { schema: { tags, response: { 200: Workspace, ...errors } } },
+      async (req, reply) => send(req, reply, await controller.workspace(actorOf(req))),
+    );
+    app.get(
+      '/projects',
+      { schema: { tags, response: { 200: Projects, ...errors } } },
+      async (req, reply) => send(req, reply, await controller.projects(actorOf(req))),
+    );
+    app.patch(
+      '/organization',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: { ...nameWrite, response: { 200: Organization, ...writes } },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.renameOrganization(actorOf(req), auditSourceFor(req), req.body.name),
+        ),
+    );
+    app.patch(
+      '/workspace',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: { ...nameWrite, response: { 200: Workspace, ...writes } },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.renameWorkspace(actorOf(req), auditSourceFor(req), req.body.name),
+        ),
+    );
+    app.post(
+      '/projects',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: { ...nameWrite, response: { 201: Project, ...writes } },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.createProject(actorOf(req), auditSourceFor(req), req.body.name),
+        ),
+    );
+    app.patch(
+      '/projects/:projectId',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: { ...nameWrite, params: ProjectParams, response: { 200: Project, ...writes } },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.renameProject(
+            actorOf(req),
+            auditSourceFor(req),
+            req.params.projectId,
+            req.body.name,
+          ),
+        ),
+    );
+    app.delete(
+      '/projects/:projectId',
+      {
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: ProjectParams,
+          response: { 204: NoBody, ...errors, 409: ErrorBody },
+        },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.deleteProject(actorOf(req), auditSourceFor(req), req.params.projectId),
+        ),
+    );
+    app.put(
+      '/workflows/:workflowId/project',
+      {
+        bodyLimit: SMALL_BODY_BYTES,
+        schema: {
+          tags,
+          headers: csrfHeaders,
+          params: WorkflowParams,
+          body: WorkflowProjectWrite,
+          response: { 204: NoBody, ...writes },
+        },
+      },
+      async (req, reply) =>
+        send(
+          req,
+          reply,
+          await controller.assignProject(
+            actorOf(req),
+            auditSourceFor(req),
+            req.params.workflowId,
+            req.body.project_id,
+          ),
+        ),
+    );
+  };
+}

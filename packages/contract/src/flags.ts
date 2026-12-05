@@ -264,6 +264,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
   },
   {
+    name: 'RELAY_WORKSPACE_PROJECTS',
+    description:
+      'Organization, workspace and project management and workflow project filters (REQ-448)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_ADMIN_INTEGRATIONS',
     description:
       'Explain disabled integration sections in Admin using the API boot flags (REQ-437)',
@@ -304,6 +313,7 @@ export const FLAG_NAMES = [
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',
   'RELAY_FAILURE_ROUTING',
+  'RELAY_WORKSPACE_PROJECTS',
   'RELAY_ADMIN_INTEGRATIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
