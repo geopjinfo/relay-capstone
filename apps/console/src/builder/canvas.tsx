@@ -127,6 +127,15 @@ function placed(
   });
 }
 
+// Step cards only, and the same array when nothing changes, so React Flow's own selection
+// events can't loop back.
+function syncSelection(nodes: StepNode[], selected: ReadonlySet<string>): StepNode[] {
+  const off = (n: StepNode): boolean =>
+    n.data.kind === 'step' && (n.selected === true) !== selected.has(n.id);
+  if (!nodes.some(off)) return nodes;
+  return nodes.map((n) => (off(n) ? { ...n, selected: selected.has(n.id) } : n));
+}
+
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
   if (selected === undefined || selected.size === 0) return nodes;
   return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
@@ -201,14 +210,20 @@ export function Canvas(props: CanvasProps): JSX.Element {
     () => placed(laid.nodes, stepHref, editing, categoryOf),
     [laid, stepHref, editing, categoryOf],
   );
+  const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
-  const [state, setState] = useState({ from: initial, nodes: initial });
-  // After an edit the new graph keeps the editor's selection, so the step actions stay put.
+  const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
+  // After an edit the new graph keeps the editor's selection, so the step actions stay put; a
+  // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
   const nodes =
-    state.from === initial
-      ? state.nodes
-      : withSelection(initial, editing ? props.selected : undefined);
-  if (state.from !== initial) setState({ from: initial, nodes });
+    state.from !== initial
+      ? withSelection(initial, selectedIds)
+      : state.sel !== selectedIds && selectedIds !== undefined
+        ? syncSelection(state.nodes, selectedIds)
+        : state.nodes;
+  if (state.from !== initial || state.sel !== selectedIds) {
+    setState({ from: initial, nodes, sel: selectedIds });
+  }
 
   const edges = useMemo(() => {
     const laned = withLanes(nodes, laid.edges);
@@ -226,7 +241,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
   );
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
-    setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));
+    setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
   };
 
   return (
@@ -277,7 +292,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
               {...(editing
                 ? {
                     onTidy: () => {
-                      setState({ from: initial, nodes: initial });
+                      setState({ from: initial, nodes: initial, sel: selectedIds });
                     },
                   }
                 : {})}
