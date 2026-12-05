@@ -3169,3 +3169,9 @@ When the gateway's answer to a change is lost, the api reads the setting back an
 - **Decision:** REQ-650. The rows that close the audit's layering gaps (upward imports, `lib/` reaching layers or data sources, domain and add-on repositories importing `services/ports.ts`) are errors from the first PR. The 22 files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the rows it may still break and its audit finding, and get every other rule. `test/unit/tooling/lint-layers.test.ts` lints each listed file's text at a sibling path and fails when it no longer breaks its row, and caps the list at 22. Upward bans cover types too, so a port lives with the layer that owns it.
 - **Why:** `pnpm lint` runs with `--max-warnings 0`, so warn-level rules would fail every merge while the violations stand, and lowering that bar would let any warning through. A named list blocks new drift in every other file from day one and shows exactly what's left.
 - **Trade-off:** a listed file can pick up a second violation of the same row until its fix lands. The fix PRs are small and ordered (api lib, add-on ports, worker runner type), so the window is short.
+
+## D-1312 Password verify rethrows anything but a hash it can't decode
+- **Date:** 2026-12-05
+- **Decision:** `createArgon2Hasher().verify` returns false for a wrong password and for the binding's `InvalidArg` error (a stored hash it can't decode), and rethrows any other error. The api's error handler then answers 500 `internal_error` and logs it once.
+- **Why:** the audit (finding E1) found a catch-all that turned every argon2 failure, out-of-memory and native binding errors included, into "wrong password". Users would see a refused sign-in with nothing in the logs, and lockout counters would climb for a server fault.
+- **Trade-off:** a server-side argon2 fault now shows as a 500 on sign-in rather than a 401. That is the honest answer for a server fault.
