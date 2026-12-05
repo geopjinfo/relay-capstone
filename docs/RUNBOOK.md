@@ -633,6 +633,8 @@ curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" \
   "$API_URL/settings/runtime/rollback"
 ```
 
+In the console, open Settings → Admin → Limits or Security and press Show history on a setting: each version has the same rollback and section restore.
+
 History comes from the audit trail, so it reaches back as far as audit retention keeps rows, at most 100 versions per key. Organization values have no rollback yet; set the old value again at `/settings/org/{key}`.
 
 ### API keys
