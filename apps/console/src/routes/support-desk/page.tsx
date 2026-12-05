@@ -1,6 +1,6 @@
 import { Tabs } from '@base-ui/react/tabs';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRef, useState, type JSX } from 'react';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState, type JSX } from 'react';
 import { useApi } from '../../api/api-context.js';
 import { triggerWorkflow } from '../../api/endpoints.js';
 import { Button } from '../../components/button.js';
@@ -13,6 +13,14 @@ import { TriageResult } from './triage-result.js';
 const TAB =
   'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 const key = (part: string, id?: string | null) => ['support-desk', part, id];
+
+/** Each ticket's trigger key, and its run once one started. */
+type Triages = ReadonlyMap<string, { idempotencyKey: string; runId?: string }>;
+// Kept in the query client, not the page, so "View run" and back keeps a ticket on its run and
+// a retry reuses its key. The client is cleared when the credential ends.
+const TRIAGES = ['support-desk', 'triages'];
+const TRIGGER = ['support-desk', 'trigger'];
+const NONE: Triages = new Map();
 
 function EvalPanel(): JSX.Element {
   const { client } = useApi();
@@ -111,9 +119,15 @@ function Tickets(): JSX.Element {
   const [selected, setSelected] = useState<string | null>(null);
   const [cursors, setCursors] = useState<readonly string[]>([]);
   const cursor = cursors.at(-1);
-  const [runs, setRuns] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const triggerKeys = useRef(new Map<string, string>());
-  const busy = useRef(false);
+  const queryClient = useQueryClient();
+  const triages = useQuery({
+    queryKey: TRIAGES,
+    queryFn: () => queryClient.getQueryData<Triages>(TRIAGES) ?? NONE,
+    initialData: NONE,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  }).data;
+  const starting = useIsMutating({ mutationKey: TRIGGER }) > 0;
   const tickets = useQuery({
     queryKey: key('tickets', cursor),
     queryFn: async ({ signal }) => {
@@ -123,21 +137,30 @@ function Tickets(): JSX.Element {
       );
     },
   });
+  const record = (ticketId: string, entry: { idempotencyKey: string; runId?: string }) =>
+    queryClient.setQueryData<Triages>(TRIAGES, (previous = NONE) =>
+      new Map(previous).set(ticketId, entry),
+    );
   const triage = useMutation({
-    mutationFn: (ticketId: string) => {
-      const idempotencyKey = triggerKeys.current.get(ticketId) ?? crypto.randomUUID();
-      triggerKeys.current.set(ticketId, idempotencyKey);
-      return triggerWorkflow(client, WORKFLOW, { ticket_id: ticketId }, idempotencyKey);
-    },
-    onSuccess: ({ run_id }, ticketId) =>
-      setRuns((previous) => new Map(previous).set(ticketId, run_id)),
-    onSettled: () => {
-      busy.current = false;
+    mutationKey: TRIGGER,
+    // Recorded inside mutationFn so the run lands even if the page unmounted meanwhile.
+    mutationFn: async (ticketId: string) => {
+      const saved = queryClient.getQueryData<Triages>(TRIAGES)?.get(ticketId);
+      const idempotencyKey = saved?.idempotencyKey ?? crypto.randomUUID();
+      record(ticketId, { idempotencyKey });
+      const { run_id } = await triggerWorkflow(
+        client,
+        WORKFLOW,
+        { ticket_id: ticketId },
+        idempotencyKey,
+      );
+      record(ticketId, { idempotencyKey, runId: run_id });
+      return run_id;
     },
   });
   function start(ticketId: string): void {
-    if (busy.current || runs.has(ticketId)) return;
-    busy.current = true;
+    if (queryClient.isMutating({ mutationKey: TRIGGER }) > 0) return;
+    if (triages.get(ticketId)?.runId !== undefined) return;
     triage.mutate(ticketId);
   }
   const next = tickets.data?.next_after;
@@ -156,7 +179,9 @@ function Tickets(): JSX.Element {
               <Button
                 variant="link"
                 aria-pressed={selected === row.ticket_id}
-                onClick={() => setSelected(row.ticket_id)}
+                onClick={() => {
+                  setSelected(row.ticket_id);
+                }}
               >
                 {row.ticket_id}
               </Button>{' '}
@@ -166,12 +191,22 @@ function Tickets(): JSX.Element {
         </ul>
         <div className="flex flex-wrap gap-2">
           {cursor !== undefined && (
-            <Button variant="secondary" onClick={() => setCursors(cursors.slice(0, -1))}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setCursors(cursors.slice(0, -1));
+              }}
+            >
               Previous page
             </Button>
           )}
           {next != null && (
-            <Button variant="secondary" onClick={() => setCursors([...cursors, next])}>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setCursors([...cursors, next]);
+              }}
+            >
               Next page
             </Button>
           )}
@@ -182,9 +217,11 @@ function Tickets(): JSX.Element {
       ) : (
         <MaskedTicket
           id={selected}
-          runId={runs.get(selected)}
-          start={() => start(selected)}
-          starting={triage.isPending}
+          runId={triages.get(selected)?.runId}
+          start={() => {
+            start(selected);
+          }}
+          starting={starting}
           error={triage.variables === selected ? triage.error : null}
         />
       )}

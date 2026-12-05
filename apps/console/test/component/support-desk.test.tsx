@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { json, type Responder } from '../support/fake-api.js';
 import { renderConsole, renderSignedIn } from '../support/render.js';
@@ -111,7 +111,9 @@ it('REQ-548: Eval loads the latest report on opening and handles a missing repor
   fireEvent.click(screen.getByRole('tab', { name: 'Tickets' }));
   report = { total: 12, passed: 11 };
   fireEvent.click(screen.getByRole('tab', { name: 'Eval' }));
-  await waitFor(() => expect(screen.getByText(/"passed": 11/)).toBeVisible());
+  await waitFor(() => {
+    expect(screen.getByText(/"passed": 11/)).toBeVisible();
+  });
 });
 
 it('REQ-548: a failed draft check shows escalation and hides a draft containing personal data', async () => {
@@ -141,4 +143,145 @@ it('REQ-548: a failed draft check shows escalation and hides a draft containing 
   expect(screen.getByText('Escalated. The draft failed its checks.')).toBeVisible();
   expect(screen.queryByText(/ari@example.org/)).not.toBeInTheDocument();
   expect(calls.some(({ path }) => path.startsWith('/approvals/'))).toBe(false);
+});
+
+function later(): { promise: Promise<Response>; resolve: (response: Response) => void } {
+  let resolve: (response: Response) => void = () => undefined;
+  const promise = new Promise<Response>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+const twoTickets: Record<string, Responder> = {
+  ...routes,
+  [`GET ${desk}/tickets`]: () =>
+    json(200, { tickets: [ticket, { ticket_id: 'tkt_9002', status: 'open' }], next_after: null }),
+  [`GET ${desk}/tickets/tkt_9002/context`]: () =>
+    json(200, {
+      ticket: {
+        ticket_id: 'tkt_9002',
+        status: 'open',
+        subject: 'Late parcel',
+        body: 'Where is it?',
+      },
+      customer: { name: 'Bo', email: 'b***@example.org' },
+      order: null,
+      recent_orders: [],
+      history: [],
+    }),
+};
+const waiting: Record<string, Responder> = {
+  'POST /workflows/wf_trustdesk_triage/trigger': () => json(202, { run_id: 'run_desk' }),
+  'GET /runs/run_desk': () =>
+    json(200, {
+      status: 'waiting_approval',
+      steps: [
+        { node_id: 'draft', output: { reply: 'Please send a photo.', citations: [] } },
+        { node_id: 'check', output: { body: { pass: true, issues: [] } } },
+        { node_id: 'approve_reply', approval_id: 'apr_desk' },
+      ],
+    }),
+};
+
+it('REQ-548: a decision still in flight keeps both buttons locked after switching tickets and back', async () => {
+  const decided = later();
+  const view = renderSignedIn({
+    hash,
+    routes: {
+      ...twoTickets,
+      ...waiting,
+      'GET /approvals/apr_desk': () => json(200, { status: 'pending', run_id: 'run_desk' }),
+      'POST /approvals/apr_desk/approve': () => decided.promise,
+      'POST /approvals/apr_desk/reject': () => json(200, { status: 'rejected' }),
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  fireEvent.click(screen.getByRole('button', { name: 'tkt_9002' }));
+  expect(await screen.findByText('Late parcel')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'tkt_9001' }));
+  // Triage for tkt_9002 was never started, so its run stays unknown and tkt_9001 keeps its own.
+  const reject = await screen.findByRole('button', { name: 'Reject' });
+  expect(reject).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  fireEvent.click(reject);
+  decided.resolve(json(200, { status: 'approved' }));
+  expect(await screen.findByText('Reply approved.')).toBeVisible();
+  expect(
+    view.calls.filter(({ method, path }) => method === 'POST' && path.startsWith('/approvals/')),
+  ).toHaveLength(1);
+});
+
+it('REQ-548: leaving for the run page and coming back keeps the ticket on its run', async () => {
+  const view = renderSignedIn({ hash, routes: { ...routes, ...waiting } });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'View run' }));
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#/runs/run_desk');
+  });
+  window.location.hash = hash;
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  expect(await screen.findByText('Please send a photo.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Triage' })).not.toBeInTheDocument();
+  expect(view.calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+});
+
+it('REQ-548: a retried triage after leaving the page reuses the first idempotency key', async () => {
+  let attempts = 0;
+  const started = later();
+  const view = renderSignedIn({
+    hash,
+    routes: {
+      ...routes,
+      ...waiting,
+      'POST /workflows/wf_trustdesk_triage/trigger': () => {
+        attempts += 1;
+        return attempts === 1
+          ? json(503, { error: { code: 'unavailable', message: 'Down' } })
+          : started.promise;
+      },
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  await waitFor(() => {
+    expect(attempts).toBe(1);
+  });
+  window.location.hash = '#/runs';
+  await screen.findByRole('heading', { level: 1, name: 'Runs' });
+  window.location.hash = hash;
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  await waitFor(() => {
+    expect(attempts).toBe(2);
+  });
+  // Away and back again while the second try is in flight: the button stays locked.
+  window.location.hash = '#/runs';
+  await screen.findByRole('heading', { level: 1, name: 'Runs' });
+  window.location.hash = hash;
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  expect(await screen.findByRole('button', { name: 'Starting triage…' })).toBeDisabled();
+  started.resolve(json(202, { run_id: 'run_desk' }));
+  expect(await screen.findByText('Please send a photo.')).toBeVisible();
+  const keys = view.calls
+    .filter(({ method }) => method === 'POST')
+    .map(({ headers }) => headers.get('idempotency-key'));
+  expect(keys).toHaveLength(2);
+  expect(keys[0]).toBeTruthy();
+  expect(keys[1]).toBe(keys[0]);
+});
+
+it('REQ-548: ending the credential forgets which tickets have runs', async () => {
+  const view = renderConsole({ hash, routes: { ...routes, ...waiting } });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  await screen.findByText('Please send a photo.');
+  expect(view.queryClient.getQueryData(['support-desk', 'triages'])).toBeDefined();
+  act(() => {
+    view.tokens.clear();
+  });
+  expect(view.queryClient.getQueryData(['support-desk', 'triages'])).toBeUndefined();
 });

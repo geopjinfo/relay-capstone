@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, type JSX } from 'react';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { JSX } from 'react';
 import { useApi } from '../../api/api-context.js';
 import { decideApproval, getApproval, getRun, type Decision } from '../../api/endpoints.js';
 import { hrefFor } from '../../app/router.js';
@@ -12,8 +12,10 @@ import { resultOf } from './data.js';
 function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Element {
   const { client } = useApi();
   const queryClient = useQueryClient();
-  const busy = useRef(false);
   const key = ['support-desk', 'decision', id, runId];
+  // Switching tickets remounts this card, so the lock lives in the query client, by approval.
+  const mutationKey = ['support-desk', 'decide', id];
+  const deciding = useIsMutating({ mutationKey }) > 0;
   const approval = useQuery({
     queryKey: key,
     queryFn: async ({ signal }) => {
@@ -24,21 +26,23 @@ function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Elemen
     refetchInterval: (query) => (query.state.data?.status === 'pending' ? RUN_POLL_MS : false),
   });
   const decision = useMutation({
-    mutationFn: (action: Decision) => decideApproval(client, id, action),
-    onSuccess: (result) => {
-      queryClient.setQueryData(key, result);
-      void queryClient.invalidateQueries({ queryKey: ['support-desk', 'run', runId] });
-    },
-    onError: async () => {
-      await approval.refetch();
-    },
-    onSettled: () => {
-      busy.current = false;
+    mutationKey,
+    // The cache updates live here, not in onSuccess, so they land even if the card unmounted.
+    mutationFn: async (action: Decision) => {
+      try {
+        const result = await decideApproval(client, id, action);
+        queryClient.setQueryData(key, result);
+        void queryClient.invalidateQueries({ queryKey: ['support-desk', 'run', runId] });
+        return result;
+      } catch (err) {
+        void queryClient.invalidateQueries({ queryKey: key });
+        throw err;
+      }
     },
   });
   function submit(action: Decision): void {
-    if (busy.current || decision.isSuccess || approval.data?.status !== 'pending') return;
-    busy.current = true;
+    if (queryClient.isMutating({ mutationKey }) > 0) return;
+    if (decision.isSuccess || approval.data?.status !== 'pending') return;
     decision.mutate(action);
   }
   if (approval.isPending) return <Loading />;
@@ -49,13 +53,20 @@ function ReplyDecision({ id, runId }: { id: string; runId: string }): JSX.Elemen
     <section aria-label="Reply decision">
       {status === 'pending' ? (
         <div className="flex flex-wrap gap-2">
-          <Button disabled={decision.isPending} onClick={() => submit('approve')}>
+          <Button
+            disabled={deciding}
+            onClick={() => {
+              submit('approve');
+            }}
+          >
             Approve
           </Button>
           <Button
-            disabled={decision.isPending}
+            disabled={deciding}
             variant="destructive"
-            onClick={() => submit('reject')}
+            onClick={() => {
+              submit('reject');
+            }}
           >
             Reject
           </Button>
