@@ -291,6 +291,18 @@ describe('GET /admin/usage', () => {
     expect(body).toMatchObject({ error: { code: 'invalid_request' } });
   });
 
+  it('REQ-530: a window of exactly 92 days is allowed', async () => {
+    const { status } = await usage(
+      'from=2026-01-01T00:00:00Z&to=2026-04-03T00:00:00Z&group_by=key',
+    );
+    expect(status).toBe(200);
+  });
+
+  it('REQ-530: the token is checked before the query, so a bad query without it is 401', async () => {
+    const { status } = await usage('group_by=nope', 'wrong');
+    expect(status).toBe(401);
+  });
+
   it('REQ-530: a wrong token is 401 and reads nothing', async () => {
     const { status, body } = await usage(`${WINDOW}&group_by=key`, 'wrong');
     expect(status).toBe(401);

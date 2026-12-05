@@ -53,7 +53,7 @@ function gatewayFor(upstream: Upstream) {
       meter,
       upstream,
       requests: createRequestRepository(db.wide),
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: randomUUID,
       now: () => performance.now(),
     },

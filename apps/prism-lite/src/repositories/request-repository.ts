@@ -38,12 +38,12 @@ const GROUP_COLUMN: Record<UsageGroupBy, string> = {
 };
 
 const SUMS = `
-  count(*)::int AS requests,
-  count(*) FILTER (WHERE status >= 400)::int AS errors,
-  count(*) FILTER (WHERE fallback)::int AS fallbacks,
-  count(*) FILTER (WHERE cache_hit)::int AS cache_hits,
-  count(*) FILTER (WHERE cache IN ('hit', 'miss'))::int AS cache_lookups,
-  count(*) FILTER (WHERE cache = 'hit')::int AS cache_lookup_hits,
+  count(*)::text AS requests,
+  count(*) FILTER (WHERE status >= 400)::text AS errors,
+  count(*) FILTER (WHERE fallback)::text AS fallbacks,
+  count(*) FILTER (WHERE cache_hit)::text AS cache_hits,
+  count(*) FILTER (WHERE cache IN ('hit', 'miss'))::text AS cache_lookups,
+  count(*) FILTER (WHERE cache = 'hit')::text AS cache_lookup_hits,
   coalesce(sum(prompt_tokens), 0)::text AS prompt_tokens,
   coalesce(sum(completion_tokens), 0)::text AS completion_tokens,
   coalesce(sum(cost_micros), 0)::text AS cost_micros,
@@ -64,13 +64,14 @@ ORDER BY GROUPING(${col}) DESC, sum(cost_micros) DESC NULLS LAST, 1 NULLS LAST
 LIMIT $3`;
 };
 
+// Counts are bigint in Postgres; read as text and made numbers here, exact far past any real log.
 interface SumsRow {
-  requests: number;
-  errors: number;
-  fallbacks: number;
-  cache_hits: number;
-  cache_lookups: number;
-  cache_lookup_hits: number;
+  requests: string;
+  errors: string;
+  fallbacks: string;
+  cache_hits: string;
+  cache_lookups: string;
+  cache_lookup_hits: string;
   prompt_tokens: string;
   completion_tokens: string;
   cost_micros: string;
@@ -78,12 +79,12 @@ interface SumsRow {
 }
 
 const toSums = (r: SumsRow): UsageSums => ({
-  requests: r.requests,
-  errors: r.errors,
-  fallbacks: r.fallbacks,
-  cacheHits: r.cache_hits,
-  cacheLookups: r.cache_lookups,
-  cacheLookupHits: r.cache_lookup_hits,
+  requests: Number(r.requests),
+  errors: Number(r.errors),
+  fallbacks: Number(r.fallbacks),
+  cacheHits: Number(r.cache_hits),
+  cacheLookups: Number(r.cache_lookups),
+  cacheLookupHits: Number(r.cache_lookup_hits),
   promptTokens: r.prompt_tokens,
   completionTokens: r.completion_tokens,
   costMicros: r.cost_micros,

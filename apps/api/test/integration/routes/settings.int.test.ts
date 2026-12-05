@@ -22,9 +22,11 @@ beforeAll(async () => {
 });
 afterAll(async () => h.close());
 
-async function signIn(role: WorkspaceRole) {
+let signIns = 0;
+async function signIn(role: WorkspaceRole, orgRole: 'owner' | 'admin' | 'member' = 'member') {
   const password = 'correct horse battery staple';
-  const email = `settings-${role}@example.com`;
+  signIns += 1;
+  const email = `settings-${role}-${String(signIns)}@example.com`;
   const users = createUserAdminService({
     uow: createUnitOfWork(h.db, (ex) => ({
       users: createUserRepository(ex),
@@ -37,7 +39,7 @@ async function signIn(role: WorkspaceRole) {
     password,
     displayName: null,
     orgId: DEFAULT_ORG_ID,
-    orgRole: 'member',
+    orgRole,
     workspaceId: DEFAULT_WORKSPACE_ID,
     workspaceRole: role,
   });
@@ -92,7 +94,7 @@ it('REQ-430: a committed admin write takes effect on the running limiter and the
   const setting = Setting.parse(current.json());
   expect(setting).toMatchObject({
     value: 1,
-    source: 'database',
+    source: 'workspace',
     version: 1,
     changed_by: admin.id,
   });
@@ -168,7 +170,7 @@ it('REQ-446: only keys with settings:manage can read and write runtime settings'
   expect(Setting.parse(current.json())).toMatchObject({
     key,
     value: 700,
-    source: 'database',
+    source: 'workspace',
     version: 1,
     changed_by: scoped.id,
   });
@@ -180,4 +182,127 @@ it('REQ-446: only keys with settings:manage can read and write runtime settings'
     .where('target_id', '=', key)
     .execute();
   expect(audit).toEqual([{ actor_id: scoped.id, actor_type: 'api_key', channel: 'api' }]);
+});
+
+it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides only where allowed', async () => {
+  const orgOwner = await signIn('admin', 'owner');
+  const admin = await signIn('admin', 'admin');
+  const member = await signIn('owner', 'member');
+  const putOrg = (
+    key: string,
+    version: number,
+    value: number | null,
+    headers: Record<string, string>,
+  ) =>
+    h.app.inject({
+      method: 'PUT',
+      url: `/settings/org/${key}`,
+      headers,
+      payload: { version, value },
+    });
+  const read = async (key: string) =>
+    Setting.parse(
+      (
+        await h.app.inject({ method: 'GET', url: `${base}/${key}`, headers: orgOwner.headers })
+      ).json(),
+    );
+
+  // Give the workspace its own values first, at whatever versions earlier tests left.
+  const own = async (key: 'hook_workflow' | 'hook_ip', value: number) => {
+    const setting = await read(key);
+    const res = await put(
+      key,
+      setting.scope === 'workspace' ? setting.version : 0,
+      value,
+      admin.headers,
+    );
+    expect(res.statusCode, res.body).toBe(200);
+    return Setting.parse(res.json());
+  };
+  const workflowRow = await own('hook_workflow', 700);
+  await own('hook_ip', 2);
+
+  // A workspace owner who is only an org member can't set org values, nor can the demo token.
+  expect((await putOrg('hook_workflow', 0, 900, member.headers)).statusCode).toBe(403);
+  expect((await putOrg('hook_workflow', 0, 900, AUTH)).statusCode).toBe(403);
+
+  // hook_workflow lets a workspace override: the workspace's 700 wins.
+  const orgWrite = await putOrg('hook_workflow', 0, 900, orgOwner.headers);
+  expect(orgWrite.statusCode, orgWrite.body).toBe(200);
+  expect(await read('hook_workflow')).toMatchObject({
+    value: 700,
+    source: 'workspace',
+    org_value: 900,
+    org_version: 1,
+    workspace_override: true,
+  });
+  // Clearing the workspace value falls back to the org's.
+  const workflowVersion = workflowRow.scope === 'workspace' ? workflowRow.version : -1;
+  const cleared = await h.app.inject({
+    method: 'PUT',
+    url: `${base}/hook_workflow`,
+    headers: admin.headers,
+    payload: { version: workflowVersion, value: null },
+  });
+  expect(cleared.statusCode, cleared.body).toBe(200);
+  expect(Setting.parse(cleared.json())).toMatchObject({
+    value: 900,
+    source: 'org',
+    workspace_value: null,
+    version: workflowVersion + 1,
+  });
+
+  // hook_ip is bound by an org value: the workspace's own value stays stored but no longer applies.
+  expect((await putOrg('hook_ip', 0, 250, admin.headers)).statusCode).toBe(200);
+  const bound = await read('hook_ip');
+  expect(bound).toMatchObject({ value: 250, source: 'org', readonly: true, workspace_value: 2 });
+  const refused = await put(
+    'hook_ip',
+    bound.scope === 'workspace' ? bound.version : -1,
+    3,
+    orgOwner.headers,
+  );
+  expect(refused.statusCode).toBe(403);
+  expect(ErrorBody.parse(refused.json()).error.message).toContain('cannot override');
+  // Two org writes at the same version: exactly one wins.
+  const raced = await Promise.all([
+    putOrg('hook_workflow', 1, 800, orgOwner.headers),
+    putOrg('hook_workflow', 1, 801, admin.headers),
+  ]);
+  expect(raced.map((res) => res.statusCode).sort()).toEqual([200, 409]);
+  const winner =
+    raced[0].statusCode === 200 ? { id: orgOwner.id, value: 800 } : { id: admin.id, value: 801 };
+  expect(await read('hook_workflow')).toMatchObject({ org_value: winner.value, org_version: 2 });
+  // Env still beats the org.
+  expect((await putOrg('api_key', 0, 900, orgOwner.headers)).statusCode).toBe(200);
+  expect(await read('api_key')).toMatchObject({ value: 42, source: 'env', org_value: 900 });
+
+  const audit = await h.db
+    .selectFrom('audit_events')
+    .select(['actor_id', 'target_id', 'summary'])
+    .where('action', '=', 'org_setting_changed')
+    .orderBy('id')
+    .execute();
+  expect(audit).toEqual([
+    {
+      actor_id: orgOwner.id,
+      target_id: 'hook_workflow',
+      summary: { value: { before: null, after: 900 }, version: 1 },
+    },
+    {
+      actor_id: admin.id,
+      target_id: 'hook_ip',
+      summary: { value: { before: null, after: 250 }, version: 1 },
+    },
+    {
+      actor_id: winner.id,
+      target_id: 'hook_workflow',
+      summary: { value: { before: 900, after: winner.value }, version: 2 },
+    },
+    {
+      actor_id: orgOwner.id,
+      target_id: 'api_key',
+      summary: { value: { before: null, after: 900 }, version: 1 },
+    },
+  ]);
 });

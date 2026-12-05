@@ -49,7 +49,7 @@ function setup(upstream: Upstream, meter: FakeMeter = fakeMeter(), cache?: Respo
     meter,
     upstream,
     requests: log,
-    log: { warn: () => undefined },
+    log: { info: () => undefined, warn: () => undefined },
     newId: () => 'res-1',
     now: () => 0,
     ...(cache === undefined ? {} : { cache }),

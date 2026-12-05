@@ -410,4 +410,29 @@ describe('worker OTLP export config (REQ-274)', () => {
       'OTEL_TRACES_SAMPLER',
     ]);
   });
+
+  it('REQ-545: ORDER_ACTION_TOKEN is off unless set, and must be at least 32 characters', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.orderActionToken).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN: '' }).mockWorld.orderActionToken,
+    ).toBeNull();
+    const token = 'o'.repeat(32);
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN: token }).mockWorld.orderActionToken,
+    ).toBe(token);
+    expect(errorFor({ ...BASE, ORDER_ACTION_TOKEN: 'short' }).variables).toEqual([
+      'ORDER_ACTION_TOKEN',
+    ]);
+    expect(errorFor({ ...BASE, ORDER_ACTION_TOKEN: `${token} x` }).variables).toEqual([
+      'ORDER_ACTION_TOKEN',
+    ]);
+    const read = (path: string): string => {
+      if (path !== '/run/secrets/order-action') throw new Error(path);
+      return `${token}\n`;
+    };
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN_FILE: '/run/secrets/order-action' }, read)
+        .mockWorld.orderActionToken,
+    ).toBe(token);
+  });
 });
