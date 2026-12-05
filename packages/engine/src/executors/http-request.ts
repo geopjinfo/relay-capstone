@@ -88,8 +88,9 @@ export function httpRequestExecutor(deps: { client: SideEffectClient }): NodeExe
         url: withQuery(url, step.input['query']),
         headers,
         ...payload,
-        ...(typeof timeoutMs === 'number' ? { timeoutMs } : {}),
-        ...(typeof maxResponseBytes === 'number' ? { maxResponseBytes } : {}),
+        // Publish checked both; a snapshot it never saw can't crash the client with a bad one.
+        ...(positiveInteger(timeoutMs) ? { timeoutMs } : {}),
+        ...(positiveInteger(maxResponseBytes) ? { maxResponseBytes } : {}),
         ...(step.idempotencyKey !== null ? { idempotencyKey: step.idempotencyKey } : {}),
       };
       try {
@@ -122,4 +123,8 @@ function mapFields(response: unknown, body: unknown): Record<string, unknown> | 
       typeof pointer === 'string' ? (atPointer(body, pointer) ?? null) : null,
     ]),
   );
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }

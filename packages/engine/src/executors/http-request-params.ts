@@ -121,15 +121,25 @@ export function httpRequestParamProblems(
   return problems;
 }
 
-/** The URL with each query name appended once, encoded by URLSearchParams. */
+/**
+ * The URL with each query name appended, encoded by URLSearchParams. The URL as written is kept
+ * byte for byte: a re-serialized URL would rewrite its path and query, which can break a signed
+ * vendor URL and would no longer match the URL the trace records.
+ */
 export function withQuery(url: string, query: unknown): string {
   if (typeof query !== 'object' || query === null || Array.isArray(query)) return url;
-  const u = new URL(url);
+  const added = new URLSearchParams();
   for (const [name, value] of Object.entries(query)) {
     if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
-      u.searchParams.append(name, String(value));
+      added.append(name, String(value));
   }
-  return u.toString();
+  const tail = added.toString();
+  if (tail === '') return url;
+  const hash = url.indexOf('#');
+  const head = hash === -1 ? url : url.slice(0, hash);
+  const fragment = hash === -1 ? '' : url.slice(hash);
+  const joiner = !head.includes('?') ? '?' : head.endsWith('?') || head.endsWith('&') ? '' : '&';
+  return `${head}${joiner}${tail}${fragment}`;
 }
 
 /** RFC 6901: the value at `pointer` in `doc`, or undefined when a step doesn't exist. */

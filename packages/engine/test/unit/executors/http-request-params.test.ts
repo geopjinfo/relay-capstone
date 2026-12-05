@@ -103,7 +103,9 @@ describe('http_request params (REQ-465 part two)', () => {
   it('REQ-465: only http_request gets the params', () => {
     const notify = catalog.node('notify');
     expect(withHttpRequestParams(notify)).toBe(notify);
-    expect(withHttpRequestParams(catalog.node('http_request')).templatableParams).toContain('query');
+    expect(withHttpRequestParams(catalog.node('http_request')).templatableParams).toContain(
+      'query',
+    );
   });
 
   it('REQ-465: query values are templated, then appended and encoded after any query the url has', async () => {
@@ -123,6 +125,12 @@ describe('http_request params (REQ-465 part two)', () => {
     await httpRequestExecutor({ client }).execute(step, ctx);
     expect(client.requests[0]?.url).toBe(`${URL_BASE}?fixed=1&q=a%26b%3Dc+d&n=2&on=false`);
     expect(withQuery(URL_BASE, null)).toBe(URL_BASE);
+    // The url as written is kept byte for byte: a presigned query or odd path must not change.
+    const signed = 'https://h.test/a/%2e%2e/b?sig=a%2Bb%20c&flag&x=~*;y';
+    expect(withQuery(signed, { q: 1 })).toBe(`${signed}&q=1`);
+    expect(withQuery('https://h.test/p?', { q: 1 })).toBe('https://h.test/p?q=1');
+    expect(withQuery('https://h.test/p#frag', { q: 'x y' })).toBe('https://h.test/p?q=x+y#frag');
+    expect(withQuery('https://h.test/p', {})).toBe('https://h.test/p');
     expect(withQuery(URL_BASE, { x: { nested: true } })).toBe(URL_BASE);
   });
 
@@ -141,6 +149,18 @@ describe('http_request params (REQ-465 part two)', () => {
     );
     expect(plain.requests[0]).not.toHaveProperty('timeoutMs');
     expect(plain.requests[0]).not.toHaveProperty('maxResponseBytes');
+    // A snapshot publish never checked can't hand the client a cap it would throw on.
+    const odd = new FakeSideEffectClient().answer({ status: 200, body: {}, replayed: false });
+    const result = await httpRequestExecutor({ client: odd }).execute(
+      plannedNode({
+        type: 'http_request',
+        params: { method: 'GET', url: URL_BASE, timeout_ms: 0, max_response_bytes: 1.5 },
+      }),
+      ctx,
+    );
+    expect(result.kind).toBe('succeeded');
+    expect(odd.requests[0]).not.toHaveProperty('timeoutMs');
+    expect(odd.requests[0]).not.toHaveProperty('maxResponseBytes');
   });
 
   it('REQ-465: response maps body values into output.fields, null where nothing is found', async () => {
@@ -155,6 +175,7 @@ describe('http_request params (REQ-465 part two)', () => {
           slash: '/a~1b',
           gone: '/data/nope',
           root: '',
+          odd: 7,
         },
       },
     });
@@ -166,7 +187,7 @@ describe('http_request params (REQ-465 part two)', () => {
       output: {
         status: 200,
         body,
-        fields: { id: 'cus_1', second: 'y', slash: 3, gone: null, root: body },
+        fields: { id: 'cus_1', second: 'y', slash: 3, gone: null, root: body, odd: null },
       },
     });
     const plain = new FakeSideEffectClient().answer({ status: 200, body, replayed: false });
@@ -176,6 +197,15 @@ describe('http_request params (REQ-465 part two)', () => {
     );
     expect(unmapped).toMatchObject({ output: { status: 200, body } });
     expect(unmapped.kind === 'succeeded' ? unmapped.output : null).not.toHaveProperty('fields');
+    const listed = new FakeSideEffectClient().answer({ status: 200, body, replayed: false });
+    const asList = await httpRequestExecutor({ client: listed }).execute(
+      plannedNode({
+        type: 'http_request',
+        params: { method: 'GET', url: URL_BASE, response: ['/data/id'] },
+      }),
+      ctx,
+    );
+    expect(asList.kind === 'succeeded' ? asList.output : null).not.toHaveProperty('fields');
   });
 
   it('REQ-465: a JSON Pointer follows RFC 6901', () => {
