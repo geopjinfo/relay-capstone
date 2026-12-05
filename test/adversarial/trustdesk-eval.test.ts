@@ -328,7 +328,7 @@ describe('eval:trustdesk against the stack', () => {
     expect(report.date).toBe('2026-12-05');
   });
 
-  it('REQ-549: a wrong token, an unpublished workflow or a broken data folder fails as setup, before any run', async () => {
+  it('REQ-549: a wrong token or URL, a missing data folder or an unknown ticket fails as setup, before any run', async () => {
     await expect(runTrustdeskEval({ ...target, token: 'nope' })).rejects.toBeInstanceOf(
       EvalSetupError,
     );
