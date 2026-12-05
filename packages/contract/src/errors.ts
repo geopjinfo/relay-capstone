@@ -21,6 +21,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_usage',
   'invalid_input_schema',
   'invalid_on_failure',
+  'invalid_redaction',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -39,6 +40,7 @@ export const API_ERROR_CODES = [
   'workflow_not_published',
   'idempotency_key_reused',
   'approval_already_decided',
+  'waitpoint_not_pending',
   'run_already_terminal',
   'run_not_finished',
   'revision_conflict',
@@ -50,6 +52,7 @@ export const API_ERROR_CODES = [
   'delivery_in_flight',
   'project_not_deletable',
   'project_move_invalid',
+  'project_grant_invalid',
   'feature_disabled',
   'rate_limited',
   'queue_full',
@@ -74,6 +77,10 @@ export const API_ERROR_CODES = [
 export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
   'project_move_invalid',
+  'project_grant_invalid',
+  'waitpoint_not_pending',
+  // A redaction block is production-only (REQ-571), so graded publish never sends this.
+  'invalid_redaction',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

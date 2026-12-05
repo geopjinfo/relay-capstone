@@ -83,7 +83,10 @@ const fail = (status: number, code: string, message: string): AdminReply => ({
 
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
-/** The gateway's admin surface, for the Relay api only (ADR-0006); reads, never content. */
+/**
+ * The gateway's admin surface; reads, never content. In production only the Relay api calls it
+ * (ADR-0006); elsewhere the ops console page (REQ-531, D-1186) calls it with the same token.
+ */
 export function createAdminController(token: string, log: RequestLogService): AdminController {
   const expected = digest(`Bearer ${token}`);
   // Equal-length digests, so the compare takes the same time whatever was sent.

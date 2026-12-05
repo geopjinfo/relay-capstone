@@ -1,4 +1,5 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -17,6 +18,7 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
+import { redactionIssues } from '../templates/redaction.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
@@ -48,7 +50,8 @@ export type PublishErrorCode =
   | 'invalid_secret_ref'
   | 'invalid_usage'
   | 'invalid_input_schema'
-  | 'invalid_on_failure';
+  | 'invalid_on_failure'
+  | 'invalid_redaction';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -219,6 +222,15 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
+/** An ai step's masking rules (REQ-571): real paths under the template roots, known patterns. */
+function checkRedaction(def: WorkflowDefinition, issues: IssueList): void {
+  if (def.redaction === undefined) return;
+  const ids = def.nodes.map((n) => n.id);
+  for (const issue of redactionIssues(def.redaction, ids)) {
+    issues.error('invalid_redaction', issue.path, issue.message);
+  }
+}
+
 /** Checks the handler reference independently of its trigger (REQ-238). */
 function checkFailureRouting(
   def: WorkflowDefinition,
@@ -365,6 +377,30 @@ function checkParams(
         );
         continue;
       }
+    }
+    if (spec.type === 'wait_event' && p.name === 'timeout_seconds' && typeof value === 'number') {
+      // At least a second: a zero wait would time out before any sender could answer.
+      if (value < 1 || value > MAX_DELAY_SECONDS) {
+        issues.error(
+          'invalid_param_type',
+          path,
+          `param "timeout_seconds" must be between 1 and ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        );
+        continue;
+      }
+    }
+    if (
+      spec.type === 'wait_event' &&
+      p.name === 'event' &&
+      typeof value === 'string' &&
+      !EVENT_NAME_PATTERN.test(value)
+    ) {
+      issues.error(
+        'invalid_param_type',
+        path,
+        'param "event" must be 1 to 128 letters, digits, dots, colons, dashes or underscores, starting with a letter or digit',
+      );
+      continue;
     }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
       issues.error(
@@ -796,6 +832,7 @@ export function validateDefinition(
 
   checkApprovalPaths(def, catalog, byId, issues);
   checkLimits(def, issues, options.enforcedLimits ?? []);
+  checkRedaction(def, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

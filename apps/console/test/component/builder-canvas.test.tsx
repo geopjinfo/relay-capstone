@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
+import '../support/builder-chunk.js';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react';
@@ -96,7 +97,7 @@ describe('builder canvas', () => {
     expect(pill.className).not.toContain('draggable');
     expect(pill).not.toHaveAttribute('aria-describedby');
     const help = document.getElementById(card.getAttribute('aria-describedby') ?? '');
-    expect(help).toHaveTextContent('then the arrow keys to move it');
+    expect(help).toHaveTextContent('while it is selected, the arrow keys move it');
     expect(await axeViolations(container)).toEqual([]);
   });
 

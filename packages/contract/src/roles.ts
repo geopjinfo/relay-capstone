@@ -14,3 +14,11 @@ export type WorkspaceRole = z.infer<typeof WorkspaceRole>;
 export const GRANT_ROLES = ['editor', 'approver'] as const;
 export const GrantRole = z.enum(GRANT_ROLES);
 export type GrantRole = z.infer<typeof GrantRole>;
+
+/**
+ * The most a project grant lets a member do inside a project and the projects below it
+ * (REQ-451). It narrows a workspace role and never raises one; admins and owners can't get one.
+ */
+export const PROJECT_GRANT_ROLES = ['editor', 'approver', 'viewer'] as const;
+export const ProjectGrantRole = z.enum(PROJECT_GRANT_ROLES);
+export type ProjectGrantRole = z.infer<typeof ProjectGrantRole>;
