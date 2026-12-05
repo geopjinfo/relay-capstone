@@ -2756,3 +2756,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** Prism migration 0011 adds `prism.routes (alias, version, chain)` and `prism.model_prices`, readable by `prism_gateway`. The seed runs in one transaction: prices upsert by model and count only real changes, and an alias gets a new version only when its chain differs from its latest one, so a second run with the same files changes nothing. At start the gateway reads the latest version of each alias and all prices; with no route rows it keeps its built-in chains and prices, and a route model with no price stops the start, naming the model.
 - **Why:** REQ-415 will edit routes as versions with a diff, so the table starts versioned instead of being rewritten later. Reading once at start keeps the hot path free of extra queries. The two reads share one REPEATABLE READ snapshot, and stored alias and model names must match the pack's name rules.
 - **Trade-off:** a re-seed takes effect at the gateway's next start, not live. Price history isn't kept here; REQ-281 owns a versioned price table. Once any route row exists the built-in chains are gone, so an alias left out of the pack answers 403 for every key, and an alias dropped from a later pack keeps serving its last version until someone deletes its rows; retiring routes is REQ-415's job.
+
+## D-1110 The condition's right side offers the left side's choices
+- **Date:** 2026-12-05
+- **Decision:** when a condition's `left` is exactly one reference, the console looks up that field's schema (an AI step's `output_schema` param, `usage.input_schema` for the trigger, else the catalog's `output_schema`) and offers its `enum` values, or true and false for a boolean, as a select with "Other value…". A right side outside the list, or a list over 100, stays a text field.
+- **Why:** routing on an AI answer is the common case, and a typo in `right` makes a branch that never fires with no error anywhere. Offering the declared values is the cheapest way to make that typo impossible, and "Other value…" keeps every definition the engine accepts editable.
+- **Trade-off:** a reference wrapped in other text (`"{{x}} "`) gets no choices, because the compared text is no longer the enum value.
+
+## D-1111 The numeric warning follows the engine's number rule and goes past lint
+- **Date:** 2026-12-05
+- **Decision:** the console copies the engine's `asNumber` rule and warns on a numeric comparison when a side with no reference isn't a number, or a single reference has known choices and none is a number. Publish lint only knows AI answers; the console also uses trigger and catalog enums and booleans. A root test runs 610 sides through both and requires the same answer wherever lint checks.
+- **Why:** the console can't import the engine, so a copied rule needs a test that holds it to lint. Going past lint is safe because it's a warning: it never blocks publish.
+- **Trade-off:** a free-text field or a template with other text in it gets no warning, since its value is only known at run time.
