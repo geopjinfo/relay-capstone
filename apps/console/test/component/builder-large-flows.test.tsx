@@ -1,13 +1,17 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+import type { CatalogNode } from '@relay/contract';
 import { Canvas } from '../../src/builder/canvas.js';
 import { InsertContext } from '../../src/builder/insert-edge.js';
 import { buildGraph, TRIGGER_ID } from '../../src/builder/graph-model.js';
 import { axeViolations } from '../support/axe.js';
+import { json } from '../support/fake-api.js';
 import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
 
 const WF = 'wf_support_triage';
 
@@ -124,5 +128,85 @@ describe('large flows on the builder canvas (REQ-326)', () => {
     await waitFor(() => {
       expect(stops(container)).toEqual(['route']);
     });
+  });
+
+  it('REQ-326: the last card focused keeps the stop over the selection, and a deleted one hands it back', async () => {
+    const definition = workflowFor(WF).definition;
+    const view = (graph: ReturnType<typeof buildGraph>, selected: ReadonlySet<string>) => (
+      <Canvas graph={graph} label="Builder canvas" mode="edit" selected={selected} />
+    );
+    const { container, rerender } = render(view(buildGraph(definition), new Set()));
+    await screen.findByText('refund_gate');
+    act(() => {
+      card(container, 'classify').focus();
+    });
+    rerender(view(buildGraph(definition), new Set(['route'])));
+    await waitFor(() => {
+      expect(stops(container)).toEqual(['classify']);
+    });
+    const without = {
+      ...definition,
+      entry: 'route',
+      nodes: definition.nodes.filter((n) => n.id !== 'classify'),
+    };
+    rerender(view(buildGraph(without), new Set(['route'])));
+    await waitFor(() => {
+      expect(stops(container)).toEqual(['route']);
+    });
+  });
+
+  it("REQ-326: typing in a step's settings keeps the canvas as it is, so a card moved by hand stays put", async () => {
+    const notify: CatalogNode = {
+      type: 'notify',
+      source: 'pack',
+      description: null,
+      side_effect: true,
+      requires_approval: false,
+      branches: [],
+      params_schema: {
+        type: 'object',
+        properties: { message: { type: 'string' } },
+        required: ['message'],
+        additionalProperties: true,
+      },
+      templatable: [],
+      output_schema: null,
+      output_schema_param: null,
+      ui: {
+        name: 'Send a message',
+        description: 'Send a message.',
+        icon: 'box',
+        category: 'app',
+        fields: { message: { label: 'Message', widget: 'textarea' } },
+      },
+    };
+    renderSignedIn({
+      hash: `#/workflows/${WF}/builder`,
+      routes: {
+        [`GET /workflows/${WF}`]: () => json(200, workflowFor(WF)),
+        'GET /catalog': () => json(200, { nodes: [notify], triggers: [] }),
+      },
+    });
+    const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+    await within(canvas).findByText('refund_gate');
+    const moved = card(canvas, 'notify_support');
+    await waitFor(() => {
+      expect(moved.style.transform).not.toBe('');
+    });
+    const home = moved.style.transform;
+    act(() => {
+      moved.focus();
+    });
+    fireEvent.keyDown(moved, { key: 'Enter' });
+    fireEvent.keyDown(moved, { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => {
+      expect(card(canvas, 'notify_support').style.transform).not.toBe(home);
+    });
+    const placed = card(canvas, 'notify_support').style.transform;
+
+    const message = await screen.findByRole('textbox', { name: /^Message/ });
+    await userEvent.setup().type(message, ' Thanks.');
+    expect(message).toHaveDisplayValue(/ Thanks\.$/);
+    expect(card(canvas, 'notify_support').style.transform).toBe(placed);
   });
 });

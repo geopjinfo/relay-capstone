@@ -60,5 +60,8 @@ describe('keeping an unchanged graph (REQ-326)', () => {
     expect(sameValue([], {})).toBe(false);
     expect(sameValue(Number.NaN, Number.NaN)).toBe(true);
     expect(sameValue(null, {})).toBe(false);
+    // Not plain data, so never taken as unchanged.
+    expect(sameValue(new Set([1]), new Set([2]))).toBe(false);
+    expect(sameValue(new Date(0), new Date(1))).toBe(false);
   });
 });

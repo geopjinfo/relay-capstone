@@ -5,6 +5,12 @@ export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Array.isArray(a) !== Array.isArray(b)) return false;
+  // Only plain data is compared by its keys; a Set, Map or Date would look empty and equal.
+  const plain = (v: object): boolean => {
+    const proto: unknown = Object.getPrototypeOf(v);
+    return proto === Object.prototype || proto === Array.prototype || proto === null;
+  };
+  if (!plain(a) || !plain(b)) return false;
   if (Array.isArray(a) && Array.isArray(b)) {
     return a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
   }

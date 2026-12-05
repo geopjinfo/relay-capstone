@@ -485,7 +485,7 @@ async function slowest(page: Page, act: () => Promise<void>): Promise<number> {
 }
 
 describe('a 200-step workflow in the builder (REQ-332)', () => {
-  it('REQ-332: opens with every step on the list and the canvas, and selecting and typing stay under their ceilings', async () => {
+  it('REQ-332, REQ-326: opens with every step on the list and the canvas, the Steps list is a short Tab path away, and selecting and typing stay under 200 ms', async () => {
     const opened = await openBuilder('wf_builder_large');
     const { page } = opened;
     try {
