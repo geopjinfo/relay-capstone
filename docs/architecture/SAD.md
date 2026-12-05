@@ -1621,8 +1621,8 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_SECRETS_KEK` | 32 random bytes as base64 (44 characters) or hex (64), a secret: never logged or echoed in a config error. Not with `RELAY_SECRETS_KEK_FILE` | none | with `RELAY_SECRETS`, unless the file is set | api, worker | unset |
 | `RELAY_SECRETS_KEK_FILE` | path to a file holding the KEK in the same form, read once at startup | none | with `RELAY_SECRETS`, unless the KEK is set | api, worker | unset |
 | `RELAY_DEMO_TOKEN_FILE`, `RELAY_OIDC_CLIENT_SECRET_FILE`, `AI_API_KEY_FILE` | path to a file holding that secret, read once at startup, one trailing newline dropped; not with the variable itself (REQ-276, D-409) | none | no | api; `AI_API_KEY_FILE` also the worker | unset |
-| `RELAY_VERSION` | 1 to 64 letters, digits, dots, dashes, plus signs or underscores, starting with a letter or digit: the version System health shows, such as the image tag or commit (REQ-433) | unset | no | api | unset |
 | `RELAY_SECRETS_KEK_PREVIOUS` | comma-separated earlier KEKs in the same form, kept only during a rotation | empty | no | api, worker | unset |
+| `RELAY_VERSION` | 1 to 64 letters, digits, dots, dashes, plus signs or underscores, starting with a letter or digit: the version System health shows, such as the image tag or commit (REQ-433) | unset | no | api | unset |
 | `RELAY_AI_GATEWAY` | boolean, a v2 (`forced_off`) flag: the worker's `ai` steps go through the AI gateway (REQ-410, needs `AI_PROVIDER=prism`) and the api serves `GET /ai/requests` (REQ-419) | `false` | no | api, worker | unset |
 | `AI_GATEWAY_ADMIN_URL` | URL of the gateway's admin API, for `GET /ai/requests` (REQ-419) | none | with `RELAY_AI_GATEWAY` | api | unset |
 | `AI_GATEWAY_ADMIN_TOKEN` | string, 32+ characters, the gateway's `PRISM_ADMIN_TOKEN`. A secret: never logged or echoed; `AI_GATEWAY_ADMIN_TOKEN_FILE` reads it from a mount | none | with `RELAY_AI_GATEWAY` | api | unset |

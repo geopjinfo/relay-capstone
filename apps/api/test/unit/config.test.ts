@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -773,9 +773,13 @@ describe('REQ-433: what System health says about the instance', () => {
     const dir = mkdtempSync(join(tmpdir(), 'relay-kek-'));
     const file = join(dir, 'kek');
     writeFileSync(file, kek);
-    expect(
-      loadApiConfig({ ...PROD, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK_FILE: file }).instance
-        .secretsKek,
-    ).toBe('file');
+    try {
+      expect(
+        loadApiConfig({ ...PROD, RELAY_SECRETS: 'true', RELAY_SECRETS_KEK_FILE: file }).instance
+          .secretsKek,
+      ).toBe('file');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

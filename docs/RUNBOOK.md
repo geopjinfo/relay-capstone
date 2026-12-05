@@ -22,7 +22,7 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` and the ledger. The incident steps and the postmortem template are in [PLAYBOOK.md section 15](PLAYBOOK.md#15-incidents-and-postmortems).
 
 ## System health (production)
-`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262). Owners and admins see the same checks in the console under Settings > Admin > System, with a link to the row below for each warning, the live workers, and the instance: set `RELAY_VERSION` on the api (the image tag or commit) so it shows what is deployed, and check there that the KEK source is the one you meant during a rotation (REQ-433). The panel doesn't know when the last backup ran; see Backup and restore.
+`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262). Owners and admins see the same checks in the console under Settings > Admin > System, with a link from each warning or failure to the section that fixes it, the live workers, and the instance: set `RELAY_VERSION` on the api (the image tag or commit) so it shows what is deployed, and check there that the KEK source is the one you meant during a rotation (REQ-433). The panel doesn't know when the last backup ran; see Backup and restore.
 
 | Check | `warn` or `fail` means | Do |
 |---|---|---|

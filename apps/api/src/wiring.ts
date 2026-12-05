@@ -312,9 +312,6 @@ export interface Wiring {
   };
 }
 
-/** This process's start, for System health's uptime (REQ-433). */
-const PROCESS_STARTED_AT = Math.round(performance.timeOrigin);
-
 /** The migrations shipped with @relay/db, as node-pg-migrate names them (no extension). */
 export function bundledMigrations(): string[] {
   return readdirSync(MIGRATIONS_DIR)
@@ -1118,11 +1115,16 @@ export function wireApi(w: Wiring): WiredApi {
                       }
                     : null,
                   freshSeconds: PRESENCE_FRESH_SECONDS,
-                  instance: {
-                    ...(w.instance ?? { version: null, secretsKek: 'off', previousKeks: 0 }),
-                    profile: flags.profile,
-                    startedAt: PROCESS_STARTED_AT,
-                  },
+                  // Without the config's facts the block is left out rather than guessed.
+                  ...(w.instance === undefined
+                    ? {}
+                    : {
+                        instance: {
+                          ...w.instance,
+                          profile: flags.profile,
+                          uptimeSeconds: () => process.uptime(),
+                        },
+                      }),
                 }),
               ),
             ),

@@ -213,7 +213,7 @@ describe('System health instance (REQ-433)', () => {
         profile: 'production',
         secretsKek: 'file',
         previousKeks: 1,
-        startedAt: T0 - 90_500,
+        uptimeSeconds: () => 90.5,
       },
       now: () => T0,
     });

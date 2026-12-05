@@ -134,7 +134,9 @@ function Instance({ instance }: { instance: HealthInstance | undefined }): JSX.E
 }
 
 function Report({ health }: { health: SystemHealth }): JSX.Element {
-  const top = STATUS[health.status];
+  const top = Object.hasOwn(STATUS, health.status)
+    ? STATUS[health.status]
+    : { label: health.status, tone: 'text-fg' };
   const workers = workerRows(health);
   return (
     <>
@@ -145,8 +147,13 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
       <Instance instance={health.instance} />
       <ul className="m-0 grid list-none gap-2 p-0" aria-label="Checks">
         {health.checks.map((check) => {
-          const meta = CHECKS[check.name];
-          const status = STATUS[check.status];
+          // An api newer than this console may name a check or status it doesn't know: show it as sent.
+          const meta: { label: string; fix: string | null } = Object.hasOwn(CHECKS, check.name)
+            ? CHECKS[check.name]
+            : { label: check.name, fix: null };
+          const status = Object.hasOwn(STATUS, check.status)
+            ? STATUS[check.status]
+            : { label: check.status, tone: 'text-fg' };
           return (
             <li key={check.name} className={CARD}>
               <p className="m-0">
@@ -154,7 +161,7 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
                 <span className={status.tone}>{status.label}</span>
               </p>
               <p className="m-0">{check.summary}</p>
-              {(check.status === 'warn' || check.status === 'fail') && (
+              {(check.status === 'warn' || check.status === 'fail') && meta.fix !== null && (
                 <a href={`${RUNBOOK}#${meta.fix}`} target="_blank" rel="noreferrer">
                   How to fix {meta.label.toLowerCase()}
                 </a>
@@ -202,7 +209,7 @@ function Report({ health }: { health: SystemHealth }): JSX.Element {
 
 /**
  * The System section's health report (REQ-433) over `GET /ops/health` (REQ-375). Read once per
- * visit and on Refresh, never polled: each read counts the queue and leases in the database.
+ * visit and on Check again, never polled: each read counts the queue and leases in the database.
  */
 export function SystemHealthPanel(): JSX.Element {
   const { client } = useApi();
@@ -211,6 +218,7 @@ export function SystemHealthPanel(): JSX.Element {
     queryFn: ({ signal }) => getSystemHealth(client, signal),
     retry: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     staleTime: 0,
     gcTime: 0,
   });

@@ -36,13 +36,13 @@ export function createHealthService(deps: {
   readonly retention: { readonly batch: number; readonly purgeConfigured: boolean } | null;
   /** A worker is live when it announced itself within this many seconds. */
   readonly freshSeconds: number;
-  /** The answering process (REQ-433); `startedAt` in epoch ms. */
+  /** The answering process (REQ-433). `uptimeSeconds` is monotonic, so a clock step can't skew it. */
   readonly instance?: {
     readonly version: string | null;
     readonly profile: 'graded' | 'production';
     readonly secretsKek: 'env' | 'file' | 'off';
     readonly previousKeks: number;
-    readonly startedAt: number;
+    readonly uptimeSeconds: () => number;
   };
   readonly now?: () => number;
 }): HealthService {
@@ -69,6 +69,7 @@ export function createHealthService(deps: {
         workersCheck(res.snapshot.workers),
       ];
       const instance = deps.instance;
+      const uptime = instance === undefined ? 0 : instance.uptimeSeconds();
       return ok({
         status: worst(checks),
         checked_at: new Date(res.midpoint).toISOString(),
@@ -79,8 +80,8 @@ export function createHealthService(deps: {
               instance: {
                 version: instance.version,
                 profile: instance.profile,
-                started_at: new Date(instance.startedAt).toISOString(),
-                uptime_seconds: Math.max(0, Math.floor((res.midpoint - instance.startedAt) / 1000)),
+                started_at: new Date(res.midpoint - uptime * 1000).toISOString(),
+                uptime_seconds: Math.floor(uptime),
                 secrets_kek: instance.secretsKek,
                 previous_keks: instance.previousKeks,
               },

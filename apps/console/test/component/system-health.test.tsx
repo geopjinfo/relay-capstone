@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import type { SystemHealth } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
@@ -84,7 +85,13 @@ describe('REQ-433: System health in Admin > System', () => {
     expect(panel.getByText('production')).toBeInTheDocument();
     expect(panel.getByText(/^1 d 4 h, since/)).toBeInTheDocument();
     expect(panel.getByText('From RELAY_SECRETS_KEK_FILE')).toBeInTheDocument();
-    expect(panel.getByText(/1 older key is still accepted/)).toBeInTheDocument();
+    expect(panel.getByText(/1 older key is still accepted/)).toHaveTextContent(
+      'Once secrets-rewrap has run, remove RELAY_SECRETS_KEK_PREVIOUS.',
+    );
+    expect(panel.getByRole('link', { name: 'Rotating the key' })).toHaveAttribute(
+      'href',
+      `${RUNBOOK}#secrets-store`,
+    );
     expect(panel.getByText(/Not recorded: Relay doesn't see backups/)).toBeInTheDocument();
     const checks = within(panel.getByRole('list', { name: 'Checks' })).getAllByRole('listitem');
     expect(checks.map((c) => c.firstElementChild?.textContent)).toEqual([
@@ -161,6 +168,37 @@ describe('REQ-433: System health in Admin > System', () => {
       expect(panel.getByText(overall(/^Overall: OK/))).toBeInTheDocument();
     });
     expect(healthCalls(calls)).toBe(2);
+    // Focus and reconnect don't read it again.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(healthCalls(calls)).toBe(2);
+    focusManager.setFocused(undefined);
+  });
+
+  it('REQ-433: a check or status this console does not know still shows, with no fix link', async () => {
+    const body = report();
+    renderSignedIn({
+      hash: SYSTEM,
+      routes: {
+        'GET /ops/health': () =>
+          json(200, {
+            ...body,
+            checks: [
+              ...body.checks,
+              { name: 'backups', status: 'stale', summary: 'Last backup 9 days ago', details: {} },
+            ],
+          }),
+      },
+    });
+    const panel = within(await screen.findByRole('region', { name: 'Health' }));
+    const item = await panel.findByText('Last backup 9 days ago');
+    expect(item.closest('li')).toHaveTextContent('backups stale');
+    expect(panel.getAllByRole('link', { name: /^How to fix/ })).toHaveLength(2);
   });
 
   it("REQ-433: a member who isn't an admin gets the flags and no health call", async () => {
@@ -188,7 +226,7 @@ describe('REQ-433: System health in Admin > System', () => {
     expect(healthCalls(calls)).toBe(0);
   });
 
-  it('REQ-433: a refused or failed read says so', async () => {
+  it('REQ-433: a refused read says health is for admins', async () => {
     renderSignedIn({
       hash: SYSTEM,
       routes: { 'GET /ops/health': () => apiError(403, 'forbidden', 'Admins only') },
