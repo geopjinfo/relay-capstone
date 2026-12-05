@@ -92,6 +92,9 @@ function PreferenceField(props: { name: Preference; label: string; hint?: string
 const MOTION_HINT =
   "System follows your device's reduce motion setting. Reduced keeps the console still. Full keeps motion on even when the device asks for less.";
 
+const VIEW_HINT =
+  'Simple uses plain words and keeps ids, codes and raw data behind Technical details. Developer shows them in place. Until you pick one, approvers and viewers start in Simple and everyone else in Developer. Shift+D switches at any time.';
+
 export function AppearancePage(): JSX.Element {
   return (
     <section aria-labelledby="settings-title" className="grid min-w-0 max-w-3xl gap-3">
@@ -100,7 +103,7 @@ export function AppearancePage(): JSX.Element {
       </h1>
       <PreferenceField name="theme" label="Theme" />
       <PreferenceField name="motion" label="Motion" hint={MOTION_HINT} />
-      <PreferenceField name="view" label="View" />
+      <PreferenceField name="view" label="View" hint={VIEW_HINT} />
     </section>
   );
 }
