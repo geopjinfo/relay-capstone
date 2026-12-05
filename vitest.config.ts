@@ -19,6 +19,7 @@ export const ADDON_TESTS = [
   'test/adversarial/trustdesk-workflow.test.ts',
   'test/adversarial/guard-corpus.test.ts',
   'test/adversarial/trustdesk-eval.test.ts',
+  'test/adversarial/nl-draft-approvals.test.ts',
 ];
 
 // ADDON_TESTS globs for add-ons not built yet; every other glob must match a file (REQ-204).
