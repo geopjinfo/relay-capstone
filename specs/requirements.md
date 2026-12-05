@@ -1455,6 +1455,7 @@ Decision D-1311. Follows the 2026-12-05 standards audit.
 - `pnpm lint` runs `scripts/comment-check.mjs` over the tracked sources in `apps`, `packages`, `scripts`, `examples` and `test`, and fails on a banner or divider comment, a comment that opens with "This function" (or method, class, file and the like), a FIXME, XXX or HACK, and a TODO that isn't written `TODO(REQ-nnn): why` or `TODO(D-nnn): why`.
 - It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
 - The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
+- The console imports the contract's index by type only, and may import its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript) by value with no inline lint disable (D-1316). Any other contract subpath fails lint.
 
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.

@@ -150,6 +150,39 @@ describe('console data row (D-1315)', () => {
   });
 });
 
+describe('console contract entry points (D-1316)', () => {
+  it.each([
+    ['apps/console/src/routes/x.tsx', "import { RUN_STATUSES } from '@relay/contract';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/runs';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/settings/extra';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/contract/src/settings.js';"],
+    ['apps/console/src/routes/x.tsx', "import { x } from '@relay/engine/settings';"],
+    ['apps/api/src/services/x.ts', "import { x } from '@relay/contract/settings-unknown';"],
+  ])('REQ-650: %s rejects %s', async (file, code) => {
+    expect(await importErrors(file, code)).not.toEqual([]);
+  });
+
+  it.each([
+    ['apps/console/src/routes/x.tsx', "import type { Run } from '@relay/contract';"],
+    ['apps/console/src/api/x.ts', "import { RetentionSettings } from '@relay/contract/retention';"],
+    [
+      'apps/console/src/hooks/use-x.ts',
+      "import { FlagsResponse } from '@relay/contract/feature-flags';",
+    ],
+    [
+      'apps/console/src/routes/x.tsx',
+      "import { RUNTIME_SETTINGS } from '@relay/contract/settings';",
+    ],
+    [
+      'apps/console/src/builder/x.tsx',
+      "import { stepIdempotency } from '@relay/contract/idempotency';",
+    ],
+    ['apps/console/src/routes/x.tsx', "import * as z from '@relay/contract/browser-zod';"],
+  ])('REQ-650: %s allows %s', async (file, code) => {
+    expect(await importErrors(file, code)).toEqual([]);
+  });
+});
+
 describe('layer baseline (D-1310)', () => {
   it('REQ-650: the baseline only shrinks', () => {
     expect(baseline.length).toBeLessThanOrEqual(BASELINE_CEILING);

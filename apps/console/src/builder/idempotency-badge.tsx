@@ -1,7 +1,6 @@
 import { createContext, useMemo, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { WorkflowDefinition } from '@relay/contract';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Plain TypeScript with no schema library, loaded with the builder chunk only.
 import {
   idempotencyLabel,
   isIdempotencySupport,

@@ -76,6 +76,29 @@ const MOTION_DIRECT = ban(
   ['motion/mini', 'motion/react-mini'],
   'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
 );
+// The contract's browser entry points are Zod Mini or plain TypeScript, safe under the console
+// CSP, so the console may import them by value (B3). Anything else in the contract stays types only.
+const CONTRACT_BROWSER_ENTRIES = [
+  'browser-zod',
+  'event-stream',
+  'feature-flags',
+  'idempotency',
+  'relay-profiles',
+  'retention',
+  'settings',
+  'settings-history',
+  'settings-rollback',
+  'setup',
+  'webhook-events',
+];
+const CONTRACT_BROWSER = CONTRACT_BROWSER_ENTRIES.map((entry) => `@relay/contract/${entry}`);
+const CONSOLE_BASE = [
+  ban(
+    ['@relay/*/**', ...CONTRACT_BROWSER.map((entry) => `!${entry}`)],
+    'Import another package through its index, or a contract browser entry point.',
+  ),
+  ...BASE.slice(1),
+];
 // Pages and components fetch through hooks; api/, hooks/, use-*.ts and the app shell and root
 // are the data layer (D-1315). ApiError stays open so a component can tell a 403 from a failure.
 const CONSOLE_API = {
@@ -323,7 +346,11 @@ const ROWS = {
   },
   'apps/console': {
     bans: [
-      ban(['@relay/contract'], 'The console imports contract types only.', true),
+      {
+        regex: `^@relay/contract(?:/(?!(?:${CONTRACT_BROWSER_ENTRIES.join('|')})$).*)?$`,
+        message: 'The console imports contract types only, apart from its browser entry points.',
+        allowTypeImports: true,
+      },
       ban(
         ['@relay/engine', '@relay/db', '@relay/clients'],
         'The console talks to the api over HTTP.',
@@ -380,7 +407,7 @@ const ROWS = {
 };
 
 function consoleBans(omit) {
-  return [...BASE, NO_NL, ...ROWS['apps/console'].bans.filter((b) => !omit.includes(b))];
+  return [...CONSOLE_BASE, NO_NL, ...ROWS['apps/console'].bans.filter((b) => !omit.includes(b))];
 }
 
 function boundaryBlocks() {
@@ -408,7 +435,7 @@ function boundaryBlocks() {
   for (const [dir, row] of Object.entries(ROWS)) {
     blocks.push({
       files: [`${dir}/src/**/*.{ts,tsx}`],
-      rules: imports([...BASE, NO_NL, ...row.bans]),
+      rules: imports([...(dir === 'apps/console' ? CONSOLE_BASE : BASE), NO_NL, ...row.bans]),
     });
     if (!row.layered) continue;
     for (const [layer, bans] of Object.entries(LAYERS)) {

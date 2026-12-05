@@ -1,6 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The feature-flags entry point uses Zod Mini under the console CSP.
 import { FlagsResponse } from '@relay/contract/feature-flags';
 import type { RelayProfile } from '@relay/contract';
 import { useApi } from '../api/api-context.js';
