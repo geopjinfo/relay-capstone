@@ -2,7 +2,7 @@ import { lazy, Suspense, type JSX } from 'react';
 import type { Run } from '@relay/contract';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { isTerminal } from '../hooks/polling.js';
-import { useBootFlags } from '../hooks/use-profile.js';
+import { useRecoveryAction } from '../hooks/use-profile.js';
 import { CancelRunButton } from './cancel-run-button.js';
 
 // The re-run confirm is v2 only, so a lazy chunk: token tabs never load it (REQ-244 budget).
@@ -28,13 +28,8 @@ const RecoverButton = lazy(async () => {
 export function RunActions(props: { run: Run }): JSX.Element {
   const { run } = props;
   const signedIn = useSignedIn();
-  const boot = useBootFlags();
   // Asking for a plan the api doesn't serve would be a 404, so check the flags first (REQ-582).
-  const recovery =
-    signedIn &&
-    run.status === 'failed' &&
-    boot?.profile === 'production' &&
-    boot.flags.some(({ name, value }) => name === 'RELAY_RECOVERY' && value);
+  const recovery = useRecoveryAction(signedIn) && run.status === 'failed';
   return (
     <>
       {signedIn && isTerminal(run.status) && (

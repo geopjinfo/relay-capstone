@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
-import { renderSignedIn } from '../support/render.js';
+import { renderConsole, renderSignedIn } from '../support/render.js';
 
 const failed = runOf('wf_slow_fulfillment', {
   run_id: 'run_failed',
@@ -124,7 +124,7 @@ describe('recovery preview (REQ-582)', () => {
       within(alert).getByRole('link', { name: 'check before it sends (opens in a new tab)' }),
     ).toHaveAttribute('href', expect.stringContaining('docs/integrations.md#6-'));
     expect(dialog.getByRole('list', { name: 'Blocked' })).toHaveTextContent(
-      'refund (step 1): may have sent (within one run, sent once)',
+      'refund (step 1): may have sent, and a new key would send it again (within one run, sent once)',
     );
     expect(dialog.getByRole('button', { name: 'Recover' })).toBeDisabled();
     expect(await axeViolations(dialogEl)).toEqual([]);
@@ -150,5 +150,32 @@ describe('recovery preview (REQ-582)', () => {
     expect(await screen.findByRole('button', { name: 'Re-run' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull();
     expect(calls.some((c) => c.path.includes('/recover'))).toBe(false);
+  });
+
+  it('REQ-582: another profile with RELAY_RECOVERY set shows no Recover button and asks for no plan', async () => {
+    const { calls } = open(eligible, { ...recoveryOn, profile: 'graded' });
+    expect(await screen.findByRole('button', { name: 'Re-run' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull();
+    expect(calls.some((c) => c.path.includes('/recover'))).toBe(false);
+  });
+
+  it('REQ-582: a token tab keeps v1 calls: no flags read, no Recover button', async () => {
+    const { calls } = renderConsole({
+      hash: '#/runs/run_failed',
+      routes: { 'GET /runs/run_failed': () => json(200, failed) },
+    });
+    expect((await screen.findAllByText(/run_failed/)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Recover' })).toBeNull();
+    expect(calls.some((c) => c.path === '/ops/flags' || c.path.includes('/recover'))).toBe(false);
+  });
+
+  it('REQ-582: an eligible plan from an api without impact lists still offers Recover', async () => {
+    const user = userEvent.setup();
+    open({ ...eligible, impact: undefined });
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(await dialog.findByText(/Restarts at send_email \(step 3\)/)).toBeInTheDocument();
+    expect(dialog.queryByRole('list', { name: 'Blocked' })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Recover' })).toBeEnabled();
   });
 });

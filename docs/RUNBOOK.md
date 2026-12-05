@@ -561,8 +561,8 @@ A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove t
 upstream effect landed. The preview lists that step under `blocked`, and the console keeps
 Recover disabled: the child's keys are new, so even a target that dedupes would act again
 (D-1267). Check the target for the send. If it landed, finish the remaining work by hand; if
-not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft workflow or purged
-recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
+not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft
+workflow or purged recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
 
 ## Run retention
 

@@ -92,7 +92,11 @@ function ImpactLists({ impact }: { impact: RecoveryImpact }): JSX.Element {
         label="Gates asked again"
         entries={impact.gates_asked_again.map((g) => ({ ...g, badge: null }))}
       />
-      <StepList label="Blocked" entries={impact.blocked} suffix=": may have sent" />
+      <StepList
+        label="Blocked"
+        entries={impact.blocked}
+        suffix=": may have sent, and a new key would send it again"
+      />
     </section>
   );
 }
