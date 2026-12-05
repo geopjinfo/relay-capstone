@@ -258,6 +258,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
 - **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
 
+## E-018 Prism `auto` router against a length-only baseline (REQ-528)
+
+- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
+- **Setup:** `feature/prism-routing-eval` on the REQ-527 router at `abbb6036`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
+- **Command:** `pnpm prism:eval:routing`
+- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
+- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two plain fast prompts (a sentiment label and a prime example), five short hard prompts. Both sets have one author, so this flatters the router (D-1101).
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
@@ -266,11 +274,3 @@ Not run yet. Each gets a full entry when it is.
 |---|---|---|
 | E-006 | Mutation score of the engine's gate, templates and step cap (one Stryker run, if approved) | Test quality, SAD section 13 |
 | E-007 | Eval rerun after any model id, provider or `PROMPT_VERSION` change; a drop of two or more cases is a regression to explain | REQ-078, REQ-101, REQ-116 |
-
-## E-018 Prism `auto` router against a length-only baseline (REQ-528)
-
-- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
-- **Setup:** `feature/prism-routing-eval`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
-- **Command:** `pnpm prism:eval:routing`
-- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
-- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two short lookups, five short hard prompts. Both sets have one author, so this flatters the router (D-1101).

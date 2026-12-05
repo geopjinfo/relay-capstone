@@ -1,5 +1,15 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseRoutingCases, type RoutingCase } from '../../src/domain/router/dataset.js';
 import {
@@ -9,6 +19,7 @@ import {
   HELD_OUT_SHA256,
 } from '../../src/domain/router/eval.js';
 import { ROUTER_WEIGHTS } from '../../src/domain/router/weights.js';
+import { runRoutingEval } from '../../src/routing-eval-cli.js';
 
 const read = (path: string): string =>
   readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -68,5 +79,72 @@ describe('REQ-528: routing eval', () => {
     for (const h of heldOut) expect(text).toContain(`${h.id} `);
     expect(text).toMatch(/^overall +\d+\/56 \(\d+\.\d%\) +\d+\/56 \(\d+\.\d%\)$/m);
     expect(text).toContain(`smart above ${String(r.baseline.thresholdChars)} chars`);
+  });
+
+  describe('REQ-528: the command', () => {
+    /** A copy of the app's routing data, so a test can tamper with it. */
+    function appCopy(): string {
+      const dir = mkdtempSync(join(tmpdir(), 'routing-eval-'));
+      mkdirSync(join(dir, 'data/routing'), { recursive: true });
+      for (const f of ['train.jsonl', 'heldout.jsonl']) {
+        copyFileSync(
+          fileURLToPath(new URL(`../../data/routing/${f}`, import.meta.url)),
+          join(dir, 'data/routing', f),
+        );
+      }
+      return dir;
+    }
+
+    it('REQ-528: reports and exits 0, and --out writes the same report as JSON', () => {
+      const dir = appCopy();
+      const out = join(dir, 'report.json');
+      const r = runRoutingEval(['--out', out], dir, ROUTER_WEIGHTS);
+      expect([r.code, r.stderr]).toEqual([0, '']);
+      expect(r.stdout).toMatch(/^overall /m);
+      const json: unknown = JSON.parse(readFileSync(out, 'utf8'));
+      expect(json).toMatchObject({ overall: { auto: { total: 56 }, baseline: { total: 56 } } });
+    });
+
+    it('REQ-528: an edited held-out set is refused, under its default name or named', () => {
+      const dir = appCopy();
+      const file = join(dir, 'data/routing/heldout.jsonl');
+      appendFileSync(file, '\n');
+      for (const argv of [[], ['--held-out', file]]) {
+        const r = runRoutingEval(argv, dir, ROUTER_WEIGHTS);
+        expect([r.code, r.stdout]).toEqual([2, '']);
+        expect(r.stderr).toContain('not the held-out set D-1100 hashed');
+      }
+    });
+
+    it('REQ-528: another set can be named, and an empty one is refused', () => {
+      const dir = appCopy();
+      const other = join(dir, 'other.jsonl');
+      writeFileSync(other, `${heldOutText.split('\n').slice(0, 3).join('\n')}\n`);
+      const r = runRoutingEval(['--held-out', other], dir, ROUTER_WEIGHTS);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toMatch(/^overall +\d\/3 /m);
+      writeFileSync(other, '\n');
+      const empty = runRoutingEval(['--held-out', other], dir, ROUTER_WEIGHTS);
+      expect(empty.code).toBe(1);
+      expect(empty.stderr).toContain('has no cases');
+    });
+
+    it('REQ-528: a training set the weights were not fitted on is refused', () => {
+      const dir = appCopy();
+      appendFileSync(join(dir, 'data/routing/train.jsonl'), '\n');
+      const r = runRoutingEval([], dir, ROUTER_WEIGHTS);
+      expect(r.code).toBe(2);
+      expect(r.stderr).toContain('pnpm prism:fit:routing');
+    });
+
+    it.each([['--held-out=missing.jsonl'], ['--held-out'], ['--bogus'], ['extra']])(
+      'REQ-528: a bad argument %j is an error, never a run on the default set',
+      (...argv) => {
+        const dir = appCopy();
+        const r = runRoutingEval(argv, dir, ROUTER_WEIGHTS);
+        expect(r.code).toBe(1);
+        expect(r.stdout).toBe('');
+      },
+    );
   });
 });

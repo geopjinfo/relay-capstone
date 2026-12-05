@@ -11,6 +11,9 @@ export interface LengthBaseline {
   readonly trainAccuracy: number;
 }
 
+// Four places: enough to tell two runs apart, short enough to read in a report.
+const round4 = (n: number): number => Math.round(n * 1e4) / 1e4;
+
 const lengthTier = (prompt: string, thresholdChars: number): Tier =>
   prompt.length > thresholdChars ? 'smart' : 'fast';
 
@@ -24,7 +27,7 @@ export function fitLengthBaseline(train: readonly RoutingCase[]): LengthBaseline
   let best: LengthBaseline = { thresholdChars: 0, trainAccuracy: -1 };
   for (const t of candidates) {
     const correct = train.filter((c) => lengthTier(c.prompt, t) === c.tier).length;
-    const accuracy = correct / train.length;
+    const accuracy = round4(correct / train.length);
     if (accuracy > best.trainAccuracy) best = { thresholdChars: t, trainAccuracy: accuracy };
   }
   return best;
@@ -59,8 +62,7 @@ export interface RoutingReport {
 function score(results: readonly CaseResult[], pick: (r: CaseResult) => Tier): Score {
   const correct = results.filter((r) => pick(r) === r.expected).length;
   const total = results.length;
-  // Four places: enough to tell two runs apart, short enough to read in a report.
-  return { correct, total, accuracy: total === 0 ? 0 : Math.round((correct / total) * 1e4) / 1e4 };
+  return { correct, total, accuracy: total === 0 ? 0 : round4(correct / total) };
 }
 
 const both = (results: readonly CaseResult[]) => ({
