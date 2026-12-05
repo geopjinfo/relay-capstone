@@ -239,6 +239,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The worker's code step now has an end-to-end test through `composeWorker` with `RELAY_EXT_CATALOG` on, so dropping the extension catalog from the executor wiring fails a test (REQ-497, #324).
 - The workflow simulator (REQ-333, D-636) keeps the API responsive and terminates at five seconds, enforces synthesis and NDJSON byte budgets, and honors mock-world statuses, pins, explicit null fixtures, and numeric bounds.
 - Publishing or rolling back an `on_failure` binding now requires permission to trigger the handler workflow (REQ-238, REQ-213).
 - The `db:pitr` and `db:backup` script tests give the script `/dev/null` as stdin instead of an empty pipe. In a sandbox that blocks socket shutdown the pipe never reached EOF, so the stub docker's `cat` waited forever and the test run held the stack lock.
