@@ -31,7 +31,8 @@ export interface FieldData {
 export const STEP_NAME_MAX = 120;
 
 const INPUT = 'w-full rounded-control border px-2 py-1';
-// Kinds whose text can hold a `{{...}}`; a select or number never does.
+// Kinds whose text can hold a `{{...}}`; a select or number never does. JSON gets chips but no
+// "Insert data…": a reference dropped outside a JSON string would break the object.
 const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -232,19 +233,21 @@ function Field(props: {
               replace(removeRef(shown.text, part), part.start);
             }}
           />
-          <Button
-            variant="secondary"
-            className="justify-self-start px-2! py-0.5! text-xs"
-            onClick={() => {
-              const el = box.current;
-              const end = shown.text.length;
-              setBack(true);
-              setPicking({ start: el?.selectionStart ?? end, end: el?.selectionEnd ?? end });
-            }}
-          >
-            {/* The space sits outside the span: a name trims one at the start of an element. */}
-            Insert data <span className="sr-only">{`into ${field.label}`}</span>…
-          </Button>
+          {field.kind !== 'json' && (
+            <Button
+              variant="secondary"
+              className="justify-self-start px-2! py-0.5! text-xs"
+              onClick={() => {
+                const el = box.current;
+                const end = shown.text.length;
+                setBack(true);
+                setPicking({ start: el?.selectionStart ?? end, end: el?.selectionEnd ?? end });
+              }}
+            >
+              {/* The space sits outside the span: a name trims one at the start of an element. */}
+              Insert data <span className="sr-only">{`into ${field.label}`}</span>…
+            </Button>
+          )}
           <DataPicker
             open={picking !== null}
             field={field.label}

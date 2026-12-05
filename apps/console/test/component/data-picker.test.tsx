@@ -184,6 +184,16 @@ describe('builder data picker and chips', () => {
       'classify › Summary',
       'issue_refund › Refund reference',
     ]);
+    // The insert is its own undo step: typing after it comes off first, then the insert.
+    const before =
+      'Your refund has been approved and is on its way. Reference: {{nodes.issue_refund.output.reference_id}}';
+    await user.keyboard('!');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Message' })).toHaveValue(
+      `{{nodes.classify.output.summary}}${before}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Message' })).toHaveValue(before);
   });
 
   it('REQ-319: by keyboard alone: Escape returns to the button, the filter narrows, Down then Enter inserts', async () => {
@@ -226,6 +236,15 @@ describe('builder data picker and chips', () => {
       .find((g) => g.querySelector('legend')?.textContent.startsWith('Step: issue_refund'));
     expect(refund?.querySelector('legend')).toHaveTextContent(/Only on some paths/);
     expect(refund).toHaveAccessibleName(/Only on some paths/);
+    // Each radio names its source and availability, since arrow keys cross groups.
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Refund reference from Step: issue_refund, only on some paths',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('radio', { name: 'Everything from Input' }),
+    ).toBeInTheDocument();
   });
 
   it('REQ-319: chips name a path that is not data and a step that never runs before this one', async () => {
@@ -253,6 +272,11 @@ describe('builder data picker and chips', () => {
       'Not data(not data: only input and step output can be read)',
       "gone › X(that step doesn't exist)",
     ]);
+    expect(
+      within(chips).getByRole('button', {
+        name: 'Remove issue_refund › Reference id, never runs before this step',
+      }),
+    ).toBeInTheDocument();
     expect(await axeViolations(form)).toEqual([]);
   });
 
@@ -290,6 +314,7 @@ describe('builder data picker and chips', () => {
     const form = await select('notify_customer');
     const subject = within(form).getByRole('textbox', { name: 'Subject' });
     await user.clear(subject);
+    // A native field takes only the text of a paste (D-980); the reference in it becomes a chip.
     await user.paste('Order {{trigger.body.order_id}}');
     expect(subject).toHaveValue('Order {{trigger.body.order_id}}');
     const chips = within(form).getByRole('group', { name: 'Data in Subject' });

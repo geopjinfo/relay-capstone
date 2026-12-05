@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import { Button } from '../components/button.js';
+import { plainText } from '../narrator/narrate.js';
 import type { RefState } from './data-sources.js';
 import { templateParts, type TemplatePart } from './template-parts.js';
 
@@ -46,7 +47,7 @@ export function TemplateChips(props: {
       <ul className="m-0 flex list-none flex-wrap gap-1 p-0">
         {refs.map((part) => {
           const state = STATE[props.state(part)];
-          const name = raw ? part.raw : props.label(part);
+          const name = raw ? plainText(part.raw) : props.label(part);
           return (
             <li
               key={`${String(part.start)}:${part.raw}`}
@@ -62,7 +63,9 @@ export function TemplateChips(props: {
                 }}
               >
                 <span aria-hidden="true">×</span>
-                <span className="sr-only">{`Remove ${name}`}</span>
+                <span className="sr-only">
+                  {`Remove ${name}${state.words === '' ? '' : `, ${state.words}`}`}
+                </span>
               </button>
             </li>
           );
