@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
 import type { AuditVerifyResult } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
-import { auditExportHref, type AuditQuery } from '../api/endpoints.js';
+import type { AuditQuery } from '../api/endpoints.js';
 import {
   AUDIT_ACTOR_FILTERS,
   AUDIT_AREA_FILTERS,
@@ -21,7 +21,7 @@ import { EmptyState } from '../components/empty-state.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FacetGroup } from '../components/facet-group.js';
 import { Loading } from '../components/loading.js';
-import { useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
+import { auditExportHref, useAuditHistory, useAuditVerify } from '../hooks/use-audit.js';
 
 /** How far the page reads on its own to find an event a link names (10 pages of 50). */
 const FIND_EVENT_LIMIT = 500;
