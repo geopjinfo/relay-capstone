@@ -631,6 +631,16 @@ export function wireApi(w: Wiring): WiredApi {
         )
       : uow;
   const admissionOn = flagOn(flags.flags, 'RELAY_QUEUE_ADMISSION');
+  // Badges for the re-run and recovery previews (REQ-482, REQ-582).
+  const declarations = connectionsOn
+    ? connectionDeclarations(
+        createUnitOfWork(
+          w.db,
+          (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+          hooks,
+        ),
+      )
+    : undefined;
   const triggerService = createTriggerService({
     uow: triggerUow,
     secrets: secretsOn,
@@ -1021,19 +1031,7 @@ export function wireApi(w: Wiring): WiredApi {
           rerunRoutes(
             createRerunController(
               triggerService,
-              createRerunPreviewService(
-                uow,
-                w.catalog,
-                connectionsOn
-                  ? connectionDeclarations(
-                      createUnitOfWork(
-                        w.db,
-                        (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
-                        hooks,
-                      ),
-                    )
-                  : undefined,
-              ),
+              createRerunPreviewService(uow, w.catalog, declarations),
             ),
           ),
           bulkActionRoutes(
@@ -1265,6 +1263,7 @@ export function wireApi(w: Wiring): WiredApi {
                   catalog: w.catalog,
                   extension: w.extension ?? null,
                   stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+                  ...(declarations === undefined ? {} : { declarations }),
                   ...(priorityOn
                     ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
                     : {}),

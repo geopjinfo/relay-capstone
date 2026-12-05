@@ -367,6 +367,7 @@ export {
   RecoveryChild,
   RecoveryCreated,
   RecoveryConflict,
+  RecoveryImpact,
   RecoveryPreview,
 } from './recovery.js';
 export {
