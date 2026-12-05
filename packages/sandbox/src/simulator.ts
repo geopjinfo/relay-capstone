@@ -17,6 +17,7 @@ import {
   UpstreamError,
   classifyHttpStatus,
   codeExecutor,
+  createMatchInputExecutor,
   type AiProvider,
   type CodeRunner,
   type ExtensionCatalog,
@@ -399,6 +400,9 @@ export async function simulate(
   const world = { sends: 0, refundedOrders: new Set<string>() };
   const ai = simulatedAiExecutor(input.ai);
   const codeStep = code === null ? null : codeExecutor({ runner: code.runner });
+  // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
+  const matchInput =
+    code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
@@ -482,6 +486,11 @@ export async function simulate(
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
             runCreatedAtMs: code.runCreatedAtMs,
+          });
+        } else if (node.type === 'match_input' && matchInput !== null) {
+          result = await matchInput.execute(planned, {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
           });
         } else {
           return end('failed', { error: { code: 'internal_error', message: node.type } });

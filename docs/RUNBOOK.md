@@ -367,7 +367,7 @@ ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
 
 Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving, with a 2-second connection deadline and a 6-second query deadline. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
 
-On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the SQL in `0004_database_role.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
+On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the grants in `0004_database_role.sql`, `0009_prompt_capture.sql` and `0011_pack_data.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
 
 The 10-connection limit is shared across the cluster by all processes using this login. Include those 10 connections alongside api, worker, purge, and administrative connections in the database connection budget. With a pooler, preserve database authentication as `prism_gateway`.
 
@@ -382,7 +382,7 @@ The showcase runs the gateway on its own, with no Relay service (REQ-520, D-1011
 
 If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ letters and digits`, set the variable, then run `docker compose -f compose.prism.yaml down -v` before starting again: the database directory already exists, so Postgres won't rerun its init script. The login is created only with a new volume, so the same applies after changing the password. If the gateway exits naming `prism_gateway`, its password doesn't match the one the volume was created with, or the variable is unset.
 
-Every key the stack seeds today is a `relay` key, held by the database to one pass with no semantic cache and no streaming; showcase keys come with REQ-521.
+`prism-migrate` also loads the pack in `apps/prism-lite/data` (REQ-521): four `showcase` keys, the price table and the `fast` and `smart` chains. The keys are `prism-team-alpha` (both aliases), `prism-team-beta` (`fast` only, so `smart` is 403 `model_not_allowed`), `prism-team-throttled` (2 requests a minute, so the third is 429) and `prism-team-broke` (no budget, so every call is 402). The `demo` key stays a `relay` key, held by the database to one pass with no semantic cache and no streaming. The gateway reads the chains and prices when it starts. After editing a pack file, run `docker compose -f compose.prism.yaml up -d --force-recreate prism-migrate prism-lite`: a changed chain becomes a new version of its alias, and identical files change nothing. A file that fails its checks stops `prism-migrate` with every problem listed by file and path, and the database is left as it was.
 
 ## Local login
 

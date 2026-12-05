@@ -1714,6 +1714,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
 - A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
 
+### REQ-623 match_input routing node (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on (production profile), the extension catalog adds the node type `match_input` beside `code` (REQ-497), which routes a run on the shape of a value instead of comparing two strings. Graded never loads it, and the pack catalog file is unchanged.
+- Params: `value` (templatable, usually `"{{trigger.body}}"`) and `routing`: `{"cases": [{"route": "<name>", "schema": <JSON Schema>}], "default": "<name>"}`, with 1 to 20 cases. Route names are lower case letters, digits and `_`, start with a letter, are at most 64 characters, and are unique, including `default`. Each case schema follows the `usage.input_schema` rules (REQ-620): an object root, the allow-listed keywords, at most 8 KiB.
+- Publish reports a bad `routing` as 422 `invalid_param_type` at `nodes.<i>.params.routing...`, and a case schema outside the rules (including over 8 KiB) as `invalid_input_schema` at `...cases.<j>.schema`. A definition lists at most 20 cases across all its `match_input` nodes. Without the extension catalog, `match_input` is `invalid_node_type`, and `GET /catalog` lists it only when the extension is loaded.
+- At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`; a routing that no longer passes the publish check fails permanently with `invalid_routing`. A value that isn't a JSON object matches no case.
+- `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
+- The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
+
 ## v2 G13 add-on showcases
 
 The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
@@ -1724,6 +1732,27 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Prism migration `0010_key_origin` gives every key an `origin`, `relay` (the default, so every existing key) or `showcase`, with `max_retries` (0 to 5), `semantic_cache` and `stream`. The CHECK `keys_relay_one_pass` holds `relay` keys to 0 retries with the semantic cache and streaming off, on insert and update alike. The key repository reads the policy with the key and writes Relay's policy unless it is given another.
 - Streaming is still refused for every key, `relay` or not, with a 400 `invalid_request` before any key lookup, hold, rate slot or log row; REQ-523 lifts that only for keys whose `stream` is on. "Cache off" for `relay` keys means the showcase's semantic cache (REQ-524); REQ-280's exact-match cache is unchanged and stays per-call opt-in (D-1010).
 - A test pins `compose.yaml`'s unprofiled services, their anchors and the project name to the v1.0-graded bytes, apart from the listed v2 profile lines, and checks that with no profile set every core service resolves to `RELAY_PROFILE=graded` and names nothing of Prism.
+
+### REQ-527 Prism `auto` router (v2 Must, G13)
+- `model: "auto"` asks Prism-lite to choose `fast` or `smart` itself. Only a `showcase` key whose allowlist names `auto`, or names both `fast` and `smart` (the pack's seed keys name only real aliases, REQ-521), may use it; a `relay` key gets 403 `model_not_allowed` even if its allowlist names `auto`, before any hold, rate slot or upstream call, so Relay's model choice is never a classifier's.
+- The classifier is deterministic: nine hand-written features of the latest user turn (earlier turns and the system prompt are ignored), each scaled to about 0..1, under a logistic model whose weights are checked in. No library, no randomness, no network.
+- The weights come from `pnpm prism:fit:routing`, plain gradient descent from zero on `apps/prism-lite/data/routing/train.jsonl`, our own labelled set with short-but-hard and long-but-trivial cases. A test refits and requires the result to equal the checked-in weights, which also name the training file's hash.
+- The chosen alias must also be on the key's allowlist, else 403 `model_not_allowed` naming the alias and that `auto` chose it.
+- Every reply the gateway forms after a decision, a refusal included, carries `x-prism-route-reason: <alias> score=<0.00..1.00> drivers=<feature>:<high|low>[,...]`; the score is floored to two places so it never reads across the 0.50 threshold. An internal 500 carries no `x-prism-*` header, as before. The gateway logs `auto route` with the request id, key id, alias, score and reason, never the prompt. The request row keeps `auto` as its alias; its `model` column shows where the call went. A `route_reason` column comes with REQ-529.
+- The exact-match cache (REQ-280) keys an `auto` call under the alias it chose.
+### REQ-521 Prism pack data (v2 Must, G13)
+- `apps/prism-lite/data` holds `model_pricing.json`, `seed_keys.json` and `gateway_config.sample.json`, our own data in the brief's file and alias names (D-610, D-1090). `prism-migrate` loads the folder in `PRISM_PACK_DIR` (unset or empty: no pack); `compose.prism.yaml` sets it, and the core compose doesn't. `PRISM_PACK_DIR` under `RELAY_PROFILE=production` is a config error, and a gateway under production refuses to start while any `showcase` key exists.
+- Each file is checked against a strict zod schema, and across files: every chain model has a price, no model repeats in a chain, every key's `allowed_models` names an alias, key ids and values are unique, and the id `demo` is reserved. Prices take at most 6 decimal places. Every problem is reported at once with the file and path, before the database is touched, and no key value appears in one.
+- Keys are stored by the SHA-256 of their literal value, which may be as short as 8 characters on this path, with their ids, allowlists, RPM limits and budgets as given, origin `showcase`, the config's `max_retries`, and the semantic cache and streaming flags on (D-1091).
+- Prism migration `0011_pack_data` adds `prism.model_prices` and `prism.routes (alias, version, chain)`, readable by `prism_gateway`, which the gateway's startup check requires. The seed is one transaction. A route gets version 1, then a new version only when its chain changes; a second run with the same files adds nothing and changes no price (D-1092).
+- At start the gateway serves the latest chain per alias and the loaded prices for holds and costs. With no route rows it keeps its built-in chains and prices. A route model with no price stops the start, naming the model.
+- Every seed key authenticates with its literal value and every alias in its allowlist resolves through the gateway to the chain's primary model (test).
+
+### REQ-528 Prism routing eval (v2 Must, G13)
+- `pnpm prism:eval:routing` scores the `auto` router (REQ-527) and a length-only baseline on `apps/prism-lite/data/routing/heldout.jsonl`, 56 cases of our own, a third of each tier and trap kind split off before the first fit (D-1100). The Prism brief's eval set isn't vendored (D-610); `--held-out <path>` runs the same eval on any file in the same line format, such as the brief's.
+- The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
+- The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
+- It exits 0 whatever the scores are, so it never gates CI. It exits 2 when our held-out file, under its default path or named, isn't the one D-1100 hashed, or when the training file isn't the one the weights name; a bad flag, a missing or malformed file, or a file with no cases is exit 1 with a message and no stack trace. Tests pin the hash and that no held-out case repeats a training id or prompt.
 
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
@@ -1921,6 +1950,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The field stays a native text input or textarea, so paste is plain text only and typing, IME and undo work as everywhere else; the chips sit beside it, never inside it. A templatable JSON param (an http body or headers) gets chips but no "Insert data…" until the insert can place the reference inside a JSON string (D-980).
 - The picker and chips work by keyboard alone and have accessible names that carry the source, field, sample and availability. Automated checks (roles, names, axe) run in jsdom; a manual NVDA and VoiceOver pass is listed in the PR.
 
+### REQ-320 Condition builder (v2 Must, G7b)
+- A condition step's settings read as a sentence: "If" the value, the comparison in words (is, is not, is more than, is less than, contains), and what it's compared with, then "Then" with the two branches. The step still writes the same `left`, `op` and `right` params, so the engine, the api and publish are unchanged.
+- The right side knows the left side's values. When `left` is exactly one reference to a field with an `enum` (an AI answer's choices, a trigger field in `usage.input_schema`, or a catalog output field) or a boolean, "Compare with" is a select of those values plus "Other value…", which opens the text field. A value that isn't one of the choices, or more than 100 choices, keeps the text field (D-1110).
+- A numeric warning shows under the sentence when "is more than" or "is less than" compares something that can't be a number: a side with no reference whose text isn't a number by the engine's own rule, or a single reference whose choices are known and none is a number. It says a run that reaches the step fails. Publish lint's `condition_not_numeric` covers the AI case; the console warns on the same sides and also on trigger and catalog enums and booleans, and a root test checks the two agree where lint has an answer (D-1111).
+- Each branch can have a name ("Name for Yes", "Name for No", one line, at most 60 characters). The canvas edge shows the name instead of Yes or No, and the edge's accessible name keeps the branch and adds the name. Names are page state until the layout sidecar keeps them (`WorkflowUiNode`, REQ-313, REQ-314) (D-1112).
+- Should, not built yet: AND/OR groups compiled to chains of conditions, with their step cost shown against `max_steps`. Tracked as a follow-up.
+
 ### REQ-321 "Ask AI" composer (v2 Must, G7b)
 - An AI step's settings show a composer instead of the raw prompt and schema: instructions, inputs chosen with the data picker (REQ-319), and answer fields. It writes the same `prompt` and `output_schema` params the AI node already runs, so the engine, the api and publish are unchanged.
 - Inputs are auto-fenced: the prompt is the instructions, a fixed notice that the data below is untrusted, then one `<data tag="…" from="path">` block per input holding `{{path}}`. The tag is 12 random characters from the browser's CSPRNG, made once per step and kept across edits, so data can't close its own fence by guessing it (D-1041). `{{...}}` typed into the instructions is refused with "Add it as an input instead".
@@ -1948,6 +1984,23 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - "Publish…" opens the publish dialog: the errors that block it (Publish stays disabled while any stand, or while the latest edit isn't checked yet), the warnings publish allows, the number of suggestions, the changes since the saved definition (steps keyed by id), and the narration of what the published workflow will do (REQ-327).
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
+
+### REQ-516 Inline validation with fixes (v2 Must, G7b)
+- Builds on REQ-323: count pills on cards stay, and only errors block publish.
+- With one step selected, the inspector lists every finding of the last check on that step under "Issues on this step", errors first, each marked "To fix" or "To check". A param's finding also stays under its field.
+- A finding offers at most two one-click fixes, in the inspector and in the Issues panel alike. Each fix is one history entry, so one Undo takes it back:
+  - `approval_path_missing`, `approval_already_used`: add an approval on the last edge of the warning's run (REQ-323's fix).
+  - `unreachable_node`: delete the step (a condition goes with neither branch).
+  - `dangling_entry`: start at the one step nothing links to; with none or several, no fix.
+  - `dangling_reference` on a way out the step's type has: end the run there instead ("End the Yes branch here instead" on a condition).
+  - `duplicate_node_id`: rename the later step to the next free id, by position, so links and templates keep meaning the first.
+  - `unknown_param`: remove the param, keyed by the whole path after `params.` (a key may hold a dot).
+  - `invalid_enum_value`: use the catalog option the value matches apart from case and surrounding spaces.
+  - `step_cap_too_low`: raise `max_steps` to the shortest run from entry to an end, counted as the step cap lint counts it.
+  - `ai_token_budget_zero`: delete the AI step, or clear `max_ai_tokens`.
+- After a fix, focus moves to the step it selects or, from the inspector, to the step heading; a fix in the Issues panel that selects nothing returns focus to the Issues heading. A fix that no longer applies leaves focus on its button and says why.
+- A fix is offered only while the definition still matches its finding (the node at the finding's path has the finding's id, and the condition it reports still holds), so a check a moment behind the edits never offers a fix that does something else. Any other finding has no fix.
+- "Next problem" in the Issues panel selects the next step with a finding after the selected one in the Steps list's run order, wrapping round, moves focus to the step heading and says its counts ("Step x: 1 to fix."). It shows only while some step has a finding.
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
