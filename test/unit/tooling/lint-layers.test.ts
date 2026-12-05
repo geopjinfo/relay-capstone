@@ -129,7 +129,8 @@ describe('layer baseline (D-1310)', () => {
   });
 
   // Linting the file's own text at a sibling path drops the waiver. Once a fix lands the
-  // probe is clean, and this fails until the entry is removed.
+  // probe is clean, and this fails until the entry is removed. Each entry is a typed lint, and
+  // the list can pass 5 s on a runner busy with coverage.
   it('REQ-650: every baseline entry still needs its waiver', async () => {
     for (const entry of baseline) {
       const code = readFileSync(join(ROOT, entry.file), 'utf8');
@@ -142,7 +143,7 @@ describe('layer baseline (D-1310)', () => {
         ).toBe(true);
       }
     }
-  });
+  }, 60_000);
 
   // At the real path, where the baseline block applies: the rows it doesn't waive still hold.
   it.each([
