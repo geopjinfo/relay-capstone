@@ -26,7 +26,10 @@ export function fromCustom(prompt: string, tag: string): PromptParts {
   // Every reference leaves the text, so no data sits outside a fence; a path stays as a pointer.
   const instructions = parts
     .map((p) =>
-      p.kind === 'text' ? p.text : `[${p.ref.kind === 'not_data' ? 'data' : p.ref.path}]`,
+      // A lone {{ left in the text would pair with a fence's }}, so it's broken up too.
+      p.kind === 'text'
+        ? p.text.replaceAll('{{', '{ {')
+        : `[${p.ref.kind === 'not_data' ? 'data' : p.ref.path}]`,
     )
     .join('')
     .trim();

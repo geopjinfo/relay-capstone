@@ -112,6 +112,8 @@ describe('Ask AI composer', () => {
       '{{trigger.body.message}}',
     );
     expect(within(form).getByRole('button', { name: 'Use the composer' })).toBeInTheDocument();
+    // Opening a step it didn't write changes nothing.
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
     expect(await axeViolations(form)).toEqual([]);
   });
 
@@ -132,6 +134,22 @@ describe('Ask AI composer', () => {
       );
       expect(prompt).toContain('from="trigger.body.order_id"');
     });
+    // The fence tag stays the same through later edits.
+    let first = '';
+    await latest((d) => {
+      first =
+        /tag="([a-z0-9]{12})"/.exec(String(node(d, 'classify')?.params?.['prompt']))?.[1] ?? '';
+      expect(first).not.toBe('');
+    });
+    await user.type(instructions, ' Be brief.');
+    await latest((d) => {
+      const prompt = String(node(d, 'classify')?.params?.['prompt']);
+      expect(prompt).toContain('Be brief.');
+      expect(prompt.match(/tag="([a-z0-9]{12})"/g)?.every((t) => t === `tag="${first}"`)).toBe(
+        true,
+      );
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     form = screen.getByRole('region', { name: /^Settings/ });
     expect(within(form).getByRole('button', { name: 'Use the composer' })).toBeInTheDocument();
