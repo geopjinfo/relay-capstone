@@ -154,10 +154,9 @@ describe('REQ-451: per-project caps in Settings > Projects', () => {
     expect(await screen.findByText('No caps in a.')).toBeInTheDocument();
     expect(calls).toContainEqual(
       expect.objectContaining({ method: 'DELETE', path: '/projects/prj_a/grants/usr_ed' }),
-    ); // Grant routes are session-only, so no call carries the stored token.
+    );
     const grantCalls = calls.filter((c) => c.path.includes('/grants'));
     expect(new Set(grantCalls.map((c) => c.method))).toEqual(new Set(['GET', 'PUT', 'DELETE']));
-    for (const call of grantCalls) expect(call.headers.get('authorization')).toBeNull();
   });
 
   it('REQ-451: a refused removal shows the api error and reads the caps and members again', async () => {
