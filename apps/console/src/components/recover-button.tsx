@@ -1,19 +1,14 @@
 import { useRef, useState, type JSX } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { RecoveryChild, RecoveryImpact, RecoveryPreview, Run } from '@relay/contract';
-import { useApi } from '../api/api-context.js';
+import type { RecoveryImpact, RecoveryPreview, Run } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
-import { queryKeys } from '../hooks/query-keys.js';
 import { useFocusRequest } from '../hooks/use-focus-request.js';
+import { useRecover, useRecoveryPlan } from '../hooks/use-recovery.js';
 import { Button } from './button.js';
 import { ErrorBanner } from './error-banner.js';
 import { FormDialog } from './form-dialog.js';
 import { RunStarted } from './run-started.js';
 
 type ImpactStep = RecoveryImpact['carried'][number];
-
-// Kept out of query-keys.ts and endpoints.ts so the first load doesn't carry recovery code.
-const planKey = (runId: string) => ['runs', 'recovery-plan', runId] as const;
 
 const WITHIN_RUN: Readonly<Record<NonNullable<ImpactStep['badge']>['support'], string>> = {
   honoured: 'within one run, sent once',
@@ -44,18 +39,6 @@ const REFUSALS: Readonly<Record<string, string>> = {
 };
 
 const refusal = (reason: string): string => REFUSALS[reason] ?? `Recovery is refused (${reason}).`;
-
-async function getPlan(
-  client: ReturnType<typeof useApi>['client'],
-  runId: string,
-  signal: AbortSignal,
-): Promise<RecoveryPreview> {
-  return (
-    await client.request<RecoveryPreview>(`/runs/${encodeURIComponent(runId)}/recover`, {
-      signal,
-    })
-  ).body;
-}
 
 function Badge({ badge }: { badge: ImpactStep['badge'] }): JSX.Element | null {
   if (badge === null) return null;
@@ -164,35 +147,13 @@ function PlanBody({ plan }: { plan: RecoveryPreview }): JSX.Element {
  */
 export function RecoverButton(props: { run: Run }): JSX.Element {
   const { run } = props;
-  const { client } = useApi();
-  const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [child, setChild] = useState<string | null>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const plan = useQuery({
-    queryKey: planKey(run.run_id),
-    queryFn: ({ signal }) => getPlan(client, run.run_id, signal),
-    enabled: open,
-    subscribed: open,
-    retry: false,
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-    refetchOnReconnect: false,
-  });
-  const recover = useMutation({
-    mutationFn: async () =>
-      (
-        await client.request<RecoveryChild>(`/runs/${encodeURIComponent(run.run_id)}/recover`, {
-          method: 'POST',
-          body: { confirm: true },
-        })
-      ).body,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.runs() });
-    },
-  });
+  const plan = useRecoveryPlan(run.run_id, open);
+  const recover = useRecover(run.run_id);
   const focus = useFocusRequest(!recover.isPending);
   const settled = plan.fetchStatus === 'idle';
   const ready = settled && plan.isSuccess;
