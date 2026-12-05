@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   ErrorBody,
@@ -8,16 +9,34 @@ import {
   WAIT_EVENT_PAYLOAD_MAX_BYTES,
   WaitEventResponse,
   Waitpoint,
+  type WorkspaceRole,
 } from '@relay/contract';
-import { createApiKeyRepository, DEFAULT_ORG_ID, DEFAULT_SCOPE } from '@relay/db';
+import {
+  createAccessRepository,
+  createApiKeyRepository,
+  createAuditRepository,
+  createSessionRepository,
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_SCOPE,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
 import { EVENT_NAME_PATTERN, MAX_WAIT_KEY_LENGTH } from '@relay/engine';
 import { sql } from 'kysely';
 import { mintApiKey } from '../../../src/lib/api-key.js';
+import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
+import { createAccessAdminService } from '../../../src/services/access-admin-service.js';
+import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { failedRecoverySource } from '../../support/recovery-fixture.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 import { worker } from '../../support/pause.js';
 
-const PRODUCTION = { RELAY_PROFILE: 'production', RELAY_EXT_CATALOG: 'true' };
+const PRODUCTION = {
+  RELAY_PROFILE: 'production',
+  RELAY_EXT_CATALOG: 'true',
+  RELAY_LOCAL_LOGIN: 'true',
+};
 const JSON_TYPE = { 'content-type': 'application/json' };
 const EVENT = 'customer.reply';
 
@@ -91,6 +110,57 @@ async function keyWith(scope: string): Promise<Record<string, string>> {
   });
   return { authorization: `Bearer ${minted.key}` };
 }
+
+let seq = 0;
+/** A signed-in user with `role`, given a session row directly; returns their email and headers. */
+async function member(
+  role: WorkspaceRole,
+): Promise<{ email: string; headers: Record<string, string> }> {
+  seq += 1;
+  const email = `wait${String(seq)}@example.com`;
+  const made = await createUserAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      audit: createAuditRepository(ex),
+    })),
+    hasher: {
+      hash: () => Promise.reject(new Error('unused')),
+      verify: () => Promise.resolve(false),
+    },
+  }).createSsoOnly({
+    email,
+    displayName: null,
+    orgId: DEFAULT_ORG_ID,
+    orgRole: 'member',
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: role,
+  });
+  if (!made.ok) throw new Error(made.error.message);
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: hashSessionToken(minted.token),
+    userId: made.value.userId,
+    method: 'oidc',
+    expiresAt: new Date(Date.now() + 3_600_000),
+    userAgent: null,
+  });
+  return {
+    email,
+    headers: { cookie: `__Host-relay_session=${minted.token}`, 'x-relay-csrf': '1' },
+  };
+}
+
+const grantEditor = async (email: string, workflowId: string) => {
+  const granted = await createAccessAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex),
+    })),
+  }).grant(email, workflowId, 'editor');
+  expect(granted.ok).toBe(true);
+};
 
 describe('wait_event delivery (production)', () => {
   it('REQ-284: the contract repeats the engine event name and key rules', () => {
@@ -273,6 +343,49 @@ describe('wait_event delivery (production)', () => {
     expect(await state(runId)).toMatchObject({ status: 'pending' });
     const write = await keyWith('runs:write');
     expect((await complete(`wpt_${runId}`, undefined, write)).statusCode).toBe(200);
+  });
+
+  it('REQ-284: a person needs the editor role; a viewer, even with an editor grant on the run workflow, is 403', async () => {
+    const runId = await waitingRun('ord_people');
+    const viewer = await member('viewer');
+    await grantEditor(viewer.email, 'wf_slow_fulfillment');
+    expect((await deliver({ name: EVENT, key: 'ord_people' }, viewer.headers)).statusCode).toBe(
+      403,
+    );
+    expect((await complete(`wpt_${runId}`, undefined, viewer.headers)).statusCode).toBe(403);
+    expect(await state(runId)).toMatchObject({ status: 'pending' });
+    const editor = await member('editor');
+    const res = await complete(`wpt_${runId}`, undefined, editor.headers);
+    expect(res.statusCode, res.body).toBe(200);
+  });
+
+  it('REQ-284: a payload of exactly 64 KiB is accepted', async () => {
+    const runId = await waitingRun('ord_edge');
+    // {"p":"..."} is 8 bytes of JSON around the string.
+    const payload = { p: 'x'.repeat(WAIT_EVENT_PAYLOAD_MAX_BYTES - 8) };
+    expect(Buffer.byteLength(JSON.stringify(payload))).toBe(WAIT_EVENT_PAYLOAD_MAX_BYTES);
+    const res = await complete(`wpt_${runId}`, { payload });
+    expect(res.statusCode, res.body.slice(0, 200)).toBe(200);
+    const over = await complete(`wpt_${runId}`, { payload: { p: `${payload.p}x` } });
+    expect(over.statusCode).toBe(400);
+  });
+
+  it('REQ-284: a completion is audited without its payload', async () => {
+    const runId = await waitingRun('ord_audit_complete');
+    await complete(`wpt_${runId}`, { payload: { secret: 'do-not-log' } });
+    const rows = await h.db
+      .selectFrom('audit_events')
+      .select(['area', 'action', 'target_type', 'summary'])
+      .where('target_id', '=', `wpt_${runId}`)
+      .execute();
+    expect(rows).toEqual([
+      {
+        area: 'runs',
+        action: 'waitpoint_completed',
+        target_type: 'waitpoint',
+        summary: { run_id: runId, node_id: 'wait', event: EVENT },
+      },
+    ]);
   });
 
   it('REQ-284: each delivery is audited without its payload', async () => {

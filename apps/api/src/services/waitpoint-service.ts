@@ -88,6 +88,8 @@ export function createWaitpointService(deps: {
       const delivered: Waitpoint[] = [];
       for (const runId of runIds.slice(0, deps.maxDeliveries)) {
         const w = await uow.transaction(async (repos) => {
+          // The lock is what matters; a missing job can't happen for a running run, and the
+          // update below requires one.
           await repos.jobs.lockForUpdate(runId);
           // Null when it timed out, was cancelled or another delivery won since the read.
           const received = await repos.waitpoints.receiveForRun(

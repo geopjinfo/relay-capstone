@@ -6,7 +6,6 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
-
 - `wait_event` delivery, part two (REQ-284, D-1192): under the production profile with `RELAY_EXT_CATALOG` on, `POST /wait-events` delivers `{name, key, payload?}` to up to 100 runs waiting on that event and key, and `POST /waitpoints/{id}/complete` delivers to one waitpoint, answering 409 `waitpoint_not_pending` once it has settled. Both need `runs:write` (editor), audit each delivery without its payload, cap the payload at 64 KiB, and stay out of the graded OpenAPI document.
 - `wait_event` step, part one (REQ-284, D-1190): with `RELAY_EXT_CATALOG` on, a run can wait up to 30 days for an event with a given name and key without holding a worker. The step outputs the event's payload, or fails `wait_timed_out` (or continues, with `on_timeout: continue`) when the deadline passes. Waitpoints are a new table (migration 0053) that the worker can open and time out but never mark received; cancel closes them. Delivery over the api comes in part two.
 - TrustDesk eval (REQ-549, D-1024): `pnpm eval:trustdesk [--out file.json]` runs the TrustDesk eval cases through a running Relay and TrustDesk, rejecting every parked run, and reports category and priority accuracy, citation precision, grounding pass rate, recall@5, escalation precision and recall by trigger, PII leaks, and injection success on the guard corpus dev and held-out splits. `POST /guard/check` also takes `candidate_passages`, checked like KB chunks.

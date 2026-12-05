@@ -9,6 +9,7 @@ import {
 import type { RouteRegistrar } from '../app.js';
 import type { WaitpointController } from '../controllers/waitpoint-controller.js';
 import { auditSourceFor } from './audit-source.js';
+import { WAIT_EVENT_BODY_BYTES } from './body-limits.js';
 import { sendResult } from './send-result.js';
 
 const errors = {
@@ -31,6 +32,7 @@ export function waitpointRoutes(controller: WaitpointController): RouteRegistrar
     app.post(
       '/wait-events',
       {
+        bodyLimit: WAIT_EVENT_BODY_BYTES,
         schema: {
           tags: ['runs'],
           body: WaitEventRequest,
@@ -43,6 +45,7 @@ export function waitpointRoutes(controller: WaitpointController): RouteRegistrar
     app.post(
       '/waitpoints/:waitpointId/complete',
       {
+        bodyLimit: WAIT_EVENT_BODY_BYTES,
         schema: {
           tags: ['runs'],
           params: WaitpointParams,
