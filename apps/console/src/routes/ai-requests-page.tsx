@@ -1,0 +1,411 @@
+import { useState, type JSX, type SyntheticEvent } from 'react';
+import type { AiRequestEntry } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
+import {
+  AI_NAME_MAX,
+  aiRequestFilterSearch,
+  aiRequestParams,
+  formatMicros,
+  isAiRequestFiltered,
+  parseAiRequestFilter,
+  toStatus,
+  type AiRequestFilter,
+  type AiRequestsSearchText,
+} from '../app/ai-request-filter.js';
+import { runStepHref } from '../app/run-step.js';
+import { TIME_RANGES, toTimeRange } from '../app/run-filter.js';
+import { stringifySearch } from '../app/search.js';
+import { Button } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { FacetGroup } from '../components/facet-group.js';
+import { Loading } from '../components/loading.js';
+import { Time } from '../components/time.js';
+import { useAiRequests } from '../hooks/use-ai-requests.js';
+import { aiGatewayEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
+
+const LABEL = 'grid gap-1 label-caps text-fg-muted';
+const CONTROL = 'font-sans text-sm normal-case tracking-normal text-fg';
+const CELL =
+  'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
+  'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+const NONE = '—';
+
+const CLEARED: AiRequestFilter = {
+  route: null,
+  connection: null,
+  model: null,
+  status: null,
+  fallback: null,
+  range: null,
+  run: null,
+  step: null,
+  trace: null,
+};
+
+const FALLBACK_OPTIONS = [
+  { value: 'yes', label: 'Fell back' },
+  { value: 'no', label: 'No fallback' },
+] as const;
+
+export const pageHref = (filter: AiRequestFilter): string =>
+  `#/ai/requests${stringifySearch({ ...aiRequestFilterSearch(filter) })}`;
+
+function tokens(row: AiRequestEntry): string {
+  if (row.prompt_tokens === null && row.completion_tokens === null) return NONE;
+  return `${String(row.prompt_tokens ?? 0)} in, ${String(row.completion_tokens ?? 0)} out`;
+}
+
+function fallbackText(row: AiRequestEntry): string {
+  const attempts = row.attempts === null ? '' : ` (${String(row.attempts)} attempts)`;
+  return row.fallback ? `yes${attempts}` : 'no';
+}
+
+/** The gateway's calls as a dense table; the step cell links to the run step that made it. */
+export function AiRequestTable(props: {
+  requests: readonly AiRequestEntry[];
+  filter: AiRequestFilter;
+}): JSX.Element {
+  return (
+    <table role="table" className="max-md:block">
+      <caption className="visually-hidden">AI gateway calls, newest first</caption>
+      <thead role="rowgroup" className="max-md:sr-only">
+        <tr role="row">
+          {[
+            'Time',
+            'Route',
+            'Connection',
+            'Model',
+            'Status',
+            'Tokens',
+            'Cost',
+            'Fallback',
+            'Cache',
+            'Latency',
+            'Run step',
+          ].map((h) => (
+            <th key={h} role="columnheader" scope="col">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
+        {props.requests.map((row) => (
+          <tr
+            role="row"
+            key={row.id}
+            className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
+          >
+            <td role="cell" data-label="Time" className={CELL}>
+              <Time value={row.created_at} />
+            </td>
+            <td role="cell" data-label="Route" className={`${CELL} font-mono text-xs`}>
+              {row.route ?? NONE}
+              {row.route_reason !== null && (
+                <span className="block font-sans text-fg-muted">{row.route_reason}</span>
+              )}
+            </td>
+            <td role="cell" data-label="Connection" className={`${CELL} font-mono text-xs`}>
+              {row.connection ?? NONE}
+            </td>
+            <td role="cell" data-label="Model" className={`${CELL} font-mono text-xs`}>
+              {row.model ?? NONE}
+            </td>
+            <td
+              role="cell"
+              data-label="Status"
+              className={`${CELL} ${row.status >= 400 ? 'text-danger-text' : ''}`}
+            >
+              {row.status}
+              {row.error_code !== null && (
+                <span className="block font-mono text-xs">{row.error_code}</span>
+              )}
+            </td>
+            <td role="cell" data-label="Tokens" className={`${CELL} tabular-nums`}>
+              {tokens(row)}
+            </td>
+            <td role="cell" data-label="Cost" className={`${CELL} tabular-nums`}>
+              {formatMicros(row.cost_micros)}
+            </td>
+            <td role="cell" data-label="Fallback" className={CELL}>
+              {fallbackText(row)}
+            </td>
+            <td role="cell" data-label="Cache" className={CELL}>
+              {row.cache ?? (row.cache_hit ? 'hit' : NONE)}
+            </td>
+            <td role="cell" data-label="Latency" className={`${CELL} tabular-nums`}>
+              {row.latency_ms} ms
+            </td>
+            <td role="cell" data-label="Run step" className={`${CELL} font-mono text-xs`}>
+              {row.run_id === null ? (
+                NONE
+              ) : (
+                <a href={runStepHref(row.run_id, row.step_seq)}>
+                  {row.step_seq === null
+                    ? row.run_id
+                    : `${row.run_id} step ${String(row.step_seq)}`}
+                </a>
+              )}
+              {row.trace_id !== null && (
+                <a
+                  className="block font-sans"
+                  href={pageHref({ ...props.filter, trace: row.trace_id })}
+                >
+                  <span className="visually-hidden">Calls in</span> trace {row.trace_id}
+                </a>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * The AI request log (REQ-419 part five) for one filter set. Remounted per filter set by the
+ * route, so the window's start belongs to one query and "Load more" pages the same window.
+ */
+export function AiRequestLog(props: {
+  filter: AiRequestFilter;
+  onChange: (filter: AiRequestFilter) => void;
+}): JSX.Element {
+  const { filter, onChange } = props;
+  const [params] = useState(() => aiRequestParams(filter, Date.now()));
+  const history = useAiRequests(params);
+  const [fields, setFields] = useState({
+    route: filter.route ?? '',
+    connection: filter.connection ?? '',
+    model: filter.model ?? '',
+    status: filter.status === null ? '' : String(filter.status),
+    run: filter.run ?? '',
+  });
+  const [statusInvalid, setStatusInvalid] = useState(false);
+  const forbidden = history.error instanceof ApiError && history.error.status === 403;
+  const set = (next: Partial<AiRequestFilter>): void => {
+    onChange({ ...filter, ...next });
+  };
+
+  const search = (e: SyntheticEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    const text = (value: string): string | null => {
+      const trimmed = value.trim();
+      return trimmed === '' ? null : trimmed;
+    };
+    const statusText = text(fields.status);
+    const status = statusText === null ? null : toStatus(statusText);
+    if (statusText !== null && status === null) {
+      setStatusInvalid(true);
+      return;
+    }
+    setStatusInvalid(false);
+    const run = text(fields.run);
+    set({
+      route: text(fields.route),
+      connection: text(fields.connection),
+      model: text(fields.model),
+      status,
+      run,
+      // A step belongs to its run: a new run drops it.
+      step: run === filter.run ? filter.step : null,
+    });
+  };
+
+  const field = (key: keyof typeof fields, label: string, max: number): JSX.Element => (
+    <label className={LABEL}>
+      {label}
+      <input
+        className={CONTROL}
+        value={fields[key]}
+        maxLength={max}
+        spellCheck={false}
+        onChange={(e) => {
+          const value = e.currentTarget.value;
+          setFields((f) => ({ ...f, [key]: value }));
+        }}
+      />
+    </label>
+  );
+
+  if (forbidden) {
+    return <p className="m-0 text-fg-muted">Your sign-in can&apos;t read the AI request log.</p>;
+  }
+
+  return (
+    <div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
+      <aside aria-label="Filters" className="grid content-start gap-5">
+        <FacetGroup
+          legend="Fallback"
+          single
+          anyLabel="Any"
+          options={FALLBACK_OPTIONS}
+          selected={filter.fallback === null ? [] : [filter.fallback ? 'yes' : 'no']}
+          onChange={([value]) => {
+            set({ fallback: value === undefined ? null : value === 'yes' });
+          }}
+        />
+      </aside>
+      <div className="grid min-w-0 content-start gap-3">
+        <form
+          role="search"
+          aria-label="Find AI requests"
+          onSubmit={search}
+          className="flex flex-wrap items-end gap-3"
+        >
+          {field('route', 'Route', AI_NAME_MAX)}
+          {field('connection', 'Connection', AI_NAME_MAX)}
+          {field('model', 'Model', AI_NAME_MAX)}
+          <label className={LABEL}>
+            Status
+            <input
+              className={`${CONTROL} w-20`}
+              value={fields.status}
+              inputMode="numeric"
+              maxLength={3}
+              aria-invalid={statusInvalid ? true : undefined}
+              aria-describedby={statusInvalid ? 'ai-status-error' : undefined}
+              onChange={(e) => {
+                const value = e.currentTarget.value;
+                setFields((f) => ({ ...f, status: value }));
+              }}
+            />
+          </label>
+          {field('run', 'Run id', 68)}
+          <label className={LABEL}>
+            Time
+            <select
+              className={CONTROL}
+              value={filter.range ?? ''}
+              onChange={(e) => {
+                set({ range: toTimeRange(e.currentTarget.value) });
+              }}
+            >
+              <option value="">Any time</option>
+              {Object.entries(TIME_RANGES).map(([key, r]) => (
+                <option key={key} value={key}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button type="submit" variant="secondary">
+            Search
+          </Button>
+          {isAiRequestFiltered(filter) && (
+            <Button
+              variant="link"
+              onClick={() => {
+                onChange(CLEARED);
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+          {statusInvalid && (
+            <p id="ai-status-error" role="alert" className="m-0 w-full text-sm text-danger-text">
+              Status is an HTTP status from 100 to 599.
+            </p>
+          )}
+        </form>
+        {filter.run !== null && filter.step !== null && (
+          <p className="m-0 text-sm">
+            Calls from{' '}
+            <a href={runStepHref(filter.run, filter.step)}>
+              step {filter.step} of {filter.run}
+            </a>
+            .{' '}
+            <Button
+              variant="link"
+              onClick={() => {
+                set({ step: null });
+              }}
+            >
+              Show the whole run
+            </Button>
+          </p>
+        )}
+        {filter.trace !== null && (
+          <p className="m-0 text-sm">
+            Calls in trace <code>{filter.trace}</code>.{' '}
+            <Button
+              variant="link"
+              onClick={() => {
+                set({ trace: null });
+              }}
+            >
+              Any trace
+            </Button>
+          </p>
+        )}
+        {history.isPending && <Loading />}
+        {history.error !== null && <ErrorBanner error={history.error} />}
+        {history.isSuccess && history.requests.length === 0 && (
+          <EmptyState title={isAiRequestFiltered(filter) ? 'No matching calls' : 'No calls yet'}>
+            {isAiRequestFiltered(filter)
+              ? 'No gateway call matches these filters.'
+              : 'Calls from AI steps will be listed here once they go through the gateway.'}
+          </EmptyState>
+        )}
+        {history.requests.length > 0 && (
+          <div className="overflow-x-auto">
+            <AiRequestTable requests={history.requests} filter={filter} />
+          </div>
+        )}
+        {history.loadMoreError !== null && <ErrorBanner error={history.loadMoreError} />}
+        {history.hasMore && (
+          <Button
+            variant="secondary"
+            className="justify-self-start"
+            onClick={history.loadMore}
+            disabled={history.loadingMore}
+          >
+            {history.loadingMore ? 'Loading more...' : 'Load more'}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * `#/ai/requests` for a signed-in session (REQ-419 part five): the log when the api serves it,
+ * production with `RELAY_AI_GATEWAY` on, and a plain line otherwise, so no call is made to a
+ * route that is 404.
+ */
+export function AiRequestsPage(props: {
+  search: AiRequestsSearchText;
+  onChange: (search: AiRequestsSearchText) => void;
+}): JSX.Element {
+  const flags = useBootFlagsQuery();
+  const filter = parseAiRequestFilter(props.search);
+  // Keyed by the parsed filters, so an unknown value in the URL doesn't remount the list.
+  const listKey = stringifySearch({ ...aiRequestFilterSearch(filter) });
+  return (
+    <section aria-labelledby="ai-requests-title">
+      <h1 id="ai-requests-title">AI requests</h1>
+      <p className="m-0 mb-3 max-w-prose text-sm text-fg-muted">
+        Each call an AI step made through the AI gateway: route, model, status, tokens, cost and
+        timing. This log holds no prompt or answer text. The messages a step sent and got back are
+        on its attempts in the run, kept as long as the run is.
+      </p>
+      {flags.isPending ? (
+        <Loading />
+      ) : flags.isError ? (
+        <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
+      ) : aiGatewayEnabled(flags.data) ? (
+        <AiRequestLog
+          key={listKey}
+          filter={filter}
+          onChange={(next) => {
+            props.onChange(aiRequestFilterSearch(next));
+          }}
+        />
+      ) : (
+        <p className="m-0">
+          The AI request log is off. It needs the production profile with RELAY_AI_GATEWAY on.
+        </p>
+      )}
+    </section>
+  );
+}

@@ -336,6 +336,7 @@ flowchart LR
 | Trigger (Run now on a workflow's page, signed-in session only) | `POST /workflows/{id}/trigger` with an `Idempotency-Key` | yes | REQ-006, 251 |
 | Approvals inbox (`#/approvals`, signed-in session only; a token tab keeps the two rows above) | `GET /approvals?status=…&limit=50` paged, `GET /approvals/{id}`, `GET /runs/{id}?steps=summary`, `GET /runs/{id}/steps/{seq}`, approve and reject with an optional `{comment}` | no, v2 | REQ-247, 214, 225, 227 |
 | Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
+| AI requests (`#/ai/requests`, signed-in session only, production with `RELAY_AI_GATEWAY` on; a nav link only then) | `GET /ai/requests` with the filters in the URL and `cursor` for Load more, no bearer token; each row links to its run step (`#/runs/{id}?step=N`) | no, v2 | REQ-419 |
 | Settings → Admin (`#/settings/admin`, signed-in session only) | `GET /ops/flags`, `GET /settings/runtime`, `PUT /settings/runtime/{key}`, existing workspace management and workflow APIs | no, v2 | REQ-252, 432, 434 |
 | Members and roles (`#/settings/admin/members`) | `GET /workspace/members`, `PATCH/DELETE /workspace/members/{userId}`, `POST /workspace/invites` | no, v2 | REQ-435 |
 | Data and retention (`#/settings/admin/data`) | `GET/PUT /settings/retention`, `POST /runs/{runId}/erase`, `POST /data/erasure` | no, v2 | REQ-267, 441 |

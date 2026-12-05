@@ -2385,7 +2385,16 @@ Part four, the api route (D-814):
 - It takes part two's filters with the same rules or stricter ones (`from` and `to` in UTC only, `step_seq` up to 999,999,999), so a query it accepts the gateway accepts too; a bad query is 400 `invalid_request` and never reaches the gateway. It forwards the query with the admin token as a bearer, and the default limit, 50, explicitly.
 - A gateway page passes through only when every row matches the contract's row shape, with `cache-control: no-store`. A gateway 400 is the caller's 400 with the gateway's message. Anything else (unreachable, over the `AI_GATEWAY_TIMEOUT_MS` timeout, a 401 or 5xx, unparseable or unexpected JSON) is 500 `internal_error` with the api's generic message, which names neither the gateway nor its answer, and the log line carries a reason code, never the token or row text.
 
-Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+Part five, the console page (D-1187):
+
+- A signed-in session in production with `RELAY_AI_GATEWAY` on gets an "AI requests" nav link and the page `#/ai/requests`. With the flag off, under graded, or before the flags are read, there is no link, and the page says the log is off and calls nothing. A token tab gets no link, and the page asks for a session and calls nothing, so a token tab's calls stay v1's.
+- The page lists the gateway's calls newest first: time, route (with the route reason when the gateway chose it), connection, model, status with its error code, tokens, cost in dollars from `cost_micros` without losing digits, fallback with attempts, cache, latency, and the run step. The run step links to `#/runs/{run_id}?step={step_seq}`, and the trace id links to the log narrowed to that trace.
+- Filters live in the URL: route, connection, model, status, fallback, a time range, run id, step and trace. A value the api would refuse is dropped, a step without a run is dropped, and a status outside 100 to 599 is refused in the form before any call. "Clear filters" drops them all.
+- Load more follows `next_cursor` with the same filters and the same window start. A failed page says so and keeps the loaded rows.
+- The page says that the log holds no prompt or answer text, and that a step's messages are on its attempts in the run, kept as long as the run is. The call never sends a stored bearer token.
+- A 403 says the sign-in can't read the log; any other failure shows the api's error.
+
+The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
