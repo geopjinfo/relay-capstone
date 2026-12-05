@@ -93,7 +93,16 @@ const zodTransform = createJsonSchemaTransform({
 type TransformInput = Parameters<typeof zodTransform>[0];
 
 function securityFor(url: string): Record<string, string[]>[] {
-  if (url === '/admin/features' || url.startsWith('/workspace/')) return [{ session: [] }];
+  if (
+    url === '/admin/features' ||
+    url === '/organization' ||
+    url === '/workspace' ||
+    url.startsWith('/workspace/') ||
+    url === '/projects' ||
+    url.startsWith('/projects/') ||
+    url === '/workflows/:workflowId/project'
+  )
+    return [{ session: [] }];
   if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
     return [{ session: [] }, { bearer: [] }];
   }

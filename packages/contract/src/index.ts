@@ -300,3 +300,13 @@ export {
   RecoveryConflict,
   RecoveryPreview,
 } from './recovery.js';
+export {
+  HierarchyNameWrite,
+  Organization,
+  Project,
+  ProjectId,
+  ProjectParams,
+  Projects,
+  WorkflowProjectWrite,
+  Workspace,
+} from './hierarchy.js';

@@ -48,6 +48,7 @@ export const API_ERROR_CODES = [
   'retention_unavailable',
   'webhook_limit_reached',
   'delivery_in_flight',
+  'project_not_deletable',
   'feature_disabled',
   'rate_limited',
   'queue_full',
