@@ -12,7 +12,9 @@ export interface ConditionData {
 }
 
 const INPUT = 'w-full rounded-control border px-2 py-1';
-const OTHER = '\u0000other';
+// Options carry positions, not the values: a choice comes from the definition and could be any text.
+const OTHER = 'other';
+const PICK = 'pick';
 
 function BranchName(props: {
   label: string;
@@ -83,18 +85,25 @@ export function ConditionForm(props: {
           </label>
           <select
             id={`${id}-choice`}
-            value={typing ? OTHER : props.right}
+            value={
+              typing
+                ? OTHER
+                : props.right === ''
+                  ? PICK
+                  : `c${String(choices.indexOf(props.right))}`
+            }
             onChange={(e) => {
               const v = e.target.value;
               setOther(v === OTHER);
-              if (v !== OTHER) props.onRight(v);
+              const picked = v.startsWith('c') ? choices[Number(v.slice(1))] : undefined;
+              if (picked !== undefined) props.onRight(picked);
               props.onLeave();
             }}
             className={INPUT}
           >
-            {!typing && props.right === '' && <option value="">Pick one</option>}
-            {choices.map((c) => (
-              <option key={c} value={c}>
+            {!typing && props.right === '' && <option value={PICK}>Pick one</option>}
+            {choices.map((c, i) => (
+              <option key={c} value={`c${String(i)}`}>
                 {c}
               </option>
             ))}
@@ -103,11 +112,12 @@ export function ConditionForm(props: {
         </div>
       )}
       {typing && props.rightField}
-      {warning.length > 0 && (
-        <p className="m-0 text-xs text-warning-text">
-          {`To check: this comparison needs two numbers, and ${warning.join('; ')}. A run that reaches it fails.`}
-        </p>
-      )}
+      {/* Always in the page, so a screen reader hears the warning when a change brings it. */}
+      <p role="status" className="m-0 text-xs text-warning-text empty:hidden">
+        {warning.length > 0
+          ? `To check: this comparison needs two numbers, and ${warning.join('; ')}. A run that reaches it fails.`
+          : ''}
+      </p>
       <h4 className="m-0 text-sm">Then</h4>
       <BranchName
         label="Name for Yes"

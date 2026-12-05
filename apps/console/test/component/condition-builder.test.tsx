@@ -120,7 +120,7 @@ describe('condition builder', () => {
         .map((o) => o.textContent),
     ).toEqual(['Pick one', 'is', 'is not', 'is more than', 'is less than', 'contains']);
     const choice = within(form).getByRole('combobox', { name: 'Compare with' });
-    expect(choice).toHaveValue('refund_request');
+    expect(choice).toHaveDisplayValue('refund_request');
     expect(
       within(choice)
         .getAllByRole('option')
@@ -145,7 +145,7 @@ describe('condition builder', () => {
     await latest((d) => {
       expect(right(d)).toBe('escalation');
     });
-    expect(choice).toHaveValue('\u0000other');
+    expect(choice).toHaveDisplayValue('Other value…');
   });
 
   it('REQ-320: a numeric comparison on words is warned about inline', async () => {
@@ -156,7 +156,8 @@ describe('condition builder', () => {
       within(form).getByRole('combobox', { name: 'Comparison' }),
       'greater_than',
     );
-    expect(within(form).getByText(/needs two numbers/)).toHaveTextContent(
+    // A live region, so the warning is read out when the comparison changes.
+    expect(within(form).getByRole('status')).toHaveTextContent(
       'the value: it is one of "refund_request", "complaint", "question", none a number; compare with: "refund_request" isn\'t a number',
     );
   });
@@ -171,7 +172,9 @@ describe('condition builder', () => {
     });
     expect(within(canvas).getByText('Anything else')).toBeInTheDocument();
     expect(
-      within(canvas).getByRole('button', { name: /^Add a step: route to refund_gate/ }),
+      within(canvas).getByRole('button', {
+        name: /^Add a step: route to refund_gate, Yes \(Refund\)/,
+      }),
     ).toBeInTheDocument();
   });
 });

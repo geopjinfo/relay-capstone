@@ -231,7 +231,7 @@ describe('Ask AI composer', () => {
     // The choice and the branch that compares with it come back together.
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     const route = await select('route', 'Compare with');
-    expect(within(route).getByRole('combobox', { name: 'Compare with' })).toHaveValue(
+    expect(within(route).getByRole('combobox', { name: 'Compare with' })).toHaveDisplayValue(
       'refund_request',
     );
   });
