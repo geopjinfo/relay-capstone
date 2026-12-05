@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-30 -->
+<!-- doc: vetted 2026-12-05 -->
 # Integrating with Relay
 
 How another system starts Relay workflows: a chat backend, a website form, a script or a CI job. It covers finding the right workflow, sending it input it accepts, routing on the input's shape, and retrying safely.
@@ -154,7 +154,7 @@ When a retry is safe:
 |---|---|
 | [Chat gateway](../examples/chat-gateway/README.md) | A chat backend that normalizes messages, discovers the hook, and signs and retries. `match_input` sends order ids to a lookup and only questions to the model |
 | [Form webhook](../examples/form-webhook/README.md) | A website form posted from a server. The input check refuses bad submissions, and a `condition` routes on the topic field |
-| [`relay` CLI](../apps/cli) | `discover` finds a workflow and shows its input (REQ-621); `trigger` starts it from a script or CI job (REQ-228) |
+| [`relay` CLI](../apps/cli) | `discover` finds a workflow and shows its input (REQ-625, over REQ-621's route); `trigger` starts it from a script or CI job (REQ-228) |
 
 ## Checklist for a new integration
 

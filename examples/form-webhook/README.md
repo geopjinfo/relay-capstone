@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-30 -->
+<!-- doc: vetted 2026-12-05 -->
 # Contact form webhook
 
 A website contact form that starts a Relay workflow (REQ-625). It is the simplest integration: no extension node, no model, and no custom code in Relay. The input check does the validating, and a `condition` does the routing.
@@ -35,12 +35,12 @@ Because `topic` is required and limited to three values, `{{trigger.body.topic}}
 
 ## Run it
 
-Use the production profile: on the compose stack, set `RELAY_PROFILE=production` in `.env` and restart the worker, then the api. `RELAY_WORKFLOW_USAGE` is on by default there, and publish refuses a `usage` block without it. The chat messages and the email go to the mock world.
+Use the production profile: on the compose stack, set `RELAY_PROFILE=production` in `.env` and restart the worker, then the api. `RELAY_WORKFLOW_USAGE` is on by default there, and publish refuses a `usage` block without it. The chat messages and the email go to the mock world. Production turns the shared demo token off (REQ-276), so make an API key with `workflows:read` and `workflows:write` as [API keys without the demo token](../../docs/RUNBOOK.md#api-keys-without-the-demo-token) shows, and put it in `RELAY_API_KEY`.
 
 ```bash
-curl -s -X POST localhost:8080/workflows -H "Authorization: Bearer $RELAY_DEMO_TOKEN" \
+curl -s -X POST localhost:8080/workflows -H "Authorization: Bearer $RELAY_API_KEY" \
   -H 'content-type: application/json' -d @examples/form-webhook/workflow.json
-curl -s -X POST localhost:8080/workflows/wf_contact_form/publish -H "Authorization: Bearer $RELAY_DEMO_TOKEN"
+curl -s -X POST localhost:8080/workflows/wf_contact_form/publish -H "Authorization: Bearer $RELAY_API_KEY"
 ```
 
 The trigger's `secret` in `workflow.json` is a placeholder. Change it before you use it anywhere real, and keep real secrets out of your shell history.

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Run } from '@relay/contract';
+import { ErrorBody, Run } from '@relay/contract';
 import { startGateway, type RunningGateway } from '../../examples/chat-gateway/gateway.js';
 import { LOCK_WAIT_MS, startMockWorld, type MockWorld } from '../harness/mock-world.js';
 import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
@@ -202,5 +202,6 @@ describe('chat gateway example', { timeout: 90_000 }, () => {
       body: JSON.stringify({ session_id: 's', text: 'hi', extra: true }),
     });
     expect(hook.status).toBe(422);
+    expect(ErrorBody.parse(await hook.json()).error.code).toBe('input_invalid');
   });
 });

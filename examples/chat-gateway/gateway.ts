@@ -61,7 +61,12 @@ export interface GatewayConfig {
 export type ForwardResult =
   | { readonly status: 202; readonly runId: string; readonly replayed: boolean }
   | { readonly status: 400; readonly reason: string }
-  | { readonly status: 502; readonly reason: string };
+  | {
+      readonly status: 502;
+      readonly reason: string;
+      /** The hook answered 404, so the cached path is stale and discovery should run again. */
+      readonly stale?: true;
+    };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -82,10 +87,12 @@ async function readJson(res: Response): Promise<unknown> {
 export async function discoverHook(config: GatewayConfig): Promise<string> {
   const doFetch = config.fetch ?? fetch;
   let cursor: string | null = null;
+  const seen = new Set<string>();
   do {
     const query: string = cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`;
     const res = await doFetch(`${config.relayUrl}/catalog/workflows${query}`, {
       headers: { authorization: `Bearer ${config.token}` },
+      signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) throw new Error(`discovery answered ${String(res.status)}`);
     const page = await readJson(res);
@@ -101,6 +108,9 @@ export async function discoverHook(config: GatewayConfig): Promise<string> {
     }
     const next = isRecord(page) ? page['next_cursor'] : null;
     cursor = typeof next === 'string' ? next : null;
+    // A cursor the api already gave would page forever, and every message waits on this lookup.
+    if (cursor !== null && seen.has(cursor)) throw new Error('discovery repeated a cursor');
+    if (cursor !== null) seen.add(cursor);
   } while (cursor !== null);
   throw new Error(`${config.workflowId} is not published`);
 }
@@ -143,7 +153,7 @@ export async function forward(
       });
     } catch (err) {
       last = err instanceof Error ? err.message : String(err);
-      await sleep(250 * 2 ** attempt);
+      if (attempt < attempts) await sleep(250 * 2 ** attempt);
       continue;
     }
     const payload = await readJson(res);
@@ -160,24 +170,25 @@ export async function forward(
       return { status: 400, reason: message };
     }
     last = `${String(res.status)} ${message}`;
+    if (res.status === 404) return { status: 502, reason: last, stale: true };
     // 429 and 5xx are worth another try; any other answer won't change on a retry.
     if (res.status !== 429 && res.status < 500) break;
-    await sleep(250 * 2 ** attempt);
+    if (attempt < attempts) await sleep(250 * 2 ** attempt);
   }
   return { status: 502, reason: last };
 }
 
-function readBody(req: IncomingMessage): Promise<string> {
+/** The widget body, or null once it passes 16 KiB; the rest is drained so a 413 can be sent. */
+function readBody(req: IncomingMessage): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size > 16 * 1024) req.destroy(new Error('message too large'));
-      else chunks.push(chunk);
+      if (size <= 16 * 1024) chunks.push(chunk);
     });
     req.on('end', () => {
-      resolve(Buffer.concat(chunks).toString('utf8'));
+      resolve(size > 16 * 1024 ? null : Buffer.concat(chunks).toString('utf8'));
     });
     req.on('error', reject);
   });
@@ -217,7 +228,12 @@ export function startGateway(config: GatewayConfig, port: number): Promise<Runni
       return;
     }
     void (async () => {
-      const message = parseMessage(await readBody(req));
+      const raw = await readBody(req);
+      if (raw === null) {
+        send(res, 413, { error: 'message too large' });
+        return;
+      }
+      const message = parseMessage(raw);
       if (message === null) {
         send(res, 400, { error: 'send {"session_id": "...", "text": "..."}' });
         return;
@@ -229,15 +245,25 @@ export function startGateway(config: GatewayConfig, port: number): Promise<Runni
         path = await hook;
       } catch (err) {
         hook = null;
-        send(res, 502, { error: err instanceof Error ? err.message : String(err) });
+        // Relay's answers stay in the gateway's log; the widget is untrusted and gets a plain error.
+        console.error('chat gateway: discovery failed:', err instanceof Error ? err.message : err);
+        send(res, 502, { error: 'chat is unavailable, try again later' });
         return;
       }
       const result = await forward(config, path, normalize(message));
-      if (result.status === 202)
+      if (result.status === 202) {
         send(res, 202, { run_id: result.runId, replayed: result.replayed });
-      else send(res, result.status, { error: result.reason });
+      } else if (result.status === 400) {
+        send(res, 400, { error: result.reason });
+      } else {
+        // A 404 means the workflow moved or was unpublished; look it up again on the next message.
+        if (result.stale === true) hook = null;
+        console.error('chat gateway: forward failed:', result.reason);
+        send(res, 502, { error: 'chat is unavailable, try again later' });
+      }
     })().catch((err: unknown) => {
-      send(res, 500, { error: err instanceof Error ? err.message : String(err) });
+      console.error('chat gateway:', err instanceof Error ? err.message : err);
+      if (!res.headersSent) send(res, 500, { error: 'chat gateway error' });
     });
   });
   return new Promise((resolve) => {

@@ -240,8 +240,11 @@ async function allPublished(
     if (typeof page === 'number') return page;
     rows.push(...page.rows);
     cursor = page.next;
-    // A cursor the api already gave would page forever.
-    if (cursor !== null && seen.has(cursor)) break;
+    // A cursor the api already gave would page forever; say so rather than list part silently.
+    if (cursor !== null && seen.has(cursor)) {
+      io.err('the api repeated a page cursor; the list may be incomplete');
+      break;
+    }
     if (cursor !== null) seen.add(cursor);
   } while (cursor !== null);
   return rows;

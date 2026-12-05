@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-30 -->
+<!-- doc: vetted 2026-12-05 -->
 # Support chat gateway
 
 A worked example of putting Relay behind a chatbot (REQ-624). The chat widget never talks to Relay directly. A small gateway service sits between them:
@@ -44,10 +44,13 @@ With it set, the gateway signs every attempt with the same `webhook-id` and make
 ```bash
 docker compose stop api worker
 set -a; . ./.env; set +a
-export RELAY_PROFILE=production RELAY_EXT_CATALOG=true
-pnpm --filter @relay/worker dev &
-pnpm --filter @relay/api dev
+# Production turns the shared demo token off (REQ-276); keep it on for this local try only.
+export RELAY_PROFILE=production RELAY_EXT_CATALOG=true RELAY_DEMO_TOKEN_DISABLED=false
+pnpm --filter @relay/worker dev    # terminal 1: wait until it logs that it started
+pnpm --filter @relay/api dev       # terminal 2, with the same three exports
 ```
+
+Anywhere else, leave the demo token off and give the commands below an API key with `workflows:read` and `workflows:write` ([API keys without the demo token](../../docs/RUNBOOK.md#api-keys-without-the-demo-token)).
 
 The order lookup and the chat replies go to the mock world (orders `ord_2001` to `ord_2003` are seeded). The stack's mock model answers in plain text, so on compose the question route ends `failed` with `ai_output_invalid`. To try that route, point the worker's `AI_BASE_URL` at a model that can return JSON. Then publish the workflow:
 
