@@ -1094,7 +1094,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 Depends on REQ-237. Decision D-1140.
 
 - An outbound endpoint has a `kind`: `standard` (default, the signed Standard Webhooks body), `slack` or `teams`. Migration 0051 adds it with `standard` for every existing endpoint.
-- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_.:-` from each, so nothing from a definition or run can add chat markup or a link. Deliveries keep the webhook signature headers.
+- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_:-` from each (anything else, dots included, becomes `_`), so nothing from a definition or run can add chat markup, a link or an auto-linked bare domain. Saving the masked read-back URL is refused (400), and the console leaves an unchanged URL out of an edit. Deliveries keep the webhook signature headers.
 - Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
 - A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
 - `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.

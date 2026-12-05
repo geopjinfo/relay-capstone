@@ -39,7 +39,10 @@ describe('notification text', () => {
         error_code: '*b*',
       }),
     );
-    expect(text).toBe('Run run_9 of workflow __channel___x__https:__e.vil_ failed (_b_).');
+    expect(text).toBe('Run run_9 of workflow __channel___x__https:__e_vil_ failed (_b_).');
+    expect(
+      notificationText(event({ to_status: 'failed', workflow_id: 'pay.evil-example.com' })),
+    ).toBe('Run run_9 of workflow pay_evil-example_com failed.');
     expect(notificationText('not an object')).toBe(
       'Run unknown of workflow unknown is now unknown.',
     );

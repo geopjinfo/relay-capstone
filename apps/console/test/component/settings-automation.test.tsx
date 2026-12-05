@@ -457,6 +457,28 @@ it('REQ-252: Outbound webhooks validates creation and edits, disables and enable
   expect(await screen.findByRole('button', { name: 'Disable webhook' })).toBeInTheDocument();
 });
 
+it('REQ-440: editing a chat channel leaves its masked URL out of the PATCH', async () => {
+  const user = userEvent.setup();
+  const slack = { ...WEBHOOK, kind: 'slack', url: 'https://hooks.slack.com/…' } satisfies Webhook;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [slack] }),
+      'PATCH /webhooks/whk_1': () => json(200, { ...slack, description: 'Ops channel' }),
+    },
+  });
+  await user.click(await screen.findByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  await user.clear(edit.getByLabelText('Description (optional)'));
+  await user.type(edit.getByLabelText('Description (optional)'), 'Ops channel');
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'PATCH').map(({ body }) => body)).toEqual([
+      '{"description":"Ops channel","event_types":["run.failed"],"workflow_id":null}',
+    ]);
+  });
+});
+
 it('REQ-467: selects lifecycle events on create and preserves the subscription on edit', async () => {
   const user = userEvent.setup();
   const url = 'http://example.test/events';

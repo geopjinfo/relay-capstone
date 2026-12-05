@@ -268,7 +268,14 @@ describe('webhook sender', () => {
     const [slack, teams] = received;
     if (slack === undefined || teams === undefined) throw new Error('nothing received');
     expect(JSON.parse(slack.body)).toEqual({ text });
-    expect(slack.headers['webhook-id']).toBe(id);
+    // The signature covers the bytes sent, so a receiver can still verify a chat body.
+    const key = Buffer.from(secret.slice('whsec_'.length), 'base64');
+    for (const got of [slack, teams]) {
+      expect(got.headers['webhook-id']).toBe(id);
+      const ts = String(got.headers['webhook-timestamp']);
+      const mac = createHmac('sha256', key).update(`${id}.${ts}.${got.body}`).digest('base64');
+      expect(got.headers['webhook-signature']).toBe(`v1,${mac}`);
+    }
     expect(JSON.parse(teams.body)).toMatchObject({
       type: 'message',
       attachments: [

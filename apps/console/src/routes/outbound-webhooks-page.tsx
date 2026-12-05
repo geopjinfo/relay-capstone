@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CreateWebhookRequest, Webhook } from '@relay/contract';
+import type { CreateWebhookRequest, UpdateWebhookRequest, Webhook } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
 import {
@@ -30,7 +30,7 @@ import { WebhookForm } from './webhook-form.js';
 
 type WebhookChange =
   | { kind: 'delete' | 'disable' | 'enable'; id: string }
-  | { kind: 'edit'; id: string; body: CreateWebhookRequest }
+  | { kind: 'edit'; id: string; body: UpdateWebhookRequest }
   | { kind: 'redeliver'; id: string; deliveryId: string };
 type Issue = { kind: 'create'; body: CreateWebhookRequest } | { kind: 'rotate'; id: string };
 type Confirmation = {
@@ -435,8 +435,10 @@ function WebhookManagement({
                   editButton.current?.focus();
                   setEditing(null);
                 }}
-                onSave={(body) => {
+                onSave={({ url, ...rest }) => {
                   undo.withdraw();
+                  // A chat channel reads back masked, so resending it would replace the real URL.
+                  const body = url === webhook.url ? rest : { url, ...rest };
                   change.mutate({ kind: 'edit', id: webhook.id, body });
                 }}
               />

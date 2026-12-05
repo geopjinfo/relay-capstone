@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { TEST_EVENT_TYPE, WebhookEventType } from '@relay/contract';
 import type {
   AuditRepository,
@@ -83,10 +83,11 @@ const newEndpointId = (): string => `whk_${randomBytes(12).toString('hex')}`;
 const newDeliveryId = (): string => `msg_${randomBytes(12).toString('hex')}`;
 /**
  * A test delivery's event id. Transaction id 0 is never assigned, so `0-…` can't be a feed
- * position; microseconds plus a random tail keep two quick tests apart.
+ * position; milliseconds plus six random digits (19 digits, inside the 20-digit check) keep two
+ * quick tests apart.
  */
 const testEventId = (nowMs: number): string =>
-  `0-${String(nowMs * 1_000 + (randomBytes(2).readUInt16BE() % 1_000))}`;
+  `0-${String(nowMs)}${String(randomInt(1_000_000)).padStart(6, '0')}`;
 
 /**
  * Outbound webhook endpoints for the api's workspace (REQ-237, D-339). The signing secret is
@@ -140,6 +141,7 @@ export function createWebhookService(deps: {
     create: (input, source) =>
       guarded(() =>
         deps.uow.transaction(async (repos) => {
+          if (isMaskedUrl(input.url)) return maskedUrl();
           if (input.workflowId !== null && !(await repos.webhooks.workflowExists(input.workflowId)))
             return fail('not_found', `workflow ${input.workflowId} not found`);
           const id = newEndpointId();
@@ -188,6 +190,7 @@ export function createWebhookService(deps: {
     },
     async update(id, changes, source) {
       return deps.uow.transaction(async (repos) => {
+        if (changes.url !== undefined && isMaskedUrl(changes.url)) return maskedUrl();
         if (
           changes.workflowId !== undefined &&
           changes.workflowId !== null &&
@@ -328,6 +331,18 @@ function toView(r: WebhookEndpointRecord): WebhookView {
       return parsed.success ? [parsed.data] : [];
     }),
   };
+}
+
+// A chat channel reads back as `origin/…`; saving that string back would replace the real URL.
+function isMaskedUrl(url: string): boolean {
+  return URL.parse(url)?.pathname.endsWith('/%E2%80%A6') ?? false;
+}
+
+function maskedUrl(): Result<never> {
+  return fail(
+    'invalid_request',
+    'url is the masked read-back form; send the full URL or leave it out',
+  );
 }
 
 function originOf(url: string): string {

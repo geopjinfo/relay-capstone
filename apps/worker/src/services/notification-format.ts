@@ -8,10 +8,11 @@ const record = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
 
 /**
  * Ids and codes come from definitions and run data. Keeping only plain id characters means no
- * chat markup (Slack `<!channel>`, links, Markdown) can ride along into the message.
+ * chat markup (Slack `<!channel>`, links, Markdown) can ride along into the message. Dots go too,
+ * so an id like `pay.evil-example.com` can't become an auto-linked bare domain.
  */
 const plain = (v: unknown): string | null =>
-  typeof v === 'string' && v !== '' ? v.replace(/[^\w.:-]/g, '_').slice(0, 100) : null;
+  typeof v === 'string' && v !== '' ? v.replace(/[^\w:-]/g, '_').slice(0, 100) : null;
 
 /** One line for a person, from a delivery's stored payload (REQ-440). */
 export function notificationText(payload: unknown): string {

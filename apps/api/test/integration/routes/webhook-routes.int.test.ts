@@ -646,6 +646,18 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       payload: JSON.stringify({ url: 'http://hooks.slack.com/services/T/B/y' }),
     });
     expect(downgrade.statusCode).toBe(400);
+    // Saving the read-back form must not overwrite the real URL, in either spelling.
+    for (const url of [read.url, 'https://hooks.slack.com/%E2%80%A6']) {
+      const masked = await h.app.inject({
+        method: 'PATCH',
+        url: `/webhooks/${slack.id}`,
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ url, description: 'renamed' }),
+      });
+      expect(masked.statusCode).toBe(400);
+      expect(errorOf(masked.body).code).toBe('invalid_request');
+    }
+    expect((await create({ url: read.url, event_types: ['run.failed'] })).statusCode).toBe(400);
     const stored = await h.tdb.pool.query<{ kind: string; url: string }>(
       'SELECT kind, url FROM webhook_endpoints WHERE id = $1',
       [slack.id],
@@ -661,7 +673,7 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       kind: 'slack',
       origin: 'https://hooks.slack.com',
     });
-    // An endpoint created before kinds existed, or with none given, stays standard.
+    // An endpoint created with no kind given stays standard.
     const standard = await created({ url: 'https://example.com/std', event_types: ['run.failed'] });
     expect(standard).toMatchObject({ kind: 'standard', url: 'https://example.com/std' });
     for (const id of [slack.id, standard.id]) {
@@ -685,7 +697,7 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       state: 'pending',
       attempts: 0,
     });
-    expect(delivery.event_id).toMatch(/^0-\d+$/);
+    expect(delivery.event_id).toMatch(/^0-\d{19}$/);
     // Two quick tests are two deliveries.
     expect((await test()).statusCode).toBe(202);
     expect(await deliveriesOf(teams.id)).toHaveLength(2);
