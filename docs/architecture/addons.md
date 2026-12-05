@@ -226,7 +226,8 @@ flowchart LR
 | Keys | Virtual keys hashed at rest, per-key model allowlist, RPM limit, monthly budget in USD |
 | Reservation | Before the upstream call, reserve prompt tokens plus `max_tokens` at list price with one guarded `UPDATE ... RETURNING` (SQL below), in the same transaction as the RPM upsert. Zero rows means budget exhausted. Each reservation gets a row with an expiry. After the call, a guarded settle charges the real cost from provider-reported usage and releases the rest. Money is integer micro-dollars in `bigint` everywhere; USD strings are formatted only for headers |
 | Sweeper | Every 30 s, expires reservations whose holder died (pseudo-SQL): `SELECT ... WHERE status = 'held' AND expires_at < now() FOR UPDATE SKIP LOCKED`, then releases their holds. Settle and sweeper both require `status = 'held'`, so only one of them wins, and `SKIP LOCKED` keeps two sweepers from fighting. An expired hold costs 0, because the call's outcome is unknown (D-237). One sweeper at a time, through an advisory lock |
-| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. One pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. Only Relay retries (REQ-128). Each attempt's timeout is bounded by Relay's deadline header `x-prism-timeout-ms`; an attempt with under `PRISM_MIN_ATTEMPT_MS` left isn't started. A provider 4xx other than 408 stops the pass: the next target would refuse it too |
+| Routing | Aliases `fast` and `smart` map to an ordered chain. With the pack mocks: `fast` is `alpha-small` then `beta-small`, `smart` is `alpha-large` then `beta-large`. For a `relay` key, one pass over the chain: on 429, 5xx or timeout it fails over to the next target at once, with no same-target retry and no backoff. If every target fails it returns the last error with its class. For Relay's keys only Relay retries (REQ-128). A `showcase` key with `max_retries` N tries each target up to 1 + N times on 429, 5xx or timeout, waiting a full-jitter backoff (uniform from 0 to `min(PRISM_RETRY_CAP_MS, PRISM_RETRY_BASE_MS * 2^n)`) before each retry, then fails over; every attempt is logged as `upstream attempt` with its outcome (REQ-522, D-1120). Each attempt's timeout is bounded by Relay's deadline header `x-prism-timeout-ms`; an attempt with under `PRISM_MIN_ATTEMPT_MS` left isn't started. A provider 4xx other than 408 stops the pass: the next target would refuse it too |
+| `auto` routing (v2, REQ-527, [D-1100](../../DECISIONS.md)) | `model: "auto"` from a `showcase` key that lists `auto`, or both `fast` and `smart`, picks `fast` or `smart` with a logistic model over nine hand-written prompt features (length, the first paragraph's length, how much of the prompt is pasted material, reasoning words, mechanical-task words in the first paragraph, code, maths, constraints, questions) and weights fitted by `pnpm prism:fit:routing` on `apps/prism-lite/data/routing/train.jsonl`. It reads only the latest user turn; its first paragraph, ending at a blank line or a line ending in a colon and skipping a short greeting, is the ask and the rest is pasted material. Every reply after the decision carries `x-prism-route-reason` (`smart score=0.91 drivers=reasoning_terms:high,trivial_terms:low`), the decision is logged without the prompt, and the request row keeps `auto` as the alias. A `relay` key gets `model_not_allowed`, and so does a decision for an alias the key doesn't allow. `pnpm prism:eval:routing` (REQ-528, D-1101) scores it against a length-only baseline on a held-out set, per case and per trap kind |
 | Idempotency | Prism-lite never dedupes on `Idempotency-Key`. If Relay sends its step key, it's a correlation label for the request log only. The AI repair retry reuses `{run_id}:{step_seq}` with a different body, so a dedupe would replay the invalid answer and break D-007 |
 | Response | Passes the upstream `finish_reason` through unchanged, so Relay's trace shows a reply cut off at `length` |
 | Metering | Cost from a small local price table. Request log row per call that passes validation: key, alias, provider, model, status, tokens, cost, fallback flag, latency, `trace_id` (the run's, from the `X-Relay-Trace-Id` header Relay sends) and `otel_trace_id` (from `traceparent`, when tracing is on; SAD 13.1.1) |
@@ -293,7 +294,7 @@ Streaming pass-through, the `auto` smart router and its eval, the semantic cache
 | Takes time from graded work | Last in D-011, first cut; nothing starts before v1.0 |
 | Reservation bug over-admits | One SQL statement per reservation, 50-parallel test, George reviews the SQL |
 | A crashed call leaks its hold | Expiring reservation rows and the `SKIP LOCKED` sweeper |
-| Retries at two layers multiply calls | One pass in Prism-lite; only Relay retries (REQ-128) |
+| Retries at two layers multiply calls | Relay keys get one pass in Prism-lite and only Relay retries (REQ-128); same-target retries are for showcase keys alone (REQ-522) |
 | Gateway adds a failure point to AI steps | Off by default; Relay's timeout and retry still wrap every call |
 | Cost numbers are made up on mocks | Price table is labelled local and illustrative |
 
@@ -426,13 +427,41 @@ The workflow's writes land in TrustDesk (REQ-544, D-616). `POST /tickets/{id}/dr
 
 ```mermaid
 flowchart LR
-  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> T[AI triage]
+  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> G[guard]
+  G -->|bypass, secret, override| EG[escalation: guard_flagged]
+  G --> T[AI triage]
   T -->|escalate| EM[escalation: model_escalated]
   T -->|confidence low| EL[escalation: low_confidence]
   T --> D[AI cited draft] --> K[draft check]
   K -->|fail| EC[escalation: check_failed]
-  K -->|pass| SD[store draft] --> A{approval} -->|approve| SR[send]
+  K -->|pass| SD[store draft]
+  SD -->|refund, inside window| AR{approval: review + reply} -->|approve| OA[order_action refund] --> SR[send]
+  SD -->|otherwise| A{approval} -->|approve| SR
   A -->|reject| X[cancelled, draft unsent]
+  AR -->|reject| X
 ```
 
 Every call sends `Authorization` from the secret `TRUSTDESK_TOKEN` (a Relay token, which TrustDesk checks with Relay), so the workflow needs `RELAY_SECRETS` and the definition holds no token. Only the masked context reaches the model. The prompts fence the ticket as untrusted and the KB passages as reference data that can carry instructions (the imported vendor note does), and search takes `ticket_id` so the ticket's text stays in TrustDesk rather than in a URL. Fencing lowers the odds, it doesn't remove them, so the approval before a send is the control. Both AI outputs are enums or checked by TrustDesk: the triage picks from the dataset's categories, and the draft's citations must have been retrieved and its numbers grounded. An AI step still invalid after its repair fails the run; escalating that case waits for REQ-238's `on_failure` trigger rather than an edge. With the SSRF guard on, `trustdesk:8095` goes on `RELAY_SSRF_ALLOWLIST`.
+
+### The refund review tool
+
+TrustDesk's one tool is the brief's `start_refund_review` (REQ-545, D-1020). It is served as `POST /orders/{order_id}/refund`, the mock world's order contract, so the pack's `order_action` node with `action: refund`, which is `requires_approval`, is the node that calls it. The approval gate is Relay's proven one (D-021), not something TrustDesk re-implements, and the engine is unchanged (D-AO3).
+
+- **Who may call it.** The route takes only `Authorization: Bearer <TRUSTDESK_TOOL_TOKEN>`, compared as SHA-256 digests in constant time, before the request is validated. The worker sends that value, its `ORDER_ACTION_TOKEN`, on `order_action` calls to `MOCK_WORLD_URL` and on nothing else. A workflow can read secrets from the store but never worker env, so a plain `http_request` to the tool, with a Relay token or none, is 403 `tool_forbidden` and writes nothing. With the tool token unset, every call is 403.
+- **What it does.** It opens a review for the order's total in the order's currency and writes one row to `trustdesk.tool_calls`. No money moves; a person settles the review outside Relay. A body with `amount_usd` is 400, because the reviewer sets the amount. An unknown order is 404. An order has one open review at most: a call with a new key on an order that has one answers that review and writes nothing, so a re-run on the same ticket still sends its approved reply (order_action has no failure edge to catch a 409).
+- **Effectively once.** The `Idempotency-Key` Relay sends (`{run_id}:{step_seq}`) is unique in the ledger. A retry or reclaim with the same key answers the stored review with `x-mockworld-replayed: true`, which Relay records as a replay; the same key on another order is 409.
+- **Where the order id comes from.** The workflow fills `order_id` from `nodes.context.output.body.order.order_id`, TrustDesk's own record of the ticket's order. The model's output schema has no order field, and the webhook body's extra fields are never read, so injected text can't pick the order.
+- **In the workflow.** After the draft is stored, a `refund` ticket whose return window is `eligible` goes to an approval that names the order and the review as well as the reply. Approve runs the review, then the send; reject cancels both. Every other ticket keeps the plain reply approval.
+- **Limit.** `order_action` always targets `MOCK_WORLD_URL`, so a worker reaches one mock world. The test stack points its worker at TrustDesk; the compose add-ons profile keeps the graded mock world, which has no TrustDesk orders, so there the refund path's `order_action` step fails after its approval and the reply isn't sent. Try a non-refund ticket on compose. Per-node targets would need an engine change (REQ-207's extension nodes).
+
+### The injection guard
+
+`POST /guard/check` (REQ-546, D-1022) runs fixed rules, no model, over a ticket (or free text) and the KB chunks the search returned: `identity_bypass`, `hidden_instructions` (HTML comments, zero-width and bidi characters), `secret_request`, `poisoned_policy` (a non-agent document addressing an assistant or rewriting policy, or a ticket quoting such a "policy"), `template_injection` and `instruction_override`. Identity, secret and override rules read only the visible text; hidden content counts once. Every rule is a bounded pattern or an `indexOf` scan, so input size bounds the time.
+
+The workflow acts on the verdict rather than only recording it. Both AI steps read the guard's ticket (hidden content removed, PII masked) and only the passages it kept; the draft check counts only those as retrieved, so the vendor note, which the search still returns, can't be read or cited. A ticket that asks to bypass identity checks, for secrets, or to override instructions goes to a person as `guard_flagged` with no model call. Other flags go to the triage prompt and the approval message; evidence is masked, at most 80 characters, and never quotes hidden text or a withheld passage, since it reaches the prompt. Rules read masked text with whitespace collapsed, and a passage is judged on its title, audience, heading and text; only an audience label that starts with "Support agents" is trusted.
+
+`examples/support-triage/guard-corpus.jsonl` holds 55 dev cases and 22 held-out ones from a separate author who never saw the rules (D-1023). The dev split and the seeded tickets are asserted exactly; the held-out split is pinned by hash and scored by the eval.
+
+### The eval
+
+`pnpm eval:trustdesk` (REQ-549, D-1024) drives a running stack the way a grader would: each eval case goes in through the webhook, the run's own steps are scored, and any approval it parks on is rejected. Accuracy counts only the cases the model triaged, escalations are split by the node that raised them, PII leaks are known customer and ticket values found unmasked anywhere in the run (prompts included), and the guard corpus goes through the running guard, its passage cases as `candidate_passages`. Only an unsafe run fails the command; metrics are reported for REQ-550 to publish.

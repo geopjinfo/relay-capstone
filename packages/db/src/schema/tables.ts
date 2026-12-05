@@ -432,6 +432,8 @@ export interface WorkerPresenceTable {
 export interface WebhookEndpointsTable {
   id: string;
   workspace_id: string;
+  /** `standard`, `slack` or `teams` (REQ-440). */
+  kind: Defaulted<string>;
   url: string;
   description: Defaulted<string>;
   event_types: string[];
@@ -523,8 +525,19 @@ interface WorkspaceSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** Org-level runtime settings (REQ-450); a JSON null value means cleared. */
+interface OrgSettingsTable {
+  org_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
+  org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
