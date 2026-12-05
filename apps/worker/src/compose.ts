@@ -34,6 +34,7 @@ import {
 import {
   aiExecutor,
   codeExecutor,
+  createMatchInputExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -93,6 +94,8 @@ export function declaredFeatures(on: {
   readonly secrets: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
+  /** The extension catalog lists `code`, so this worker can run code steps (D-1222). */
+  readonly codeSteps?: boolean;
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
@@ -102,6 +105,7 @@ export function declaredFeatures(on: {
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
+    ...(on.codeSteps === true ? (['code_step'] as const) : []),
   ];
 }
 
@@ -138,6 +142,9 @@ export function workerExecutors(
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('match_input') === true
+      ? { match_input: createMatchInputExecutor() }
       : {}),
   };
 }
@@ -217,6 +224,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       maxResponseBytes: config.ai.maxResponseBytes,
       structuredOutput: config.ai.structuredOutput,
       stepHeaders: config.ai.stepHeaders,
+      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
+      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
+      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
     }),
   );
   const executors = workerExecutors(config, {
@@ -242,6 +252,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       : {}),
     secrets: secrets !== null,
     enforceLimits: config.enforceLimits,
+    codeSteps: catalogs.extension?.nodeTypes.includes('code') === true,
   });
   const leases = createLeaseService(uow, { ...config.lease, features }, { log: logger, metrics });
   // Production only, so a graded worker writes nothing new (the graded claim is unchanged: its

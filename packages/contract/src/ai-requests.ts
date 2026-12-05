@@ -4,6 +4,8 @@ import { BoundTime } from './runs.js';
 
 export const AI_REQUEST_PAGE_MAX = 200;
 export const AI_REQUEST_PAGE_DEFAULT = 50;
+export const AI_REQUEST_CACHE = ['hit', 'miss', 'bypass'] as const;
+export const AI_REQUEST_CHARGE = ['none', 'settled', 'expired', 'failed'] as const;
 
 const Name = z.string().min(1).max(100);
 
@@ -70,6 +72,27 @@ export const AiRequestEntry = z.strictObject({
   otel_trace_id: z.string().nullable(),
   run_id: z.string().nullable().describe('The run whose step made the call, if any'),
   step_seq: z.int().nullable(),
+  // REQ-529's columns; null on calls the gateway logged before it kept them.
+  cache: z
+    .enum(AI_REQUEST_CACHE)
+    .nullable()
+    .describe('hit: served from the cache; miss: looked up and not found; bypass: not looked up'),
+  route_reason: z
+    .string()
+    .nullable()
+    .describe('Why the gateway chose the route, when it chose it; null when the caller named it'),
+  attempts: z.int().min(0).nullable().describe('Upstream calls started, fallbacks included'),
+  charged_micros: z
+    .string()
+    .regex(/^\d+$/)
+    .nullable()
+    .describe('What the budget was charged, in integer micro-dollars as a string'),
+  charge_status: z
+    .enum(AI_REQUEST_CHARGE)
+    .nullable()
+    .describe(
+      'none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed',
+    ),
 });
 export type AiRequestEntry = z.infer<typeof AiRequestEntry>;
 

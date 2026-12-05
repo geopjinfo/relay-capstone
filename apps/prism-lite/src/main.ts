@@ -40,6 +40,7 @@ const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
 const capture = createCaptureRepository(pool);
+const upstream = createUpstreamClient(config.upstream);
 const keys = createKeyRepository(pool);
 // Pack keys are public in the repo, so they must never be live on a production gateway, even if
 // the migrate job was run without RELAY_PROFILE (D-1091).
@@ -58,7 +59,8 @@ logger.info(
 const gateway = createGatewayService(config.gateway, {
   keys,
   meter,
-  upstream: createUpstreamClient(config.upstream),
+  upstream,
+  streamer: upstream,
   requests,
   cache,
   capture,

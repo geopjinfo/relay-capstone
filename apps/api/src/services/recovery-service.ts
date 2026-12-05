@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import type { RecoveryCreated, RecoveryPreview } from '@relay/contract';
 import type { Repositories, RecoveryRepository, RunState, UnitOfWork } from '@relay/db';
-import { recoveryCeilingFeature, requiredFeatures, type Catalog } from '@relay/engine';
+import {
+  recoveryCeilingFeature,
+  requiredFeatures,
+  type Catalog,
+  type ExtensionCatalog,
+} from '@relay/engine';
 import type { z } from 'zod';
 import type { AuditSource } from '../lib/audit-source.js';
 import { startRunTrace } from '../observability/tracing.js';
@@ -22,6 +27,8 @@ type Operation = Confirmation | { kind: 'preview' };
 interface RecoveryDeps {
   readonly uow: UnitOfWork<RecoveryRepositories>;
   readonly catalog: Catalog;
+  /** RELAY_EXT_CATALOG's specs, so a run with code steps can be recovered (D-1220). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling: number;
   readonly priorityOffsetMs?: number;
   readonly admission?: { readonly maxReadyJobs: number; readonly onRefused: () => void };
@@ -45,6 +52,7 @@ export function createRecoveryService(deps: RecoveryDeps) {
       }),
       deps.catalog,
       deps.stepCeiling,
+      deps.extension ?? null,
     );
   }
 

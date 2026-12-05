@@ -35,4 +35,17 @@ describe('engine features (REQ-223b)', () => {
     expect(requiredFeatures({ snapshot, triggerType: 'manual' })).toEqual(['failure_routing']);
     expect(requiredFeatures({ triggerType: 'on_failure' })).toEqual(['failure_routing']);
   });
+
+  it('REQ-497: a run whose snapshot holds a code step needs code_step; a pack-only run does not', () => {
+    expect(ENGINE_FEATURES).toContain('code_step');
+    const trigger = { type: 'manual' };
+    const node = (type: string) => ({ id: type, type, params: {}, next: null });
+    expect(requiredFeatures({ snapshot: { trigger, nodes: [node('notify')] } })).toEqual([]);
+    expect(
+      requiredFeatures({
+        snapshot: { trigger, nodes: [node('notify'), node('code')] },
+        secretPins: { A: 1 },
+      }),
+    ).toEqual(['code_step', 'secret_refs']);
+  });
 });

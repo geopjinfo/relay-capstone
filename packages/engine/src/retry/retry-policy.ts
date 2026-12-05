@@ -52,6 +52,9 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   secret_unavailable: 'caller',
   // REQ-497: the same program on the same input fails the same way.
   code_error: 'permanent',
+  // REQ-623: the same value and routing give the same answer on every try.
+  no_route_matched: 'permanent',
+  invalid_routing: 'permanent',
   upstream_timeout: 'caller',
   upstream_network: 'caller',
   upstream_http: 'caller',

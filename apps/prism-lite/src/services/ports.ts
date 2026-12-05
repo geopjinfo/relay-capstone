@@ -87,6 +87,11 @@ export interface Meter {
   }): Promise<Admission>;
   /** Charges the real cost, capped at the hold. False when the sweeper expired it first. */
   settle(reservationId: string, actualMicros: bigint): Promise<boolean>;
+  /**
+   * Where a reservation ended up, or undefined when there is no such row. After a settle whose
+   * reply was lost, this tells a commit that landed from a hold the sweeper took (REQ-529).
+   */
+  reservationStatus(reservationId: string): Promise<string | undefined>;
 }
 
 export interface RequestRow {
@@ -107,7 +112,23 @@ export interface RequestRow {
   readonly otelTraceId: string | null;
   /** Served from the exact-match cache: no upstream call, no hold, no cost (REQ-280). */
   readonly cacheHit: boolean;
+  /** hit: served from the cache; miss: looked up and called upstream; bypass: never looked up. */
+  readonly cache: CacheOutcome;
+  /** Why the route was chosen when the gateway chose it (`auto`); null when the caller named it. */
+  readonly routeReason: string | null;
+  /** Upstream calls started, fallbacks included. */
+  readonly attempts: number;
+  /** What the ledger took: the cost capped at the hold when settled, else 0 (REQ-529). */
+  readonly chargedMicros: bigint;
+  readonly chargeStatus: ChargeStatus;
 }
+
+export type CacheOutcome = 'hit' | 'miss' | 'bypass';
+/**
+ * none: no hold was taken; settled: the ledger charged `chargedMicros`; expired: the sweeper
+ * released the hold first; failed: the settle failed twice, so the sweeper will release it.
+ */
+export type ChargeStatus = 'none' | 'settled' | 'expired' | 'failed';
 
 export interface RequestLog {
   write(row: RequestRow): Promise<void>;
@@ -136,16 +157,67 @@ export interface RequestSearch {
   readonly limit: number;
 }
 
-/** A log row as search reads it; never any prompt or response content. */
-export interface StoredRequest extends Omit<RequestRow, 'costMicros'> {
+/**
+ * A log row as search reads it; never any prompt or response content. REQ-529's columns are null
+ * on rows logged before them.
+ */
+export interface StoredRequest extends Omit<
+  RequestRow,
+  'costMicros' | 'cache' | 'routeReason' | 'attempts' | 'chargedMicros' | 'chargeStatus'
+> {
   /** UTC with microseconds, so a cursor built from it keeps the row order. */
   readonly createdAt: string;
   readonly costMicros: string;
+  readonly cache: CacheOutcome | null;
+  readonly routeReason: string | null;
+  readonly attempts: number | null;
+  readonly chargedMicros: string | null;
+  readonly chargeStatus: ChargeStatus | null;
+}
+
+export type UsageGroupBy = 'key' | 'model' | 'provider';
+
+export interface UsageQuery {
+  /** Inclusive, RFC 3339. */
+  readonly from: string;
+  /** Exclusive, RFC 3339. */
+  readonly to: string;
+  readonly groupBy: UsageGroupBy;
+}
+
+/** Sums over a set of log rows. Money and token sums are strings, so no JSON number rounds them. */
+export interface UsageSums {
+  readonly requests: number;
+  readonly errors: number;
+  readonly fallbacks: number;
+  /** Every call served from the cache, older rows included (cache_hit). */
+  readonly cacheHits: number;
+  /** Calls that recorded a hit or a miss (REQ-529), and of those the hits: the rate's terms. */
+  readonly cacheLookups: number;
+  readonly cacheLookupHits: number;
+  readonly promptTokens: string;
+  readonly completionTokens: string;
+  readonly costMicros: string;
+  /** Settled charges only (REQ-529). */
+  readonly chargedMicros: string;
+}
+
+export interface UsageGroup extends UsageSums {
+  /** The key id, model or provider; null for calls that had none (refused before routing). */
+  readonly group: string | null;
+}
+
+export interface UsageReport {
+  /** Costliest first; at most USAGE_GROUP_LIMIT, with `truncated` set when there were more. */
+  readonly groups: readonly UsageGroup[];
+  readonly totals: UsageSums;
+  readonly truncated: boolean;
 }
 
 export interface RequestFinder {
   /** Newest first by time, then id; at most `limit` rows. */
   search(q: RequestSearch): Promise<readonly StoredRequest[]>;
+  usage(q: UsageQuery): Promise<UsageReport>;
 }
 
 export interface GatewayLog {
