@@ -28,7 +28,7 @@ export function fromCustom(prompt: string, tag: string): PromptParts {
     .map((p) =>
       // A lone {{ left in the text would pair with a fence's }}, so it's broken up too.
       p.kind === 'text'
-        ? p.text.replaceAll('{{', '{ {')
+        ? p.text.replace(/\{(?=\{)/g, '{ ')
         : `[${p.ref.kind === 'not_data' ? 'data' : p.ref.path}]`,
     )
     .join('')
