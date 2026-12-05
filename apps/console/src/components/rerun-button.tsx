@@ -85,7 +85,7 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
         <p className="m-0">
           To make a send safe to repeat, have the workflow{' '}
           <a href={CHECK_BEFORE_SEND} target="_blank" rel="noreferrer">
-            check before it sends
+            check before it sends (opens in a new tab)
           </a>
           .
         </p>
@@ -96,6 +96,16 @@ function ImpactPreview({ preview }: { preview: RerunPreview }): JSX.Element {
       </p>
     </section>
   );
+}
+
+/** Names how many listed side effects may repeat, and how many of them were recorded sends. */
+function ackLabel(preview: RerunPreview): string {
+  const listed = preview.effects?.length ?? 0;
+  const sends = preview.may_repeat_up_to;
+  const effects = `${String(listed)} side ${listed === 1 ? 'effect' : 'effects'}`;
+  const recorded =
+    sends > 0 ? `, up to ${String(sends)} recorded ${sends === 1 ? 'send' : 'sends'}` : '';
+  return `Re-run anyway: ${effects} listed above may happen again${recorded}.`;
 }
 
 /**
@@ -213,7 +223,7 @@ export function RerunButton(props: { run: Run }): JSX.Element {
                 setAcknowledged(e.currentTarget.checked);
               }}
             />
-            {`I understand the side effects listed above may happen again${preview.data.may_repeat_up_to > 0 ? `, up to ${String(preview.data.may_repeat_up_to)} recorded ${preview.data.may_repeat_up_to === 1 ? 'send' : 'sends'}` : ''}.`}
+            {ackLabel(preview.data)}
           </label>
         )}
         <fieldset className="m-0 grid gap-1 border-0 p-0 text-sm">

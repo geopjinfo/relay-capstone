@@ -68,7 +68,9 @@ describe('re-run preview badges (REQ-482)', () => {
     expect(dialog.getByRole('list', { name: 'Could happen' })).toHaveTextContent(
       'note: may repeat on a re-run (within one run, not known)',
     );
-    expect(dialog.getByRole('link', { name: 'check before it sends' })).toHaveAttribute(
+    expect(
+      dialog.getByRole('link', { name: 'check before it sends (opens in a new tab)' }),
+    ).toHaveAttribute(
       'href',
       expect.stringContaining('docs/integrations.md#6-re-run-without-repeating-a-send'),
     );
@@ -81,7 +83,7 @@ describe('re-run preview badges (REQ-482)', () => {
     const dialogEl = await screen.findByRole('alertdialog');
     const dialog = within(dialogEl);
     const ack = await dialog.findByRole('checkbox', {
-      name: 'I understand the side effects listed above may happen again, up to 2 recorded sends.',
+      name: 'Re-run anyway: 3 side effects listed above may happen again, up to 2 recorded sends.',
     });
     expect(dialog.getByRole('button', { name: 'Re-run' })).toBeDisabled();
     expect(await axeViolations(dialogEl)).toEqual([]);
@@ -94,6 +96,24 @@ describe('re-run preview badges (REQ-482)', () => {
       version: 'original',
       acknowledge_repeats: true,
     });
+  });
+
+  it('REQ-482: a run that sent nothing yet still names how many side effects could happen', async () => {
+    const user = userEvent.setup();
+    open({
+      ...withSends,
+      already_happened: [],
+      may_have_happened: [],
+      may_repeat_up_to: 0,
+      effects: [{ node_id: 'note', support: 'unknown', source: 'connection', by: 'crm' }],
+    });
+    await user.click(await screen.findByRole('button', { name: 'Re-run' }));
+    const dialog = within(await screen.findByRole('alertdialog'));
+    expect(
+      await dialog.findByRole('checkbox', {
+        name: 'Re-run anyway: 1 side effect listed above may happen again.',
+      }),
+    ).not.toBeChecked();
   });
 
   it('REQ-482: reopening the confirm asks for the acknowledgement again', async () => {
