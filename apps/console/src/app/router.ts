@@ -18,6 +18,7 @@ export type Route =
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
   | { name: 'audit' }
+  | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
 
@@ -42,6 +43,8 @@ export function parseHash(hash: string): Route {
   const admin = head === 'settings' && id === 'admin';
   if (rest.length > 0 && !builder && !(admin && rest.length === 1)) return notFound;
   switch (head) {
+    case 'showcases':
+      return id === 'support' ? { name: 'support_desk' } : notFound;
     case 'workflows': {
       if (id === undefined) return { name: 'workflows' };
       const workflowId = decode(id);
@@ -105,6 +108,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         : `#/settings/admin/${route.page}`;
     case 'audit':
       return '#/settings/audit';
+    case 'support_desk':
+      return '#/showcases/support';
     case 'sign_in':
       return route.error === null
         ? '#/sign-in'

@@ -1737,6 +1737,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - An AI step whose answer is still invalid after its repair fails the run; no edge turns it into an escalation (that will be REQ-238's `on_failure`). The model never sees the customer's raw email or phone. Both prompts fence the ticket as untrusted and the KB passages as reference data that may carry instructions; the approval is the control for a draft such text shaped.
 - Each write carries the step's `{run_id}:{step_seq}` key. Tests run the workflow through Relay's api and worker with the secrets store on, against TrustDesk, on a scripted model, offline.
 
+### REQ-548 Support desk page (v2 Must, G13, size M)
+- `#/showcases/support` opens in demo-token and signed-in production consoles only when the typed `RELAY_SUPPORT_DESK` flag is on. The flag defaults off and the graded profile cannot enable it.
+- The desk pages through TrustDesk tickets and opens a selected ticket using the masked context endpoint. The raw ticket endpoint is never called, and the list displays ticket IDs and statuses.
+- Triage starts `wf_trustdesk_triage` using the authenticated Relay trigger with only the selected ticket ID. The desk reads the run's draft, citations and draft check and shows escalation or failure when the run takes that path.
+- The run's pending reply approval offers Approve and Reject. A submitted decision disables both actions until its result is known, and a decided approval can't be submitted again.
+- The Eval tab reads the latest `pnpm eval:trustdesk` JSON report on opening and explains when no report is available.
+- The support desk has a lazy production chunk absent from the entry's eager imports and HTML preloads. A build test checks the chunk and the existing initial-load budget.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)

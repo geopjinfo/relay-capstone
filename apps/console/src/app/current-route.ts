@@ -33,6 +33,8 @@ export function routeOf(
       return { name: 'runs', workflowId: text(search['workflowId']) ?? null };
     case '/runs/$runId':
       return { name: 'run', runId: params['runId'] ?? '' };
+    case '/showcases/support':
+      return { name: 'support_desk' };
     case '/approvals':
       return { name: 'approvals' };
     case '/approve/$approvalId':

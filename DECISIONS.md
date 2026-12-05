@@ -2545,3 +2545,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `availableSteps` in `apps/console/src/builder/data-sources.ts` computes, in the browser, which steps a step can read and whether each one is "always" (it dominates the step) or "only on some paths", using the same reach and dominator rule as publish lint's `template_unresolvable` and `template_some_paths` (REQ-312). A root unit test compares the two on 1,500 random flows with loops, joins and dead ends.
 - **Why:** the picker has to answer before anything is typed and while a check is in flight, so it can't wait on `POST /workflows/validate`. The console may not import `@relay/engine` (its import boundary in `eslint.config.js`: it talks to the api over HTTP), and the rule is 60 lines.
 - **Trade-off:** the rule now lives in two places. The parity test fails the build if they drift, but a change to lint's rule has to be made in both.
+
+## D-1050 Keep the support desk on a lazy route with a same-origin bridge
+- **Date:** 2026-12-05
+- **Decision:** REQ-548 uses the production-only, default-off `RELAY_SUPPORT_DESK` flag for both demo-token tabs and signed-in sessions. It starts the published TrustDesk workflow through Relay's authenticated manual trigger, reads the run trace and uses the gate's approval ID. An example bridge serves only the ticket list, masked context and the latest eval report on the console origin.
+- **Why:** Relay already scopes triggers and decisions. The bridge can check Relay access before reading the shared showcase dataset while keeping the TrustDesk service credential on the server. Vite's bundle check holds the new route out of the first load. Workflow details also load on navigation, keeping the entry within its existing budget.
+- **Trade-off:** Operators mount the bridge and configure the eval report path. The page reads the latest completed report and never runs an eval itself.

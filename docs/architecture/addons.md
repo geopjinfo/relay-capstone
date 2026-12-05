@@ -436,3 +436,7 @@ flowchart LR
 ```
 
 Every call sends `Authorization` from the secret `TRUSTDESK_TOKEN` (a Relay token, which TrustDesk checks with Relay), so the workflow needs `RELAY_SECRETS` and the definition holds no token. Only the masked context reaches the model. The prompts fence the ticket as untrusted and the KB passages as reference data that can carry instructions (the imported vendor note does), and search takes `ticket_id` so the ticket's text stays in TrustDesk rather than in a URL. Fencing lowers the odds, it doesn't remove them, so the approval before a send is the control. Both AI outputs are enums or checked by TrustDesk: the triage picks from the dataset's categories, and the draft's citations must have been retrieved and its numbers grounded. An AI step still invalid after its repair fails the run; escalating that case waits for REQ-238's `on_failure` trigger rather than an edge. With the SSRF guard on, `trustdesk:8095` goes on `RELAY_SSRF_ALLOWLIST`.
+
+### Support desk console
+
+The support desk route (REQ-548, D-1050) renders only when the typed `RELAY_SUPPORT_DESK` boot flag is on. An example bridge authenticates reads through Relay and serves the ticket list, masked context and latest eval artifact on the console origin. The console starts triage and decides its approval through the normal Relay API. The bridge setup is in the [support-triage example](../../examples/support-triage/README.md#support-desk-in-the-console).

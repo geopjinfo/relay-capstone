@@ -54,3 +54,17 @@ To try it on the stack with the add-ons profile and `RELAY_SECRETS` on:
 3. `POST /hooks/wf_trustdesk_triage` with `X-Relay-Secret: whsec_trustdesk_demo` and `{"ticket_id": "tkt_9001"}`, then approve or reject the reply from the console's Approvals page.
 
 The webhook secret in the file is a placeholder for the demo; change it before the workflow faces anything real.
+
+## Support desk in the console
+
+Open `/console/#/showcases/support` on a deployment with `RELAY_PROFILE=production` and `RELAY_SUPPORT_DESK=true` in the API environment. Demo-token deployments also set `RELAY_DEMO_TOKEN_DISABLED=false`. Publish `wf_trustdesk_triage` and configure its TrustDesk secret and worker access as above. The console uses the existing Relay session or token to start the workflow and decide its reply approval.
+
+Run the example bridge beside the reverse proxy:
+
+```sh
+node --conditions=@relay/source --import tsx examples/support-triage/serve-desk.ts
+```
+
+Route `/showcases/support-data/*` on the console origin to `http://127.0.0.1:8096`, keeping the full path, query, Cookie and Authorization headers. Route the rest of the origin to Relay as usual. Set `RELAY_API_URL` and `TRUSTDESK_URL` in the bridge environment if their loopback defaults (ports 8080 and 8095 respectively) differ. For cookie sessions, supply `TRUSTDESK_DESK_READ_TOKEN` through the process environment using a Relay API key with workflow read access. The bridge checks the caller's Relay access to the showcase workflow before using that key, and exposes only the ticket list, masked context and eval report. Use a dedicated showcase dataset since TrustDesk tickets are shared within that deployment.
+
+Point `TRUSTDESK_EVAL_REPORT` at the latest JSON object exported by `pnpm eval:trustdesk` (REQ-549). Replace the file atomically when a report finishes so the Eval tab sees a complete report. The tab reads it again each time it opens. A missing file leaves the tab in its empty state.
