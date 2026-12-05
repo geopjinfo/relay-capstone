@@ -10,6 +10,7 @@ export {
   type SimulationBudget,
   type SimulationEnd,
   type SimulationEvent,
+  type SimulatedCode,
   type SimulationInput,
 } from './simulator.js';
 export { synthesize } from './synthesize.js';

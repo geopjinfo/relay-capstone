@@ -183,6 +183,17 @@ describe('console build', () => {
     }
   });
 
+  it('REQ-362: the confirm dialog is a lazy chunk the first load never fetches', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/(?:src|href)="\/console\/assets\/([^"]+)"/g)].map(
+      ([, file]) => file ?? '',
+    );
+    expect(readdirSync(join(outDir, 'assets')).some((f) => /^confirm-dialog-.+\.js$/.test(f))).toBe(
+      true,
+    );
+    expect(loaded.filter((f) => f.startsWith('confirm-dialog-'))).toEqual([]);
+  });
+
   it('REQ-083: the bundle needs no eval and injects no style tag', () => {
     const js = readdirSync(join(outDir, 'assets'))
       .filter((f) => f.endsWith('.js'))

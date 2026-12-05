@@ -114,7 +114,7 @@ export interface WorkflowRepository {
   /** One version, or null when the workflow has no such version (REQ-221). */
   getVersion(workflowId: string, version: number): Promise<WorkflowVersionRecord | null>;
   /** Every workflow, newest first. */
-  list(): Promise<readonly WorkflowRecord[]>;
+  list(projectId?: string): Promise<readonly WorkflowRecord[]>;
   /** `list` keyset paged on (created_at desc, id asc), the same order. */
   listPage(query: WorkflowPageQuery): Promise<WorkflowPage>;
   /**
@@ -148,6 +148,7 @@ export interface WorkflowPageQuery {
   /** 1 to WORKFLOW_PAGE_MAX. */
   readonly limit: number;
   readonly after?: PageKey;
+  readonly projectId?: string;
 }
 
 export interface WorkflowPage {
@@ -354,15 +355,15 @@ export function createWorkflowRepository(
       };
     },
 
-    async list() {
-      const rows = await db
+    async list(projectId) {
+      let q = db
         .selectFrom('workflows')
         .select(COLUMNS)
         .where(inWorkspace)
         .orderBy('created_at', 'desc')
-        .orderBy('id')
-        .execute();
-      return rows.map(toWorkflow);
+        .orderBy('id');
+      if (projectId !== undefined) q = q.where('project_id', '=', projectId);
+      return (await q.execute()).map(toWorkflow);
     },
 
     async listServingPage(query) {
@@ -432,6 +433,7 @@ export function createWorkflowRepository(
         .orderBy('created_at', 'desc')
         .orderBy('id')
         .limit(limit + 1);
+      if (query.projectId !== undefined) q = q.where('project_id', '=', query.projectId);
       if (after !== undefined) {
         const at = sql<Date>`${after.createdAt}::timestamptz`;
         // Mixed directions, so no row comparison: older, or the same instant and a later id.

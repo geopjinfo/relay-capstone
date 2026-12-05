@@ -152,7 +152,7 @@ export function MembersPage(): JSX.Element {
       <a href="#/settings/audit?area=members">Member audit log</a>
       {notice !== null && <p role="status">{notice}</p>}
       {error !== null && <ErrorBanner error={error} />}
-      <div className="overflow-x-auto">
+      <div className="table-scroll" role="region" aria-label="Workspace roster" tabIndex={0}>
         <table className="w-full border-collapse text-left">
           <thead>
             <tr>

@@ -74,24 +74,26 @@ function Detail(props: { workflow: Workflow }): JSX.Element {
         <a href={hrefFor({ name: 'runs', workflowId: workflow.id })}>Runs of this workflow</a>
       </p>
       <h2>Nodes</h2>
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Id</th>
-            <th scope="col">Type</th>
-            <th scope="col">Goes to</th>
-          </tr>
-        </thead>
-        <tbody>
-          {definition.nodes.map((node) => (
-            <tr key={node.id}>
-              <td>{node.id}</td>
-              <td>{node.type}</td>
-              <td>{edges(node)}</td>
+      <div className="table-scroll" role="region" aria-label="Workflow nodes" tabIndex={0}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Id</th>
+              <th scope="col">Type</th>
+              <th scope="col">Goes to</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {definition.nodes.map((node) => (
+              <tr key={node.id}>
+                <td>{node.id}</td>
+                <td>{node.type}</td>
+                <td>{edges(node)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <h2>Definition</h2>
       <JsonView value={definition} label="Workflow definition" />
     </>

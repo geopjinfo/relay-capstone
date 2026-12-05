@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb, createPurgeRepository } from '@relay/db';
 import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import { hashKey } from '../../src/domain/keys.js';
+import { hashKey, RELAY_KEY_POLICY, type KeyPolicy } from '../../src/domain/keys.js';
 import { DEMO_KEY_ID, migratePrism } from '../../src/migrate.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
@@ -24,6 +24,7 @@ const MIGRATIONS = [
   '0007_validate_retention',
   '0008_request_search',
   '0009_prompt_capture',
+  '0010_key_origin',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -85,6 +86,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
         DROP INDEX prism.requests_step_key;
         CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
       `);
@@ -101,6 +104,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
@@ -135,6 +140,7 @@ describe('prism migrate', () => {
           '0007_validate_retention',
           '0008_request_search',
           '0009_prompt_capture',
+          '0010_key_origin',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -188,6 +194,8 @@ describe('prism migrate', () => {
       await legacy.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -221,6 +229,8 @@ describe('prism migrate', () => {
         await upgrade.pool.query(`
         DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
         DROP TABLE prism.request_bodies, prism.capture_settings;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);
@@ -269,6 +279,7 @@ describe('prism migrate', () => {
       allowedModels: ['fast', 'smart'],
       rpmLimit: 5,
       monthlyBudgetMicros: 5_000_000n,
+      policy: RELAY_KEY_POLICY,
     });
     const raw = await db.pool.query<{ n: number }>(
       'SELECT count(*)::int AS n FROM prism.keys WHERE key_hash = $1',
@@ -276,4 +287,69 @@ describe('prism migrate', () => {
     );
     expect(raw.rows[0]?.n).toBe(0);
   }, 60_000);
+});
+
+describe('key origins', () => {
+  const insert = (id: string, cols: string, values: string) =>
+    db.pool.query(
+      `INSERT INTO prism.keys (id, key_hash, allowed_models, rpm_limit, monthly_budget_micros${cols})
+       VALUES ($1, $2, '{fast}', 1, 0${values})`,
+      [id, hashKey(id)],
+    );
+
+  it('REQ-520: a key with no origin is a relay key: one pass, no semantic cache, no stream', async () => {
+    await insert('origin-default', '', '');
+    const found = await createKeyRepository(db.pool).findByHash(hashKey('origin-default'));
+    expect(found?.policy).toEqual(RELAY_KEY_POLICY);
+  });
+
+  it.each([
+    ['retries', ', max_retries', ', 1'],
+    ['the semantic cache', ', semantic_cache', ', true'],
+    ['streaming', ', stream', ', true'],
+  ])('REQ-520: the database refuses a relay key with %s', async (_name, cols, values) => {
+    const id = `relay-${cols.slice(2)}`;
+    await expect(insert(id, `, origin${cols}`, `, 'relay'${values}`)).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'keys_relay_one_pass',
+    });
+    // No path around it: an update is held to the same rule.
+    await insert(`${id}-ok`, '', '');
+    await expect(
+      db.pool.query(`UPDATE prism.keys SET ${cols.slice(2)} = ${values.slice(2)} WHERE id = $1`, [
+        `${id}-ok`,
+      ]),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'keys_relay_one_pass' });
+  });
+
+  it('REQ-520: refuses an unknown origin and more than 5 retries', async () => {
+    await expect(insert('origin-other', ', origin', ", 'other'")).rejects.toMatchObject({
+      code: '23514',
+    });
+    await expect(
+      insert('showcase-many', ', origin, max_retries', ", 'showcase', 6"),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('REQ-520: a showcase key keeps its retries, semantic cache and stream through the repository', async () => {
+    const keys = createKeyRepository(db.pool);
+    const policy: KeyPolicy = {
+      origin: 'showcase',
+      maxRetries: 3,
+      semanticCache: true,
+      stream: true,
+    };
+    const base = {
+      id: 'showcase-1',
+      keyHash: hashKey('showcase-1'),
+      allowedModels: ['fast'],
+      rpmLimit: 10,
+      monthlyBudgetMicros: 100n,
+    };
+    await keys.upsert({ ...base, policy });
+    expect((await keys.findByHash(base.keyHash))?.policy).toEqual(policy);
+    // An upsert with no policy puts the key back on Relay's rules, never half of each.
+    await keys.upsert(base);
+    expect((await keys.findByHash(base.keyHash))?.policy).toEqual(RELAY_KEY_POLICY);
+  });
 });

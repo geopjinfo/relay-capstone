@@ -36,8 +36,12 @@ function toDiscovered({ serving, facts }: DiscoveredView): DiscoveredWorkflow {
 }
 
 export interface WorkflowController {
-  list(): Res<WorkflowSummary[]>;
-  listPage(req: { readonly limit: number; readonly cursor?: string }): Res<WorkflowPage>;
+  list(projectId?: string): Res<WorkflowSummary[]>;
+  listPage(req: {
+    readonly limit: number;
+    readonly cursor?: string;
+    readonly projectId?: string;
+  }): Res<WorkflowPage>;
   get(id: string): Res<Workflow>;
   discover(req: { readonly limit: number; readonly cursor?: string }): Res<DiscoveryPage>;
   create(body: WorkflowDefinition, log: Logger, source: AuditSource): Res<Workflow>;
@@ -49,13 +53,13 @@ export interface WorkflowController {
     actor: Actor | undefined,
     clientIp: string,
   ): Res<Workflow>;
-  validate(body: WorkflowDefinition): HttpResult<ValidateResponse>;
+  validate(body: WorkflowDefinition): Promise<HttpResult<ValidateResponse>>;
 }
 
 export function createWorkflowController(service: WorkflowService): WorkflowController {
   return {
-    async list() {
-      const res = await service.list();
+    async list(projectId) {
+      const res = await service.list(projectId);
       return res.ok
         ? { status: SUCCESS_STATUS.listWorkflows, body: res.value.map(toWorkflowSummary) }
         : toErrorResult(res.error);
@@ -102,8 +106,8 @@ export function createWorkflowController(service: WorkflowService): WorkflowCont
         ? { status: SUCCESS_STATUS.updateWorkflow, body: toWorkflow(res.value) }
         : toErrorResult(res.error);
     },
-    validate(body) {
-      const { errors, warnings, lint } = service.validate(body);
+    async validate(body) {
+      const { errors, warnings, lint } = await service.validate(body);
       return {
         status: SUCCESS_STATUS.validateWorkflow,
         body: {

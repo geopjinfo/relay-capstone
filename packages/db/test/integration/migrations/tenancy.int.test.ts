@@ -119,7 +119,7 @@ describe('tenancy migration', () => {
     const res = await db.pool.query<{ n: string }>(
       `SELECT count(*) AS n FROM workflows WHERE project_id IS NULL`,
     );
-    expect(Number(res.rows[0]?.n)).toBeGreaterThan(0);
+    expect(Number(res.rows[0]?.n)).toBe(0);
   });
 
   it('REQ-210: users join an organization through org_memberships, one role per user and org', async () => {

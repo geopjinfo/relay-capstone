@@ -1,4 +1,5 @@
-import { validateDefinition, type Catalog } from '@relay/engine';
+import { validateDefinition } from '@relay/engine';
+import { asActive, type CatalogInput } from '../active-catalog.js';
 import type { CompileResult } from '../compile.js';
 import { approvalDominates, hasLiveBranching } from '../graph.js';
 
@@ -34,7 +35,7 @@ export interface CaseScore {
 // Only a reason that names approval counts; "no human involved" alone doesn't cite the rule.
 const APPROVAL_REASON = /approv/i;
 
-export function scoreCase(c: EvalCase, result: CompileResult, catalog: Catalog): CaseScore {
+export function scoreCase(c: EvalCase, result: CompileResult, catalog: CatalogInput): CaseScore {
   const base = { id: c.id, expected: c.expect, got: result.kind, attempts: result.attempts };
   if (c.expect === 'refusal') {
     const passed = result.kind === 'refusal' && result.reason.trim() !== '';
@@ -67,12 +68,13 @@ export function scoreCase(c: EvalCase, result: CompileResult, catalog: Catalog):
   const def = result.definition;
   const types = new Set(def.nodes.map((n) => n.type));
   const checks: Record<string, boolean> = {
-    publishes: validateDefinition(def, catalog).ok,
+    publishes: validateDefinition(def, asActive(catalog).pack).ok,
     required_node_types: (c.assertions.required_node_types ?? []).every((t) => types.has(t)),
   };
   if (c.assertions.requires_branching === true) checks.branching = hasLiveBranching(def);
+  // The pack names the assertion after order_action; it covers every sensitive type (REQ-560).
   if (c.assertions.approval_must_precede_order_action === true) {
-    checks.approval_precedes_order_action = approvalDominates(def);
+    checks.approval_precedes_order_action = approvalDominates(def, catalog);
   }
   const passed = Object.values(checks).every(Boolean);
   return {
@@ -148,7 +150,7 @@ export function parseEvalCase(raw: unknown): EvalCase {
 export async function runEval(
   cases: readonly EvalCase[],
   compileDescription: (description: string) => Promise<CompileResult>,
-  catalog: Catalog,
+  catalog: CatalogInput,
 ): Promise<EvalReport> {
   const scores: CaseScore[] = [];
   for (const c of cases) {
