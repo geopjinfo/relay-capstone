@@ -1,5 +1,8 @@
-import { useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
+import { Button } from '../components/button.js';
+import { DataPicker } from './data-picker.js';
+import type { DataSource, RefState } from './data-sources.js';
 import type { NodeDef } from './edits.js';
 import type { Issue } from './issues.js';
 import {
@@ -12,11 +15,25 @@ import {
   type DurationUnit,
   type FormField,
 } from './param-form.js';
+import { TemplateChips } from './template-chips.js';
+import { insertRef, removeRef, type TemplatePart } from './template-parts.js';
+
+type RefPart = Extract<TemplatePart, { kind: 'ref' }>;
+
+/** What a templatable field needs for "Insert data…" and its chips (REQ-319). */
+export interface FieldData {
+  readonly sources: readonly DataSource[];
+  readonly label: (part: RefPart) => string;
+  readonly state: (part: RefPart) => RefState;
+}
 
 /** The longest plain step name the layout sidecar keeps (`WorkflowUiNode.label`). */
 export const STEP_NAME_MAX = 120;
 
 const INPUT = 'w-full rounded-control border px-2 py-1';
+// Kinds whose text can hold a `{{...}}`; a select or number never does. JSON gets chips but no
+// "Insert data…": a reference dropped outside a JSON string would break the object.
+const TEMPLATED = new Set<FormField['kind']>(['text', 'textarea', 'json']);
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 function initial(field: FormField, value: unknown): { text: string; unit: DurationUnit } {
@@ -36,8 +53,10 @@ function Field(props: {
   onLeave: () => void;
   /** What the last check found on this param (REQ-323). */
   issues: readonly Issue[];
+  /** Set for a templatable text or JSON field only. */
+  data?: FieldData;
 }): JSX.Element {
-  const { field, value, issues } = props;
+  const { field, value, issues, data } = props;
   const [local, setLocal] = useState(() => ({ value, ...initial(field, value) }));
   const shown = same(local.value, value) ? local : { value, ...initial(field, value) };
   if (shown !== local) setLocal(shown);
@@ -60,6 +79,27 @@ function Field(props: {
     const committed = next.ok && !same(next.value, value) ? next.value : value;
     setLocal({ value: committed, text, unit });
     if (next.ok && !same(next.value, value)) props.onChange(next.value);
+  };
+  // The picker takes focus, so the selection it replaces is kept from when it opened.
+  const box = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const keep = (el: HTMLInputElement | HTMLTextAreaElement | null): void => {
+    box.current = el;
+  };
+  const [picking, setPicking] = useState<{ start: number; end: number } | null>(null);
+  // Cancel goes back to the button; an insert puts focus in the field, after the data.
+  const [back, setBack] = useState(true);
+  const [caret, setCaret] = useState<{ at: number; n: number } | null>(null);
+  useEffect(() => {
+    if (caret === null) return;
+    box.current?.focus();
+    box.current?.setSelectionRange(caret.at, caret.at);
+  }, [caret]);
+  // Inserting or removing data is its own undo step. Typing before it already ended, since
+  // reaching the button or chip took focus out of the field; the round ends again after it.
+  const replace = (text: string, at: number): void => {
+    change(text);
+    props.onLeave();
+    setCaret((c) => ({ at, n: (c?.n ?? 0) + 1 }));
   };
   const common = {
     id,
@@ -95,6 +135,7 @@ function Field(props: {
       input = (
         <textarea
           {...common}
+          ref={keep}
           rows={field.kind === 'json' ? 5 : 4}
           value={shown.text}
           placeholder={field.placeholder}
@@ -158,6 +199,7 @@ function Field(props: {
       input = (
         <input
           {...common}
+          ref={keep}
           inputMode={field.kind === 'number' ? 'decimal' : undefined}
           value={shown.text}
           placeholder={field.placeholder}
@@ -180,6 +222,50 @@ function Field(props: {
         )}
       </label>
       {input}
+      {data !== undefined && (
+        <>
+          <TemplateChips
+            field={field.label}
+            text={shown.text}
+            label={data.label}
+            state={data.state}
+            onRemove={(part) => {
+              replace(removeRef(shown.text, part), part.start);
+            }}
+          />
+          {field.kind !== 'json' && (
+            <Button
+              variant="secondary"
+              className="justify-self-start px-2! py-0.5! text-xs"
+              onClick={() => {
+                const el = box.current;
+                const end = shown.text.length;
+                setBack(true);
+                setPicking({ start: el?.selectionStart ?? end, end: el?.selectionEnd ?? end });
+              }}
+            >
+              {/* The space sits outside the span: a name trims one at the start of an element. */}
+              Insert data <span className="sr-only">{`into ${field.label}`}</span>…
+            </Button>
+          )}
+          <DataPicker
+            open={picking !== null}
+            field={field.label}
+            sources={data.sources}
+            returnFocus={back}
+            onCancel={() => {
+              setPicking(null);
+            }}
+            onPick={(path) => {
+              const at = picking ?? { start: shown.text.length, end: shown.text.length };
+              setBack(false);
+              setPicking(null);
+              const next = insertRef(shown.text, at.start, at.end, path);
+              replace(next.text, next.caret);
+            }}
+          />
+        </>
+      )}
       {field.help !== undefined && (
         <p id={helpId} className="m-0 text-xs text-fg-muted">
           {field.help}
@@ -220,6 +306,8 @@ export function StepForm(props: {
   onLeave: () => void;
   /** The last check's findings on this step: by param, and the rest (REQ-323). */
   issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
+  /** What this step can read, for its templatable fields (REQ-319). */
+  data?: FieldData;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -235,6 +323,9 @@ export function StepForm(props: {
     ...(props.issues?.other ?? []),
   ];
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
+  // Read defensively, like the rest of the catalog: an older api may not send the list.
+  const listed: unknown = entry?.templatable;
+  const templatable = Array.isArray(listed) ? listed : [];
   return (
     <section aria-labelledby={`${nameId}-title`} className="grid gap-3">
       <h3 id={`${nameId}-title`} className="m-0 text-sm">
@@ -281,6 +372,11 @@ export function StepForm(props: {
           }}
           onLeave={props.onLeave}
           issues={props.issues?.fields.get(field.key) ?? []}
+          {...(props.data !== undefined &&
+          templatable.includes(field.key) &&
+          TEMPLATED.has(field.kind)
+            ? { data: props.data }
+            : {})}
         />
       ))}
       {other.length > 0 && (

@@ -17,6 +17,7 @@ import { overlayOf } from '../simulator/simulation.js';
 import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
 import { Canvas } from './canvas.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { dataSources, refLabel, refState } from './data-sources.js';
 import {
   connect,
   deleteSteps,
@@ -38,7 +39,7 @@ import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.
 import { IssuesPanel } from './issues-panel.js';
 import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
-import { StepForm, type CatalogEntry } from './step-form.js';
+import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { useValidation } from './use-validation.js';
 
@@ -224,6 +225,19 @@ export function BuilderEditor(props: {
     );
   }, []);
 
+  // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
+  const fieldData = useMemo((): FieldData | undefined => {
+    if (only === undefined) return undefined;
+    const sources = dataSources(definition, only.id, { catalog: catalog.data?.nodes ?? [], names });
+    const available = sources.flatMap((s) =>
+      s.id === null ? [] : [{ id: s.id, availability: s.availability }],
+    );
+    return {
+      sources,
+      label: (part) => refLabel(part.ref, { names, sources }),
+      state: (part) => refState(part.ref, definition, available),
+    };
+  }, [definition, only, catalog.data, names]);
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -439,6 +453,7 @@ export function BuilderEditor(props: {
               }}
               onLeave={endTyping}
               issues={stepIssues(checks.issues, only.id)}
+              {...(fieldData === undefined ? {} : { data: fieldData })}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}

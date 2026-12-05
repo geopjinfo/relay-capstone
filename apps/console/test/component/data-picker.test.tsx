@@ -1,0 +1,323 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import type { CatalogNode } from '@relay/contract';
+import { axeViolations } from '../support/axe.js';
+import { json } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+
+// Shaped as `GET /catalog` derives them (REQ-311), trimmed to what these tests read.
+function entry(
+  type: string,
+  props: Record<string, { type: string; enum?: string[] }>,
+  opts: {
+    templatable: string[];
+    output?: Record<string, unknown>;
+    outputParam?: string;
+    labels: Record<string, { label: string; widget?: 'textarea' | 'select' | 'json' | 'schema' }>;
+  },
+): CatalogNode {
+  return {
+    type,
+    source: 'pack',
+    description: null,
+    side_effect: false,
+    requires_approval: false,
+    branches: [],
+    params_schema: { type: 'object', properties: props, additionalProperties: false },
+    templatable: opts.templatable,
+    output_schema: opts.output === undefined ? null : { type: 'object', properties: opts.output },
+    output_schema_param: opts.outputParam ?? null,
+    ui: { name: type, description: `${type}.`, icon: 'box', category: 'app', fields: opts.labels },
+  };
+}
+
+const NODES: CatalogNode[] = [
+  entry(
+    'ai',
+    { prompt: { type: 'string' }, output_schema: { type: 'object' } },
+    {
+      templatable: ['prompt'],
+      outputParam: 'output_schema',
+      labels: {
+        prompt: { label: 'Instructions', widget: 'textarea' },
+        output_schema: { label: 'Answers', widget: 'schema' },
+      },
+    },
+  ),
+  entry(
+    'condition',
+    { left: { type: 'string' }, op: { type: 'string' }, right: { type: 'string' } },
+    {
+      templatable: ['left', 'right'],
+      output: { result: { type: 'boolean' } },
+      labels: { left: { label: 'Left' }, op: { label: 'Op' }, right: { label: 'Right' } },
+    },
+  ),
+  entry(
+    'approval',
+    { message: { type: 'string' } },
+    {
+      templatable: ['message'],
+      output: { approved: { type: 'boolean' } },
+      labels: { message: { label: 'Message to the approver', widget: 'textarea' } },
+    },
+  ),
+  entry(
+    'order_action',
+    { action: { type: 'string', enum: ['refund'] }, order_id: { type: 'string' } },
+    {
+      templatable: ['order_id'],
+      output: { reference_id: { type: 'string', title: 'Refund reference' } },
+      labels: { action: { label: 'Action', widget: 'select' }, order_id: { label: 'Order' } },
+    },
+  ),
+  entry(
+    'notify',
+    {
+      channel: { type: 'string', enum: ['email', 'chat'] },
+      to: { type: 'string' },
+      subject: { type: 'string' },
+      message: { type: 'string' },
+    },
+    {
+      templatable: ['to', 'subject', 'message'],
+      output: { delivered: { type: 'boolean' } },
+      labels: {
+        channel: { label: 'Send by', widget: 'select' },
+        to: { label: 'To' },
+        subject: { label: 'Subject' },
+        message: { label: 'Message', widget: 'textarea' },
+      },
+    },
+  ),
+];
+
+async function openBuilder(workflow = workflowFor(WF)) {
+  renderSignedIn({
+    hash: `#/workflows/${WF}/builder`,
+    routes: {
+      [`GET /workflows/${WF}`]: () => json(200, workflow),
+      'GET /catalog': () => json(200, { nodes: NODES, triggers: [] }),
+    },
+  });
+  const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+  await within(canvas).findByText('refund_gate');
+  const user = userEvent.setup();
+  const select = async (id: string) => {
+    const found = canvas.querySelector(`[data-id="${id}"]`);
+    if (!(found instanceof HTMLElement)) throw new Error(`no card ${id}`);
+    found.focus();
+    await user.keyboard('{Enter}');
+    const form = await screen.findByRole('region', { name: /^Settings/ });
+    // The catalog answers after the first paint; the fields come with it.
+    await within(form).findAllByRole('button', { name: /^Insert data into/ });
+    return form;
+  };
+  return { user, select };
+}
+
+/** What a chip says, without its remove button. */
+function chipWords(li: HTMLElement): string {
+  return [...li.childNodes]
+    .filter((n) => n.nodeName !== 'BUTTON')
+    .map((n) => n.textContent)
+    .join('');
+}
+
+/** The triage seed with the No branch joining the refund path at notify_customer. */
+function joined() {
+  const wf = workflowFor(WF);
+  return {
+    ...wf,
+    definition: {
+      ...wf.definition,
+      nodes: wf.definition.nodes.map((n) =>
+        n.id === 'route' ? { ...n, on_false: 'notify_customer' } : n,
+      ),
+    },
+  };
+}
+
+describe('builder data picker and chips', () => {
+  it('REQ-319: Insert data lists what the step can read and puts the pick at the cursor', async () => {
+    const { user, select } = await openBuilder();
+    const form = await select('notify_customer');
+    const message = within(form).getByRole('textbox', { name: 'Message' });
+    // Only templatable text fields get the picker.
+    expect(within(form).queryByRole('button', { name: 'Insert data into Send by…' })).toBeNull();
+    if (!(message instanceof HTMLTextAreaElement)) throw new Error('Message is a textarea');
+    message.focus();
+    message.setSelectionRange(0, 0);
+    await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
+    const groups = within(dialog).getAllByRole('group');
+    expect(groups.map((g) => g.querySelector('legend')?.textContent)).toEqual([
+      'Input',
+      'Step: classify',
+      'Step: route',
+      'Step: refund_gate',
+      'Step: issue_refund',
+    ]);
+    expect(within(dialog).getByRole('radio', { name: /Refund reference/ })).toBeInTheDocument();
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('radio', { name: /^Summary/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Insert' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(message).toHaveValue(
+      '{{nodes.classify.output.summary}}Your refund has been approved and is on its way. Reference: {{nodes.issue_refund.output.reference_id}}',
+    );
+    await waitFor(() => {
+      expect(message).toHaveFocus();
+    });
+    expect(message).toHaveProperty('selectionStart', 33);
+    const chips = within(form).getByRole('group', { name: 'Data in Message' });
+    expect(within(chips).getAllByRole('listitem').map(chipWords)).toEqual([
+      'classify › Summary',
+      'issue_refund › Refund reference',
+    ]);
+    // The insert is its own undo step: typing after it comes off first, then the insert.
+    const before =
+      'Your refund has been approved and is on its way. Reference: {{nodes.issue_refund.output.reference_id}}';
+    await user.keyboard('!');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Message' })).toHaveValue(
+      `{{nodes.classify.output.summary}}${before}`,
+    );
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Message' })).toHaveValue(before);
+  });
+
+  it('REQ-319: by keyboard alone: Escape returns to the button, the filter narrows, Down then Enter inserts', async () => {
+    const { user, select } = await openBuilder();
+    const form = await select('issue_refund');
+    const open = within(form).getByRole('button', { name: 'Insert data into Order…' });
+    // Escape changes nothing and puts focus back on the button.
+    await user.click(open);
+    await screen.findByRole('alertdialog', { name: 'Insert data into Order' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(open).toHaveFocus();
+    });
+    await user.keyboard('{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Order' });
+    await user.keyboard('prior');
+    expect(
+      within(dialog)
+        .getAllByRole('radio')
+        .map((r) => r.getAttribute('value')),
+    ).toEqual(['nodes.classify.output.priority']);
+    await user.keyboard('{ArrowDown}{Enter}');
+    const order = within(form).getByRole('textbox', { name: 'Order' });
+    await waitFor(() => {
+      expect(order).toHaveValue('{{trigger.body.order_id}}{{nodes.classify.output.priority}}');
+    });
+  });
+
+  it('REQ-319: a step that runs on some paths only says so in the picker and on its chip', async () => {
+    const { user, select } = await openBuilder(joined());
+    const form = await select('notify_customer');
+    const chips = within(form).getByRole('group', { name: 'Data in Message' });
+    expect(within(chips).getByRole('listitem')).toHaveTextContent(
+      'issue_refund › Refund reference(only on some paths)',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
+    const refund = within(dialog)
+      .getAllByRole('group')
+      .find((g) => g.querySelector('legend')?.textContent.startsWith('Step: issue_refund'));
+    expect(refund?.querySelector('legend')).toHaveTextContent(/Only on some paths/);
+    expect(refund).toHaveAccessibleName(/Only on some paths/);
+    // Each radio names its source and availability, since arrow keys cross groups.
+    expect(
+      within(dialog).getByRole('radio', {
+        name: 'Refund reference from Step: issue_refund, only on some paths',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('radio', { name: 'Everything from Input' }),
+    ).toBeInTheDocument();
+  });
+
+  it('REQ-319: chips name a path that is not data and a step that never runs before this one', async () => {
+    const wf = workflowFor(WF);
+    const def = {
+      ...wf.definition,
+      nodes: wf.definition.nodes.map((n) =>
+        n.id === 'notify_support'
+          ? {
+              ...n,
+              params: {
+                ...n.params,
+                message:
+                  '{{nodes.issue_refund.output.reference_id}} {{env.API_KEY}} {{nodes.gone.output.x}}',
+              },
+            }
+          : n,
+      ),
+    };
+    const { select } = await openBuilder({ ...wf, definition: def });
+    const form = await select('notify_support');
+    const chips = within(form).getByRole('group', { name: 'Data in Message' });
+    expect(within(chips).getAllByRole('listitem').map(chipWords)).toEqual([
+      'issue_refund › Reference id(never runs before this step)',
+      'Not data(not data: only input and step output can be read)',
+      "gone › X(that step doesn't exist)",
+    ]);
+    expect(
+      within(chips).getByRole('button', {
+        name: 'Remove issue_refund › Reference id, never runs before this step',
+      }),
+    ).toBeInTheDocument();
+    expect(await axeViolations(form)).toEqual([]);
+  });
+
+  it('REQ-319: Show raw switches chips to their template text, and remove takes one out as one undo step', async () => {
+    const { user, select } = await openBuilder();
+    const form = await select('refund_gate');
+    const chips = within(form).getByRole('group', { name: 'Data in Message to the approver' });
+    const raw = within(chips).getByRole('button', { name: 'Show raw' });
+    expect(raw).toHaveAttribute('aria-pressed', 'false');
+    await user.click(raw);
+    expect(raw).toHaveAttribute('aria-pressed', 'true');
+    expect(within(chips).getAllByRole('listitem')[0]).toHaveTextContent(
+      '{{trigger.body.order_id}}',
+    );
+    await user.click(
+      within(chips).getByRole('button', { name: 'Remove {{trigger.body.order_id}}' }),
+    );
+    const box = within(form).getByRole('textbox', { name: 'Message to the approver' });
+    expect(box).toHaveValue(
+      'Refund requested for order  ({{nodes.classify.output.priority}} priority): {{nodes.classify.output.summary}}',
+    );
+    await waitFor(() => {
+      expect(box).toHaveFocus();
+    });
+    await user.type(box, 'x');
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(within(form).getByRole('textbox', { name: 'Message to the approver' })).toHaveValue(
+      'Refund requested for order {{trigger.body.order_id}} ({{nodes.classify.output.priority}} priority): {{nodes.classify.output.summary}}',
+    );
+  });
+
+  it('REQ-319: pasting into a field takes plain text, and a pasted reference becomes a chip', async () => {
+    const { user, select } = await openBuilder();
+    const form = await select('notify_customer');
+    const subject = within(form).getByRole('textbox', { name: 'Subject' });
+    await user.clear(subject);
+    // A native field takes only the text of a paste (D-980); the reference in it becomes a chip.
+    await user.paste('Order {{trigger.body.order_id}}');
+    expect(subject).toHaveValue('Order {{trigger.body.order_id}}');
+    const chips = within(form).getByRole('group', { name: 'Data in Subject' });
+    expect(within(chips).getByRole('listitem')).toHaveTextContent('Input › Order id');
+  });
+});
