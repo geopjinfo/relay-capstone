@@ -61,6 +61,7 @@ export {
   type PublishWarning,
   type PublishWarningCode,
   type EnforcedLimit,
+  type CodeSourceProblem,
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';
@@ -140,6 +141,11 @@ export type {
 } from './types.js';
 export { aiExecutor, aiMessages, PROMPT_VERSION, type AiExecutorDeps } from './executors/ai.js';
 export { codeExecutor, randomSeedFor, type CodeExecutorDeps } from './executors/code.js';
+export {
+  checkMatchInputParams,
+  createMatchInputExecutor,
+  MATCH_INPUT_MAX_CASES,
+} from './executors/match-input.js';
 export { conditionExecutor, runCondition } from './executors/condition.js';
 export { delayExecutor, MAX_DELAY_SECONDS, resumeDelay, runDelay } from './executors/delay.js';
 export { nextOf, type ExecutionContext, type NodeExecutor } from './executors/executor.js';

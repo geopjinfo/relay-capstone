@@ -24,6 +24,8 @@ export type StepErrorCode =
   | 'secret_unavailable'
   | 'secret_revoked'
   | 'code_error'
+  | 'no_route_matched'
+  | 'invalid_routing'
   | 'wait_timed_out';
 
 export interface StepError {

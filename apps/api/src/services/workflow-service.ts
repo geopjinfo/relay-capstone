@@ -15,6 +15,7 @@ import {
   MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type Catalog,
+  type CodeSourceProblem,
   type ExtensionCatalog,
   type LintFinding,
   type PublishError,
@@ -95,12 +96,13 @@ export interface DefinitionPair {
 }
 
 export interface WorkflowService {
-  list(projectId?: string): Promise<Result<readonly WorkflowRecord[]>>;
+  list(projectId?: string, withSubprojects?: boolean): Promise<Result<readonly WorkflowRecord[]>>;
   /** The keyset-paged list, newest first (REQ-225). */
   listPage(req: {
     readonly limit: number;
     readonly cursor?: string;
     readonly projectId?: string;
+    readonly withSubprojects?: boolean;
   }): Promise<Result<WorkflowPageView>>;
   get(id: string): Promise<Result<WorkflowRecord>>;
   /** Published workflows as their serving versions define them, `listPage`'s order (REQ-621). */
@@ -161,6 +163,10 @@ export interface WorkflowService {
 
 /** Each check starts a sandbox thread (about 60 ms, E-020), so one publish runs at most these. */
 export const MAX_CODE_CHECKS = 25;
+
+// Publish's pre-read of the stored definition failed, as distinct from finding none.
+const UNREAD = Symbol('unread');
+type StoredDefinition = WorkflowDefinition | null | typeof UNREAD;
 
 // The audit summary names the workflow and its status, never the definition (REQ-215).
 const target = (wf: WorkflowRecord) =>
@@ -275,12 +281,23 @@ export function createWorkflowService(deps: {
    * thread per source, so it happens here, before any transaction, and publish then looks the
    * results up (D-957).
    */
-  const optionsFor = async (def: WorkflowDefinition | null): Promise<ValidateOptions> => {
+  const optionsFor = async (def: StoredDefinition): Promise<ValidateOptions> => {
     const check = deps.codeCheck;
     if (check === undefined || deps.extension === null || deps.extension === undefined) {
       return options;
     }
-    const results = new Map<string, string | null>();
+    // Publish couldn't read the draft, so nothing was compiled: say so rather than blame the code.
+    if (def === UNREAD) {
+      return {
+        ...options,
+        codeSyntax: () => ({
+          kind: 'unchecked',
+          message:
+            'the code check could not read the workflow, so this source was not compiled; try again',
+        }),
+      };
+    }
+    const results = new Map<string, CodeSourceProblem | null>();
     const key = (source: string, language: string) => `${language}\u0000${source}`;
     // With no stored definition yet (one created meanwhile), the lookup below refuses every source.
     for (const node of def?.nodes ?? []) {
@@ -293,12 +310,15 @@ export function createWorkflowService(deps: {
       const k = key(source, language);
       if (results.has(k)) continue;
       // One at a time, and a bounded number, so one request can't hold the api for long.
-      results.set(
-        k,
-        results.size < MAX_CODE_CHECKS
-          ? await check(source, language)
-          : `publish compiles at most ${String(MAX_CODE_CHECKS)} distinct code steps per workflow`,
-      );
+      if (results.size >= MAX_CODE_CHECKS) {
+        results.set(k, {
+          kind: 'unchecked',
+          message: `a workflow can have at most ${String(MAX_CODE_CHECKS)} distinct code step sources; this one was not compiled`,
+        });
+        continue;
+      }
+      const problem = await check(source, language);
+      results.set(k, problem === null ? null : { kind: 'syntax', message: problem });
     }
     return {
       ...options,
@@ -306,7 +326,7 @@ export function createWorkflowService(deps: {
       codeSyntax: (source, language) => {
         const found = results.get(key(source, language));
         return found === undefined
-          ? 'the draft changed while it was checked; publish again'
+          ? { kind: 'unchecked', message: 'the draft changed while it was checked; publish again' }
           : found;
       },
     };
@@ -315,10 +335,17 @@ export function createWorkflowService(deps: {
   /** A stored definition for `optionsFor`; skipped when there is no code check to run. */
   const definitionFor = async (
     read: (repos: Repositories) => Promise<WorkflowDefinition | null>,
-  ): Promise<WorkflowDefinition | null> => {
+    log: Logger,
+  ): Promise<StoredDefinition> => {
     if (deps.codeCheck === undefined) return null;
-    const res = await uow.transaction(async (repos) => ok(await read(repos)));
-    return res.ok ? res.value : null;
+    try {
+      const res = await uow.transaction(async (repos) => ok(await read(repos)));
+      return res.ok ? res.value : UNREAD;
+    } catch (err) {
+      // Publish's own transaction then runs, and fails loudly if the database is really down.
+      log.warn({ err }, 'code check could not read the workflow');
+      return UNREAD;
+    }
   };
 
   /**
@@ -426,8 +453,8 @@ export function createWorkflowService(deps: {
   };
 
   return {
-    list: (projectId) =>
-      uow.transaction(async (repos) => ok(await repos.workflows.list(projectId))),
+    list: (projectId, withSubprojects) =>
+      uow.transaction(async (repos) => ok(await repos.workflows.list(projectId, withSubprojects))),
 
     async discover(req) {
       const after = afterKey(req.cursor);
@@ -459,6 +486,7 @@ export function createWorkflowService(deps: {
         limit: req.limit,
         ...(after === null ? {} : { after }),
         ...(req.projectId === undefined ? {} : { projectId: req.projectId }),
+        ...(req.withSubprojects === true ? { withSubprojects: true } : {}),
       };
       return uow.transaction(async (repos) => {
         const page = await repos.workflows.listPage(query);
@@ -522,6 +550,7 @@ export function createWorkflowService(deps: {
         warnings: checked.warnings.map((w) => withWitness(definition, w)),
         lint: lintDefinition(definition, {
           catalog,
+          extension: deps.extension ?? null,
           ...(deps.outputFields === undefined ? {} : { outputFields: deps.outputFields }),
         }),
       };
@@ -529,7 +558,10 @@ export function createWorkflowService(deps: {
 
     publish: async (id, log, source, actor, clientIp) => {
       const checks = await optionsFor(
-        await definitionFor(async (repos) => (await repos.workflows.get(id))?.definition ?? null),
+        await definitionFor(
+          async (repos) => (await repos.workflows.get(id))?.definition ?? null,
+          log,
+        ),
       );
       return uow.transaction((repos) => publishIn(repos, id, log, source, actor, clientIp, checks));
     },
@@ -581,6 +613,7 @@ export function createWorkflowService(deps: {
       const checks = await optionsFor(
         await definitionFor(
           async (repos) => (await repos.workflows.getVersion(id, version))?.definition ?? null,
+          log,
         ),
       );
       return uow.transaction(async (repos) => {

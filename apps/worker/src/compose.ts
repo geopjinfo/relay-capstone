@@ -34,6 +34,7 @@ import {
 import {
   aiExecutor,
   codeExecutor,
+  createMatchInputExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -139,6 +140,9 @@ export function workerExecutors(
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('match_input') === true
+      ? { match_input: createMatchInputExecutor() }
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
