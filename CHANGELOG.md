@@ -233,6 +233,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Two console tests no longer race the first fetch of a run: the REQ-359 Simple view test waits for the step inspector, and the REQ-352 summary chip test waits until "running" is shown before the poll changes the status. Both pages render their heading before the run arrives, so under load the tests read too early.
 - The workflow simulator (REQ-333, D-636) keeps the API responsive and terminates at five seconds, enforces synthesis and NDJSON byte budgets, and honors mock-world statuses, pins, explicit null fixtures, and numeric bounds.
 - Publishing or rolling back an `on_failure` binding now requires permission to trigger the handler workflow (REQ-238, REQ-213).
 - The `db:pitr` and `db:backup` script tests give the script `/dev/null` as stdin instead of an empty pipe. In a sandbox that blocks socket shutdown the pipe never reached EOF, so the stub docker's `cat` waited forever and the test run held the stack lock.
