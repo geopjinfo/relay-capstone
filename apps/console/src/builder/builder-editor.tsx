@@ -39,6 +39,7 @@ import {
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
+import { IdempotencyContext, IdempotencyNote, useStepIdempotency } from './idempotency-badge.js';
 import { nextProblem, type Fix } from './fixes.js';
 import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
@@ -154,6 +155,7 @@ export function BuilderEditor(props: {
   const [palette, setPalette] = useState<EdgeRef | null>(null);
   const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
   const catalog = useCatalog();
+  const badges = useStepIdempotency(definition);
   const paletteNotice = catalog.isPending
     ? 'Loading the steps…'
     : catalog.isError
@@ -218,6 +220,7 @@ export function BuilderEditor(props: {
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
+  const onlyBadge = only === undefined ? undefined : badges.get(only.id);
 
   const apply = (result: EditResult, said: string, select?: readonly string[]): void => {
     if (!result.ok) {
@@ -469,15 +472,17 @@ export function BuilderEditor(props: {
           }}
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
-            <Canvas
-              graph={drawn}
-              label="Builder canvas"
-              mode="edit"
-              developer
-              heightClass="h-[70vh]"
-              selected={selected}
-              onSelectionChange={onSelectionChange}
-            />
+            <IdempotencyContext.Provider value={badges}>
+              <Canvas
+                graph={drawn}
+                label="Builder canvas"
+                mode="edit"
+                developer
+                heightClass="h-[70vh]"
+                selected={selected}
+                onSelectionChange={onSelectionChange}
+              />
+            </IdempotencyContext.Provider>
           </div>
           <div className="order-first md:order-none">
             <StepsList
@@ -548,6 +553,7 @@ export function BuilderEditor(props: {
                 renameAnswer(only.id, rename, schema);
               }}
             />
+            {onlyBadge !== undefined && <IdempotencyNote badge={onlyBadge} />}
             <StepIssues
               nodeId={only.id}
               issues={checks.issues}
@@ -652,6 +658,8 @@ export function BuilderEditor(props: {
         definition={definition}
         checks={checks}
         names={typeNames}
+        badges={badges}
+        stepNames={names}
         onCancel={() => {
           setPublishing(false);
         }}
