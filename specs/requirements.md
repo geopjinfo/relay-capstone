@@ -1534,6 +1534,16 @@ Part one: the switch, the shortcut and the run pages. The role default and the a
 - In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
 - The v1 token pages keep their markup in both views.
 
+### REQ-360 Fields view (v2 Must, G7f, size M)
+- One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
+- A field's label is its schema `title` when the value has a schema, read only from the schema's own `properties` and `items` (never inherited keys), trimmed and cut at 200 characters. Otherwise it is the key in sentence case, split on `_`, `-`, `.` and camelCase, with known acronyms upper-cased ("order_id" reads "Order ID"). The key as sent is the label's hover text.
+- Values are typed: null as "None", an empty string as "Empty", booleans as Yes or No, numbers grouped in the browser's locale without rounding, ISO dates (`YYYY-MM-DD`, real calendar days only) as a medium date in UTC, full ISO date-times with a zone as a local medium date and time, emails (schema `format: email` or the shape) as text. A number that needs exponent form or more than 20 fraction digits is shown exactly as JavaScript writes it, so nothing is rounded. A number is currency only when its key ends in a money word (amount, price, total, fee and the like) and sits beside a `currency` or `currency_code` field holding an ISO 4217 code, or when its key ends in a money word followed by a common code (`amount_usd`); codes that are also English words (`total_all`) stay numbers. An email longer than 254 characters is text.
+- Everything is escaped text: no HTML, markdown or links, an email is not a `mailto:` link, and keys and titles from the data are text too.
+- Caps keep a large body cheap: 5 nested levels ("More levels than this view shows" below that), 50 entries per group or list, 500 rows in the whole tree and 2,000 characters per text value, each cut said with its count.
+- On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
+- The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
+- The v1 token pages keep their JSON markup.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
@@ -1895,6 +1905,15 @@ Depends on REQ-213 and REQ-432. Decision D-688.
 - An invitation binds a role to a case-insensitive email for 24 hours. Reissuing replaces the previous token for that address. The API stores only a token hash and returns the plain token only on creation. Acceptance requires an active OIDC session with a verified email matching the invitation and the provisioned account, even when the user has no membership. Expired and consumed tokens fail. Acceptance creates membership and consumes the token atomically.
 - Each successful change records a before/after diff in member audit history in the same transaction. Audit history excludes tokens, hashes and email addresses.
 - Settings → Admin → Access → Members and roles lets authorized users manage the roster, create an invitation and copy its one-time token. Graded registers no member endpoints and the demo-token console keeps its existing behavior.
+
+### REQ-437 API keys, secrets, webhooks and schedules screens in Admin (v2 Must, G9, size M)
+
+Depends on REQ-212, REQ-223, REQ-233, REQ-237 and REQ-432. Decision D-920.
+
+- Settings → Admin presents API keys under Access and Secrets, Outbound webhooks and Schedules under Automation. The links identify the current section, and legacy settings URLs redirect to their Admin counterparts with history replacement.
+- Each section uses its existing management workflow and API routes. Production owners and admins can manage API keys, secret versions, outbound endpoints and deliveries, and pause or resume schedules. Other workspace members can inspect schedules when API permissions allow and have no schedule write controls or access to credential management. Inbound webhooks retain their existing section.
+- API key creation and outbound signing-secret issuance retain their pending navigation guards. One-time values from a visit the user leaves are discarded, including when issuance completes after navigation. Secret values remain write-only.
+- `RELAY_ADMIN_INTEGRATIONS` defaults off and is production-only. When enabled, Admin explains which backing deployment flag must be enabled for an unavailable section and skips its management API calls. When off, the existing screens keep their endpoint-based availability handling. Graded and demo-token management behavior stays unchanged.
 
 ### REQ-443 Features in Admin (v2 Must, G9, size S)
 
