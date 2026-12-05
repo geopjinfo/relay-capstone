@@ -47,7 +47,7 @@ const READ_ONLY_HELP = {
 // In the builder a card can be selected and moved with the arrow keys; the step actions beside
 // the canvas change what's selected (REQ-316).
 const EDIT_HELP_TEXT =
-  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes to the buttons on the card, then out of the canvas.';
+  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas.';
 const EDIT_HELP = {
   'node.a11yDescription.default': EDIT_HELP_TEXT,
   'node.a11yDescription.keyboardDisabled': EDIT_HELP_TEXT,
