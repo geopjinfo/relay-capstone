@@ -230,8 +230,10 @@ describe('Ask AI composer', () => {
     expect(within(choices).getByRole('textbox', { name: 'What money_back means' })).toHaveFocus();
     // The choice and the branch that compares with it come back together.
     await user.click(screen.getByRole('button', { name: 'Undo' }));
-    const route = await select('route', 'Right');
-    expect(within(route).getByRole('textbox', { name: 'Right' })).toHaveValue('refund_request');
+    const route = await select('route', 'Compare with');
+    expect(within(route).getByRole('combobox', { name: 'Compare with' })).toHaveDisplayValue(
+      'refund_request',
+    );
   });
 
   it('REQ-321: a bound that leaves the answer invalid says why and keeps the last good schema', async () => {

@@ -2,11 +2,13 @@ import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { errorBody, PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
+import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
 import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
   CaptureStore,
+  Catalog,
   ChatBody,
   GatewayLog,
   KeyStore,
@@ -59,6 +61,8 @@ export interface GatewayDeps {
   readonly cache?: ResponseCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
   readonly capture?: CaptureStore;
+  /** The loaded pack; absent, the built-in chains and prices. */
+  readonly catalog?: Catalog;
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
@@ -184,9 +188,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         chargedMicros: 0n,
         chargeStatus: 'none',
       };
+      const routed: { reason?: string } = {};
       let reply: ChatReply;
       try {
-        reply = await run(req, row, started, id);
+        reply = await run(req, row, started, id, routed);
       } catch (err) {
         if (!(err instanceof PrismError)) {
           // A bug or a lost database: the row still records the call, then the 500 goes back.
@@ -198,6 +203,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         }
         reply = errorReply(err);
         row.errorCode = err.code;
+      }
+      // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
+      if (routed.reason !== undefined) {
+        reply = { ...reply, headers: { ...reply.headers, 'x-prism-route-reason': routed.reason } };
       }
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
@@ -239,17 +248,59 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
   }
 
+  /**
+   * `auto` is a showcase feature (PLAN-v2 G13): a `relay` key's model choice stays the one its
+   * workflow made, so Relay runs never change tier on a classifier's call.
+   */
+  function resolveAlias(
+    req: ChatRequest,
+    key: VirtualKey,
+    requestId: string,
+    routed: { reason?: string },
+  ): string {
+    if (req.model !== AUTO_MODEL) return req.model;
+    // A key that may use both tiers may let the router pick between them; the pack's seed keys
+    // name only real aliases, so `auto` can't be required on the list (REQ-521).
+    const allowed = key.allowedModels;
+    const mayRoute =
+      allowed.includes(AUTO_MODEL) || (allowed.includes('fast') && allowed.includes('smart'));
+    if (key.policy.origin !== 'showcase' || !mayRoute) {
+      throw new PrismError('model_not_allowed', `model ${AUTO_MODEL} is not allowed for this key`);
+    }
+    const route = routeAuto(req.messages);
+    routed.reason = route.reason;
+    // The decision and its features only: never the prompt.
+    deps.log.info(
+      {
+        request_id: requestId,
+        key_id: key.id,
+        route_alias: route.alias,
+        route_score: Number(route.score.toFixed(4)),
+        route_reason: route.reason,
+      },
+      'auto route',
+    );
+    return route.alias;
+  }
+
   async function run(
     req: ChatRequest,
     row: MutableRow,
     started: number,
     reservationId: string,
+    routed: { reason?: string },
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
-    const chain = chainFor(req.model);
-    if (chain === undefined || !key.allowedModels.includes(req.model)) {
-      throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
+    const alias = resolveAlias(req, key, row.id, routed);
+    row.routeReason = routed.reason ?? null;
+    const chain = chainFor(alias, deps.catalog?.routes);
+    if (chain === undefined || !key.allowedModels.includes(alias)) {
+      const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
+      throw new PrismError(
+        'model_not_allowed',
+        `model ${alias}${asked} is not allowed for this key`,
+      );
     }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
@@ -260,7 +311,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       ttlMs > 0 &&
       req.cacheAllowed === true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, req.model, maxTokens, req.body)
+        ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
       row.cache = 'miss';
@@ -287,7 +338,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (budgetMs < config.minAttemptMs) {
       throw new PrismError('deadline_exceeded', 'no time left for an attempt');
     }
-    const hold = holdMicros(chain, estimatePromptTokens(req.messages), maxTokens);
+    const hold = holdMicros(
+      chain,
+      estimatePromptTokens(req.messages),
+      maxTokens,
+      deps.catalog?.prices,
+    );
     const admission = await deps.meter.admit({
       key,
       reservationId,
@@ -321,7 +377,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const usage = result.usage;
           // No usable usage from the provider: charge the whole hold rather than nothing.
           charged =
-            usage === undefined ? hold : costMicros(target.model, usage.prompt, usage.completion);
+            usage === undefined
+              ? hold
+              : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
           row.provider = target.provider;
           row.model = target.model;
           row.promptTokens = usage?.prompt ?? null;

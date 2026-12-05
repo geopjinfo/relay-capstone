@@ -115,8 +115,27 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Against target:** met. Every run succeeded, `duplication_check.py` passed after every scenario, and every recovery is inside its bound.
 - **What the numbers say:** a restart, a cut connection or a full disk costs one lease. The checkpoint that loses its connection leaves the lease to expire, and the next claim resumes the run (RUNBOOK "Postgres failover and PgBouncer"). That is why those scenarios sit near 19 s whatever the outage length. A partition longer than the lease recovers faster after the heal, because the leases have already expired by then. The full disk showed as `could not extend file … No space left on device` errors, not a PANIC, since WAL segments were already allocated. The response-path partition produced replayed sends at the mock world, so the retried step reused its key. Skew in either direction caused no reclaim, because leases and retries run on the database clock.
 - **Decision:** keep the bounds in D-1001. A faster reconnect would need the worker to retry a failed checkpoint on a fresh connection before giving up its lease; that is a follow-up, not part of REQ-593.
+- **Follow-up, PgBouncer login retry (D-1004):** the overlay now sets `SERVER_LOGIN_RETRY=1`. On main at `7df3be8`, with images rebuilt from it, two runs each gave `postgres-restart` 19.2 and 19.4 s and `pgbouncer-drop` 18.4 and 18.9 s, all 8/8 with 0 duplicates. The lease still sets those times, so the setting changes nothing on its own yet. With the worker from REQ-646 (E-019) on the same overlay, three runs gave `postgres-restart` 3.8 to 4.3 s and `pgbouncer-drop` 5.1 to 5.4 s, all 8/8 with 0 duplicates.
+
+## E-019 Early lease hand-back after a database failure (REQ-646)
+
+- **Question:** How much faster do runs recover from database faults once a checkpoint lost to a database error hands its lease back instead of waiting it out?
+- **Setup:** `fix/checkpoint-reconnect` at `2f53b0a` (worker image built from it) under the REQ-593 fault suite from `feature/fault-injection-suite`, on the same host and settings as E-018: 2 workers at concurrency 2, lease 20 s, PgBouncer 1.24.1 in transaction mode, 8 runs per scenario. The last row adds `SERVER_LOGIN_RETRY: "1"` to PgBouncer in a local copy of the overlay.
+- **Command:** `pnpm chaos:faults --only postgres-restart,pgbouncer-drop,postgres-partition,disk-full`.
+- **Result:** recovery from the heal, every scenario 8/8 succeeded with 0 duplicates.
+
+  | Scenario | Before (E-018, REQ-593) | After | After, PgBouncer `server_login_retry` 1 s |
+  |---|---:|---:|---:|
+  | `postgres-restart` | 20.1 s | 18.4 s | 6.2 s |
+  | `pgbouncer-drop` | 18.7 s | 6.2 s | 5.1 s |
+  | `postgres-partition` | 7.5 s | 4.5 s | not run |
+  | `disk-full` | 19.8 s | 3.9 s | not run |
+
+- **What the numbers say:** a dropped connection or a full disk now costs the outage plus the reclaim backoff, not a lease. After a restart the worker logged its hand-backs 15 s after the failure: PgBouncer's `server_login_retry` (15 s by default) kept returning the last login error that long, so the release waited on it. With 1 s the restart recovers like the others.
+- **Decision:** keep the hand-back on (REQ-646) and recommend `server_login_retry = 1` in the RUNBOOK's PgBouncer settings. The fault drill overlay takes the same setting once REQ-593 is merged.
 
 ## E-014 Point-in-time recovery and rollback drills
+
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
 - **Result:**
@@ -281,13 +300,21 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
 - **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
 
-## E-018 Code step start-up cost (REQ-497)
+## E-020 Code step start-up cost (REQ-497)
 - **Question:** what does a fresh worker thread and QuickJS module per code call (D-951) cost, before the `code` node puts it on the step path?
 - **Setup:** branch `feature/code-step-sandbox`, compiled `packages/code-sandbox/dist`, Node 22.23.5, a 4-core cloud VM. The step body is `return input.n * 2;` with default limits.
 - **Command:** `pnpm typecheck`, then a Node script that calls `runCode` 30 times in a row and then 20 times at once from `packages/code-sandbox/dist/index.js`.
 - **Result:** sequential p50 59 ms, p95 73 ms, max 81 ms; 20 parallel calls finish in 425 ms in total.
 - **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
 - **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
+
+## E-021 Prism `auto` router against a length-only baseline (REQ-528)
+
+- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
+- **Setup:** `feature/prism-routing-eval` on the REQ-527 router at `abbb6036`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
+- **Command:** `pnpm prism:eval:routing`
+- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
+- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two plain fast prompts (a sentiment label and a prime example), five short hard prompts. Both sets have one author, so this flatters the router (D-1101).
 
 ## Planned
 

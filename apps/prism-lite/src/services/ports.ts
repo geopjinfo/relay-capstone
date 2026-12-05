@@ -1,5 +1,12 @@
 import type { Target } from '../domain/aliases.js';
 import type { VirtualKey } from '../domain/keys.js';
+import type { Price } from '../domain/prices.js';
+
+/** The alias chains and prices the gateway serves, read once at start (REQ-521). */
+export interface Catalog {
+  readonly routes: Readonly<Record<string, readonly Target[]>>;
+  readonly prices: Readonly<Record<string, Price>>;
+}
 
 /** The request body as validated, minus `model`, which each target sets for itself. */
 export type ChatBody = Readonly<Record<string, unknown>>;
@@ -139,6 +146,7 @@ export interface RequestFinder {
 }
 
 export interface GatewayLog {
+  info(fields: Readonly<Record<string, unknown>>, msg: string): void;
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }
 

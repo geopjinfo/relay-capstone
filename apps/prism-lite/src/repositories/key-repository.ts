@@ -47,9 +47,11 @@ export interface KeyRepository extends KeyStore {
       readonly policy?: KeyPolicy;
     },
   ): Promise<void>;
+  /** Whether any `showcase` key exists; a production gateway refuses to start if so (D-1091). */
+  hasShowcaseKeys(): Promise<boolean>;
 }
 
-export function createKeyRepository(pool: pg.Pool): KeyRepository {
+export function createKeyRepository(pool: pg.Pool | pg.PoolClient): KeyRepository {
   return {
     async findByHash(hash) {
       const res = await pool.query(FIND, [hash]);
@@ -68,6 +70,12 @@ export function createKeyRepository(pool: pg.Pool): KeyRepository {
           stream: r.stream,
         },
       };
+    },
+    async hasShowcaseKeys() {
+      const res = await pool.query(
+        `SELECT EXISTS (SELECT 1 FROM prism.keys WHERE origin = 'showcase') AS found`,
+      );
+      return z.object({ found: z.boolean() }).parse(res.rows[0]).found;
     },
     async upsert(key) {
       const policy = key.policy ?? RELAY_KEY_POLICY;

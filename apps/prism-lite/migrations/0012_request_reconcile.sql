@@ -37,7 +37,7 @@ BEGIN
       AND conname IN ('requests_cache', 'requests_route_reason', 'requests_attempts',
         'requests_charged', 'requests_charge_status')
   ) <> 5 THEN
-    RAISE EXCEPTION 'prism.requests has only part of 0011_request_reconcile; drop those columns and rerun';
+    RAISE EXCEPTION 'prism.requests has only part of 0012_request_reconcile; drop those columns and rerun';
   END IF;
 END
 $$;
