@@ -31,7 +31,8 @@ const LIMIT_CEILINGS: CodeLimits = {
 export interface RunCodeOptions {
   /** JavaScript from `prepareSource`. */
   readonly source: string;
-  readonly input: JsonValue;
+  /** Crosses to the guest as JSON; a value with no JSON form is a caller bug and throws. */
+  readonly input: unknown;
   readonly seed?: CodeSeed | null;
   readonly limits?: Partial<CodeLimits>;
 }
@@ -129,9 +130,11 @@ function fromReply(reply: unknown, limits: CodeLimits): CodeResult {
  */
 export async function runCode(options: RunCodeOptions): Promise<CodeResult> {
   const limits = resolveLimits(options.limits);
+  const inputJson: unknown = JSON.stringify(options.input);
+  if (typeof inputJson !== 'string') throw new TypeError('code sandbox input has no JSON form');
   const job: GuestJob = {
     source: options.source,
-    inputJson: JSON.stringify(options.input),
+    inputJson,
     seed: options.seed ?? null,
     limits,
   };

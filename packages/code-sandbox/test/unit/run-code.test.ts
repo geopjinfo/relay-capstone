@@ -263,6 +263,35 @@ describe('runCode against hostile output and errors', () => {
     expect(errorOf(await run("throw new TypeError('The step returned undefined');")).reason).toBe(
       'thrown',
     );
+    // A throw from the step's own toJSON or then happens while its output is read, but it's
+    // still the step's throw, not a refusal of the output.
+    const junk = "return { toJSON() { throw new TypeError('The step returned junk'); } };";
+    expect(errorOf(await run(junk)).reason).toBe('thrown');
+    const thenable = "return { get then() { throw new TypeError('The step returned junk'); } };";
+    expect(errorOf(await run(thenable)).reason).toBe('thrown');
+  });
+
+  it(
+    'REQ-497: a throw after a long native call past the limit is a time_limit',
+    { timeout: SLOW },
+    async () => {
+      const error = errorOf(
+        await run(
+          "new Array(5e7).join('x'); throw new Error('boom');",
+          {},
+          {
+            limits: { timeMs: 100 },
+          },
+        ),
+      );
+      expect(error.reason).toBe('time_limit');
+    },
+  );
+
+  it('REQ-497: input with no JSON form is a caller error, not a step failure', async () => {
+    await expect(
+      runCode({ source: '(function () { return 1; })', input: undefined }),
+    ).rejects.toThrow(TypeError);
   });
 
   it('REQ-497: caps message and stack at 4 KB of UTF-8', { timeout: SLOW }, async () => {
