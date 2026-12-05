@@ -41,7 +41,7 @@ import {
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
-import { IdempotencyContext, IdempotencyNote, useStepIdempotency } from './idempotency-badge.js';
+import { IdempotencyContext, IdempotencyNote } from './idempotency-badge.js';
 import { nextProblem, type Fix } from './fixes.js';
 import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
 import { IssuesPanel } from './issues-panel.js';
@@ -51,6 +51,7 @@ import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
 import { keepUnchanged } from './stable-graph.js';
+import { useStepIdempotency } from './use-idempotency.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
 
