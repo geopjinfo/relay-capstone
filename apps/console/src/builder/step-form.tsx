@@ -310,7 +310,7 @@ export function StepForm(props: {
   onName: (name: string) => void;
   onParam: (key: string, value: unknown) => void;
   onLeave: () => void;
-  /** The last check's findings on this step: by param, and the rest (REQ-323). */
+  /** The last check's findings on this step, by param (REQ-323); the editor lists them all with fixes (REQ-516). */
   issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
   /** What this step can read, for its templatable fields (REQ-319). */
   data?: FieldData;
@@ -319,15 +319,6 @@ export function StepForm(props: {
   const nameId = useId();
   const entry = catalog.state === 'ready' ? catalog.node : undefined;
   const fields = entry === undefined ? [] : formFields(entry);
-  // A finding on a param the form doesn't draw (catalog not loaded, or a param it doesn't list)
-  // still has to show somewhere.
-  const drawn = new Set(fields.map((f) => f.key));
-  const other = [
-    ...[...(props.issues?.fields ?? new Map<string, readonly Issue[]>())]
-      .filter(([key]) => !drawn.has(key))
-      .flatMap(([, issues]) => issues),
-    ...(props.issues?.other ?? []),
-  ];
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   // Read defensively, like the rest of the catalog: an older api may not send the list.
   const listed: unknown = entry?.templatable;
@@ -385,20 +376,6 @@ export function StepForm(props: {
             : {})}
         />
       ))}
-      {other.length > 0 && (
-        <section aria-labelledby={`${nameId}-issues`} className="grid gap-1 text-sm">
-          <h4 id={`${nameId}-issues`} className="m-0 text-sm">
-            Issues on this step
-          </h4>
-          <ul className="m-0 grid gap-0.5 pl-4 text-xs">
-            {other.map((i) => (
-              <li key={i.key} className={i.severity === 'error' ? 'text-danger-text' : ''}>
-                {`${i.severity === 'error' ? 'To fix' : 'To check'}: ${i.message}${i.field === null ? '' : ` (${i.field})`}`}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {unlisted.length > 0 && (
         <p className="m-0 text-sm text-danger-text">
           {`Publish refuses settings the catalog doesn't list for this step: ${unlisted.join(', ')}.`}
