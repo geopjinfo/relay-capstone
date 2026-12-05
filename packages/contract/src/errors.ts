@@ -21,6 +21,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_usage',
   'invalid_input_schema',
   'invalid_on_failure',
+  'invalid_redaction',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */

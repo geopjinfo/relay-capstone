@@ -12,6 +12,7 @@ import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
 import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../schema/json-schema.js';
+import { redactionIssues } from '../templates/redaction.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
   isSecretRef,
@@ -43,7 +44,8 @@ export type PublishErrorCode =
   | 'invalid_secret_ref'
   | 'invalid_usage'
   | 'invalid_input_schema'
-  | 'invalid_on_failure';
+  | 'invalid_on_failure'
+  | 'invalid_redaction';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -211,6 +213,15 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
       'trigger.priority',
       `priority must be one of ${TRIGGER_PRIORITIES.join(', ')}`,
     );
+  }
+}
+
+/** An ai step's masking rules (REQ-571): real paths under the template roots, known patterns. */
+function checkRedaction(def: WorkflowDefinition, issues: IssueList): void {
+  if (def.redaction === undefined) return;
+  const ids = def.nodes.map((n) => n.id);
+  for (const issue of redactionIssues(def.redaction, ids)) {
+    issues.error('invalid_redaction', issue.path, issue.message);
   }
 }
 
@@ -753,6 +764,7 @@ export function validateDefinition(
 
   checkApprovalPaths(def, catalog, byId, issues);
   checkLimits(def, issues, options.enforcedLimits ?? []);
+  checkRedaction(def, issues);
 
   const warnings = Object.freeze(issues.warnings);
   const [first, ...rest] = issues.errors;

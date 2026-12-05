@@ -845,7 +845,7 @@ REQ-021 and REQ-045 are the secret rule applied to definitions and responses.
 | Traces (OTel, off by default) | Span names and ids, `node_type`, `step_seq`, `attempt`, error class. Outbound calls keep the url's origin only and no error message. No payload attributes | Jaeger, local only |
 | Backup dumps (`backups/relay-<UTC timestamp>.dump`, made by hand per [RUNBOOK.md](../RUNBOOK.md#backup-and-restore)) | A full copy of every table above, unredacted | Whoever can read the file on the laptop: mode `0600`, directory `0700`, never committed, never uploaded. Deleted per the backup rule below |
 
-**Provider egress.** Payload text leaves the machine only when `AI_PROVIDER=direct` or `prism`, and then it goes to the model provider (through Prism-lite to its upstream). `mock` and the in-process fake keep everything local. The README's known limitations say this (OWASP LLM02).
+**Provider egress.** Payload text leaves the machine only when `AI_PROVIDER=direct` or `prism`, and then it goes to the model provider (through Prism-lite to its upstream). `mock` and the in-process fake keep everything local. The README's known limitations say this (OWASP LLM02). A definition can narrow it with a `redaction` block: an `ai` step's prompt masks listed template paths and email, phone and card patterns in the values it reads before the prompt is stored or sent, and new workflows under the production profile start with the three patterns (REQ-571, D-1250).
 
 **Retention rule ([D-123](../../DECISIONS.md)).** Keep everything for the life of the demo database; it holds only seeds and synthetic payloads. A purge command is designed and deferred: `pnpm db:purge --older-than <days>` (name reserved, not built) deletes terminal runs older than N days in batches, with their steps, approvals and job rows, and never touches a run that isn't terminal (13.1.5). A finished run's job row is `done` and goes with its run, so `jobs` doesn't keep finished rows forever. Deferred because nothing in the demo database belongs to anyone. Trigger: any deploy that holds payloads someone else submitted.
 
@@ -2091,7 +2091,7 @@ The controls are in section 11 and the console's in 5.5 and 5.10. This table map
 | Risk | Status | Control or gap |
 |---|---|---|
 | LLM01 Prompt injection | Covered | Gate as data (D-006), enum-only branching, targets from the definition, the triage corpus with `injection_echo` |
-| LLM02 Sensitive information disclosure | Gap, documented | Personal data in prompts goes to the provider on `direct` and `prism` (section 7, Data governance; README known limitations) |
+| LLM02 Sensitive information disclosure | Reduced | Personal data in prompts goes to the provider on `direct` and `prism` (section 7, Data governance; README known limitations). A definition's `redaction` block masks listed paths and email, phone and card patterns in an `ai` prompt's values before it is stored or sent, by default for new production workflows (REQ-571, D-1250) |
 | LLM03 Supply chain | Partial | Model provenance: record requested and returned model, and require a dated snapshot id for `direct` (section 6, REQ-079) |
 | LLM04 Data and model poisoning | Not applicable | No training or fine-tuning. A poisoned policy text is a corpus case (REQ-111) |
 | LLM05 Improper output handling | Covered | Ajv, React escaping, no markdown rendering, path-only templates |
