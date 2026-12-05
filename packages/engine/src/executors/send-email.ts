@@ -94,12 +94,19 @@ async function fetchAttachments(
           ),
         };
       }
-      const failed = sendFailure(err);
+      // Code, class and status only: the file host's body could be the file itself, or a large
+      // page, and no attempt record either, so it never reads as the email provider's answer.
+      const { error, class: errorClass } = sendFailure(err);
       return {
         ok: false,
         result: {
-          ...failed,
-          error: { ...failed.error, message: `attachment ${filename}: ${failed.error.message}` },
+          kind: 'failed',
+          class: errorClass,
+          error: {
+            code: error.code,
+            message: `attachment ${filename}: ${error.message}`,
+            ...(error.status === undefined ? {} : { status: error.status }),
+          },
         },
       };
     }
@@ -175,7 +182,11 @@ export function sendEmailExecutor(deps: SendEmailDeps): NodeExecutor {
       }
       const attachmentsRaw = step.input['attachments'];
       let files: readonly EmailAttachment[] | undefined;
-      if (attachmentsRaw !== undefined) {
+      // An empty object is no attachments, as publish and the feature check read it.
+      if (
+        attachmentsRaw !== undefined &&
+        !(isRecord(attachmentsRaw) && Object.keys(attachmentsRaw).length === 0)
+      ) {
         if (!isRecord(attachmentsRaw)) {
           return fail('invalid_attachment', 'attachments maps file names to URLs');
         }

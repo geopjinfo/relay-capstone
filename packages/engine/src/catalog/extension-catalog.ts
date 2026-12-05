@@ -126,7 +126,7 @@ export const EXTENSION_CATALOG_FILE: {
       }),
       output: Object.freeze({ delivered: 'boolean', message_id: 'string', transport: 'string' }),
       notes:
-        'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours. SMTP has no such key: the step key becomes the Message-ID, and a crash after the server accepted the message sends it again with the same Message-ID. Attachments are fetched before the send, at most 10 MiB in all, or the step fails with invalid_attachment; the output then adds attachments: [{filename, bytes}] (REQ-463).',
+        'to is a single plain address; a list, a display name or a line break fails the step with invalid_email. Line breaks in subject become spaces. A worker with RELAY_EMAIL_ALLOWED_DOMAINS refuses other recipient domains with recipient_not_allowed, and one with no transport fails with email_unavailable. Resend dedupes on the step key for 24 hours. SMTP has no such key: the step key becomes the Message-ID, and a crash after the server accepted the message sends it again with the same Message-ID. Attachments are fetched before the send, at most 10 MiB in all, or the step fails with invalid_attachment; the output then adds attachments: [{filename, bytes}]. Templates in html are escaped for element text and quoted attributes only (REQ-463).',
     }),
   ]),
 });

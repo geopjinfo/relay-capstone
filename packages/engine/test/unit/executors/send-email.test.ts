@@ -293,13 +293,13 @@ describe('send_email html and attachments (REQ-463)', () => {
           ...params,
           html: '<p class="hi">Hello {{trigger.body.name}}</p><a href="{{trigger.body.link}}">x</a>',
         },
-        { ...body, name: '<img src=x onerror=alert(1)> & co', link: '" onclick="steal()' },
+        { ...body, name: "<img src=x onerror=alert(1)> & co's", link: '" onclick="steal()' },
       ),
       ctx,
     );
     expect(result).toMatchObject({ kind: 'succeeded' });
     expect(transport.sent[0]?.message.html).toBe(
-      '<p class="hi">Hello &lt;img src=x onerror=alert(1)&gt; &amp; co</p><a href="&quot; onclick=&quot;steal()">x</a>',
+      '<p class="hi">Hello &lt;img src=x onerror=alert(1)&gt; &amp; co&#39;s</p><a href="&quot; onclick=&quot;steal()">x</a>',
     );
     // Only html is escaped: the text body keeps the value as it is.
     expect(transport.sent[0]?.message.text).toBe(params.text);
@@ -406,6 +406,26 @@ describe('send_email html and attachments (REQ-463)', () => {
       class: 'transient',
       error: { code: 'upstream_timeout', message: 'attachment a.pdf: upstream call timed out' },
     });
+    const down = await executor(transport, {
+      attachmentClient: new FakeFiles(
+        {},
+        () =>
+          new UpstreamError('upstream_http', 'transient', 'upstream answered 503', {
+            status: 503,
+            body: '<html>a large error page</html>',
+          }),
+      ),
+    }).execute(planned({ ...params, attachments: { 'a.pdf': 'https://f.test/a' } }, body), ctx);
+    // The file host's body is never kept, and no attempt reads as the provider's answer.
+    expect(down).toEqual({
+      kind: 'failed',
+      class: 'transient',
+      error: {
+        code: 'upstream_http',
+        status: 503,
+        message: 'attachment a.pdf: upstream answered 503',
+      },
+    });
     const missing = await executor(transport, { attachmentClient: new FakeFiles({}) }).execute(
       planned({ ...params, attachments: { 'a.pdf': 'https://f.test/a' } }, body),
       ctx,
@@ -458,17 +478,32 @@ describe('send_email html and attachments (REQ-463)', () => {
       Array.from({ length: 11 }, (_, i) => [`f${String(i)}.txt`, 'https://f.test/x']),
     );
     expect(errors(eleven)).toEqual([['invalid_param_type', 'nodes.0.params.attachments']]);
-    for (const name of ['', ' ', '.', '..', 'a/b.pdf', 'a\\b.pdf', 'a\nb.pdf', 'x'.repeat(256)]) {
+    for (const name of [
+      '',
+      ' ',
+      '.',
+      '..',
+      'a/b.pdf',
+      'a\\b.pdf',
+      'a\nb.pdf',
+      'a\u0085b.pdf',
+      'invoice\u202efdp.exe',
+      'x'.repeat(256),
+    ]) {
       expect(errors({ [name]: 'https://f.test/a' }), JSON.stringify(name)).toEqual([
         ['invalid_param_type', 'nodes.0.params.attachments'],
       ]);
     }
-    expect(errors({ 'a.pdf': 42 })).toEqual([
-      ['invalid_param_type', 'nodes.0.params.attachments.a.pdf'],
-    ]);
+    expect(errors({ 'a.pdf': 42 })).toEqual([['invalid_param_type', 'nodes.0.params.attachments']]);
     expect(errors({ 'a.pdf': 'file:///etc/passwd' })).toEqual([
-      ['invalid_param_type', 'nodes.0.params.attachments.a.pdf'],
+      ['invalid_param_type', 'nodes.0.params.attachments'],
     ]);
+    // A scheme written before the first template must already be http or https.
+    expect(errors({ 'a.pdf': 'ftp://files.test/{{trigger.body.id}}' })).toEqual([
+      ['invalid_param_type', 'nodes.0.params.attachments'],
+    ]);
+    expect(errors({ 'a.pdf': 'https://files.test/{{trigger.body.id}}' })).toEqual([]);
+    expect(errors({})).toEqual([]);
     expect(errors(['https://f.test/a'])).toEqual([
       ['invalid_param_type', 'nodes.0.params.attachments'],
     ]);
@@ -497,5 +532,28 @@ describe('send_email html and attachments (REQ-463)', () => {
         snapshot: { trigger, nodes: [mail({ attachments: { 'a.pdf': 'https://f.test/a' } })] },
       }),
     ).toEqual(['send_email_rich', 'send_email_step']);
+  });
+
+  it('REQ-463: an empty attachments object is no attachments: nothing fetched, no output field, no new feature', async () => {
+    const transport = new FakeTransport();
+    const result = await executor(transport).execute(
+      planned({ ...params, attachments: {} }, body),
+      ctx,
+    );
+    expect(result).toMatchObject({ kind: 'succeeded' });
+    expect(result.kind === 'succeeded' ? result.output : null).toEqual({
+      delivered: true,
+      message_id: 'em_1',
+      transport: 'fake',
+    });
+    expect(transport.sent[0]?.message).not.toHaveProperty('attachments');
+    expect(
+      requiredFeatures({
+        snapshot: {
+          trigger: { type: 'manual' },
+          nodes: [{ type: 'send_email', params: { ...params, attachments: {} } }],
+        },
+      }),
+    ).toEqual(['send_email_step']);
   });
 });

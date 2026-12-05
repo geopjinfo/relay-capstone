@@ -96,6 +96,22 @@ export function guardedDispatcher(
 }
 
 /**
+ * The client send_email fetches attachments with (REQ-463): the same SSRF guard and timeout as
+ * every workflow-driven call. UPSTREAM_MAX_RESPONSE_BYTES only lowers per call, so it gets the
+ * attachment budget as its own cap (D-1342).
+ */
+export function attachmentHttpClient(
+  config: Pick<WorkerConfig, 'mockWorld'>,
+  guard: ReturnType<typeof guardedDispatcher>,
+): HttpSideEffectClient {
+  return new HttpSideEffectClient({
+    timeoutMs: config.mockWorld.timeoutMs,
+    maxResponseBytes: SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+    ...(guard === null ? {} : { dispatcher: guard }),
+  });
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -137,7 +153,8 @@ export function workerExecutors(
     readonly client: SideEffectClient;
     /**
      * Fetches send_email attachments: the same guard and timeout as `client`, with the 10 MiB
-     * attachment budget as its cap (REQ-463). Falls back to `client` and its smaller cap.
+     * attachment budget as its cap (REQ-463). Without it a step with attachments fails with
+     * email_unavailable, never with a smaller cap than the budget it reports.
      */
     readonly attachmentClient?: SideEffectClient;
     readonly provider: AiProvider;
@@ -182,7 +199,9 @@ export function workerExecutors(
             transport: emailTransport(config, client),
             from: config.email.from,
             allowedDomains: config.email.allowedDomains,
-            attachmentClient: deps.attachmentClient ?? client,
+            ...(deps.attachmentClient === undefined
+              ? {}
+              : { attachmentClient: deps.attachmentClient }),
           }),
         }
       : {}),
@@ -271,12 +290,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
-  // UPSTREAM_MAX_RESPONSE_BYTES only lowers per call, so attachments get their own cap (D-1342).
-  const attachmentHttp = new HttpSideEffectClient({
-    timeoutMs: config.mockWorld.timeoutMs,
-    maxResponseBytes: SEND_EMAIL_ATTACHMENT_BYTES_MAX,
-    ...(guard === null ? {} : { dispatcher: guard }),
-  });
+  const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
