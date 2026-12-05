@@ -1,7 +1,21 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { FlagsResponse, Project } from '@relay/contract';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type {
+  FlagsResponse,
+  Project,
+  ProjectGrant,
+  ProjectGrantRole,
+  ProjectUpdate,
+} from '@relay/contract';
 import { useApi } from '../api/api-context.js';
-import { listProjects } from '../api/endpoints.js';
+import {
+  createProject,
+  deleteProject,
+  listProjectGrants,
+  listProjects,
+  removeProjectGrant,
+  setProjectGrant,
+  updateProject,
+} from '../api/endpoints.js';
 import { useBootFlagsQuery } from './use-profile.js';
 import { queryKeys } from './query-keys.js';
 
@@ -33,4 +47,89 @@ export function useProjects(checked?: boolean): {
     enabled,
   });
   return { known: !flags.isPending, enabled, projects };
+}
+
+export type ProjectWrite =
+  | { kind: 'created'; project: Project }
+  | { kind: 'saved'; project: Project }
+  | { kind: 'deleted'; project: Project };
+
+/** Create, rename or move, and delete; `done` runs once the tree, folders and audit reread. */
+export function useProjectWrites(done: (write: ProjectWrite) => void) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const refresh = (): Promise<unknown> =>
+    Promise.all([
+      cache.invalidateQueries({ queryKey: queryKeys.projects() }),
+      cache.invalidateQueries({ queryKey: queryKeys.workflowPages() }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+  // A refusal often means someone else changed the tree, so read it again either way.
+  const reread = (): Promise<unknown> =>
+    cache.invalidateQueries({ queryKey: queryKeys.projects() });
+  const create = useMutation({
+    mutationFn: (body: { name: string; parent_id?: string }) => createProject(client, body),
+    onError: reread,
+    onSuccess: async (project) => {
+      await refresh();
+      done({ kind: 'created', project });
+    },
+  });
+  const update = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: ProjectUpdate }) =>
+      updateProject(client, id, body),
+    onError: reread,
+    onSuccess: async (project) => {
+      await refresh();
+      done({ kind: 'saved', project });
+    },
+  });
+  const remove = useMutation({
+    mutationFn: (project: Project) => deleteProject(client, project.id),
+    onError: reread,
+    onSuccess: async (_data, project) => {
+      await refresh();
+      done({ kind: 'deleted', project });
+    },
+  });
+  return { create, update, remove };
+}
+
+export type GrantWrite =
+  { kind: 'capped'; grant: ProjectGrant } | { kind: 'removed'; grant: ProjectGrant };
+
+/** One project's member caps (REQ-451); `done` runs once the caps and audit reread. */
+export function useProjectGrants(project: Project, done: (write: GrantWrite) => void) {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const queryKey = queryKeys.projectGrants(project.id);
+  const grants = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => listProjectGrants(client, project.id, signal),
+  });
+  // A refusal often means a member's role or the tree changed elsewhere, so reread both.
+  const reread = (): Promise<unknown> =>
+    Promise.all([
+      cache.invalidateQueries({ queryKey }),
+      cache.invalidateQueries({ queryKey: queryKeys.members() }),
+    ]);
+  const settled = async (write: GrantWrite): Promise<void> => {
+    await Promise.all([
+      cache.invalidateQueries({ queryKey }),
+      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
+    ]);
+    done(write);
+  };
+  const save = useMutation({
+    mutationFn: ({ userId, role }: { userId: string; role: ProjectGrantRole }) =>
+      setProjectGrant(client, project.id, userId, role),
+    onError: reread,
+    onSuccess: (grant) => settled({ kind: 'capped', grant }),
+  });
+  const remove = useMutation({
+    mutationFn: (grant: ProjectGrant) => removeProjectGrant(client, project.id, grant.user_id),
+    onError: reread,
+    onSuccess: (_data, grant) => settled({ kind: 'removed', grant }),
+  });
+  return { grants, save, remove };
 }
