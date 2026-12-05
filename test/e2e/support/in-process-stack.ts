@@ -8,9 +8,11 @@ import {
   DEFAULT_WORKSPACE_ID,
   loadSeeds,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { flagOn } from '@relay/contract';
+import { loadCatalogs } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
+import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
 import { createLogger } from '../../../apps/api/src/observability/logger.js';
 import { createApiMetrics } from '../../../apps/api/src/observability/metrics.js';
 import { readApiVersion } from '../../../apps/api/src/version.js';
@@ -73,6 +75,8 @@ export async function startStack(opts: {
   readonly consoleDir?: string;
   /** More worker env, such as RELAY_PROFILE=production for the SSRF guard (REQ-268). */
   readonly workerEnv?: Readonly<Record<string, string>>;
+  /** More api env, such as RELAY_PROFILE=production with RELAY_EXT_CATALOG (REQ-623). */
+  readonly apiEnv?: Readonly<Record<string, string>>;
   /** Api replicas, each with its own pool and listener as separate processes would have; 1 if absent. */
   readonly apis?: number;
   /** Workers, each with its own id, pool and metrics listener; 1 if absent. */
@@ -83,6 +87,7 @@ export async function startStack(opts: {
     LOG_LEVEL: 'error',
     DATABASE_URL: opts.databaseUrl,
     RELAY_DEMO_TOKEN: STACK_TOKEN,
+    ...opts.apiEnv,
   });
   const logger = createLogger(config.log);
   const pool = createPool(config.database, {
@@ -117,6 +122,11 @@ export async function startStack(opts: {
       () => closeAll(workerStops),
       () => closeAll(apiStops),
     );
+    // As main.ts: the extension catalog only with RELAY_EXT_CATALOG (REQ-207).
+    const packCatalog = readPack('node_catalog.json');
+    const catalogs = loadCatalogs(packCatalog, {
+      extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+    });
     const urls: string[] = [];
     for (let i = 0; i < (opts.apis ?? 1); i += 1) {
       // Every replica but the first has its own pool, as a separate process would.
@@ -142,10 +152,17 @@ export async function startStack(opts: {
       const app = buildApi(config, {
         ...wireApi({
           db: apiDb,
-          catalog: loadCatalog(readPack('node_catalog.json')),
+          catalog: catalogs.pack,
+          extension: catalogs.extension,
           logger,
           state: { draining: false },
           metrics,
+          ...(opts.apiEnv === undefined
+            ? {}
+            : {
+                flags: { profile: config.profile, flags: [...config.flags] },
+                catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
+              }),
         }),
         metrics,
         version: readApiVersion(),
