@@ -1700,6 +1700,16 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Streaming is still refused for every key, `relay` or not, with a 400 `invalid_request` before any key lookup, hold, rate slot or log row; REQ-523 lifts that only for keys whose `stream` is on. "Cache off" for `relay` keys means the showcase's semantic cache (REQ-524); REQ-280's exact-match cache is unchanged and stays per-call opt-in (D-1010).
 - A test pins `compose.yaml`'s unprofiled services, their anchors and the project name to the v1.0-graded bytes, apart from the listed v2 profile lines, and checks that with no profile set every core service resolves to `RELAY_PROFILE=graded` and names nothing of Prism.
 
+### REQ-529 Request log and reconciliation (v2 Must, G13)
+- Prism migration `0011_request_reconcile` (a placeholder number, renumbered to the next free one when it's queued) adds five columns to `prism.requests`. Rows logged before it keep NULL in all five, which means "not recorded".
+  - `cache`: `hit` (served from the cache), `miss` (looked up, then called upstream) or `bypass` (never looked up: the cache is off, or the caller didn't send `x-prism-cache: allow` at temperature 0).
+  - `route_reason`: why the gateway chose the route, when it chose it (`auto`, REQ-527); null when the caller named an alias.
+  - `attempts`: upstream calls started, fallbacks included. A cache hit and a call refused before admission make 0.
+  - `charged_micros` and `charge_status`, beside `cost_micros`. `cost_micros` keeps the true cost from the provider's usage (D-237). `charged_micros` is what the ledger took: the cost capped at the hold when the settle lands, else 0. `charge_status` is `none` (no hold was taken), `settled`, `expired` (the sweeper released the hold first) or `failed` (the settle failed twice, so the sweeper will release it).
+- Every error body the chat route sends adds an OpenAI-style `type` beside `code` and `message`: `authentication_error`, `permission_error`, `insufficient_quota`, `rate_limit_error`, `invalid_request_error`, `not_found_error` or `server_error`.
+- Test: after a run of calls that includes a provider reporting more than the hold, a late settle, a fallback and parallel settles on one usage row, `sum(charged_micros)` over `settled` rows equals `usage.spent_micros`, while `sum(cost_micros)` is larger.
+- The admin search (`GET /admin/requests`) and Relay's `GET /ai/requests` don't show the new columns yet; the admin plane (REQ-530) does (D-1171).
+
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
 - It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.

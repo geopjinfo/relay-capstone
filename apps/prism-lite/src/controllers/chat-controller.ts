@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PrismError } from '../domain/errors.js';
+import { errorBody, PrismError } from '../domain/errors.js';
 import type { ChatReply, GatewayService } from '../services/gateway-service.js';
 
 // OpenAI-compatible, non-streaming, and only fields whose cost the hold covers (D-237). A
@@ -60,7 +60,7 @@ export function createChatController(gateway: GatewayService) {
         return {
           status: err.status,
           headers: {},
-          body: { error: { code: err.code, message: err.message } },
+          body: errorBody(err),
         };
       }
       const { model, messages, max_tokens: maxTokens, ...rest } = parsed.data;

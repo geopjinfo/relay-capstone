@@ -1,4 +1,4 @@
-/** Every failure Prism-lite answers with, as `{error: {code, message}}` (REQ-122). */
+/** Every failure Prism-lite answers with, as `{error: {code, type, message}}` (REQ-122, REQ-529). */
 export const PRISM_ERRORS = {
   invalid_request: 400,
   invalid_api_key: 401,
@@ -29,3 +29,34 @@ export class PrismError extends Error {
     this.status = PRISM_ERRORS[code];
   }
 }
+
+/**
+ * The OpenAI-style `type` beside each code, so a client written for that API can branch on it
+ * (REQ-529). Codes outside PRISM_ERRORS are the app's own: not_found, request_too_large, internal.
+ */
+export function errorType(code: string): string {
+  switch (code) {
+    case 'invalid_api_key':
+      return 'authentication_error';
+    case 'model_not_allowed':
+      return 'permission_error';
+    case 'budget_exhausted':
+      return 'insufficient_quota';
+    case 'rate_limited':
+    case 'upstream_rate_limited':
+      return 'rate_limit_error';
+    case 'not_found':
+      return 'not_found_error';
+    case 'invalid_request':
+    case 'request_too_large':
+    case 'upstream_rejected':
+      return 'invalid_request_error';
+    default:
+      return 'server_error';
+  }
+}
+
+/** The body every refused chat call gets. */
+export const errorBody = (err: PrismError) => ({
+  error: { code: err.code, type: errorType(err.code), message: err.message },
+});

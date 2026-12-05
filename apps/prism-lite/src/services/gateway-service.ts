@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
-import { PrismError, type PrismErrorCode } from '../domain/errors.js';
+import { errorBody, PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
 import { captureText } from '../domain/secret-refs.js';
@@ -110,7 +110,7 @@ function errorReply(err: PrismError): ChatReply {
     status: err.status,
     headers:
       err.retryAfterSeconds === undefined ? {} : { 'retry-after': String(err.retryAfterSeconds) },
-    body: { error: { code: err.code, message: err.message } },
+    body: errorBody(err),
   };
 }
 
@@ -178,6 +178,11 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         traceId: req.traceId ?? null,
         otelTraceId: req.otelTraceId ?? null,
         cacheHit: false,
+        cache: 'bypass',
+        routeReason: null,
+        attempts: 0,
+        chargedMicros: 0n,
+        chargeStatus: 'none',
       };
       let reply: ChatReply;
       try {
@@ -258,6 +263,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         ? cacheKey(key.id, req.model, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
+      row.cache = 'miss';
       const hit = await lookup(cacheHash, key.id);
       if (hit !== undefined) {
         row.provider = hit.provider;
@@ -265,6 +271,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         row.promptTokens = hit.promptTokens;
         row.completionTokens = hit.completionTokens;
         row.cacheHit = true;
+        row.cache = 'hit';
         return {
           status: 200,
           headers: prismHeaders({ provider: hit.provider, model: hit.model }, false, 0n, 'hit'),
@@ -308,6 +315,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         const timeoutMs = Math.floor(Math.min(config.attemptTimeoutMs, left));
         // An attempt that can't fit the caller's deadline isn't started (REQ-128).
         if (timeoutMs < config.minAttemptMs) break;
+        row.attempts += 1;
         const result = await deps.upstream.call({ target, body, timeoutMs });
         if (result.kind === 'ok') {
           const usage = result.usage;
@@ -359,13 +367,19 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         const settled = await deps.meter
           .settle(reservationId, charged)
           .catch(() => deps.meter.settle(reservationId, charged));
-        if (!settled) {
+        if (settled) {
+          row.chargeStatus = 'settled';
+          // The meter caps the charge at the hold (SETTLE_USAGE); the log says what it took.
+          row.chargedMicros = charged < hold ? charged : hold;
+        } else {
+          row.chargeStatus = 'expired';
           deps.log.warn(
             { reservation_id: reservationId },
             'late settle: reservation already expired',
           );
         }
       } catch (err) {
+        row.chargeStatus = 'failed';
         deps.log.warn(
           { err, reservation_id: reservationId },
           'settle failed; the sweeper will expire the hold',

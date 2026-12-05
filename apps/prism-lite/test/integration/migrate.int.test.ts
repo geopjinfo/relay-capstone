@@ -25,6 +25,7 @@ const MIGRATIONS = [
   '0008_request_search',
   '0009_prompt_capture',
   '0010_key_origin',
+  '0011_request_reconcile',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -130,7 +131,8 @@ describe('prism migrate', () => {
       await upgrade.pool.query(
         'CREATE INDEX CONCURRENTLY requests_retention ON prism.requests (created_at, id)',
       );
-      // 0008's search indexes survive from the first run, so they count as prebuilt too.
+      // 0008's search indexes and 0011's log columns survive from the first run, so neither
+      // takes a lock on the log here.
       // Hold the locks used by live writes while validation accepts the prebuilds.
       const writer = await upgrade.pool.connect();
       try {
@@ -141,6 +143,7 @@ describe('prism migrate', () => {
           '0008_request_search',
           '0009_prompt_capture',
           '0010_key_origin',
+          '0011_request_reconcile',
         ]);
       } finally {
         await writer.query('ROLLBACK');
