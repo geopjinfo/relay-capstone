@@ -647,10 +647,13 @@ curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_I
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
   --json "{\"parent_id\":\"$PARENT_ID\"}" "$API_URL/projects/$PROJECT_ID"
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID&include_subprojects=true"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"role":"viewer"}' "$API_URL/projects/$PROJECT_ID/grants/$USER_ID"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/projects/$PROJECT_ID/grants"
 curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/projects/$PROJECT_ID"
 ```
 
-Deleting returns 409 `project_not_deletable` while the project holds workflows or projects, or is the workspace default. Move them out first. Nesting needs migration 0052. A move that would make a loop, a tree deeper than five levels, or move the default project returns 409 `project_move_invalid`; `parent_id: null` moves a project to the top level. Parent changes are refused above READ COMMITTED, so run manual SQL moves at the default isolation level. In the console, admins use **Settings → Admin → Projects**, and `#/workflows?project=$PROJECT_ID&nested=1` opens a project as a folder with its nested projects' workflows. Turning the flag off hides the routes and the filter; assignments stay.
+Deleting returns 409 `project_not_deletable` while the project holds workflows or projects, or is the workspace default. Move them out first. Nesting needs migration 0052. A move that would make a loop, a tree deeper than five levels, or move the default project returns 409 `project_move_invalid`; `parent_id: null` moves a project to the top level. Parent changes are refused above READ COMMITTED, so run manual SQL moves at the default isolation level. A project grant (migration 0053) caps a member below admin inside the project and the projects under it; admins and owners can't get one (409 `project_grant_invalid`). A capped member who reports a 403 on a workflow they could use before is usually under a grant: list the project's grants, and delete the grant to lift it. Capped members also can't run bulk cancel or rerun. In the console, admins use **Settings → Admin → Projects**, where each project's **Access** section lists, sets and removes its caps, and `#/workflows?project=$PROJECT_ID&nested=1` opens a project as a folder with its nested projects' workflows. Turning the flag off hides the routes and the filter; assignments stay.
 
 ### Retention and erasure
 

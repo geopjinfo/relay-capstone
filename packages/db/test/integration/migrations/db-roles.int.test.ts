@@ -74,6 +74,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     org_memberships: ['SELECT'],
     organizations: ['SELECT'],
+    // UPDATE only on role and created_by, a column grant (checked below; REQ-451).
+    project_grants: ['DELETE', 'INSERT', 'SELECT'],
     projects: ['DELETE', 'SELECT'],
     // Request limits (REQ-260); the sweep deletes buckets whose window is long over.
     rate_limit_buckets: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -182,9 +184,12 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('secrets', 'sessions', 'user_credentials', 'workspace_memberships') ORDER BY 1, 2`,
+         AND table_name IN ('project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+       ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
+      { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'status', privilege_type: 'UPDATE' },
       { table_name: 'sessions', column_name: 'last_seen_at', privilege_type: 'UPDATE' },
