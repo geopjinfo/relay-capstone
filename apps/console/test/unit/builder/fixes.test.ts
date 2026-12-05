@@ -108,6 +108,21 @@ describe('fixesFor (REQ-516)', () => {
     expect(fixesFor(triage, issue({ code: 'dangling_entry', path: 'entry' }))).toEqual([]);
   });
 
+  it('REQ-516: a dangling entry starts only at the one step nothing links to', () => {
+    const err = issue({ code: 'dangling_entry', path: 'entry', field: 'entry' });
+    // A step added on the trigger edge sits last but leads to classify: it is the start.
+    const fetch = { id: 'fetch', type: 'notify', next: 'classify' };
+    const ahead: WorkflowDefinition = { ...triage, entry: '', nodes: [...triage.nodes, fetch] };
+    expect(fixesFor(ahead, err).map((f) => f.label)).toEqual(['Start at fetch']);
+    // Two steps nothing links to: which one starts is the author's choice.
+    const lonely = { id: 'lonely', type: 'notify', next: null };
+    const two = { ...ahead, nodes: [...ahead.nodes, lonely] };
+    expect(fixesFor(two, err)).toEqual([]);
+    // A repeated id can't be named by an edit, so it is never offered.
+    const copy = { ...fetch, next: null };
+    expect(fixesFor({ ...ahead, nodes: [...ahead.nodes, copy] }, err)).toEqual([]);
+  });
+
   it('REQ-516: a way out to a missing step can end the run there instead', () => {
     const def: WorkflowDefinition = {
       ...triage,
@@ -120,8 +135,20 @@ describe('fixesFor (REQ-516)', () => {
       field: 'on_false',
     });
     const fixes = fixesFor(def, err);
-    expect(fixes.map((f) => f.label)).toEqual(['End here instead']);
+    expect(fixes.map((f) => f.label)).toEqual(['End the No branch here instead']);
     expect(applied(fixes, def).nodes.find((n) => n.id === 'route')?.on_false).toBeNull();
+    // A way out the step's type doesn't have can't be pointed anywhere.
+    const stray: WorkflowDefinition = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'notify_support' ? { ...n, on_true: 'gone' } : n)),
+    };
+    const strayErr = issue({
+      code: 'dangling_reference',
+      path: `nodes.${String(at('notify_support'))}.on_true`,
+      node_id: 'notify_support',
+      field: 'on_true',
+    });
+    expect(fixesFor(stray, strayErr)).toEqual([]);
     // A template naming a missing step has no one-click fix: the right step is a choice.
     const template = issue({
       code: 'dangling_reference',
@@ -143,7 +170,7 @@ describe('fixesFor (REQ-516)', () => {
     });
     const fixes = fixesFor(def, err);
     expect(fixes.map((f) => f.label)).toEqual([
-      'Rename the second notify_support to notify_support_2',
+      'Rename this copy of notify_support to notify_support_2',
     ]);
     const result = fixes[0]?.apply(def);
     if (result?.ok !== true) throw new Error('no fix');
@@ -156,6 +183,8 @@ describe('fixesFor (REQ-516)', () => {
       triage.nodes[at('notify_support')],
     );
     expect(result.select).toEqual(['notify_support_2']);
+    // A new id, so a plain name left over from a deleted step of that id is dropped.
+    expect(result.added).toEqual(['notify_support_2']);
   });
 
   it('REQ-516: an unknown param can be removed', () => {
@@ -176,6 +205,26 @@ describe('fixesFor (REQ-516)', () => {
     expect(fixes.map((f) => f.label)).toEqual(['Remove colour']);
     expect(applied(fixes, def)).toEqual(triage);
     expect(fixesFor(triage, err)).toEqual([]);
+  });
+
+  it('REQ-516: a param key with a dot is removed whole, never the key before the dot', () => {
+    const i = at('notify_customer');
+    const def: WorkflowDefinition = {
+      ...triage,
+      nodes: triage.nodes.map((n, k) =>
+        k === i ? { ...n, params: { ...n.params, 'to.cc': 'x' } } : n,
+      ),
+    };
+    // The api's field stops at the first dot, so it names the valid `to`.
+    const err = issue({
+      code: 'unknown_param',
+      path: `nodes.${String(i)}.params.to.cc`,
+      node_id: 'notify_customer',
+      field: 'to',
+    });
+    const fixes = fixesFor(def, err);
+    expect(fixes.map((f) => f.label)).toEqual(['Remove to.cc']);
+    expect(applied(fixes, def)).toEqual(triage);
   });
 
   it('REQ-516: an enum value that differs only in case or spaces offers the option it meant', () => {
@@ -215,6 +264,43 @@ describe('fixesFor (REQ-516)', () => {
     };
     expect(fewestSteps(loop)).toBeNull();
     expect(fixesFor(loop, lint)).toEqual([]);
+  });
+
+  it('REQ-516: counts the shortest run the way the step cap lint does', () => {
+    const def = (nodes: WorkflowDefinition['nodes'], entry = 'a'): WorkflowDefinition => ({
+      ...triage,
+      entry,
+      nodes,
+    });
+    // A missing next ends the run, as a null one does.
+    expect(
+      fewestSteps(
+        def([
+          { id: 'a', type: 'notify', next: 'b' },
+          { id: 'b', type: 'notify' },
+        ]),
+      ),
+    ).toBe(2);
+    // A condition with one null branch ends there.
+    expect(fewestSteps(def([{ id: 'a', type: 'condition', on_true: 'a', on_false: null }]))).toBe(
+      1,
+    );
+    // A link to an unknown id goes nowhere, so a step whose only way out does never ends.
+    expect(fewestSteps(def([{ id: 'a', type: 'notify', next: 'gone' }]))).toBeNull();
+    // An id names its first node: the second `b`, which ends at once, is never reached.
+    expect(
+      fewestSteps(
+        def([
+          { id: 'a', type: 'notify', next: 'b' },
+          { id: 'b', type: 'notify', next: 'c' },
+          { id: 'c', type: 'notify', next: null },
+          { id: 'b', type: 'notify', next: null },
+        ]),
+      ),
+    ).toBe(3);
+    // Every key counts, whatever the type: a stray null branch on a plain step ends it.
+    expect(fewestSteps(def([{ id: 'a', type: 'notify', next: 'a', on_false: null }]))).toBe(1);
+    expect(fewestSteps(def([{ id: 'a', type: 'notify', next: null }], 'gone'))).toBeNull();
   });
 
   it('REQ-516: an AI step under a 0-token limit can be deleted, or the limit cleared', () => {

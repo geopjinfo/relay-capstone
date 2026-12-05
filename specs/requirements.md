@@ -1876,13 +1876,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A finding offers at most two one-click fixes, in the inspector and in the Issues panel alike. Each fix is one history entry, so one Undo takes it back:
   - `approval_path_missing`, `approval_already_used`: add an approval on the last edge of the warning's run (REQ-323's fix).
   - `unreachable_node`: delete the step (a condition goes with neither branch).
-  - `dangling_entry`: start at the first step in run order.
-  - `dangling_reference` on a way out: end the run there instead.
+  - `dangling_entry`: start at the one step nothing links to; with none or several, no fix.
+  - `dangling_reference` on a way out the step's type has: end the run there instead ("End the Yes branch here instead" on a condition).
   - `duplicate_node_id`: rename the later step to the next free id, by position, so links and templates keep meaning the first.
-  - `unknown_param`: remove the param.
+  - `unknown_param`: remove the param, keyed by the whole path after `params.` (a key may hold a dot).
   - `invalid_enum_value`: use the catalog option the value matches apart from case and surrounding spaces.
   - `step_cap_too_low`: raise `max_steps` to the shortest run from entry to an end, counted as the step cap lint counts it.
   - `ai_token_budget_zero`: delete the AI step, or clear `max_ai_tokens`.
+- After a fix, focus moves to the step it selects or, from the inspector, to the step heading; a fix in the Issues panel that selects nothing returns focus to the Issues heading. A fix that no longer applies leaves focus on its button and says why.
 - A fix is offered only while the definition still matches its finding (the node at the finding's path has the finding's id, and the condition it reports still holds), so a check a moment behind the edits never offers a fix that does something else. Any other finding has no fix.
 - "Next problem" in the Issues panel selects the next step with a finding after the selected one in the Steps list's run order, wrapping round, moves focus to the step heading and says its counts ("Step x: 1 to fix."). It shows only while some step has a finding.
 

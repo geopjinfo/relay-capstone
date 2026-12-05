@@ -212,17 +212,22 @@ export function BuilderEditor(props: {
     if (select !== undefined) setSelected(new Set(select));
     setStatus(said);
   };
+  // Bumped to send focus to the Issues heading after a fix there that selects no step.
+  const [issuesFocus, setIssuesFocus] = useState(0);
   // One fix is one history entry, so one Undo takes it back (REQ-516).
-  const applyFix = (fix: Fix): void => {
+  const applyFix = (fix: Fix, from: 'step' | 'panel'): void => {
     const result = fix.apply(definition);
-    if (result.ok && result.added !== undefined) forget(result.added);
-    apply(
-      result,
-      (result.ok ? result.said : undefined) ?? fix.said,
-      result.ok ? result.select : undefined,
-    );
-    // The fix's own button goes once its finding is gone.
-    toHeading();
+    if (!result.ok) {
+      // The button stays, and so does focus, beside the status saying why.
+      setStatus(result.message);
+      return;
+    }
+    if (result.added !== undefined) forget(result.added);
+    apply(result, result.said ?? fix.said, result.select);
+    // The fix's button goes with its finding: focus moves to the step it touched, or back to
+    // the list it was in, never to the page.
+    if (result.select !== undefined || from === 'step') toHeading();
+    else setIssuesFocus((n) => n + 1);
   };
   const step = (move: typeof undo, verb: string): void => {
     const next = move(history);
@@ -500,7 +505,9 @@ export function BuilderEditor(props: {
               issues={checks.issues}
               definition={definition}
               catalog={catalog.data?.nodes ?? []}
-              onFix={applyFix}
+              onFix={(fix) => {
+                applyFix(fix, 'step');
+              }}
             />
             {portsOf(only).map((port) => (
               <WayOut
@@ -566,7 +573,10 @@ export function BuilderEditor(props: {
         }}
         onShowPath={setShownPath}
         catalog={catalog.data?.nodes ?? []}
-        onFix={applyFix}
+        focusHeading={issuesFocus}
+        onFix={(fix) => {
+          applyFix(fix, 'panel');
+        }}
         onNextProblem={() => {
           const next = nextProblem(definition, checks.issues, only?.id ?? null);
           if (next === null) {

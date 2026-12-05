@@ -6,6 +6,8 @@ import {
   fail,
   freeId,
   isCondition,
+  linksOf,
+  portsOf,
   reachable,
   repeatedIds,
   setEntry,
@@ -52,7 +54,7 @@ function single(definition: WorkflowDefinition, node: NodeDef | undefined): node
 const EDGE_KEYS = ['next', 'on_true', 'on_false'] as const;
 
 /**
- * Publish's count for the shortest run from entry to an end, each node run one step, read as the
+ * The step cap lint's count for the shortest run from entry to an end, each node run one step, read as the
  * step cap lint reads it: an id names its first node, a null way out or none at all ends the run,
  * and a link to an unknown id goes nowhere.
  */
@@ -129,8 +131,13 @@ export function fixesFor(
       return [deleteFix(node.id, node)];
     }
     case 'dangling_entry': {
-      const first = stepRows(definition).find((r) => !r.repeated)?.id;
-      if (first === undefined || definition.nodes.some((n) => n.id === definition.entry)) return [];
+      if (definition.nodes.some((n) => n.id === definition.entry)) return [];
+      // Only a step nothing links to can be the start without cutting another step off.
+      const repeated = repeatedIds(definition);
+      const linked = new Set(definition.nodes.flatMap((n) => linksOf(n).map((l) => l.target)));
+      const heads = definition.nodes.filter((n) => !repeated.has(n.id) && !linked.has(n.id));
+      const first = heads.length === 1 ? heads[0]?.id : undefined;
+      if (first === undefined) return [];
       return [
         {
           label: `Start at ${first}`,
@@ -141,13 +148,17 @@ export function fixesFor(
     }
     case 'dangling_reference': {
       const port = portOf(EDGE_PATH.exec(issue.path)?.[1]);
-      if (port === undefined || !single(definition, node)) return [];
+      if (port === undefined || !single(definition, node) || !portsOf(node).includes(port))
+        return [];
       const target = node[port];
       if (target == null || definition.nodes.some((n) => n.id === target)) return [];
+      const way =
+        port === 'on_true' ? 'the Yes branch' : port === 'on_false' ? 'the No branch' : '';
       return [
         {
-          label: 'End here instead',
-          said: `${node.id} now ends the run there.`,
+          label: way === '' ? 'End here instead' : `End ${way} here instead`,
+          said:
+            way === '' ? `${node.id} now ends the run.` : `${way} of ${node.id} now ends the run.`,
           apply: (d) => connect(d, { from: node.id, port }, null),
         },
       ];
@@ -159,22 +170,25 @@ export function fixesFor(
       const id = freeId(definition, node.id);
       return [
         {
-          label: `Rename the second ${node.id} to ${id}`,
-          said: `Renamed the second ${node.id} to ${id}.`,
+          label: `Rename this copy of ${node.id} to ${id}`,
+          said: `Renamed a copy of ${node.id} to ${id}.`,
           // By position: the two steps share an id, so an edit by id can't tell them apart.
           apply: (d) =>
             d.nodes[index]?.id === node.id && freeId(d, node.id) === id
               ? {
                   ...done({ ...d, nodes: d.nodes.map((n, i) => (i === index ? { ...n, id } : n)) }),
                   select: [id],
+                  added: [id],
                 }
               : fail('unknown_node', 'That step changed since the check. Wait for the next check.'),
         },
       ];
     }
     case 'unknown_param': {
-      const key = issue.field;
-      if (key === null || !single(definition, node) || !Object.hasOwn(node.params ?? {}, key))
+      // The whole key after `params.`: the finding's field stops at a dot inside the key.
+      const prefix = /^nodes\.\d+\.params\./.exec(issue.path)?.[0];
+      const key = prefix === undefined ? '' : issue.path.slice(prefix.length);
+      if (key === '' || !single(definition, node) || !Object.hasOwn(node.params ?? {}, key))
         return [];
       return [
         {

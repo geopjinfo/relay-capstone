@@ -311,7 +311,7 @@ export function StepForm(props: {
   onParam: (key: string, value: unknown) => void;
   onLeave: () => void;
   /** The last check's findings on this step, by param (REQ-323); the editor lists them all with fixes (REQ-516). */
-  issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
+  issues?: { fields: ReadonlyMap<string, readonly Issue[]> };
   /** What this step can read, for its templatable fields (REQ-319). */
   data?: FieldData;
 }): JSX.Element {

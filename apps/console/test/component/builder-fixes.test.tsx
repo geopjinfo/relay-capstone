@@ -134,6 +134,38 @@ describe('builder fixes (REQ-516)', () => {
       expect(validations()).toHaveLength(2);
     });
     expect(refundParams(validations()[1])).toEqual({ action: 'refund' });
+    // Its button went with the finding, so focus is back on the list, not the page.
+    expect(within(issues()).getByRole('heading', { name: 'Issues' })).toHaveFocus();
+  });
+
+  it('REQ-516: the step list puts what blocks publish first and words each finding', async () => {
+    const { canvas, user } = await openBuilder(() =>
+      json(200, {
+        ...UNKNOWN,
+        warnings: [
+          {
+            code: 'approval_already_used',
+            path: `nodes.${String(at('issue_refund'))}`,
+            node_id: 'issue_refund',
+            field: null,
+            message: 'an earlier step used the approval',
+          },
+        ],
+      }),
+    );
+    await waitFor(() => {
+      expect(card(canvas, 'issue_refund')).toHaveTextContent('1 to fix, 1 to check');
+    });
+    card(canvas, 'issue_refund').focus();
+    await user.keyboard('{Enter}');
+    const list = await screen.findByRole('region', { name: 'Issues on this step' });
+    const items = within(list)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+    expect(items).toEqual([
+      expect.stringMatching(/^To fix: order_action has no param "order_id" \(order_id\)/),
+      expect.stringMatching(/^To check: an earlier step used the approval$/),
+    ]);
   });
 
   it('REQ-516: Next problem steps through flagged steps in run order and wraps round', async () => {

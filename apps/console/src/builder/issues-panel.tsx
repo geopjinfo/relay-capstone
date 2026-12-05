@@ -1,4 +1,4 @@
-import { useId, useState, type JSX } from 'react';
+import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode, WorkflowDefinition } from '@relay/contract';
 import { Button } from '../components/button.js';
 import type { Fix } from './fixes.js';
@@ -49,16 +49,23 @@ export function IssuesPanel(props: {
   onShowStep: (id: string) => void;
   onShowPath: (key: string | null) => void;
   catalog: readonly CatalogNode[];
+  /** Bumped to focus the heading after a fix that selects no step, since its button is gone. */
+  focusHeading?: number;
   onFix: (fix: Fix) => void;
   onNextProblem: () => void;
 }): JSX.Element {
   const { checks, definition } = props;
   const [open, setOpen] = useState(false);
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusAsked = props.focusHeading ?? 0;
+  useEffect(() => {
+    if (focusAsked > 0) heading.current?.focus();
+  }, [focusAsked]);
   const ids = new Set(definition.nodes.map((n) => n.id));
   return (
     <section aria-labelledby={`${id}-title`} className="grid gap-2 rounded-control border p-3">
-      <h2 id={`${id}-title`} className="m-0 text-base">
+      <h2 id={`${id}-title`} ref={heading} tabIndex={-1} className="m-0 text-base">
         Issues
       </h2>
       <p className="m-0 text-sm">{checksSummary(checks)}</p>
