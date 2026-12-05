@@ -273,10 +273,12 @@ function SecretVersions({
                 description: (
                   <span className="wrap-anywhere">
                     Runs that need {name} version {confirm.version} will stop being able to use it.
+                    A revoked version can't be restored.
                   </span>
                 ),
                 confirm: 'Revoke',
                 destructive: true,
+                typeToConfirm: name,
               }
         }
         onCancel={() => {

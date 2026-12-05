@@ -59,7 +59,7 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
   return (
     <aside
       aria-labelledby="audit-event-title"
-      className="grid content-start gap-3 rounded-control border border-border bg-surface p-3"
+      className="grid content-start gap-3 rounded-control border border-border bg-surface p-3 wrap-anywhere"
     >
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="audit-event-title" ref={title} tabIndex={-1} className="m-0 text-base">
@@ -67,7 +67,7 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
         </h2>
         <a href={props.closeHref}>Close</a>
       </div>
-      <dl className="m-0 grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+      <dl className="m-0 grid gap-x-3 gap-y-1 text-sm min-[360px]:grid-cols-[7rem_minmax(0,1fr)]">
         <dt className="text-fg-muted">Time</dt>
         <dd className="m-0">
           <Time value={event.occurred_at} />
@@ -102,28 +102,30 @@ export function AuditDetail(props: { event: AuditEvent; closeHref: string }): JS
         <dd className="m-0 font-mono text-xs break-all">{event.trace_id ?? '—'}</dd>
       </dl>
       {diff.length > 0 ? (
-        <table>
-          <caption className="text-left text-sm font-semibold">Before and after</caption>
-          <thead>
-            <tr>
-              <th scope="col">Field</th>
-              <th scope="col">Before</th>
-              <th scope="col">After</th>
-            </tr>
-          </thead>
-          <tbody>
-            {diff.map((row) => (
-              <tr key={row.field} className={row.changed ? 'bg-warning-subtle' : ''}>
-                <th scope="row" className="font-mono text-xs">
-                  {row.field}
-                  {row.changed && <span className="visually-hidden"> (changed)</span>}
-                </th>
-                <td className="font-mono text-xs break-all">{show(row.before)}</td>
-                <td className="font-mono text-xs break-all">{show(row.after)}</td>
+        <div className="table-scroll" role="region" aria-label="Audit changes" tabIndex={0}>
+          <table>
+            <caption className="text-left text-sm font-semibold">Before and after</caption>
+            <thead>
+              <tr>
+                <th scope="col">Field</th>
+                <th scope="col">Before</th>
+                <th scope="col">After</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {diff.map((row) => (
+                <tr key={row.field} className={row.changed ? 'bg-warning-subtle' : ''}>
+                  <th scope="row" className="font-mono text-xs">
+                    {row.field}
+                    {row.changed && <span className="visually-hidden"> (changed)</span>}
+                  </th>
+                  <td className="font-mono text-xs break-all">{show(row.before)}</td>
+                  <td className="font-mono text-xs break-all">{show(row.after)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       ) : (
         <p className="m-0 text-sm text-fg-muted">This event records no before and after.</p>
       )}

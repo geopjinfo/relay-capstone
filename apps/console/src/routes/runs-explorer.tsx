@@ -48,19 +48,20 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
   const { ref, updated } = useChangeFlash<HTMLTableRowElement>(run.status);
   return (
     <tr
+      role="row"
       ref={ref}
       className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
     >
-      <td data-label="Run" className={CELL}>
+      <td role="cell" data-label="Run" className={CELL}>
         <IdCell id={run.run_id} href={hrefFor({ name: 'run', runId: run.run_id })} />
       </td>
-      <td data-label="Workflow" className={CELL}>
+      <td role="cell" data-label="Workflow" className={CELL}>
         <span className="grid">
           <span>{run.workflow_name}</span>
           <span className="font-mono text-xs text-fg-muted">{run.workflow_id}</span>
         </span>
       </td>
-      <td data-label="Status" className={CELL}>
+      <td role="cell" data-label="Status" className={CELL}>
         <span className="grid justify-items-start gap-0.5">
           <LiveStatusChip status={run.status} labelled />
           {updated && <span className="text-xs text-fg-muted">updated</span>}
@@ -69,13 +70,13 @@ function RunRow(props: { run: RunSummary }): JSX.Element {
           )}
         </span>
       </td>
-      <td data-label="Trigger" className={CELL}>
+      <td role="cell" data-label="Trigger" className={CELL}>
         {run.trigger_type}
       </td>
-      <td data-label="Created" className={CELL}>
+      <td role="cell" data-label="Created" className={CELL}>
         <Time value={run.created_at} />
       </td>
-      <td data-label="Duration" className={CELL}>
+      <td role="cell" data-label="Duration" className={CELL}>
         <Duration ms={run.duration_ms} />
       </td>
     </tr>
@@ -293,23 +294,35 @@ export function RunsExplorer(props: {
             </Button>
           )}
           {rows.length > 0 && (
-            <table className="max-md:block">
+            <table role="table" className="max-md:block">
               <caption className="visually-hidden">
                 {filter.sort === 'longest'
                   ? `Runs, longest first among the ${String(held.visible.length)} loaded`
                   : 'Runs, newest first'}
               </caption>
-              <thead className="max-md:sr-only">
-                <tr>
-                  <th scope="col">Run</th>
-                  <th scope="col">Workflow</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Trigger</th>
-                  <th scope="col">Created</th>
-                  <th scope="col">Duration</th>
+              <thead role="rowgroup" className="max-md:sr-only">
+                <tr role="row">
+                  <th role="columnheader" scope="col">
+                    Run
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Workflow
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Status
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Trigger
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Created
+                  </th>
+                  <th role="columnheader" scope="col">
+                    Duration
+                  </th>
                 </tr>
               </thead>
-              <tbody className="max-md:grid max-md:gap-2">
+              <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
                 {held.visible.map((run) => (
                   <RunRow key={run.run_id} run={run} />
                 ))}
