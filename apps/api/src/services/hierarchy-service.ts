@@ -269,6 +269,8 @@ export function createHierarchyService(deps: {
       inSession(actor, async (repos, session) => {
         const set = await repos.access.setProjectGrant(userId, projectId, role, session.userId);
         switch (set.outcome) {
+          case 'not_admin':
+            return fail('forbidden', 'An admin or owner is required');
           case 'not_member':
             return fail('not_found', 'Member not found in this workspace');
           case 'no_project':
@@ -278,11 +280,15 @@ export function createHierarchyService(deps: {
               'project_grant_invalid',
               'Admins and owners manage grants, so a project grant cannot narrow them',
             );
+          case 'unchanged':
           case 'set': {
             const granted = (await repos.access.projectGrants(projectId)).find(
               (g) => g.userId === userId,
             );
             if (granted === undefined) return notFound();
+            const result = { user_id: userId, email: granted.email, role: granted.role };
+            // Setting the role a member already has changes nothing, so it leaves no audit row.
+            if (set.outcome === 'unchanged') return ok(result);
             await recordAudit(repos.audit, source, {
               area: 'members',
               action: 'project_grant_set',
@@ -290,7 +296,7 @@ export function createHierarchyService(deps: {
               targetId: projectId,
               summary: { user_id: userId, role: { before: set.previous, after: role } },
             });
-            return ok({ user_id: userId, email: granted.email, role: granted.role });
+            return ok(result);
           }
         }
       }),

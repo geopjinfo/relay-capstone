@@ -92,11 +92,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
   'GET /runs/:runId/recover': on('runs:trigger', 'run'),
   'POST /runs/:runId/recover': on('runs:trigger', 'run'),
-  // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
+  // Bulk actions (REQ-232) act on runs a filter picks, so a per-workflow grant doesn't reach
+  // them and a session a project grant narrows can't use them (REQ-451, D-1183).
   'POST /bulk-actions/cancel': on('runs:cancel', 'runs'),
   'POST /bulk-actions/rerun': on('runs:trigger', 'runs'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
-  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel', 'runs'),
   'GET /workspace/setup': on('setup:read'),
   'PUT /workspace/setup': on('setup:manage'),
   'GET /workspace/members': on('members:manage'),

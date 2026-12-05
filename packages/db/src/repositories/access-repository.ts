@@ -19,7 +19,8 @@ export interface ProjectGrant {
   readonly role: ProjectCap;
 }
 
-export type ProjectGrantOutcome = 'set' | 'not_member' | 'no_project' | 'privileged';
+export type ProjectGrantOutcome =
+  'set' | 'unchanged' | 'not_member' | 'no_project' | 'privileged' | 'not_admin';
 
 /** A member's role in one workspace and the workflows they were raised on (REQ-213). */
 export interface WorkspaceAccess {
@@ -54,7 +55,8 @@ export interface AccessRepository {
   projectGrants(projectId: string): Promise<ProjectGrant[]>;
   /**
    * Narrows a member inside a project, replacing an earlier grant there. Refused for admins and
-   * owners, under the membership lock so a concurrent role change can't slip between.
+   * owners, and when `by` is no longer an admin or owner, both checked under the membership lock
+   * so a concurrent role change can't slip between.
    */
   setProjectGrant(
     userId: string,
@@ -229,6 +231,15 @@ export function createAccessRepository(
           .where('workspace_id', '=', workspaceId)
           .where('user_id', '=', userId)
           .executeTakeFirst();
+        // The hook read the caller's role before this lock; a demotion since then must win.
+        const caller = await executor
+          .selectFrom('workspace_memberships')
+          .select('role')
+          .where('workspace_id', '=', workspaceId)
+          .where('user_id', '=', by)
+          .executeTakeFirst();
+        if (caller?.role !== 'admin' && caller?.role !== 'owner')
+          return { outcome: 'not_admin', previous: null };
         if (member === undefined) return { outcome: 'not_member', previous: null };
         if (member.role === 'admin' || member.role === 'owner')
           return { outcome: 'privileged', previous: null };
@@ -248,6 +259,7 @@ export function createAccessRepository(
           .where('user_id', '=', userId)
           .where('project_id', '=', projectId)
           .executeTakeFirst();
+        if (before?.role === role) return { outcome: 'unchanged', previous: role };
         await executor
           .insertInto('project_grants')
           .values({

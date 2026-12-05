@@ -160,6 +160,20 @@ describe('approval service', () => {
     ).toBe('editor');
   });
 
+  it('REQ-451: the recorded decider role is the role a project grant leaves on the workflow', () => {
+    const capped: Actor = {
+      kind: 'session',
+      sessionId: 'ses_1',
+      userId: 'usr_1',
+      workspaceId: 'ws_default',
+      role: 'editor',
+      grants: new Map(),
+      caps: new Map([['wf_a', 'approver']]),
+    };
+    expect(deciderFor({ actor: capped }, 'wf_a').role).toBe('approver');
+    expect(deciderFor({ actor: capped }, 'wf_b').role).toBe('editor');
+  });
+
   it('REQ-214: with no-self-approval on, the person who started the run is refused', async () => {
     const calls: string[] = [];
     const svc = createApprovalService({

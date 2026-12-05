@@ -567,6 +567,18 @@ describe('REQ-451: project grants', () => {
     expect(append).not.toHaveBeenCalled();
   });
 
+  it('REQ-451: setting the role a member already has writes no audit row', async () => {
+    const api = build('admin');
+    setProjectGrant.mockResolvedValueOnce({ outcome: 'unchanged', previous: 'viewer' });
+    const res = await api.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } });
+    expect(res.statusCode).toBe(200);
+    expect(append).not.toHaveBeenCalled();
+    setProjectGrant.mockResolvedValueOnce({ outcome: 'not_admin', previous: null });
+    expect(
+      (await api.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } })).statusCode,
+    ).toBe(403);
+  });
+
   it('REQ-451: removing a grant is audited; removing a missing one is 404', async () => {
     const api = build('admin');
     expect((await api.inject({ method: 'DELETE', url, headers })).statusCode).toBe(204);

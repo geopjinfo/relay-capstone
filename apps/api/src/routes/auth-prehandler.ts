@@ -200,8 +200,8 @@ export function createPlatformAuth(
 /**
  * The console's session cookie (REQ-211), then its role (REQ-213). The membership and grants
  * are read on every request, like the session, so a role change or a removal takes effect on
- * the next one. A grant is looked at only when the role alone doesn't allow the action, so the
- * run or approval is looked up only then.
+ * the next one. The route's workflow is looked up only when it could change the answer: a
+ * workflow grant could allow what the role doesn't, or a project grant could deny what it does.
  */
 async function sessionAuth(
   sessions: SessionVerifier,

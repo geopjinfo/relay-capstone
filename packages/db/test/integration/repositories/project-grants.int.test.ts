@@ -14,6 +14,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../../test/harne
 
 let db: TestDatabase;
 let n = 0;
+let admin = '';
 const clients: Kysely<Database>[] = [];
 
 /** A connection as the api role, which RLS holds to one workspace. */
@@ -83,6 +84,27 @@ async function workflowIn(projectId: string): Promise<string> {
 }
 
 describe('REQ-451: project grants', () => {
+  beforeAll(async () => {
+    admin = await member('admin');
+  });
+
+  it('REQ-451: only a current admin or owner can set a grant, and setting the same role changes nothing', async () => {
+    const user = await member('editor');
+    const top = await project('Grants caller');
+    const editor = await member('editor');
+    expect((await asApi((a) => a.setProjectGrant(user, top, 'viewer', editor))).outcome).toBe(
+      'not_admin',
+    );
+    expect(await asApi((a) => a.setProjectGrant(user, top, 'viewer', admin))).toEqual({
+      outcome: 'set',
+      previous: null,
+    });
+    expect(await asApi((a) => a.setProjectGrant(user, top, 'viewer', admin))).toEqual({
+      outcome: 'unchanged',
+      previous: 'viewer',
+    });
+  });
+
   it('REQ-451: a grant caps every workflow in the project and the projects below it, lowest first', async () => {
     const user = await member('editor');
     const top = await project('Grants top');
@@ -95,16 +117,16 @@ describe('REQ-451: project grants', () => {
       workflowIn(grandchild),
       workflowIn(elsewhere),
     ]);
-    expect(await asApi((a) => a.setProjectGrant(user, top, 'approver', 'usr_admin'))).toEqual({
+    expect(await asApi((a) => a.setProjectGrant(user, top, 'approver', admin))).toEqual({
       outcome: 'set',
       previous: null,
     });
-    expect(await asApi((a) => a.setProjectGrant(user, grandchild, 'viewer', 'usr_admin'))).toEqual({
+    expect(await asApi((a) => a.setProjectGrant(user, grandchild, 'viewer', admin))).toEqual({
       outcome: 'set',
       previous: null,
     });
     // A wider grant lower down can't undo a narrower one above it.
-    expect(await asApi((a) => a.setProjectGrant(user, child, 'editor', 'usr_admin'))).toEqual({
+    expect(await asApi((a) => a.setProjectGrant(user, child, 'editor', admin))).toEqual({
       outcome: 'set',
       previous: null,
     });
@@ -116,7 +138,7 @@ describe('REQ-451: project grants', () => {
     });
     expect(access?.caps.has(outside)).toBe(false);
     // Replacing a grant reports the old role.
-    expect(await asApi((a) => a.setProjectGrant(user, top, 'viewer', 'usr_admin'))).toEqual({
+    expect(await asApi((a) => a.setProjectGrant(user, top, 'viewer', admin))).toEqual({
       outcome: 'set',
       previous: 'approver',
     });
@@ -130,23 +152,23 @@ describe('REQ-451: project grants', () => {
     await db.pool.query(`INSERT INTO users (id, email) VALUES ($1, 'stranger@example.com')`, [
       stranger,
     ]);
-    expect(
-      (await asApi((a) => a.setProjectGrant(stranger, top, 'viewer', 'usr_admin'))).outcome,
-    ).toBe('not_member');
+    expect((await asApi((a) => a.setProjectGrant(stranger, top, 'viewer', admin))).outcome).toBe(
+      'not_member',
+    );
     for (const role of ['admin', 'owner']) {
       const privileged = await member(role);
       expect(
-        (await asApi((a) => a.setProjectGrant(privileged, top, 'viewer', 'usr_admin'))).outcome,
+        (await asApi((a) => a.setProjectGrant(privileged, top, 'viewer', admin))).outcome,
       ).toBe('privileged');
     }
     const user = await member('editor');
     expect(
-      (await asApi((a) => a.setProjectGrant(user, 'prj_missing', 'viewer', 'usr_admin'))).outcome,
+      (await asApi((a) => a.setProjectGrant(user, 'prj_missing', 'viewer', admin))).outcome,
     ).toBe('no_project');
     const foreign = await project('Other workspace project', undefined, 'ws_other');
-    expect(
-      (await asApi((a) => a.setProjectGrant(user, foreign, 'viewer', 'usr_admin'))).outcome,
-    ).toBe('no_project');
+    expect((await asApi((a) => a.setProjectGrant(user, foreign, 'viewer', admin))).outcome).toBe(
+      'no_project',
+    );
     // The database refuses a role a project grant can't hold, whoever writes it.
     await expect(
       db.pool.query(
@@ -168,15 +190,15 @@ describe('REQ-451: project grants', () => {
     const user = await member('editor');
     const doomed = await project('Grants doomed');
     const kept = await project('Grants kept');
-    await asApi((a) => a.setProjectGrant(user, doomed, 'viewer', 'usr_admin'));
-    await asApi((a) => a.setProjectGrant(user, kept, 'approver', 'usr_admin'));
+    await asApi((a) => a.setProjectGrant(user, doomed, 'viewer', admin));
+    await asApi((a) => a.setProjectGrant(user, kept, 'approver', admin));
     const deleted = await withWorkspace(apiDb(), 'ws_default', (tx) =>
       createHierarchyRepository(tx, 'ws_default').deleteProject(doomed),
     );
     expect(deleted.kind).toBe('deleted');
     expect(await asApi((a) => a.removeProjectGrant(user, doomed))).toBeNull();
     expect(await asApi((a) => a.removeProjectGrant(user, kept))).toBe('approver');
-    await asApi((a) => a.setProjectGrant(user, kept, 'viewer', 'usr_admin'));
+    await asApi((a) => a.setProjectGrant(user, kept, 'viewer', admin));
     await db.pool.query(
       `DELETE FROM workspace_memberships WHERE workspace_id = 'ws_default' AND user_id = $1`,
       [user],
@@ -188,7 +210,7 @@ describe('REQ-451: project grants', () => {
   it("REQ-451: row-level security keeps the api in its workspace's grants", async () => {
     const user = await member('editor');
     const top = await project('Grants rls');
-    await asApi((a) => a.setProjectGrant(user, top, 'viewer', 'usr_admin'));
+    await asApi((a) => a.setProjectGrant(user, top, 'viewer', admin));
     expect(await asApi((a) => a.projectGrants(top), 'ws_other')).toEqual([]);
     await expect(
       withWorkspace(apiDb(), 'ws_other', (tx) =>
