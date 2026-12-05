@@ -2916,13 +2916,6 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
 - **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
 
-
-## D-1185 Console screen for project caps
-- **Date:** 2026-12-05
-- **Decision:** project caps are managed inside Settings > Admin > Projects, in an "Access for {name}" disclosure under each project, not on a page of their own. Opening it reads that project's caps and the member list; it lists each cap with a role select, Save and Remove cap, and an add form offers only members below admin with no cap in that project. Unchanged saves send nothing. Errors reread both lists, the same as a refused move rereads the tree.
-- **Why:** a cap belongs to one project, so the tree an admin already uses is where they look for it. Loading on open keeps the page to one request until someone looks, since most projects have no caps.
-- **Trade-off:** the section shows only the caps set on that project, not ones inherited from a parent; the copy says a cap higher up still applies. Showing the effective cap per member would need an api that resolves it, which can come if admins ask for it.
-
 ## D-1240 The builder keeps the drawn graph when an edit changes no card
 - **Date:** 2026-12-05
 - **Decision:** the builder builds the graph from the definition on every edit as before, then `keepUnchanged` (`apps/console/src/builder/stable-graph.ts`) compares it with the last one drawn: no change gives back the same graph object, and a change reuses every card and edge that is deeply equal. The canvas lays out and resets positions only when its graph object changes, so a settings edit costs no layout and no card redraw.
@@ -2976,7 +2969,6 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `match_input_step` and `wait_event_step` join `ENGINE_FEATURES` beside `code_step` (D-1222). `EXTENSION_STEP_FEATURES` maps every extension node type to its feature, `requiredFeatures` adds one per type a run's snapshot holds, and a worker declares the feature of each type its extension catalog lists. The api's start guard checks all three under `RELAY_EXT_CATALOG`.
 - **Why:** the extension flag says a worker loaded the extension catalog, not which node types its build has. A worker built before `wait_event` (or `match_input`) existed, with the flag on, would claim such a run and fail it with `unreachable`, which is the gap D-1222 closed for `code`. One feature per type also covers the next extension node: a test fails if a type has no feature.
 - **Trade-off:** three features for one flag, so a rolling deploy that adds a node type upgrades every worker before the api. Runs queued before this change carry no need, so an older worker can still claim one until they drain.
-
 
 ## D-689 Enforce workspace sign-in policy at issuance and use
 - **Date:** 2026-12-04
