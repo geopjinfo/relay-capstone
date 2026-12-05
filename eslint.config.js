@@ -235,18 +235,12 @@ export const LAYER_BASELINE = [
     'apps/prism-lite/src/repositories/key-repository.ts',
     'apps/prism-lite/src/repositories/meter-repository.ts',
     'apps/prism-lite/src/repositories/request-repository.ts',
-    'apps/trustdesk/src/repositories/desk-repository.ts',
-    'apps/trustdesk/src/repositories/kb-repository.ts',
-    'apps/trustdesk/src/repositories/policy-repository.ts',
-    'apps/trustdesk/src/repositories/ticket-repository.ts',
-    'apps/trustdesk/src/repositories/tool-repository.ts',
   ].map((file) => ({ file, layer: 'repositories', waive: [UP.repositories], fix: 'A5' })),
   ...[
     'apps/prism-lite/src/clients/upstream-client.ts',
     'apps/prism-lite/src/clients/upstream-stream.ts',
-    'apps/trustdesk/src/clients/relay-auth-client.ts',
   ].map((file) => ({ file, layer: 'clients', waive: [UP.dataSources], fix: 'A5' })),
-  ...['apps/prism-lite/src/domain/errors.ts', 'apps/trustdesk/src/domain/pii.ts'].map((file) => ({
+  ...['apps/prism-lite/src/domain/errors.ts'].map((file) => ({
     file,
     layer: 'domain',
     waive: [UP.domain],

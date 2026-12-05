@@ -1,6 +1,6 @@
 import { TrustdeskError } from '../domain/errors.js';
 import type { ToolOutcome } from '../domain/tool.js';
-import type { ToolRepository } from './ports.js';
+import type { ToolRepository } from '../domain/ports.js';
 
 export interface ToolService {
   /** Opens a refund review once per Idempotency-Key (REQ-545). */
