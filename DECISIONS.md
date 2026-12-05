@@ -252,6 +252,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** an `ai` node's `output_schema` is compiled with the same Ajv 2020-12 setup the AI node uses (`createAjv`: `allErrors`, `strictSchema` on, `ajv-formats` added), and a schema that doesn't compile fails publish with `invalid_output_schema` and Ajv's message. `strictSchema` makes an unknown keyword such as `requried` an error. `ajv` 8.20.0 and `ajv-formats` 3.0.1 are installed in `packages/engine` at their SAD section 15 pins. Closes the SAD section 17 row "`output_schema` compile check at publish".
 - **Why:** a schema Ajv can't compile would otherwise publish and fail every run at its first `ai` step. Without `strictSchema` a typo in `required` silently accepts anything, which defeats the enum rule for AI output (engine rule 7).
 - **Trade-off:** authors are trusted while there's one token (SAD section 11). A hostile schema can still be slow to compile or carry a ReDoS `pattern`; that's part of the same author-trust boundary and is revisited with the SSRF allowlist trigger.
+
 ## D-055 Template rendering details
 - **Date:** 2026-11-27
 - **Decision:** `renderTemplate` and `resolveParams` in `packages/engine/src/templates` follow D-008 and SAD section 6, and settle what those left open:
@@ -264,6 +265,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Resolved object params are rebuilt with `Object.fromEntries`, so a `__proto__` key in an `http_request` body stays an own data key.
 - **Why:** the pack says values are "interpolated into strings" (`pack/docs/IMPLEMENTATION_GUIDE.md:119`), and an AI prompt over a whole upstream body (`nl_012`'s metrics summary) is a real use. Failing on objects would block it with no safety gain: rendering is one pass, so JSON text from a payload is never scanned again. Treating bad syntax as unresolvable keeps one code and fails loudly instead of leaving `{{...}}` in a message.
 - **Trade-off:** a large object becomes a large string. That's bounded by the upstream response cap (1 MiB, REQ-076) and the inbound body limit.
+
 ## D-056 The run and step state machines are tables in the engine
 - **Date:** 2026-11-27
 - **Decision:** `packages/engine/src/state-machine` holds the run transitions of SAD section 8 as one table (from, to, diagram label, writer) and the step transitions as a map. `canTransitionRun`, `canTransitionStep` and their `assert*` forms are what services call before a status write; a refused move throws `DomainError('illegal_transition')`. `succeeded`, `failed` and `cancelled` are terminal for both, and `dispatching`, `retry_wait` and `waiting` are the open step statuses. `runStateDiagram()` renders the Mermaid diagram from the table, and a test fails if SAD section 8's diagram differs from it, so the README and SAD copies can't drift from the code; a test checks both.
@@ -570,6 +572,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - The service depends on a narrow `TriggerRepositories` (get, createQueued, enqueue), which the full repository set satisfies, so the retry is unit-tested with fakes.
 - **Why:** AC section 2 asks for 401/403 on the secret and a prompt 2xx with `run_id`; REQ-005 needs two identical POSTs to make two runs, so there's no inbound dedupe (SAD 13.1.3). Retrying once keeps a trigger that raced a republish from failing the caller, and stopping at one keeps a workflow edited in a tight loop from spinning the api.
 - **Trade-off:** an unknown workflow id is still distinguishable from a known one on the public route (404 versus 401/403). The id appears in the webhook URL the caller was given anyway, and rate limiting the route needs a new dependency, so that waits for George.
+
 ## D-150 Console shell: one api client, a hash router and one retry policy
 - **Date:** 2026-11-27
 - **Decision:**
@@ -679,6 +682,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
   - Two more api-only, additive repository methods: `StepRepository.hasOpenDispatching` and `JobRepository.makeDueNow`. This closes the SAD section 17 row "Repeat cancel on a leased run".
 - **Why:** AC section 5 and REQ-020 and REQ-043. Locking the job row first serialises cancel with a claim, a checkpoint or an approval decision, so a cancel racing an approve settles on one outcome: either order ends the run `cancelled`. Setting the flag on every path leaves an audit time even when the api ends the run itself.
 - **Trade-off:** a released `dispatching` run doesn't end at once. It waits for the next claim (due immediately) because sending again is the only way to know what the call did.
+
 ## D-120 Log fields, request id, the ambient log context and log levels
 - **Date:** 2026-11-27
 - **Decision:**
@@ -902,6 +906,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** `apps/worker/src/services/redact-input.ts` imports `CREDENTIAL_HEADER` from `@relay/contract` and drops its own regex. `@relay/contract` becomes a `workspace:*` dependency of `apps/worker`, with TypeScript project references from the worker and its test project. The CODING_STANDARDS layering table now lists `packages/contract` as an allowed edge for `services/`: its types, and shared constants such as this one. A unit test reads the names out of the contract's pattern and checks `redactInput` redacts exactly those, in either case, and leaves other names, credential-looking ones included, alone.
 - **Why:** D-132 redacts on read with the contract's list and the worker redacted on write with a copy. A name added to one and not the other would leave a credential in `steps.resolved_input` or in a response. One list closes that. The contract package is already the shared home for wire-level constants such as `REDACTED`, and it brings no new third-party package: its only dependency is `zod` 4.6.7, which the worker already pins.
 - **Trade-off:** the worker now builds after `packages/contract`. The test parses the pattern's source, so rewriting `CREDENTIAL_HEADER` in another regex shape fails the test loudly until the test is updated with it. The logger's own `REDACTED` constant stays as is; it equals the contract's and moving it is a separate change.
+
 ## D-210 Demo scene 4 runs on `wf_expense_approval`, and the docs record dry-run output only
 - **Date:** 2026-11-27
 - **Decision:** DEMO.md scene 4 (approve one, reject one) uses two large `wf_expense_approval` expenses instead of triage runs, so it plays offline on the mocks. DEMO.md, RUNBOOK.md and the verification report carry output pasted from a run on core compose, marked "trimmed" or "condensed" where ids or fields were shortened; a scene that needs a real model keeps its `TODO` until one is pinned.
@@ -1994,6 +1999,7 @@ D-013 to D-015, D-019 and D-027 to D-036 are drafts still waiting on a decision.
 - **Decision:** REQ-310, [ADR-0004](docs/adr/0004-no-code-builder.md). Visual, form-first authoring over the unchanged pack definition; builder metadata in `workflow_ui`, `workflow_builder_drafts` and `workflow_samples`, keyed by node id and never in a snapshot; the server is the only validator; testing through an in-process simulator with fake ports; builder routes production only, the simulator in every profile (D-S); CSSOM geometry writes allowed only under `apps/console/src/builder/`, style markup banned everywhere.
 - **Why:** the strict definition schema and graded behaviour rule out storing editor state in the definition, Ajv can't run under the console's CSP, and a simulator reuses the engine without writing run rows or making calls.
 - **Trade-off:** editor state sits in two tables beside the definition, so renames and commits must be single transactions; validation needs the api; the graded `openapi.json` gains the simulator route when REQ-333 lands.
+
 ## D-531 Builder catalog: schemas derived in the api, standard keywords only, overlay in TypeScript
 - **Date:** 2026-12-01
 - **Decision:** REQ-311, [ADR-0004](docs/adr/0004-no-code-builder.md). `GET /catalog` derives each node's `params_schema` and each trigger's `config_schema` in `apps/api/src/lib/catalog-schema.ts` from the catalog files, mirroring publish's param check: a required string needs a non-space character (`pattern: "\\S"`), numbers have `minimum: 0` and `delay.seconds` the 30-day `maximum`, enums list their values, and node params are closed (`additionalProperties: false`). Trigger config stays open, because v2 trigger keys depend on flags. Which params take templates is a separate `templatable` list, not a vendor keyword. Output descriptors like `"object|string"` become JSON type unions; `ai` points at its own `output_schema` param. The plain-language overlay is a typed module, `lib/catalog-ui.ts`, parsed by the contract's `CatalogUi` at load. `version` is a SHA-256 over the files and the overlay.
@@ -2732,6 +2738,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `GET /admin/requests` keeps its REQ-419 row shape, and Relay's `GET /ai/requests` with it. The REQ-529 columns are written now and served by the admin plane (REQ-530).
 - **Why:** Relay's api parses each gateway row strictly (D-814, `AiRequestEntry`), so a gateway that added fields first would turn every search into an `internal_error` until the api and its OpenAPI caught up. Shipping the columns in the admin plane's own change keeps the gateway and Relay deployable in either order.
 - **Trade-off:** until REQ-530 lands, the new columns can be read only with SQL.
+
 ## D-1003 A checkpoint lost to a database error hands the lease back instead of being repeated
 - **Date:** 2026-12-05
 - **Decision:** REQ-646. When a checkpoint fails on a database error, the worker still never repeats it and still doesn't count a poison run. After the heartbeat stops, it calls the lease service's `releaseAfterDatabaseFailure`, which runs the poison release's existing transaction: the fenced UPDATE on `jobs` first, a `reclaim_count` bump, `database_failure: …` in `jobs.last_error`, and the job due after the reclaim backoff (1 to 2 s at the first reclaim with the default retry policy). The worker retries it, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, until `WORKER_LEASE_MS` from the failure has passed or the worker stops. Then it gives up and the lease lapses as before. A hand-back counts in `relay_lease_reclaims_total`, so the reclaim-storm alert still sees database churn. An error from the release that isn't a database failure is logged at error and counted as a runner error.
