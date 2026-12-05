@@ -404,6 +404,15 @@ const ROWS = {
     ],
     layered: false,
   },
+  'packages/openapi-import': {
+    bans: [
+      ban(
+        ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
+        'The importer reads spec text it is handed; fetching goes through the api SSRF guard.',
+      ),
+    ],
+    layered: false,
+  },
 };
 
 function consoleBans(omit) {
