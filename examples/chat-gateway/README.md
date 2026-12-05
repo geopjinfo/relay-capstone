@@ -47,7 +47,7 @@ set -a; . ./.env; set +a
 # Production turns the shared demo token off (REQ-276); keep it on for this local try only.
 export RELAY_PROFILE=production RELAY_EXT_CATALOG=true RELAY_DEMO_TOKEN_DISABLED=false
 pnpm --filter @relay/worker dev    # terminal 1: wait until it logs that it started
-pnpm --filter @relay/api dev       # terminal 2, with the same three exports
+pnpm --filter @relay/api dev       # terminal 2, after the same .env load and exports
 ```
 
 Anywhere else, leave the demo token off and give the commands below an API key with `workflows:read` and `workflows:write` ([API keys without the demo token](../../docs/RUNBOOK.md#api-keys-without-the-demo-token)).

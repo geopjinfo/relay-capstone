@@ -178,17 +178,22 @@ export async function forward(
   return { status: 502, reason: last };
 }
 
-/** The widget body, or null once it passes 16 KiB; the rest is drained so a 413 can be sent. */
+/** The widget body, or null as soon as it passes 16 KiB, so a 413 goes out without reading on. */
 function readBody(req: IncomingMessage): Promise<string | null> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => {
       size += chunk.length;
-      if (size <= 16 * 1024) chunks.push(chunk);
+      if (size <= 16 * 1024) {
+        chunks.push(chunk);
+        return;
+      }
+      req.pause();
+      resolve(null);
     });
     req.on('end', () => {
-      resolve(size > 16 * 1024 ? null : Buffer.concat(chunks).toString('utf8'));
+      resolve(Buffer.concat(chunks).toString('utf8'));
     });
     req.on('error', reject);
   });
@@ -230,6 +235,9 @@ export function startGateway(config: GatewayConfig, port: number): Promise<Runni
     void (async () => {
       const raw = await readBody(req);
       if (raw === null) {
+        // Close once the 413 is out, so an oversized sender can't keep the socket streaming.
+        res.setHeader('connection', 'close');
+        res.on('finish', () => req.destroy());
         send(res, 413, { error: 'message too large' });
         return;
       }

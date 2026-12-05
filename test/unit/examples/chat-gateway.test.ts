@@ -5,6 +5,7 @@ import {
   forward,
   normalize,
   sign,
+  startGateway,
   type GatewayConfig,
 } from '../../../examples/chat-gateway/gateway.js';
 
@@ -183,5 +184,17 @@ describe('chat gateway example (REQ-624)', () => {
     const { fetch, calls } = fakeFetch([page, page, page]);
     await expect(discoverHook({ ...base, fetch })).rejects.toThrow('discovery repeated a cursor');
     expect(calls).toHaveLength(2);
+  });
+
+  it('REQ-624: an oversized widget message gets 413 and the gateway still serves the next one', async () => {
+    const gw = await startGateway({ ...base, relayUrl: 'http://127.0.0.1:1' }, 0);
+    try {
+      const big = await fetch(gw.url, { method: 'POST', body: 'x'.repeat(40_000) });
+      expect(big.status).toBe(413);
+      const bad = await fetch(gw.url, { method: 'POST', body: 'not json' });
+      expect(bad.status).toBe(400);
+    } finally {
+      await gw.stop();
+    }
   });
 });
