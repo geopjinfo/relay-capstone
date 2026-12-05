@@ -124,27 +124,31 @@ const toPolicy = (row: PolicyRow): ApprovalPolicy => ({
  * created no later than the run as `pinnedFor`, compared in SQL so microseconds aren't lost.
  */
 function expiredGates(db: Kysely<Database>, ws: string) {
-  return db
-    .selectFrom('approvals as a')
-    .innerJoin('runs as r', 'r.id', 'a.run_id')
-    .innerJoinLateral(
-      (eb) =>
-        eb
-          .selectFrom('approval_policies as p')
-          .select('p.expires_after_seconds')
-          .where('p.workspace_id', '=', ws)
-          .whereRef('p.workflow_id', '=', 'r.workflow_id')
-          .whereRef('p.node_id', '=', 'a.node_id')
-          .whereRef('p.created_at', '<=', 'r.created_at')
-          .orderBy('p.version', 'desc')
-          .limit(1)
-          .as('pin'),
-      (join) => join.onTrue(),
-    )
-    .where('a.workspace_id', '=', ws)
-    .where('a.status', '=', 'pending')
-    .where('pin.expires_after_seconds', 'is not', null)
-    .where(sql<boolean>`a.created_at + make_interval(secs => pin.expires_after_seconds) <= now()`);
+  return (
+    db
+      .selectFrom('approvals as a')
+      .innerJoin('runs as r', 'r.id', 'a.run_id')
+      .innerJoinLateral(
+        (eb) =>
+          eb
+            .selectFrom('approval_policies as p')
+            .select('p.expires_after_seconds')
+            .where('p.workspace_id', '=', ws)
+            .whereRef('p.workflow_id', '=', 'r.workflow_id')
+            .whereRef('p.node_id', '=', 'a.node_id')
+            .whereRef('p.created_at', '<=', 'r.created_at')
+            .orderBy('p.version', 'desc')
+            .limit(1)
+            .as('pin'),
+        (join) => join.onTrue(),
+      )
+      .where('a.workspace_id', '=', ws)
+      .where('a.status', '=', 'pending')
+      // The shortest wait, so the pending index skips gates too young to have run out.
+      .where(sql<boolean>`a.created_at <= now() - interval '60 seconds'`)
+      .where('pin.expires_after_seconds', 'is not', null)
+      .where(sql<boolean>`a.created_at + make_interval(secs => pin.expires_after_seconds) <= now()`)
+  );
 }
 
 /** The api's approval policies and votes; the worker never reads them. */
@@ -297,18 +301,16 @@ export function createApprovalPolicyRepository(
     },
 
     async dueExpiries(limit, after) {
+      // Paged on the time as a JS Date holds it (milliseconds), so the key a caller passes back
+      // compares exactly; the microseconds Postgres keeps would return the last row again.
       const rows = await expiredGates(db, ws)
         .$if(after !== undefined, (qb) =>
-          qb.where((eb) =>
-            eb(
-              eb.refTuple('a.created_at', 'a.id'),
-              '>',
-              eb.tuple(after?.createdAt ?? new Date(0), after?.approvalId ?? ''),
-            ),
+          qb.where(
+            sql<boolean>`(date_trunc('milliseconds', a.created_at), a.id) > (${after?.createdAt ?? new Date(0)}::timestamptz, ${after?.approvalId ?? ''})`,
           ),
         )
         .select(['a.id', 'a.created_at'])
-        .orderBy('a.created_at')
+        .orderBy(sql`date_trunc('milliseconds', a.created_at)`)
         .orderBy('a.id')
         .limit(limit)
         .execute();

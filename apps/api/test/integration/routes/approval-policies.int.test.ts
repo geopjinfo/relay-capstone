@@ -591,7 +591,29 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
   });
 
   it('REQ-287: an expiry and a decision at once settle the gate once', async () => {
+    // A gate with some votes but not enough still expires, and keeps the votes it had.
+    const voter = await member(h, 'approver');
+    await putPolicy(2, [], null, 60);
+    const partial = await pendingApproval(h);
+    expect((await decide(voter.headers, partial.approvalId, 'approve')).statusCode).toBe(200);
+    await openedAgo(partial.approvalId, 120);
+    expect(await sweeper().sweep()).toBe(1);
+    expect((await runRow(partial.runId)).status).toBe('cancelled');
+    expect((await votesOf(partial.approvalId)).votes.map((v) => v.user_id)).toEqual([voter.id]);
+
     await putPolicy(1, [], null, 60);
+    // In order, each way: whichever commits first wins and the other finds nothing to do.
+    const decidedFirst = await pendingApproval(h);
+    await openedAgo(decidedFirst.approvalId, 120);
+    expect((await decide(AUTH, decidedFirst.approvalId, 'approve')).statusCode).toBe(200);
+    expect(await sweeper().sweep()).toBe(0);
+    const expiredFirst = await pendingApproval(h);
+    await openedAgo(expiredFirst.approvalId, 120);
+    expect(await sweeper().sweep()).toBe(1);
+    const late = await decide(AUTH, expiredFirst.approvalId, 'approve');
+    expect(late.statusCode).toBe(409);
+    expect(errorOf(late.body).code).toBe('approval_already_decided');
+
     for (let i = 0; i < 5; i += 1) {
       const { approvalId, runId } = await pendingApproval(h);
       await openedAgo(approvalId, 120);
@@ -683,5 +705,7 @@ describe('approval policies off (production without RELAY_APPROVAL_POLICIES)', (
       headers: AUTH,
     });
     expect(routes.statusCode).toBe(404);
+    // Nor does the expiry sweep: without the flag nothing is built to run it.
+    expect(h.approvalExpiry).toBeUndefined();
   });
 });

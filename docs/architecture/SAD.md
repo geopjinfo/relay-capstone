@@ -1485,7 +1485,7 @@ Logs never carry a secret, token, cookie, password, TOTP code or payload above d
 | `relay_webhook_deliveries_total` | counter | `outcome` (`succeeded`, `retrying`, `dead`, `released`) | Outbound webhook attempts (REQ-237). `released`: nothing was sent because the workspace key couldn't be opened |
 | `relay_webhook_endpoints_disabled_total` | counter | | Endpoints the sender disabled after every attempt failed for 5 days (REQ-237) |
 | `relay_failure_routes_total` | counter | `outcome` (`routed`, `duplicate`, `refused`) | Committed failure routing outcomes from the `failures` consumer (REQ-238) |
-| `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
+| `relay_runs_cancelled_by_api_total` | counter | `via` (`cancel`, `reject`, `limit`, `expiry`) | api only: runs the api itself ended `cancelled` (an unleased cancel, or a reject). Every other ending is the worker's |
 | `relay_approvals_pending` | gauge | | api only: approvals waiting for a decision, read at scrape time; `NaN` when the database can't answer |
 
 Also built: `relay_db_pool_connections{state}` (13.1.5) and `relay_runner_errors_total` (poison-run catches, 9g). The last five rows came with REQ-209 (D-275), so every metric an alert rule or the runbook names exists. No `run_id` labels. REQ-027 and REQ-061 cover the base list.

@@ -416,9 +416,8 @@ export function createApprovalService(deps: {
         runStatus: run.status,
       });
     });
-    // An expiry is a time limit ending the run, like the limits sweeper's cancels.
     if (result.ok && decision === 'rejected')
-      deps.metrics?.runCancelled(expiry ? 'limit' : 'reject');
+      deps.metrics?.runCancelled(expiry ? 'expiry' : 'reject');
     return result;
   }
 }
