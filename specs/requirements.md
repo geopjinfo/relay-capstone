@@ -2289,6 +2289,15 @@ Decisions D-760 to D-762.
 - The gateway refuses to start with `RELAY_PROFILE=graded`, naming the variable; unset or empty it runs as the local add-on, and any value other than `graded` or `production` is refused.
 - Core `docker compose up` never starts a gateway service or makes a core service depend on one.
 
+### REQ-411 Provider connections (v2 Must, G8, size M)
+
+Dependencies REQ-223, REQ-213 and REQ-205. Decision D-910 and [ADR-0006](../docs/adr/0006-ai-gateway.md).
+
+- In production with provider connections enabled, workspace admins and owners can register and list provider connections with a provider, an allowlisted base URL, a model list and a write-only API key. Other roles and API keys have no access. The feature is off by default and unavailable under graded.
+- Prism keeps connection metadata in its own schema with a secret reference to the credential, envelope-encrypted using the secrets store's existing cipher. Admin responses expose only a fingerprint and up to the last four characters of the key. Responses and logs never expose the full credential.
+- Admins can test a saved connection and enable or disable it. A test uses the stored credential for a bounded probe through the outbound destination guard and returns only its result. The provider and base URL must match the operator's allowlist at registration and when used.
+- The gateway uses the authenticated virtual key's workspace to resolve a selected connection and model. Only enabled connections and explicitly allowed models receive completion calls. Existing add-on aliases continue to serve unscoped virtual keys.
+
 ### REQ-419 Request log (v2 Must, G8, size S)
 
 Decisions D-810 onward. Built in parts (D-810): the step link, the gateway's searchable log, prompt capture, then the api route and console page. Each part's criteria are below; the REQ is done when all four have landed.

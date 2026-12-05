@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { loadLocalKeks, ProviderAllowlist } from './provider-connection-dependencies.js';
 
 const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(min).max(max);
 
 // A provider base URL, up to and including /v1, as the client appends /chat/completions.
 const v1Url = z.url().refine((v) => /\/v1\/?$/.test(v), 'must end in /v1');
 
-// Prism-lite's own env schema; it shares no variable with Relay (D-235) except RELAY_PROFILE,
-// read only to refuse the graded profile (ADR-0006). Only this file reads env.
+// Prism-lite shares RELAY_PROFILE with Relay (D-235). Graded refuses to start the gateway,
+// and provider connections require production. Only this file reads env.
 export const PRISM_ENV_SCHEMA = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   // Compose passes an unset variable as '', which means the same as unset.
@@ -46,6 +47,11 @@ export const PRISM_ENV_SCHEMA = z.object({
   PRISM_DEMO_RPM: int().default(60),
   // The Relay api's bearer token for the admin routes (REQ-419); unset or '', none are served.
   PRISM_ADMIN_TOKEN: z.union([z.literal(''), z.string().min(32)]).optional(),
+  PRISM_PROVIDER_CONNECTIONS: z.enum(['true', 'false']).default('false'),
+  PRISM_PROVIDER_ALLOWLIST: z.string().optional(),
+  PRISM_PROVIDER_KEK: z.string().optional(),
+  PRISM_PROVIDER_KEK_FILE: z.string().optional(),
+  PRISM_PROVIDER_KEK_PREVIOUS: z.string().optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
   // The migrate step seeds the pack from this folder (REQ-521); unset or '', it seeds none.
   PRISM_PACK_DIR: z.string().optional(),
@@ -79,9 +85,12 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   if (e.PRISM_RETRY_CAP_MS < e.PRISM_RETRY_BASE_MS) {
     throw new ConfigError(['PRISM_RETRY_CAP_MS'], 'must be at least PRISM_RETRY_BASE_MS');
   }
+  const providerConnections =
+    e.PRISM_PROVIDER_CONNECTIONS === 'true' ? connectionConfig(e) : undefined;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
+    providerConnections,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.PRISM_DATABASE_URL,
     http: { host: e.PRISM_HOST, port: e.PRISM_PORT, drainMs: e.PRISM_DRAIN_MS },
@@ -113,6 +122,31 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
             monthlyBudgetMicros: BigInt(e.PRISM_DEMO_BUDGET_MICROS),
           },
   });
+}
+
+function connectionConfig(e: z.infer<typeof PRISM_ENV_SCHEMA>) {
+  if (e.RELAY_PROFILE !== 'production')
+    throw new ConfigError(['RELAY_PROFILE'], 'provider connections require production');
+  if (!e.PRISM_ADMIN_TOKEN)
+    throw new ConfigError(['PRISM_ADMIN_TOKEN'], 'required for provider connections');
+  let input: unknown;
+  try {
+    input = JSON.parse(e.PRISM_PROVIDER_ALLOWLIST ?? '');
+  } catch {
+    throw new ConfigError(['PRISM_PROVIDER_ALLOWLIST']);
+  }
+  const allowlist = ProviderAllowlist.safeParse(input);
+  if (!allowlist.success) throw new ConfigError(['PRISM_PROVIDER_ALLOWLIST']);
+  const keys = loadLocalKeks({
+    kek: e.PRISM_PROVIDER_KEK,
+    kekFile: e.PRISM_PROVIDER_KEK_FILE,
+    previous: e.PRISM_PROVIDER_KEK_PREVIOUS,
+  });
+  if (!keys.ok)
+    throw new ConfigError(
+      keys.issues.map((issue) => issue.path.replace('RELAY_SECRETS', 'PRISM_PROVIDER')),
+    );
+  return { allowlist: allowlist.data, keks: keys.keks, adminToken: e.PRISM_ADMIN_TOKEN };
 }
 
 export type PrismConfig = ReturnType<typeof loadPrismConfig>;

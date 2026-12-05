@@ -4,7 +4,7 @@ import { RELAY_KEY_POLICY, type KeyPolicy, type VirtualKey } from '../domain/key
 import type { KeyStore } from '../services/ports.js';
 
 const FIND = `
-SELECT id, enabled, allowed_models, rpm_limit, monthly_budget_micros::text AS budget,
+SELECT id, workspace_id, enabled, allowed_models, rpm_limit, monthly_budget_micros::text AS budget,
   origin, max_retries, semantic_cache, stream
 FROM prism.keys
 WHERE key_hash = $1`;
@@ -13,9 +13,9 @@ WHERE key_hash = $1`;
 const UPSERT = `
 INSERT INTO prism.keys (
   id, key_hash, enabled, allowed_models, rpm_limit, monthly_budget_micros,
-  origin, max_retries, semantic_cache, stream
+  origin, max_retries, semantic_cache, stream, workspace_id
 )
-VALUES ($1, $2, true, $3, $4, $5, $6, $7, $8, $9)
+VALUES ($1, $2, true, $3, $4, $5, $6, $7, $8, $9, $10)
 ON CONFLICT (id) DO UPDATE SET
   key_hash = EXCLUDED.key_hash,
   allowed_models = EXCLUDED.allowed_models,
@@ -24,11 +24,13 @@ ON CONFLICT (id) DO UPDATE SET
   origin = EXCLUDED.origin,
   max_retries = EXCLUDED.max_retries,
   semantic_cache = EXCLUDED.semantic_cache,
-  stream = EXCLUDED.stream`;
+  stream = EXCLUDED.stream,
+  workspace_id = EXCLUDED.workspace_id`;
 
 // A row the CHECKs would refuse can't be read back, but a schema drift should fail loudly.
 const KeyRow = z.object({
   id: z.string(),
+  workspace_id: z.string().nullable(),
   enabled: z.boolean(),
   allowed_models: z.array(z.string()),
   rpm_limit: z.number().int(),
@@ -59,6 +61,7 @@ export function createKeyRepository(pool: pg.Pool | pg.PoolClient): KeyRepositor
       const r = KeyRow.parse(res.rows[0]);
       return {
         id: r.id,
+        ...(r.workspace_id === null ? {} : { workspaceId: r.workspace_id }),
         enabled: r.enabled,
         allowedModels: r.allowed_models,
         rpmLimit: r.rpm_limit,
@@ -89,6 +92,7 @@ export function createKeyRepository(pool: pg.Pool | pg.PoolClient): KeyRepositor
         policy.maxRetries,
         policy.semanticCache,
         policy.stream,
+        key.workspaceId ?? null,
       ]);
     },
   };

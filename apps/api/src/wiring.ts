@@ -175,6 +175,7 @@ import { createFailureRouter, type FailureRouteOutcome } from './services/failur
 import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { providerConnectionRoutes } from './routes/provider-connection-routes.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
@@ -601,6 +602,9 @@ export function wireApi(w: Wiring): WiredApi {
   const aiRoutes =
     flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
       ? [
+          ...(flagOn(flags.flags, 'RELAY_PROVIDER_CONNECTIONS')
+            ? [providerConnectionRoutes(w.aiGateway)]
+            : []),
           aiRequestRoutes(
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),

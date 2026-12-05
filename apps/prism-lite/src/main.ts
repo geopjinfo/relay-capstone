@@ -1,18 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { buildApp } from './app.js';
+import { createConnectionClient } from './clients/connection-client.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createPrismPool } from './database.js';
 import { createLogger } from './logger.js';
+import { createLocalSecretCipher } from './provider-connection-dependencies.js';
 import { createCacheRepository } from './repositories/cache-repository.js';
 import { createCaptureRepository } from './repositories/capture-repository.js';
 import { loadCatalog } from './repositories/catalog-repository.js';
+import { createConnectionRepository } from './repositories/connection-repository.js';
 import { createKeyRepository } from './repositories/key-repository.js';
 import { createMeterRepository } from './repositories/meter-repository.js';
 import { createRequestRepository } from './repositories/request-repository.js';
 import { createGatewayService } from './services/gateway-service.js';
+import { createProviderConnections } from './services/provider-connections.js';
 import { createRequestLogService } from './services/request-log-service.js';
 import { startSweeper } from './services/sweep-service.js';
 
@@ -56,8 +60,35 @@ logger.info(
     : { catalog: 'pack', aliases: Object.keys(catalog.routes).sort() },
   'alias chains loaded',
 );
+const connectionSettings = config.providerConnections;
+const connectionClient =
+  connectionSettings === undefined
+    ? undefined
+    : createConnectionClient({
+        timeoutMs: config.gateway.attemptTimeoutMs,
+        maxResponseBytes: config.upstream.maxResponseBytes,
+      });
+const connections =
+  connectionSettings === undefined || connectionClient === undefined
+    ? undefined
+    : {
+        adminToken: connectionSettings.adminToken,
+        service: createProviderConnections({
+          repo: createConnectionRepository(pool),
+          cipher: createLocalSecretCipher(
+            connectionSettings.keks.current,
+            connectionSettings.keks.previous,
+          ),
+          allowlist: connectionSettings.allowlist,
+          probe: (baseUrl, apiKey, models) => connectionClient.probe(baseUrl, apiKey, models),
+          complete: (baseUrl, apiKey, request) =>
+            connectionClient.complete(baseUrl, apiKey, request),
+          newId: randomUUID,
+        }),
+      };
 const gateway = createGatewayService(config.gateway, {
   keys,
+  ...(connections === undefined ? {} : { connections: connections.service }),
   meter,
   upstream,
   streamer: upstream,
@@ -72,6 +103,7 @@ const gateway = createGatewayService(config.gateway, {
 const app = buildApp({
   logger,
   chat: createChatController(gateway),
+  ...(connections === undefined ? {} : { connections }),
   ...(config.adminToken === undefined
     ? {}
     : { admin: createAdminController(config.adminToken, createRequestLogService(requests)) }),
@@ -120,6 +152,7 @@ async function shutdown(signal: string): Promise<void> {
     await sweeper.stop();
     await cachePurge.stop();
     await capturePurge.stop();
+    await connectionClient?.close();
     await pool.end();
   } catch (err) {
     logger.error({ err }, 'shutdown failed');

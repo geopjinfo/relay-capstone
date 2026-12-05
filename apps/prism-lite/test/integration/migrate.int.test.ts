@@ -27,6 +27,7 @@ const MIGRATIONS = [
   '0010_key_origin',
   '0011_pack_data',
   '0012_request_reconcile',
+  '0013_provider_connections',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -54,6 +55,8 @@ describe('prism migrate', () => {
       'keys',
       'model_prices',
       'pgmigrations',
+      'provider_connections',
+      'provider_credentials',
       'rate',
       'request_bodies',
       'requests',
@@ -92,6 +95,8 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP INDEX prism.requests_step_key;
         CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
       `);
@@ -106,12 +111,14 @@ describe('prism migrate', () => {
     try {
       await migratePrism({ databaseUrl: upgrade.url });
       await upgrade.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0012_request_reconcile';
+        DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.requests DROP COLUMN cache, DROP COLUMN route_reason,
           DROP COLUMN attempts, DROP COLUMN charged_micros, DROP COLUMN charge_status;
         INSERT INTO prism.requests (id, status, latency_ms) VALUES ('before-0012', 200, 1);
       `);
-      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(['0012_request_reconcile']);
+      expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual(MIGRATIONS.slice(-2));
       const old = await upgrade.pool.query(
         `SELECT cache, route_reason, attempts, charged_micros, charge_status
          FROM prism.requests WHERE id = 'before-0012'`,
@@ -142,7 +149,9 @@ describe('prism migrate', () => {
       }
       // Half-built by hand: the guard skips the ALTER, and the check refuses to go on.
       await upgrade.pool.query(`
-        DELETE FROM prism.pgmigrations WHERE name = '0012_request_reconcile';
+        DELETE FROM prism.pgmigrations WHERE name >= '0012_request_reconcile';
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.requests DROP COLUMN cache;
       `);
       await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
@@ -162,6 +171,8 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER TABLE prism.reservations
           DROP CONSTRAINT reservations_status_check,
           ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
@@ -200,6 +211,7 @@ describe('prism migrate', () => {
           '0010_key_origin',
           '0011_pack_data',
           '0012_request_reconcile',
+          '0013_provider_connections',
         ]);
       } finally {
         await writer.query('ROLLBACK');
@@ -258,6 +270,8 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
@@ -293,6 +307,8 @@ describe('prism migrate', () => {
         DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
         ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
           DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP TABLE prism.provider_connections, prism.provider_credentials;
+        ALTER TABLE prism.keys DROP COLUMN workspace_id;
         DROP FUNCTION prism.purge_retention_batch(integer, integer);
         GRANT TRIGGER ON prism.${table} TO ${grantee};
       `);

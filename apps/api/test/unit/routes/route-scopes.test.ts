@@ -1,7 +1,7 @@
-import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   API_KEY_SCOPES,
   ErrorBody,
@@ -16,6 +16,7 @@ import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { catalogFilesFor } from '../../../src/lib/catalog-files.js';
+import { createGatewayAdmin, type GatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
 import {
   NO_KEY,
   ROUTE_PERMISSIONS,
@@ -39,6 +40,7 @@ const ENV = {
 async function platformRoutesFor(
   env: Record<string, string>,
   auth: Pick<ApiDeps, 'sessions' | 'access' | 'apiKeys'> = {},
+  gateway?: GatewayAdmin,
 ): Promise<{
   routes: string[];
   inject: RelayFastify['inject'];
@@ -68,7 +70,9 @@ async function platformRoutesFor(
     ...(config.secrets === null
       ? {}
       : { secretCipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous) }),
-    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.aiGateway === null
+      ? {}
+      : { aiGateway: gateway ?? createGatewayAdmin(config.aiGateway) }),
   });
   const seen: string[] = [];
   // A hook in the platform group, ahead of the real routes, records each route as it is added.
@@ -327,12 +331,91 @@ describe('route scopes', () => {
       RELAY_SETUP_WIZARD: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
+  });
+
+  it('REQ-411: production proxies registration from a workspace admin and hides the routes when disabled', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const workspaceId = 'ws_provider_test';
+    const auth = {
+      sessions: {
+        find: async () => ({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId,
+        accessOf: async () => ({ role: 'admin' as const, grants: new Map() }),
+        workflowOf: async () => null,
+      },
+    };
+    const fields = {
+      provider: 'provider',
+      baseUrl: 'https://models.example.com/v1',
+      models: ['chat'],
+    };
+    const key = randomUUID();
+    const summary = {
+      ...fields,
+      id: randomUUID(),
+      enabled: false,
+      keyLastFour: key.slice(-4),
+      keyFingerprint: 'a'.repeat(64),
+    };
+    const connection = vi
+      .fn<GatewayAdmin['connection']>()
+      .mockResolvedValue({ kind: 'ok', body: summary });
+    const gateway: GatewayAdmin = { connection, listRequests: vi.fn() };
+    const disabled = await platformRoutesFor(env, auth, gateway);
+    const enabled = await platformRoutesFor(
+      { ...env, RELAY_PROVIDER_CONNECTIONS: 'true' },
+      auth,
+      gateway,
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const request = {
+      method: 'POST' as const,
+      url: '/ai/connections',
+      headers,
+      payload: { ...fields, apiKey: key },
+    };
+    try {
+      expect((await disabled.inject(request)).statusCode).toBe(404);
+      expect((await enabled.inject({ ...request, headers: {} })).statusCode).toBe(401);
+      const invalid = await enabled.inject({
+        ...request,
+        payload: { ...request.payload, baseUrl: 'not a URL' },
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(invalid.body).not.toContain(key);
+      expect(connection).not.toHaveBeenCalled();
+      const result = await enabled.inject(request);
+      expect(result.statusCode).toBe(200);
+      expect(result.headers['cache-control']).toBe('no-store');
+      expect(result.json()).toEqual(summary);
+      expect(result.body).not.toContain(key);
+      expect(connection).toHaveBeenCalledWith(workspaceId, {
+        operation: 'register',
+        input: request.payload,
+      });
+      connection.mockResolvedValueOnce({ kind: 'ok', body: { ...summary, apiKey: key } });
+      const unsafe = await enabled.inject(request);
+      expect(unsafe.statusCode).toBe(500);
+      expect(unsafe.body).not.toContain(key);
+    } finally {
+      await Promise.all([enabled.close(), disabled.close()]);
+    }
   });
 
   it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
@@ -425,6 +508,10 @@ describe('route scopes', () => {
       'DELETE /workspace/members/:userId': 'no_key',
       'POST /workspace/invites': 'no_key',
       'GET /ai/requests': 'no_key',
+      'GET /ai/connections': 'no_key',
+      'POST /ai/connections': 'no_key',
+      'POST /ai/connections/:connectionId/test': 'no_key',
+      'PUT /ai/connections/:connectionId/enabled': 'no_key',
       'GET /settings/runtime': 'settings:manage',
       'GET /settings/runtime/:key': 'settings:manage',
       'PUT /settings/runtime/:key': 'settings:manage',
@@ -551,6 +638,10 @@ describe('route scopes', () => {
         'GET /audit-events/verify',
         'GET /audit-events/export',
         'GET /ai/requests',
+        'GET /ai/connections',
+        'POST /ai/connections',
+        'POST /ai/connections/:connectionId/test',
+        'PUT /ai/connections/:connectionId/enabled',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

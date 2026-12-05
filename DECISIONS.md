@@ -2908,3 +2908,8 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
 - **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
 
+## D-910 Workspace provider connections and write-only credentials
+- **Date:** 2026-12-05
+- **Decision:** REQ-411 uses ADR-0006's admin proxy and the existing secrets cipher in Prism. Migration 0013 adds workspace-owned connections, separate sealed credentials and a workspace binding on virtual keys. An operator allowlist pairs each provider with its exact HTTPS base URL and model prices. A workspace key can route to an enabled connection by its id and a registered model. The outbound guard applies to both probes and completions.
+- **Why:** Workspace binding keeps credential selection within the caller's workspace. Explicit model prices let these calls use the existing budget reservation and settlement.
+- **Merge decision:** Apply provider connections after the showcase migrations 0010–0012 so upgrades preserve migration order. Workspace-bound keys require an allowlisted connection selector, use the connection's price for both the hold and settlement, and keep one guarded completion attempt with no cache or streaming. Unscoped keys use the built-in or pack catalog and keep the capabilities allowed by their key policy. Production still refuses showcase seeds and keys. The provider connections flag uses the shared graded reporting rule after validation.
