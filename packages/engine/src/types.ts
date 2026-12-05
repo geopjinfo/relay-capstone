@@ -25,7 +25,10 @@ export type StepErrorCode =
   | 'secret_revoked'
   | 'code_error'
   | 'no_route_matched'
-  | 'invalid_routing';
+  | 'invalid_routing'
+  | 'invalid_email'
+  | 'recipient_not_allowed'
+  | 'email_unavailable';
 
 export interface StepError {
   readonly code: StepErrorCode;

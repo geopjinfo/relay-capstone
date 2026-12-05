@@ -18,8 +18,10 @@ import {
   classifyHttpStatus,
   codeExecutor,
   createMatchInputExecutor,
+  sendEmailExecutor,
   type AiProvider,
   type CodeRunner,
+  type EmailTransport,
   type ExtensionCatalog,
   type AiRequest,
   type Catalog,
@@ -305,6 +307,49 @@ function executorFor(
   }
 }
 
+/** The sender a simulated email shows; a worker uses its own RELAY_EMAIL_FROM. */
+export const SIMULATED_EMAIL_FROM = 'relay@simulated.invalid';
+
+/** Records each would-send as an outbound request on the step, and sends nothing (REQ-626). */
+function simulatedEmailTransport(
+  sent: { current: OutboundRequest[] },
+  world: { sends: number },
+): EmailTransport {
+  return {
+    name: 'simulated',
+    send(message, options) {
+      // A real transport refuses a send with no key, so the simulation shouldn't pass one.
+      if (options.credential === null) {
+        throw new UpstreamError(
+          'invalid_request',
+          'permanent',
+          'the email transport needs an api key: give the step credential: {"$secret": "NAME"}',
+        );
+      }
+      sent.current.push({
+        method: 'POST',
+        url: `${SIMULATED_WORLD_URL}/email`,
+        // The credential arrives as its secret mark, so the builder sees which key would go.
+        headers: { authorization: `Bearer ${options.credential}` },
+        body: {
+          from: message.from,
+          to: message.to,
+          subject: message.subject,
+          text: message.text,
+          ...(message.replyTo === undefined ? {} : { reply_to: message.replyTo }),
+        },
+        idempotencyKey: options.idempotencyKey,
+      });
+      world.sends += 1;
+      return Promise.resolve({
+        messageId: `sim_${String(world.sends)}`,
+        status: 200,
+        replayed: false,
+      });
+    },
+  };
+}
+
 /**
  * A secret reference becomes a visible mark, never a value: the simulator holds no workspace key,
  * and the builder sees which header would carry which secret. The worker resolves the same sites.
@@ -403,6 +448,15 @@ export async function simulate(
   // Pure and side-effect free, so the simulator runs routing for real, as the worker does (REQ-623).
   const matchInput =
     code?.extension.nodeTypes.includes('match_input') === true ? createMatchInputExecutor() : null;
+  // An email is a side effect, so the simulator records the would-send and sends nothing (REQ-626).
+  const emailSent: { current: OutboundRequest[] } = { current: [] };
+  const sendEmail =
+    code?.extension.nodeTypes.includes('send_email') === true
+      ? sendEmailExecutor({
+          transport: simulatedEmailTransport(emailSent, world),
+          from: SIMULATED_EMAIL_FROM,
+        })
+      : null;
 
   // Leaves room for the end event, so a budget stop always says why.
   const push = (event: SimulationEvent): boolean => {
@@ -489,6 +543,12 @@ export async function simulate(
           });
         } else if (node.type === 'match_input' && matchInput !== null) {
           result = await matchInput.execute(planned, {
+            attempt,
+            signal: AbortSignal.timeout(budget.maxMs),
+          });
+        } else if (node.type === 'send_email' && sendEmail !== null) {
+          emailSent.current = sent;
+          result = await sendEmail.execute(withSecretMarks(planned), {
             attempt,
             signal: AbortSignal.timeout(budget.maxMs),
           });

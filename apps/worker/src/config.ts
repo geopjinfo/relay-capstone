@@ -165,6 +165,36 @@ export const WORKER_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // REQ-626: how send_email steps go out. none fails every send_email step permanently.
+    RELAY_EMAIL_TRANSPORT: z.enum(['none', 'resend']).default('none'),
+    // The only sender a step can use, such as `Support <support@example.com>`.
+    RELAY_EMAIL_FROM: z
+      .string()
+      .min(3)
+      .max(320)
+      .refine((v) => !/[\r\n]/.test(v) && v.includes('@'), 'must be one address on one line')
+      .optional(),
+    // The bearer key goes here, so only https, or http to a loopback test double.
+    RELAY_RESEND_URL: url
+      .refine((v) => {
+        const u = new URL(v);
+        return (
+          u.protocol === 'https:' ||
+          (u.protocol === 'http:' &&
+            ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname.toLowerCase()))
+        );
+      }, 'must be https (http only on localhost, 127.0.0.1 or [::1])')
+      .default('https://api.resend.com'),
+    // Recipient domains a step may send to, comma-separated; empty allows any.
+    RELAY_EMAIL_ALLOWED_DOMAINS: z
+      .string()
+      .default('')
+      .transform((v) =>
+        v
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter((s) => s !== ''),
+      ),
     // REQ-268: extra host:port pairs the SSRF guard lets through, comma-separated. The mock world
     // and the loopback forwarder are always on the list; anything else is an operator's choice.
     RELAY_SSRF_ALLOWLIST: z
@@ -197,6 +227,9 @@ export const WORKER_ENV_SCHEMA = z
     }
     if (env.RETRY_CAP_MS < env.RETRY_BASE_MS)
       issue('RETRY_CAP_MS', 'must be at least RETRY_BASE_MS');
+    if (env.RELAY_EMAIL_TRANSPORT !== 'none' && env.RELAY_EMAIL_FROM === undefined) {
+      issue('RELAY_EMAIL_FROM', 'is required when RELAY_EMAIL_TRANSPORT is not none');
+    }
     if (env.AI_PROVIDER === 'direct' && env.AI_MODEL.endsWith('-latest')) {
       issue('AI_MODEL', 'must be a dated model id, not a -latest alias, with AI_PROVIDER=direct');
     } else if (env.AI_PROVIDER === 'direct' && floatingOpenRouterModel(env.AI_MODEL)) {
@@ -300,6 +333,13 @@ export interface WorkerConfig {
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** REQ-626: send_email's transport, sender and recipient domains. */
+  readonly email: {
+    readonly transport: 'none' | 'resend';
+    readonly from: string | null;
+    readonly resendUrl: string;
+    readonly allowedDomains: readonly string[];
+  };
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
   readonly enforceLimits: boolean;
   /** RELAY_NOTIFY_WAKE on: the LISTEN session's connection (REQ-236); null polls only. */
@@ -470,6 +510,12 @@ export function loadWorkerConfig(
       ),
     },
     secrets: keks?.ok === true ? keks.keks : null,
+    email: {
+      transport: e.RELAY_EMAIL_TRANSPORT,
+      from: e.RELAY_EMAIL_FROM ?? null,
+      resendUrl: e.RELAY_RESEND_URL,
+      allowedDomains: e.RELAY_EMAIL_ALLOWED_DOMAINS,
+    },
   });
 }
 
