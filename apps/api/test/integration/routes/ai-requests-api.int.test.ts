@@ -533,6 +533,68 @@ describe('AI capture and call content API (production, RELAY_AI_GATEWAY on)', ()
     expect(await auditRows('ai_content_read')).toHaveLength(before);
   });
 
+  it("REQ-424: the gateway's 400 is the caller's 400 with its message, for a change and for content", async () => {
+    gw.reply = (_req, res) => {
+      json(res, 400, { error: { code: 'invalid_request', message: 'retention out of range' } });
+    };
+    const put = await h.app.inject({
+      method: 'PUT',
+      url: '/ai/capture',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ retention_days: 30 }),
+    });
+    expect(put.statusCode, put.body).toBe(400);
+    expect(errorOf(put.body)).toMatchObject({ message: 'retention out of range' });
+    const read = await h.app.inject({
+      method: 'GET',
+      url: `/ai/requests/${CONTENT_ID}/content`,
+      headers: AUTH,
+    });
+    expect(read.statusCode).toBe(400);
+  });
+
+  it.each<[string, (req: IncomingMessage, res: ServerResponse) => void]>([
+    [
+      'content with a field the contract does not know',
+      (_req, res) => {
+        json(res, 200, { ...CONTENT, raw_upstream: 'unvetted' });
+      },
+    ],
+    [
+      'a bare 404 from a gateway without the route',
+      (_req, res) => {
+        json(res, 404, { message: 'Route GET:/admin/requests/x/content not found' });
+      },
+    ],
+    [
+      'a 401 for our token',
+      (_req, res) => {
+        json(res, 401, { error: { code: 'unauthorized', message: 'no' } });
+      },
+    ],
+    [
+      'a 503',
+      (_req, res) => {
+        json(res, 503, { error: { code: 'unavailable', message: 'db down' } });
+      },
+    ],
+  ])(
+    'REQ-424: a content read where the gateway answers %s is a 500 and no audit row',
+    async (_n, reply) => {
+      gw.reply = reply;
+      const before = (await auditRows('ai_content_read')).length;
+      const res = await h.app.inject({
+        method: 'GET',
+        url: `/ai/requests/${CONTENT_ID}/content`,
+        headers: AUTH,
+      });
+      expect(res.statusCode, res.body).toBe(500);
+      expect(errorOf(res.body)).toEqual({ code: 'internal_error', message: 'Internal error' });
+      expect(res.body).not.toContain('unvetted');
+      expect(await auditRows('ai_content_read')).toHaveLength(before);
+    },
+  );
+
   it("REQ-424: a gateway that doesn't answer is a 500 that names nothing, and no change is recorded", async () => {
     gw.reply = () => {
       // Never answers; the 300 ms timeout ends the call.

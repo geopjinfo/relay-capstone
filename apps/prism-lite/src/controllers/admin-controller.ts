@@ -131,7 +131,8 @@ export function createAdminController(
       if (no !== undefined) return no;
       const id = RequestId.safeParse(input.id);
       if (!id.success) return fail(400, 'invalid_request', 'request id must be a UUID');
-      const body = await capture.content(id.data);
+      // Ids are minted lowercase; an uppercase copy of one is the same call.
+      const body = await capture.content(id.data.toLowerCase());
       if (body === undefined) return fail(404, 'not_found', 'no stored content for this request');
       return {
         status: 200,

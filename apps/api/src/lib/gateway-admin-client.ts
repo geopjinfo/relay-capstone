@@ -32,6 +32,13 @@ export interface GatewayAdmin {
 // prompt is bounded by the gateway's own request size, under this.
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
+function codeOf(body: unknown): string | undefined {
+  if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
+  const err = body.error;
+  if (typeof err !== 'object' || err === null || !('code' in err)) return undefined;
+  return typeof err.code === 'string' ? err.code : undefined;
+}
+
 function messageOf(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
   const err = body.error;
@@ -73,8 +80,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
     if (res.status === 400) {
       return { kind: 'refused', message: messageOf(res.body) ?? 'the gateway refused the query' };
     }
-    // Only a lookup by id can be missing; a 404 anywhere else means a gateway without the route.
-    if (res.status === 404 && opts.lookup === true) {
+    // Only a lookup by id can be missing, and only the gateway's own not_found says so; a bare
+    // 404 is a gateway without the route, which is a misconfiguration, not an empty answer.
+    if (res.status === 404 && opts.lookup === true && codeOf(res.body) === 'not_found') {
       return { kind: 'missing', message: messageOf(res.body) ?? 'not found' };
     }
     return { kind: 'unavailable', reason: `status_${String(res.status)}` };

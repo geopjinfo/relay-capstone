@@ -77,18 +77,29 @@ describe('GET and PUT /admin/capture', () => {
     });
   });
 
-  it('REQ-424: two changes at once each see the other as their before, never the same row', async () => {
-    const [a, b] = await Promise.all([put({ retention_days: 11 }), put({ retention_days: 22 })]);
-    const outs = [a, b].map((r) =>
-      r.json<{ before: { retention_days: number }; after: { retention_days: number } }>(),
-    );
-    const befores = outs.map((o) => o.before.retention_days).sort((x, y) => x - y);
-    // One ran first from 7; the other saw the first one's value.
-    expect(befores[0]).toBe(7);
-    expect([11, 22]).toContain(befores[1]);
-    const last = outs.find((o) => o.before.retention_days !== 7);
-    const read = await app.inject({ method: 'GET', url: '/admin/capture', headers: AUTH });
-    expect(read.json<{ retention_days: number }>().retention_days).toBe(last?.after.retention_days);
+  it('REQ-424: a change waits for the row lock and reports the row it actually replaced', async () => {
+    const holder = await db.pool.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM prism.capture_settings FOR UPDATE');
+      let settled = false;
+      const pending = put({ enabled: true }).then((r) => {
+        settled = true;
+        return r;
+      });
+      // Long enough for the PUT to reach the lock; it must still be waiting.
+      await new Promise((r) => setTimeout(r, 300));
+      expect(settled).toBe(false);
+      await holder.query('UPDATE prism.capture_settings SET retention_days = 45');
+      await holder.query('COMMIT');
+      const res = await pending;
+      expect(res.json()).toMatchObject({
+        before: { enabled: false, retention_days: 45 },
+        after: { enabled: true, retention_days: 45 },
+      });
+    } finally {
+      holder.release();
+    }
   });
 
   it('REQ-424: a bad change or a missing token is refused and changes nothing', async () => {

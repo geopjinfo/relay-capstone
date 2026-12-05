@@ -63,14 +63,48 @@ export function createAiCaptureService(deps: {
     }
   }
 
+  /**
+   * After a change whose answer was lost: if the gateway now holds what was asked, record it with
+   * the `before` unknown, so a live change always has a row. The caller still gets a 500.
+   */
+  async function settleUnknown(change: AiCaptureUpdate, source: AuditSource): Promise<void> {
+    const now = read(await deps.gateway.getCapture(), AiCapture, 'capture');
+    if (!now.ok) {
+      log.error('ai capture change outcome unknown: the gateway could not be read back');
+      return;
+    }
+    const applied =
+      (change.enabled === undefined || change.enabled === now.value.enabled) &&
+      (change.retention_days === undefined || change.retention_days === now.value.retention_days);
+    if (!applied) return;
+    const written = await audited(source, {
+      area: 'platform',
+      action: 'ai_capture_changed',
+      targetType: 'ai_capture',
+      targetId: 'default',
+      summary: {
+        before: null,
+        after: { enabled: now.value.enabled, retention_days: now.value.retention_days },
+        answer_lost: true,
+      },
+    });
+    if (!written) log.error('ai capture change unaudited');
+  }
+
   return {
     async get() {
       return read(await deps.gateway.getCapture(), AiCapture, 'capture');
     },
 
     async set(change, source) {
-      const res = read(await deps.gateway.setCapture(change), AiCaptureChange, 'capture');
-      if (!res.ok) return res;
+      const answer = await deps.gateway.setCapture(change);
+      const res = read(answer, AiCaptureChange, 'capture');
+      if (!res.ok) {
+        // A refusal changed nothing. Anything else may have committed on the gateway with the
+        // answer lost on the way back, so look before saying nothing happened.
+        if (answer.kind !== 'refused') await settleUnknown(change, source);
+        return res;
+      }
       const { before, after } = res.value;
       const written = await audited(source, {
         area: 'platform',
@@ -99,7 +133,9 @@ export function createAiCaptureService(deps: {
       return fail('internal_error', UNAVAILABLE);
     },
 
-    async content(requestId, source) {
+    async content(rawId, source) {
+      // Ids are minted lowercase; record and ask for the one form.
+      const requestId = rawId.toLowerCase();
       const res = read(
         await deps.gateway.getContent(requestId),
         AiRequestContent,

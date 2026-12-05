@@ -23,25 +23,37 @@ const CONTENT = {
   answer: 'Refund queued.',
 };
 
-function harness(opts: { auditFails?: boolean; undo?: GatewayAnswer } = {}) {
+function harness(
+  opts: {
+    auditFails?: boolean;
+    undo?: GatewayAnswer;
+    /** What the first PUT answers; the change itself by default. */
+    put?: GatewayAnswer;
+    /** What a read of the setting answers. */
+    view?: GatewayAnswer;
+  } = {},
+) {
+  const asked: string[] = [];
   const puts: Readonly<Record<string, unknown>>[] = [];
   const rows: NewAuditEvent[] = [];
   const lines: string[] = [];
   const gateway: GatewayAdmin = {
     listRequests: () => Promise.reject(new Error('not called')),
-    getCapture: () => Promise.resolve({ kind: 'ok', body: OFF }),
+    getCapture: () => Promise.resolve(opts.view ?? { kind: 'ok', body: OFF }),
     setCapture(change) {
       puts.push(change);
       // The first put is the caller's change; a second one is the service putting it back.
       if (puts.length > 1) return Promise.resolve(opts.undo ?? { kind: 'ok', body: {} });
-      return Promise.resolve({ kind: 'ok', body: { before: OFF, after: ON } });
+      return Promise.resolve(opts.put ?? { kind: 'ok', body: { before: OFF, after: ON } });
     },
-    getContent: (id) =>
-      Promise.resolve(
+    getContent: (id) => {
+      asked.push(id);
+      return Promise.resolve(
         id === ID
           ? { kind: 'ok', body: CONTENT }
           : { kind: 'missing', message: 'no stored content' },
-      ),
+      );
+    },
   };
   const audit: AuditRepository = {
     append(e) {
@@ -60,7 +72,7 @@ function harness(opts: { auditFails?: boolean; undo?: GatewayAnswer } = {}) {
       },
     }),
   );
-  return { puts, rows, lines, service: createAiCaptureService({ gateway, uow, logger }) };
+  return { puts, rows, lines, asked, service: createAiCaptureService({ gateway, uow, logger }) };
 }
 
 describe('AI capture service (REQ-424)', () => {
@@ -137,5 +149,50 @@ describe('AI capture service (REQ-424)', () => {
     const res = await h.service.content('f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f', SOURCE);
     expect(res).toMatchObject({ ok: false, error: { code: 'not_found' } });
     expect(h.rows).toEqual([]);
+  });
+  it('REQ-424: a change whose answer was lost but which the gateway now holds is still recorded', async () => {
+    const lost: GatewayAnswer = { kind: 'unavailable', reason: 'upstream_timeout' };
+    const h = harness({ put: lost, view: { kind: 'ok', body: ON } });
+    const res = await h.service.set({ enabled: true }, SOURCE);
+    expect(res).toMatchObject({ ok: false, error: { code: 'internal_error' } });
+    expect(h.rows).toEqual([
+      expect.objectContaining({
+        action: 'ai_capture_changed',
+        summary: {
+          before: null,
+          after: { enabled: true, retention_days: 7 },
+          answer_lost: true,
+        },
+      }),
+    ]);
+
+    // Not applied: nothing to record.
+    const notApplied = harness({ put: lost, view: { kind: 'ok', body: OFF } });
+    await notApplied.service.set({ enabled: true }, SOURCE);
+    expect(notApplied.rows).toEqual([]);
+
+    // Can't tell: said loudly.
+    const blind = harness({ put: lost, view: { kind: 'unavailable', reason: 'status_502' } });
+    await blind.service.set({ enabled: true }, SOURCE);
+    expect(blind.rows).toEqual([]);
+    expect(blind.lines.join('')).toContain('ai capture change outcome unknown');
+
+    // A refusal changed nothing, so the gateway isn't read back.
+    const refused = harness({
+      put: { kind: 'refused', message: 'bad' },
+      view: { kind: 'ok', body: ON },
+    });
+    expect(await refused.service.set({ enabled: true }, SOURCE)).toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request', message: 'bad' },
+    });
+    expect(refused.rows).toEqual([]);
+  });
+
+  it('REQ-424: an uppercase copy of a call id is asked for and recorded in its minted lowercase form', async () => {
+    const h = harness();
+    expect((await h.service.content(ID.toUpperCase(), SOURCE)).ok).toBe(true);
+    expect(h.asked).toEqual([ID]);
+    expect(h.rows[0]?.targetId).toBe(ID);
   });
 });

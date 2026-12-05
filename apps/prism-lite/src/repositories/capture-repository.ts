@@ -108,6 +108,7 @@ export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
     },
     async update(change) {
       const client = await pool.connect();
+      let result: { before: CaptureSettingsView; after: CaptureSettingsView };
       try {
         await client.query('BEGIN');
         const locked: unknown = (await client.query(LOCK)).rows[0];
@@ -119,13 +120,18 @@ export function createCaptureAdmin(pool: pg.Pool): CaptureAdmin {
         ]);
         const after = toView(res.rows[0]);
         await client.query('COMMIT');
-        return { before, after };
+        result = { before, after };
       } catch (err) {
-        await client.query('ROLLBACK').catch(() => undefined);
+        // A connection whose ROLLBACK failed may still be inside the transaction; drop it.
+        const stuck = await client.query('ROLLBACK').then(
+          () => undefined,
+          (e: unknown) => (e instanceof Error ? e : new Error(String(e))),
+        );
+        client.release(stuck);
         throw err;
-      } finally {
-        client.release();
       }
+      client.release();
+      return result;
     },
     async content(requestId) {
       const row: unknown = (await pool.query(CONTENT, [requestId])).rows[0];

@@ -127,6 +127,10 @@ describe('admin capture and content (REQ-424)', () => {
       400,
     );
     expect(f.asked).toEqual([REQ_ID, 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f']);
+    // Ids are minted lowercase; an uppercase copy finds the same call.
+    const upper = await f.controller.content(input({ auth: BEARER, id: REQ_ID.toUpperCase() }));
+    expect(upper.status).toBe(200);
+    expect(f.asked.at(-1)).toBe(REQ_ID);
   });
 });
 
