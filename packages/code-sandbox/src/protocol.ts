@@ -16,6 +16,9 @@ export const DEFAULT_CODE_LIMITS: CodeLimits = Object.freeze({
   outputBytes: 256 * 1024,
 });
 
+/** Deepest nesting a returned value may have; deeper values are refused, not walked (D-953). */
+export const MAX_OUTPUT_DEPTH = 64;
+
 /** Opt-in clock and random, so a seeded step is still a pure function of its inputs (D-952). */
 export interface CodeSeed {
   /** Epoch milliseconds that every clock read returns. */
@@ -37,7 +40,7 @@ export interface CodeError {
   readonly code: 'code_error';
   readonly reason: CodeErrorReason;
   readonly message: string;
-  /** The guest's stack trace, capped at TEXT_CAP characters; null when there is none. */
+  /** The guest's stack trace, capped at TEXT_CAP bytes of UTF-8; null when there is none. */
   readonly stack: string | null;
 }
 
@@ -60,6 +63,23 @@ export type GuestReply =
   | { readonly ok: true; readonly outputJson: string }
   | { readonly ok: false; readonly error: CodeError };
 
+/** `started` comes once the WASM module is loaded, just before the step's first instruction. */
+export type GuestMessage =
+  { readonly type: 'started' } | { readonly type: 'reply'; readonly reply: GuestReply };
+
+/** Cuts to at most `bytes` of UTF-8 without splitting a character. */
+export function capUtf8(text: string, bytes: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= bytes) return text;
+  let used = 0;
+  let out = '';
+  for (const char of text) {
+    used += Buffer.byteLength(char, 'utf8');
+    if (used > bytes) break;
+    out += char;
+  }
+  return out;
+}
+
 export function codeError(
   reason: CodeErrorReason,
   message: string,
@@ -68,7 +88,7 @@ export function codeError(
   return {
     code: 'code_error',
     reason,
-    message: message.slice(0, TEXT_CAP),
-    stack: stack === null ? null : stack.slice(0, TEXT_CAP),
+    message: capUtf8(message, TEXT_CAP),
+    stack: stack === null ? null : capUtf8(stack, TEXT_CAP),
   };
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   prepareSource,
   runCode,
-  STARTUP_GRACE_MS,
+  MAX_OUTPUT_DEPTH,
+  STOP_GRACE_MS,
   type CodeResult,
   type JsonValue,
 } from '../../src/index.js';
@@ -91,7 +92,7 @@ describe('runCode', () => {
         await run('const keep = []; for (;;) keep.push("x".repeat(1 << 20) + keep.length);'),
       );
       expect(['memory_limit', 'time_limit']).toContain(error.reason);
-      expect(performance.now() - started).toBeLessThan(1_000 + STARTUP_GRACE_MS + 1_000);
+      expect(performance.now() - started).toBeLessThan(1_000 + STOP_GRACE_MS + 3_000);
     },
   );
 
@@ -207,6 +208,83 @@ describe('runCode', () => {
       ]);
       expect(errorOf(runaway).reason).toBe('time_limit');
       expect(normal).toEqual({ ok: true, output: 42 });
+    },
+  );
+});
+
+describe('runCode against hostile output and errors', () => {
+  it(
+    'REQ-497: refuses deep output as a code_error without touching the host stack',
+    { timeout: SLOW },
+    async () => {
+      const deep = errorOf(
+        await run('let a = []; for (let i = 0; i < 5000; i++) a = [a]; return a;'),
+      );
+      expect(deep).toMatchObject({ code: 'code_error', reason: 'invalid_output' });
+      const ok = await run(
+        `let a = 1; for (let i = 1; i < ${String(MAX_OUTPUT_DEPTH)}; i++) a = [a]; return a;`,
+      );
+      expect(ok.ok).toBe(true);
+    },
+  );
+
+  it('REQ-497: an output key named __proto__ stays a plain key', { timeout: SLOW }, async () => {
+    const result = await run('return JSON.parse(\'{"__proto__":{"isAdmin":true},"a":1}\');');
+    if (!result.ok) throw new Error(result.error.message);
+    expect(Object.keys(result.output ?? {})).toEqual(['__proto__', 'a']);
+    expect(Object.getPrototypeOf(result.output)).toBe(Object.prototype);
+  });
+
+  it(
+    'REQ-497: counts output in UTF-8 bytes, in the guest and in the host',
+    { timeout: SLOW },
+    async () => {
+      const units = errorOf(await run("return 'x'.repeat(28 * 1024 * 1024);"));
+      expect(units).toMatchObject({ reason: 'output_limit' });
+      const bytes = errorOf(await run("return '\u20ac'.repeat(100 * 1024);"));
+      expect(bytes).toMatchObject({ reason: 'output_limit' });
+      expect(bytes.message).toMatch(/bytes of JSON/);
+    },
+  );
+
+  it(
+    'REQ-497: a step that ends past its time limit in native code is a time_limit',
+    { timeout: SLOW },
+    async () => {
+      const error = errorOf(
+        await run("return new Array(5e7).join('x').length;", {}, { limits: { timeMs: 100 } }),
+      );
+      expect(error.reason).toBe('time_limit');
+    },
+  );
+
+  it('REQ-497: the step cannot pick its own failure reason', { timeout: SLOW }, async () => {
+    expect(errorOf(await run('throw Promise.resolve(1);')).reason).toBe('thrown');
+    expect(errorOf(await run("throw new TypeError('The step returned undefined');")).reason).toBe(
+      'thrown',
+    );
+  });
+
+  it('REQ-497: caps message and stack at 4 KB of UTF-8', { timeout: SLOW }, async () => {
+    const error = errorOf(await run("throw new Error('\u20ac'.repeat(5000));"));
+    expect(Buffer.byteLength(error.message)).toBeLessThanOrEqual(4096);
+    expect(error.message.endsWith('\u20ac')).toBe(true);
+  });
+
+  it(
+    'REQ-497: takes a seeded clock before 1970 and refuses bad limits',
+    { timeout: SLOW },
+    async () => {
+      expect(await run('return Date.now();', {}, { seed: { clock: -1000, random: 1 } })).toEqual({
+        ok: true,
+        output: -1000,
+      });
+      await expect(run('return 1;', {}, { limits: { timeMs: 2 ** 31 } })).rejects.toThrow(
+        RangeError,
+      );
+      await expect(run('return 1;', {}, { limits: { memoryBytes: 0 } })).rejects.toThrow(
+        RangeError,
+      );
     },
   );
 });

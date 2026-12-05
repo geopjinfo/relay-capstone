@@ -2,7 +2,9 @@ import { Worker } from 'node:worker_threads';
 import {
   codeError,
   DEFAULT_CODE_LIMITS,
+  MAX_OUTPUT_DEPTH,
   type CodeError,
+  type CodeErrorReason,
   type CodeLimits,
   type CodeResult,
   type CodeSeed,
@@ -10,12 +12,21 @@ import {
   type JsonValue,
 } from './protocol.js';
 
+/** How long a thread may take to start and load the WASM module before it counts as failed. */
+export const STARTUP_LIMIT_MS = 10_000;
+
 /**
- * Time on top of the step's own limit for the thread to start and load the WASM module. Past it
- * the thread is terminated whatever it is doing, so a hang the interrupt handler can't see still
- * ends (D-951).
+ * Time past the step's own limit before the thread is terminated whatever it is doing, so a
+ * stall in native code, where the interrupt handler isn't polled, still ends (D-951).
  */
-export const STARTUP_GRACE_MS = 3_000;
+export const STOP_GRACE_MS = 1_000;
+
+/** Upper bounds on what a caller may configure; a bad value is a caller bug and throws. */
+const LIMIT_CEILINGS: CodeLimits = {
+  memoryBytes: 1024 * 1024 * 1024,
+  timeMs: 60_000,
+  outputBytes: 16 * 1024 * 1024,
+};
 
 export interface RunCodeOptions {
   /** JavaScript from `prepareSource`. */
@@ -25,80 +36,99 @@ export interface RunCodeOptions {
   readonly limits?: Partial<CodeLimits>;
 }
 
+const REASONS: readonly CodeErrorReason[] = [
+  'time_limit',
+  'memory_limit',
+  'output_limit',
+  'syntax',
+  'thrown',
+  'invalid_output',
+  'crashed',
+];
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
-function toJson(value: unknown): JsonValue | undefined {
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
-  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
-  if (Array.isArray(value)) {
-    const items: JsonValue[] = [];
-    for (const item of value) {
-      const json = toJson(item);
-      if (json === undefined) return undefined;
-      items.push(json);
+function resolveLimits(given: Partial<CodeLimits> | undefined): CodeLimits {
+  const limits = { ...DEFAULT_CODE_LIMITS };
+  for (const key of ['memoryBytes', 'timeMs', 'outputBytes'] as const) {
+    const value = given?.[key];
+    if (value === undefined) continue;
+    if (!Number.isSafeInteger(value) || value < 1 || value > LIMIT_CEILINGS[key]) {
+      throw new RangeError(
+        `code sandbox ${key} must be an integer from 1 to ${String(LIMIT_CEILINGS[key])}`,
+      );
     }
-    return items;
+    limits[key] = value;
   }
-  if (isRecord(value)) {
-    const out: Record<string, JsonValue> = {};
-    for (const [key, item] of Object.entries(value)) {
-      const json = toJson(item);
-      if (json === undefined) return undefined;
-      out[key] = json;
+  return limits;
+}
+
+/**
+ * JSON.parse only makes JSON values; this walk proves it to the compiler and caps the nesting.
+ * It keeps its own stack instead of recursing, so no output can overflow the host's (D-953).
+ */
+function isShallowJson(value: unknown): value is JsonValue {
+  const pending: [unknown, number][] = [[value, 1]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [item, depth] = next;
+    if (item === null || typeof item === 'boolean' || typeof item === 'string') continue;
+    if (typeof item === 'number') {
+      if (!Number.isFinite(item)) return false;
+      continue;
     }
-    return out;
+    if (!isRecord(item) || depth > MAX_OUTPUT_DEPTH) return false;
+    for (const child of Array.isArray(item) ? item : Object.values(item)) {
+      pending.push([child, depth + 1]);
+    }
   }
-  return undefined;
+  return true;
+}
+
+function failure(reason: CodeErrorReason, message: string): CodeResult {
+  return { ok: false, error: codeError(reason, message) };
 }
 
 function asCodeError(value: unknown): CodeError | undefined {
   if (!isRecord(value) || value.code !== 'code_error') return undefined;
   const { reason, message, stack } = value;
-  const reasons = [
-    'time_limit',
-    'memory_limit',
-    'output_limit',
-    'syntax',
-    'thrown',
-    'invalid_output',
-    'crashed',
-  ] as const;
-  const known = reasons.find((r) => r === reason);
+  const known = REASONS.find((r) => r === reason);
   if (known === undefined || typeof message !== 'string') return undefined;
   return codeError(known, message, typeof stack === 'string' ? stack : null);
 }
 
-function fromReply(message: unknown, limits: CodeLimits): CodeResult {
-  if (isRecord(message) && message.ok === true && typeof message.outputJson === 'string') {
-    const size = Buffer.byteLength(message.outputJson, 'utf8');
+function fromReply(reply: unknown, limits: CodeLimits): CodeResult {
+  if (isRecord(reply) && reply.ok === true && typeof reply.outputJson === 'string') {
+    const size = Buffer.byteLength(reply.outputJson, 'utf8');
     if (size > limits.outputBytes) {
-      return {
-        ok: false,
-        error: codeError(
-          'output_limit',
-          `The step returned ${String(size)} bytes of JSON; the limit is ${String(limits.outputBytes)}`,
-        ),
-      };
+      return failure(
+        'output_limit',
+        `The step returned ${String(size)} bytes of JSON; the limit is ${String(limits.outputBytes)}`,
+      );
     }
-    const output = toJson(JSON.parse(message.outputJson));
-    if (output !== undefined) return { ok: true, output };
+    // JSON.parse makes `__proto__` an own key, so the output can't carry a hidden prototype.
+    const output: unknown = JSON.parse(reply.outputJson);
+    if (isShallowJson(output)) return { ok: true, output };
+    return failure(
+      'invalid_output',
+      `The step returned a value nested deeper than ${String(MAX_OUTPUT_DEPTH)} levels`,
+    );
   }
-  if (isRecord(message) && message.ok === false) {
-    const error = asCodeError(message.error);
+  if (isRecord(reply) && reply.ok === false) {
+    const error = asCodeError(reply.error);
     if (error !== undefined) return { ok: false, error };
   }
-  return { ok: false, error: codeError('crashed', 'The sandbox sent a reply it should not have') };
+  return failure('crashed', 'The sandbox sent a reply it should not have');
 }
 
 /**
  * Runs prepared step code in a fresh worker thread holding a fresh QuickJS runtime. Every call
  * gets its own thread, so a step that hits a limit, or a QuickJS bug it trips, takes down only
- * its own thread (D-951). Never throws for anything the step's code does.
+ * its own thread (D-951). Nothing the step's code does makes this throw; only bad limits do.
  */
 export async function runCode(options: RunCodeOptions): Promise<CodeResult> {
-  const limits: CodeLimits = { ...DEFAULT_CODE_LIMITS, ...options.limits };
+  const limits = resolveLimits(options.limits);
   const job: GuestJob = {
     source: options.source,
     inputJson: JSON.stringify(options.input),
@@ -123,36 +153,54 @@ export async function runCode(options: RunCodeOptions): Promise<CodeResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await new Promise<CodeResult>((resolve) => {
+      // Listeners run outside this promise's executor, so a throw there would be uncaught in the
+      // host. Each one settles through here instead.
+      const settle = (produce: () => CodeResult): void => {
+        try {
+          resolve(produce());
+        } catch (err) {
+          resolve(failure('crashed', `The sandbox reply was unreadable: ${String(err)}`));
+        }
+      };
       timer = setTimeout(() => {
-        resolve({
-          ok: false,
-          error: codeError(
-            'time_limit',
-            `The step did not stop within its ${String(limits.timeMs)} ms limit`,
-          ),
-        });
-      }, limits.timeMs + STARTUP_GRACE_MS);
-      thread.once('message', (message: unknown) => {
-        resolve(fromReply(message, limits));
+        settle(() =>
+          failure('crashed', `The sandbox did not start within ${String(STARTUP_LIMIT_MS)} ms`),
+        );
+      }, STARTUP_LIMIT_MS);
+      thread.on('message', (message: unknown) => {
+        if (isRecord(message) && message.type === 'started') {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            settle(() =>
+              failure(
+                'time_limit',
+                `The step did not stop within its ${String(limits.timeMs)} ms limit`,
+              ),
+            );
+          }, limits.timeMs + STOP_GRACE_MS);
+          return;
+        }
+        settle(() =>
+          isRecord(message) && message.type === 'reply'
+            ? fromReply(message.reply, limits)
+            : failure('crashed', 'The sandbox sent a message it should not have'),
+        );
       });
       thread.once('error', (err: Error) => {
         const oom = 'code' in err && err.code === 'ERR_WORKER_OUT_OF_MEMORY';
-        resolve({
-          ok: false,
-          error: oom
-            ? codeError('memory_limit', 'The step ran out of memory')
-            : codeError('crashed', `The sandbox stopped: ${err.message}`),
-        });
+        settle(() =>
+          oom
+            ? failure('memory_limit', 'The step ran out of memory')
+            : failure('crashed', `The sandbox stopped: ${err.message}`),
+        );
       });
       thread.once('exit', (exitCode) => {
-        resolve({
-          ok: false,
-          error: codeError('crashed', `The sandbox exited (${String(exitCode)})`),
-        });
+        settle(() => failure('crashed', `The sandbox exited (${String(exitCode)})`));
       });
     });
   } finally {
     clearTimeout(timer);
+    thread.removeAllListeners('message');
     await thread.terminate();
   }
 }
