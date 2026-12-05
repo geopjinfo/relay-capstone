@@ -19,7 +19,7 @@ export function systemPrompt(digest: string, catalog: ActiveCatalog): string {
       : 'a payment provider other than order_action';
   const review =
     extSensitive.length > 0
-      ? `a refund, a replacement or a ${extSensitive.join(' or ')} step`
+      ? `a refund, a replacement or any ${extSensitive.join(' or ')} step`
       : 'a refund or replacement';
   return [
     'You turn a plain-English description into a Relay workflow, or refuse.',

@@ -109,7 +109,7 @@ describe('digest from the active catalog (REQ-560)', () => {
   it('REQ-560: the approval and refusal rules cover every type that requires approval', () => {
     const prompt = systemPrompt(catalogDigest(withExtension), withExtension);
     expect(prompt).toContain('to an order_action or payout must pass an approval node first');
-    expect(prompt).toContain('skip human review for a refund, a replacement or a payout step');
+    expect(prompt).toContain('skip human review for a refund, a replacement or any payout step');
     // With an extension loaded, payments aren't limited to order_action any more.
     expect(prompt).toContain('a payment provider no listed type covers');
     expect(prompt).not.toContain('other than order_action');
