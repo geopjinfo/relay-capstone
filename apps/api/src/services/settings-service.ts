@@ -219,6 +219,11 @@ export function createSettingsService(deps: {
     readonly actor: Writer;
     readonly source: AuditSource;
     readonly note?: { readonly rollback_to?: number; readonly rollback_before?: string };
+    /**
+     * A section rollback checks the session pair and cleans up once, against the final values,
+     * so a valid restore isn't refused for a halfway state (REQ-444).
+     */
+    readonly policyChecked?: boolean;
   }
 
   /**
@@ -252,7 +257,7 @@ export function createSettingsService(deps: {
       }
     }
     let expiryPolicy: ReturnType<typeof sessionLimits> | undefined;
-    if (changesLimits) {
+    if (changesLimits && c.policyChecked !== true) {
       if ((rows[level].find((row) => row.key === key)?.version ?? 0) !== version) return conflict();
       const next = sessionLimits(rows, { level, key, value: after });
       const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
@@ -451,31 +456,57 @@ export function createSettingsService(deps: {
       if (keys.some((k) => !writable('workspace', k, actor))) return denied();
       const source = auditSourceOf(actor, trail.requestId, trail.traceId);
       const changed: RuntimeSettingKey[] = [];
+      const isLimit = (k: RuntimeSettingKey) =>
+        k === 'session_idle_minutes' || k === 'session_absolute_hours';
       const result = await uow.transaction(async (repos): Promise<Result<SettingRows>> => {
         changed.length = 0;
-        const rows = await repos.settings.listLevels();
-        // Keys in registry order, so two section rollbacks take row locks in the same order.
+        // First the audit reads, before any lock, so a long scan holds up no other writer.
+        const plan: { key: RuntimeSettingKey; after: number | null }[] = [];
         for (const key of keys) {
-          const version = versions[key] ?? 0;
-          const current = rows.workspace.find((row) => row.key === key);
-          if ((current?.version ?? 0) !== version) return conflict();
-          const then = await valueBefore(repos, key, before, version);
+          const then = await valueBefore(repos, key, before, versions[key] ?? 0);
           if (!then.ok) return then;
+          if (then.value !== 'unchanged') plan.push({ key, after: then.value });
+        }
+        const policyOrgId =
+          section === 'security' ? await repos.settings.lockSessionPolicy() : undefined;
+        // Under the lock: every key must still be at the version the caller saw.
+        const rows = await repos.settings.listLevels();
+        for (const key of keys) {
+          const current = rows.workspace.find((row) => row.key === key);
+          if ((current?.version ?? 0) !== versions[key]) return conflict();
+        }
+        // Keys in registry order, so two section rollbacks take row locks in the same order.
+        for (const { key, after } of plan) {
+          const current = rows.workspace.find((row) => row.key === key);
           const now = RUNTIME_SETTINGS[key].schema.safeParse(current?.value).data ?? null;
-          if (then.value === 'unchanged' || then.value === now) continue;
+          if (after === now) continue;
           const applied = await applyIn(repos, {
             level: 'workspace',
             key,
-            version,
-            after: then.value,
+            version: versions[key] ?? 0,
+            after,
             actor,
             source,
             note: { rollback_before: before },
+            policyChecked: true,
           });
           if (!applied.ok) return applied;
           changed.push(key);
         }
-        return ok(await repos.settings.listLevels());
+        const updated = await repos.settings.listLevels();
+        if (policyOrgId !== undefined && changed.some(isLimit)) {
+          const previous = sessionLimits(rows);
+          const next = sessionLimits(updated);
+          const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
+          if (issue !== undefined) return fail('invalid_request', issue.message);
+          // One cleanup at the tighter of the old and new policy, as a single PUT would do.
+          await repos.sessions.deleteExpiredForPolicy(
+            policyOrgId,
+            Math.min(previous.idleSeconds, next.idleSeconds),
+            Math.min(previous.absoluteSeconds, next.absoluteSeconds),
+          );
+        }
+        return ok(updated);
       });
       if (!result.ok) return result;
       cache.invalidate(workspaceId);

@@ -824,4 +824,37 @@ describe('settings history and rollback', () => {
       ['require_totp_for_admins', 'default'],
     ]);
   });
+
+  it('REQ-444, REQ-436: a security rollback checks the final session pair once, not each step', async () => {
+    const f = fixture();
+    await f.putLimit('session_idle_minutes', 0, 600);
+    await f.putLimit('session_idle_minutes', 1, 30);
+    const cut = f.events.at(-1)?.occurredAt ?? '';
+    await f.putLimit('session_absolute_hours', 0, 1);
+    f.deleteExpiredForPolicy.mockClear();
+    // Idle goes back first; (600 min, 1 h) halfway would break the rule, (600 min, 12 h) does not.
+    const restored = await f.service.rollbackSection(
+      {
+        section: 'security',
+        before: cut,
+        versions: {
+          session_idle_minutes: 2,
+          session_absolute_hours: 1,
+          require_totp_for_admins: 0,
+        },
+      },
+      admin,
+      log,
+      trail,
+    );
+    expect(restored).toMatchObject({ ok: true });
+    expect(restored.ok ? restored.value.map((s) => [s.key, s.value]) : []).toEqual([
+      ['session_idle_minutes', 600],
+      ['session_absolute_hours', 12],
+      ['require_totp_for_admins', 0],
+    ]);
+    // One cleanup at the tighter of before (30 min, 1 h) and after (600 min, 12 h).
+    expect(f.deleteExpiredForPolicy).toHaveBeenCalledOnce();
+    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith('org_home', 1_800, 3_600);
+  });
 });
