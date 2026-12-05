@@ -132,10 +132,27 @@ describe('layer baseline (D-1310)', () => {
       const code = readFileSync(join(ROOT, entry.file), 'utf8');
       const probe = join(dirname(entry.file), `baseline-probe-${basename(entry.file)}`);
       const errors = await importErrors(probe, code);
-      expect(
-        errors.some((m) => entry.messages.some((w) => m.includes(w))),
-        `${entry.file} no longer breaks its row; remove it from LAYER_BASELINE`,
-      ).toBe(true);
+      for (const waived of entry.messages) {
+        expect(
+          errors.some((m) => m.includes(waived)),
+          `${entry.file} no longer breaks "${waived}"; drop that row from its LAYER_BASELINE entry`,
+        ).toBe(true);
+      }
     }
+  });
+
+  // At the real path, where the baseline block applies: the rows it doesn't waive still hold.
+  it.each([
+    ['apps/worker/src/services/step-service.ts', "import pg from 'pg';"],
+    ['apps/worker/src/services/step-service.ts', "import { compile } from '@relay/nl-compiler';"],
+    ['apps/prism-lite/src/repositories/key-repository.ts', "import { x } from '@relay/engine';"],
+    ['apps/prism-lite/src/repositories/key-repository.ts', "import Fastify from 'fastify';"],
+    ['apps/trustdesk/src/clients/relay-auth-client.ts', "import { x } from '@relay/db';"],
+    ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],
+    ['apps/api/src/lib/totp-vault.ts', "import { x } from '../services/run-service.js';"],
+    ['apps/api/src/lib/catalog-files.ts', "import { exchange } from '@relay/clients';"],
+    ['apps/api/src/lib/rate-limiter.ts', "import { x } from '@relay/engine/src/x.js';"],
+  ])('REQ-650: baselined %s still rejects %s', async (file, code) => {
+    expect(await importErrors(file, code)).not.toEqual([]);
   });
 });
