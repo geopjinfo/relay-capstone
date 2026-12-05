@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-05 -->
 # Requirements
 
 Each requirement has an id, a source, and acceptance criteria. Tests name the id they cover (`it('REQ-012: …')`). `pnpm req:coverage` lists ids with no test.
@@ -1088,6 +1088,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Workers send due deliveries with the Standard Webhooks headers (`webhook-id`, the delivery id; `webhook-timestamp`; `webhook-signature`, `v1,` and the base64 HMAC-SHA256 of `id.timestamp.body`), through the SSRF guard (REQ-268), with a 10 s timeout and no redirects. A 2xx succeeds. Anything else is retried after 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h and 24 h (about 3.1 days), and the tenth failure marks the delivery `dead`. Two workers never send one delivery at once, and a worker whose lease lapsed can't overwrite another's outcome (D-340).
 - The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
 - Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
+
+### REQ-440 Notifications, part one: Slack, Teams and webhook channels (v2 Should, G9)
+
+Depends on REQ-237. Decision D-1140.
+
+- An outbound endpoint has a `kind`: `standard` (default, the signed Standard Webhooks body), `slack` or `teams`. Migration 0051 adds it with `standard` for every existing endpoint.
+- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_.:-` from each, so nothing from a definition or run can add chat markup or a link. Deliveries keep the webhook signature headers.
+- Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
+- A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
+- `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.
+- Email channels come with REQ-463. Budget and key-failing alerts wait for the events that raise them (REQ-417).
 
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).

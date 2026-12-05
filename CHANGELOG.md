@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-05 -->
 # Changelog
 
 All notable changes are listed here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions follow [SemVer](https://semver.org/).
@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Notification channels, part one (REQ-440, D-1140): an outbound webhook can be a `slack` or `teams` channel that gets a plain chat message for the events it routes, such as `run.failed` or `run.waiting_approval`, optionally for one workflow. Chat URLs must be https and are shown by origin only. `POST /webhooks/{id}/test` queues a test message. Migration 0051 adds the endpoint `kind`; existing endpoints stay `standard`.
 - Production owners can name their workspace, check sign-in, invite teammates and start with a showcase or blank workflow in a resumable first-run wizard. Enable it with `RELAY_SETUP_WIZARD` (REQ-431, D-930).
 - Prism showcase stack and key origins (REQ-520, D-1010, D-1011): `docker compose -f compose.prism.yaml up -d --wait` starts the AI gateway on 127.0.0.1:8091 with its own Postgres and two mock providers on 9101 and 9102, and no Relay service, beside the graded stack if it is running. Prism migration 0010 marks every key `relay` or `showcase`; the database holds `relay` keys to one pass with no semantic cache and no streaming. A test pins `compose.yaml`'s graded services to the v1.0-graded bytes.
 - Landing page "How it works in three steps" (REQ-394, D-1060): Build on the builder canvas, Test in the simulator and Run with approvals on the phone approval card, each a drawn clip whose steps arrive as it scrolls into view. Under reduced motion each clip shows its final frame, and the page still loads no script.
