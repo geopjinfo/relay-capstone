@@ -9,7 +9,7 @@ const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 const MUTED = 'text-fg-muted';
 const TAB =
-  'cursor-pointer border-b-2 border-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
+  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
 
 function More(props: { count: number; noun: string }): JSX.Element | null {
   if (props.count <= 0) return null;

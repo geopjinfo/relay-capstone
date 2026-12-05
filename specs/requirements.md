@@ -1114,7 +1114,7 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The top bar shows who is signed in, by display name or email, with "Sign out <name>". A token tab shows "API token" with "Forget token". Both buttons are always in view, never behind a menu.
 - For a signed-in session, the top bar shows the api's profile from `GET /ops/flags` as the environment badge, read by screen readers as "Environment: <profile>". The flags call is made once and never retried. If it fails, the badge is left out, with no banner. A token tab never calls it, so its calls are v1's.
 - Each page's title is its only `<h1>`, and the browser tab reads "<page> · Relay", for example "Run run_1 · Relay" or "Page not found · Relay".
-- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside it.
+- The page region is at most 80 rem wide. At 375 px the document never scrolls sideways; wide tables scroll inside their own named regions (REQ-256, D-940).
 - Nothing in the console is sticky or fixed, so no bar can cover the focused control (WCAG 2.4.11, D-390). The shell has no axe violations, signed in or with a token. In a real browser it shows no CSP violation in the light or the dark theme, and the skip link is on screen when focused.
 
 ### REQ-242 Primitives on Base UI (v2 Must, G4a)
@@ -1211,6 +1211,11 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Outbound webhooks lists endpoints, subscriptions and status. Admins and owners can create or edit endpoints, enable or disable them, rotate their signing secrets and delete them. The signing secret can be copied once after creation or rotation and is discarded on copy, dismissal or leaving the page. Recent deliveries can be filtered by state and queued for redelivery.
 - Schedules reads each published schedule's cron, time zone, overlap and catch-up policies, next and last fire and pause status. Authorized users can confirm pause and resume from the next occurrence. The published workflow defines the schedule.
 - Sign-in, the user menu and settings pages reflow at 320 CSS px in light and dark. Settings support keyboard navigation, with focus starting on Cancel in destructive confirmations and returning to the triggering control on cancellation.
+
+### REQ-256 WCAG 2.2 AA and responsive checks (v2 Must, G4b, size M)
+- Playwright and axe-core report zero WCAG 2.2 A and AA violations, including colour contrast, on every console route in Chromium in light and dark at desktop width and at 320 CSS px.
+- Every route reflows at 320 CSS px in both themes without page-level horizontal scrolling or clipped controls. Content that needs two dimensions, such as data tables and graphs, stays within its own viewport. Horizontally scrolling tables have named, keyboard-focusable scroll regions.
+- At 400% browser zoom from a 1280 CSS px desktop viewport, every route keeps its content and controls available through the same reflow in both themes.
 
 ### REQ-253a Live updates by polling (v2 Must, G4b)
 - A signed-in session's polls adapt: they stop while the tab is hidden (TanStack Query never polls in the background) and while the reader has paused them; a poll whose last read failed backs off to four times its interval, at most 30 s; a runs list whose first page holds only finished runs polls every 10 s instead of 5 s. A token tab polls exactly like v1 (run detail every 2 s until terminal, lists every 5 s and on window focus), as the graded tests pin it.
@@ -1550,6 +1555,25 @@ Part one: the switch, the shortcut and the run pages. The role default and the a
 - The action is the next step from that screen: workflows opens the API reference at `/docs`, where they are created today, runs goes to the workflows list, pending approvals goes to the runs list, decided approvals goes back to the pending tab.
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
+
+### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
+- Each console action that changes something gets one safety form, chosen by whether its effect can be taken back:
+
+  | Action | Form | Why |
+  |---|---|---|
+  | Approve, reject | Confirm naming the run, the gate and what happens to the run; no undo window | A decision is final once sent (D-G) |
+  | Cancel run (signed in) | Confirm naming what happens to the run | A cancelled run can't be resumed |
+  | Publish | Confirm, then a toast offering Roll back to the version that served before | The serving version can be put back |
+  | Roll back | Confirm, then a toast offering Undo to the version that served before | Same |
+  | Pause or resume a schedule | Pause confirms; both then offer Undo | Fires skipped while paused aren't replayed |
+  | Disable or enable an outbound webhook | Disable confirms; both then offer Undo | Deliveries missed while disabled aren't replayed |
+  | Revoke an API key | Confirm with the key's name typed to enable it | Can't be undone, and callers break at once |
+  | Revoke a secret version | Confirm with the secret's name typed to enable it | Can't be undone, and runs that need it fail |
+
+- Type-to-confirm: the confirm holds a labelled field, "Type {name} to confirm", and its button stays disabled until the field matches the name exactly (surrounding spaces ignored, case kept). Enter in the field confirms once it matches. Closing clears the field.
+- Cancel run in a signed-in session opens a confirm before sending; Cancel or Escape sends nothing and returns focus to the button. A token tab keeps v1's one-click Cancel run (REQ-035), and the confirm is a lazy chunk it never loads.
+- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and says how it went in a toast, an error toast if it failed, so it still reports after the page has been left. The reverse action offers no Undo of its own. A first publish, with no version before it, offers none, nor does enabling a webhook the api turned off after failures. A newer change to the same workflow, schedule or webhook list withdraws the older offer, and signing out or removing the token closes every toast.
+- There is no grace window on a decision: it is sent when its confirm is pressed and no Undo is offered.
 
 ### REQ-363 Mobile approver flow (v2 Must, G7f, size M)
 - `#/approve/{approvalId}` opens one approval as a card, for a phone first. It is the address a notification or a shared link points at. The inbox's detail pane links to it ("Card view"). `#/approvals/{id}` stays not found, as REQ-243 pins it.

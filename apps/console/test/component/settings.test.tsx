@@ -20,6 +20,13 @@ const KEY = {
   last_used_at: null,
 };
 
+/** Revoking a key asks for its name first (REQ-362). */
+async function typeAndRevoke(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  const dialog = within(await screen.findByRole('alertdialog'));
+  await user.type(dialog.getByRole('textbox', { name: 'Type Deploy to confirm' }), 'Deploy');
+  await user.click(dialog.getByRole('button', { name: 'Revoke' }));
+}
+
 afterEach(() => {
   window.localStorage.clear();
   delete document.documentElement.dataset.theme;
@@ -126,9 +133,7 @@ it('REQ-252, REQ-084: API keys can be created, copied once by keyboard, audited 
   );
   expect(calls.some((call) => call.path.endsWith('/revoke'))).toBe(false);
   await user.click(screen.getByRole('button', { name: 'Revoke Deploy' }));
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
-  );
+  await typeAndRevoke(user);
   expect(await screen.findByText('Revoked')).toBeInTheDocument();
 });
 
@@ -365,9 +370,7 @@ it('REQ-252: a failed API key refresh and revoke leave the key visible with sepa
     expect(refreshError).not.toBeInTheDocument();
   });
   await user.click(revoke);
-  await user.click(
-    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Revoke' }),
-  );
+  await typeAndRevoke(user);
   expect(await screen.findByText('Could not revoke the key')).toBeInTheDocument();
   expect(revoke).toBeEnabled();
   expect(screen.queryByText('Revoked', { exact: true })).not.toBeInTheDocument();
