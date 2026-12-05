@@ -81,22 +81,23 @@ describe('role default view (REQ-359)', () => {
     renderSignedIn({
       hash: '#/runs/run_1',
       routes: {
-        ...sessionAs('viewer'),
+        ...sessionAs('admin'),
         ...runRoute,
         'POST /auth/logout': () => new Response(null, { status: 204 }),
-        'POST /auth/login': () => json(200, { ...TEST_SESSION, workspace_role: 'admin' }),
+        'POST /auth/login': () => json(200, { ...TEST_SESSION, workspace_role: 'viewer' }),
       },
     });
-    await screen.findByRole('heading', { level: 1, name: 'Run' });
-    expect(html).toHaveAttribute('data-view', 'simple');
+    await screen.findByRole('heading', { level: 1, name: /^Run run_1/ });
+    expect(html).toHaveAttribute('data-view', 'developer');
     await user.click(await screen.findByRole('button', { name: 'Ops' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
     await user.type(await screen.findByLabelText('Email'), 'ops@example.com');
     await user.type(screen.getByLabelText('Password'), 'correct horse battery staple');
     await user.type(screen.getByLabelText('Authenticator code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
-    await screen.findByRole('heading', { level: 1, name: /^Run run_1/ });
-    expect(html).toHaveAttribute('data-view', 'developer');
+    // The role comes from the sign-in answer itself: signed out, the default is Developer.
+    await screen.findByRole('heading', { level: 1, name: 'Run' });
+    expect(html).toHaveAttribute('data-view', 'simple');
     expect(window.localStorage.getItem('relay.appearance.view')).toBeNull();
   });
 
@@ -153,6 +154,7 @@ describe('approvals pane in the Simple view (REQ-359)', () => {
     );
     expect(within(pane).getByText('finance_gate, step 2')).not.toBeVisible();
     expect(within(pane).getByText('apr_1', { selector: 'dd' })).not.toBeVisible();
+    expect(within(pane).getByText('run_apr_1', { selector: 'dd' })).not.toBeVisible();
     const input = await within(pane).findByRole('group', { name: 'Trigger input' });
     expect(input).toHaveTextContent('ana@example.com');
     expect(input).not.toHaveTextContent('"amount"');
