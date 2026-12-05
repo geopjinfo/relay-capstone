@@ -1741,6 +1741,17 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
 - A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
 
+### REQ-624 Chat gateway example (v2 Should, G2)
+- `examples/chat-gateway` shows a chat backend in front of Relay: the widget posts `{session_id, text}`, and the gateway trims and caps the text and pulls an order id (`ord_...`) out of it into its own field.
+- The gateway finds the hook path through `GET /catalog/workflows` (REQ-621), not a constant. A 422 `input_invalid` (REQ-622) becomes a 400 for the widget and is never retried. With a signing key it signs each attempt with one `webhook-id` and retries a timeout, a connection error, 429 or 5xx, up to three attempts; without one it makes a single attempt.
+- `wf_chat_intake` declares a `usage` block and routes with `match_input` (REQ-623): an order id goes to an order lookup, a question to the `ai` node, anything else to a request for detail. Only the question route calls a model.
+- An end-to-end test runs the gateway, the api and the worker under the production profile with the extension on, and checks all three routes, that only the question route calls the model, and that an off-schema body is refused.
+
+### REQ-625 Integration guide, form example and CLI discovery (v2 Should, G2)
+- `docs/integrations.md` covers declaring a `usage` block, discovery, the input check, routing with `condition` or `match_input`, and when a retry is safe.
+- `examples/form-webhook` (`wf_contact_form`) is a website form posted from a server: `input_schema` refuses a bad submission before any run, and a `condition` routes on the required `topic` field. No extension node and no model.
+- `relay discover` lists every published workflow with its start path, approval and side-effect flags; `relay discover <id>` shows when to use it, its input fields, examples and what it returns. It pages through `next_cursor` and exits 1 with the api's error or when the workflow is not published.
+
 ## v2 G13 add-on showcases
 
 The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
