@@ -63,6 +63,8 @@ const routes: RouteRegistrar = (app) => {
   app.post('/workflows/:workflowId/trigger', () => ({ ok: true }));
   app.post('/approvals/:approvalId/approve', () => ({ ok: true }));
   app.post('/runs/:runId/cancel', () => ({ ok: true }));
+  app.post('/bulk-actions/cancel', () => ({ ok: true }));
+  app.post('/bulk-actions/:bulkActionId/stop', () => ({ ok: true }));
   app.get('/ops/flags', () => ({ ok: true }));
   app.get('/not-in-the-table', () => ({ ok: true }));
   app.post('/api-keys', () => ({ ok: true }));
@@ -296,15 +298,24 @@ describe('platform auth for sessions (REQ-213)', () => {
     return r;
   }
 
-  function buildWith(access: AccessResolver): RelayFastify {
+  function buildWith(
+    access: AccessResolver,
+    verifier = sessions,
+    demoEnabled = false,
+  ): RelayFastify {
     app = buildApi(
-      loadApiConfig({ ...BASE, RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' }),
+      loadApiConfig({
+        ...BASE,
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_DEMO_TOKEN_DISABLED: String(!demoEnabled),
+      }),
       {
         logger: pino({ level: 'silent' }),
         platformRoutes: [routes],
         publicRoutes: [],
         apiKeys: store(new Map()),
-        sessions,
+        sessions: verifier,
         access,
       },
     );
@@ -314,9 +325,11 @@ describe('platform auth for sessions (REQ-213)', () => {
   const member = (
     role: MemberAccess['role'],
     grants: Record<string, 'editor' | 'approver'> = {},
+    caps: Record<string, 'editor' | 'approver' | 'viewer'> = {},
   ) => ({
     role,
     grants: new Map(Object.entries(grants)),
+    caps: new Map(Object.entries(caps)),
   });
   const message = (body: string) => ErrorBody.parse(JSON.parse(body)).error.message;
 
@@ -377,6 +390,86 @@ describe('platform auth for sessions (REQ-213)', () => {
     });
     expect(res2.statusCode).toBe(200);
     expect(approver.lookups).toEqual([]);
+  });
+
+  it('REQ-451: a project grant narrows an editor on the workflows under it, checked from the path', async () => {
+    const access = resolver(member('editor', {}, { wf_a: 'viewer' }), {
+      run_a: 'wf_a',
+      run_b: 'wf_b',
+      apr_a: 'wf_a',
+    });
+    const api = buildWith(access);
+    const post = (url: string) => api.inject({ method: 'POST', url, headers: cookie });
+    const trigger = await post('/workflows/wf_a/trigger');
+    expect(trigger.statusCode).toBe(403);
+    expect(message(trigger.body)).toBe('The viewer role does not allow runs:trigger');
+    expect((await post('/workflows/wf_b/trigger')).statusCode).toBe(200);
+    expect((await post('/runs/run_a/cancel')).statusCode).toBe(403);
+    expect((await post('/runs/run_b/cancel')).statusCode).toBe(200);
+    expect((await post('/approvals/apr_a/approve')).statusCode).toBe(403);
+    // Reads stay open: a cap is never below viewer.
+    expect((await api.inject({ method: 'GET', url: '/runs', headers: cookie })).statusCode).toBe(
+      200,
+    );
+  });
+
+  it('REQ-451: an approver cap still decides approvals but no longer triggers', async () => {
+    const access = resolver(member('editor', {}, { wf_a: 'approver' }), { apr_a: 'wf_a' });
+    const api = buildWith(access);
+    const post = (url: string) => api.inject({ method: 'POST', url, headers: cookie });
+    expect((await post('/approvals/apr_a/approve')).statusCode).toBe(200);
+    expect((await post('/workflows/wf_a/trigger')).statusCode).toBe(403);
+  });
+
+  it('REQ-451: a workflow grant beats the project cap on that one workflow', async () => {
+    const api = buildWith(resolver(member('editor', { wf_a: 'editor' }, { wf_a: 'viewer' })));
+    const res = await api.inject({
+      method: 'POST',
+      url: '/workflows/wf_a/trigger',
+      headers: cookie,
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('REQ-451: admins and owners are never narrowed', async () => {
+    for (const role of ['admin', 'owner'] as const) {
+      const access = resolver(member(role, {}, { wf_a: 'viewer' }));
+      const api = buildWith(access);
+      const res = await api.inject({
+        method: 'POST',
+        url: '/workflows/wf_a/trigger',
+        headers: cookie,
+      });
+      expect(res.statusCode).toBe(200);
+      expect(access.lookups).toEqual([]);
+      await api.close();
+    }
+  });
+
+  it('REQ-451: a narrowed session cannot run a bulk action, which could reach a capped project', async () => {
+    const capped = buildWith(resolver(member('editor', {}, { wf_a: 'viewer' })));
+    const res = await capped.inject({
+      method: 'POST',
+      url: '/bulk-actions/cancel',
+      headers: cookie,
+    });
+    expect(res.statusCode).toBe(403);
+    // Stopping one is refused too: it could halt a cancel inside the capped project.
+    const stop = await capped.inject({
+      method: 'POST',
+      url: '/bulk-actions/bulk_1/stop',
+      headers: cookie,
+    });
+    expect(stop.statusCode).toBe(403);
+    await capped.close();
+    // An approver cap doesn't allow cancelling, so it narrows too; a cap that allows it doesn't.
+    const editorCap = buildWith(resolver(member('editor', {}, { wf_a: 'editor' })));
+    const ok = await editorCap.inject({
+      method: 'POST',
+      url: '/bulk-actions/cancel',
+      headers: cookie,
+    });
+    expect(ok.statusCode).toBe(200);
   });
 
   it('REQ-213: a route with no permission row is refused to sessions', async () => {
@@ -448,6 +541,37 @@ describe('platform auth for sessions (REQ-213)', () => {
     } finally {
       signedOut = false;
     }
+  });
+
+  it('REQ-436: a promoted session cannot bypass TOTP through an existing stream or a new request', async () => {
+    let role: MemberAccess['role'] = 'viewer';
+    let enrolled = false;
+    const api = buildWith(
+      {
+        ...resolver(null),
+        accessOf: () => Promise.resolve(member(role)),
+      },
+      {
+        ...sessions,
+        requiresTotpEnrolment: (userId, currentRole) =>
+          Promise.resolve(userId === 'usr_1' && currentRole === 'admin' && !enrolled),
+      },
+      true,
+    );
+    const read = () => api.inject({ method: 'GET', url: '/runs', headers: cookie });
+    expect((await read()).statusCode).toBe(200);
+    const check = takeCheck();
+    role = 'admin';
+    expect(await check()).toBe(false);
+    const denied = await read();
+    expect(denied.statusCode).toBe(403);
+    expect(ErrorBody.parse(denied.json()).error.message).toContain('must enrol');
+    expect(
+      (await api.inject({ method: 'GET', url: '/runs', headers: bearer(TOKEN) })).statusCode,
+    ).toBe(200);
+    enrolled = true;
+    expect(await check()).toBe(true);
+    expect((await read()).statusCode).toBe(200);
   });
 
   it('REQ-213: sessions on without an access resolver is a build error, not an open door', () => {

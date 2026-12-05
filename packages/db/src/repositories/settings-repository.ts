@@ -13,6 +13,9 @@ type Changed = { before: StoredSetting | undefined; after: StoredSetting } | und
 export interface SettingsRepository {
   get(key: string): Promise<StoredSetting | undefined>;
   list(): Promise<StoredSetting[]>;
+  /** Serialize org and workspace writes to either session limit and return the locked org. */
+  lockSessionPolicy(): Promise<string>;
+  listLevels(): Promise<{ workspace: StoredSetting[]; org: StoredSetting[] }>;
   put(key: string, version: number, value: SettingValue, actor: string): Promise<Changed>;
   /** The workspace's org settings (REQ-450). */
   listOrg(): Promise<StoredSetting[]>;
@@ -40,9 +43,32 @@ export function createSettingsRepository(
     .selectFrom('workspaces')
     .select('org_id')
     .where('id', '=', scope.workspaceId);
+  const readOrg = () =>
+    db.selectFrom('org_settings').select(COLUMNS).where('org_id', 'in', scopedOrg);
   return {
     get: (key) => read().where('key', '=', key).executeTakeFirst(),
     list: () => read().execute(),
+    async listLevels() {
+      // One statement sees both levels at the same Postgres snapshot.
+      const rows = await read()
+        .select(sql<'workspace' | 'org'>`'workspace'`.as('level'))
+        .unionAll(readOrg().select(sql<'org'>`'org'`.as('level')))
+        .execute();
+      return {
+        workspace: rows.filter((row) => row.level === 'workspace'),
+        org: rows.filter((row) => row.level === 'org'),
+      };
+    },
+    async lockSessionPolicy() {
+      const row = await scopedOrg
+        .select(
+          sql`pg_advisory_xact_lock(hashtextextended('relay.session_policy:' || org_id, 0))`.as(
+            'lock',
+          ),
+        )
+        .executeTakeFirstOrThrow();
+      return row.org_id;
+    },
     async put(key, version, value, actor) {
       const fields = { value: JSON.stringify(value), version: version + 1, changed_by: actor };
       if (version === 0) {
@@ -69,8 +95,7 @@ export function createSettingsRepository(
         .executeTakeFirst();
       return after === undefined ? undefined : { before, after };
     },
-    listOrg: () =>
-      db.selectFrom('org_settings').select(COLUMNS).where('org_id', 'in', scopedOrg).execute(),
+    listOrg: () => readOrg().execute(),
     async orgAdminOf(userId) {
       const row = await db
         .selectFrom('org_memberships')

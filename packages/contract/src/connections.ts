@@ -1,0 +1,177 @@
+import { z } from 'zod';
+import { Timestamp } from './common.js';
+import { SECRET_NAME_PATTERN } from './secrets.js';
+
+// Connections (REQ-460): credentials a step uses by name, bound to the origins an admin allowed.
+// Production profile only, behind RELAY_CONNECTIONS.
+
+/** Same shape as a secret name, so `{"$connection": "NAME"}` reads like `{"$secret": "NAME"}`. */
+export const ConnectionName = z
+  .string()
+  .regex(SECRET_NAME_PATTERN, 'must be a letter, then letters, digits or _ (at most 64)');
+
+export const CONNECTION_TYPES = ['bearer', 'api_key', 'basic', 'hmac'] as const;
+export const ConnectionType = z.enum(CONNECTION_TYPES);
+export type ConnectionType = z.infer<typeof ConnectionType>;
+
+export const CONNECTION_STATUSES = ['unchecked', 'ok', 'failing', 'disabled'] as const;
+export const ConnectionStatus = z.enum(CONNECTION_STATUSES);
+export type ConnectionStatus = z.infer<typeof ConnectionStatus>;
+
+/** The most origins one version allows, and the longest credential value. */
+export const CONNECTION_ORIGINS_MAX = 20;
+export const CONNECTION_SECRET_MAX = 8_192;
+
+const HeaderName = z
+  .string()
+  .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/, 'must be an HTTP header name')
+  // A connection must never set what the transport or the idempotency contract owns.
+  .refine(
+    (h) =>
+      !['host', 'content-length', 'idempotency-key', 'transfer-encoding'].includes(h.toLowerCase()),
+    'is reserved',
+  );
+const Credential = z.string().min(1).max(CONNECTION_SECRET_MAX);
+// Sent as a header value: a control character (a pasted trailing newline, say) or a character
+// past 0xFF would fail every call at send time, and HTTP clients trim outer spaces and tabs, so
+// the credential sent would differ from the one stored. All are refused when the admin can still
+// see why.
+const HeaderCredential = Credential.refine((v) => {
+  for (let i = 0; i < v.length; i += 1) {
+    const c = v.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f || c > 0xff) return false;
+  }
+  return v.trim() === v;
+}, 'must be printable Latin-1 with no control characters, such as a newline, and no leading or trailing space');
+
+/**
+ * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
+ * The worker turns bearer, api_key and basic credentials into a request header when a step names
+ * the connection (REQ-460 part two); hmac signs a body, which waits for REQ-465.
+ */
+export const CONNECTION_SHAPES = {
+  bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },
+  api_key: {
+    config: z.strictObject({ header: HeaderName }),
+    secrets: z.strictObject({ key: HeaderCredential }),
+  },
+  basic: {
+    config: z.strictObject({
+      // RFC 7617: the user id can't hold a colon.
+      username: z
+        .string()
+        .min(1)
+        .max(256)
+        .regex(/^[^:]*$/, 'must not contain a colon'),
+    }),
+    secrets: z.strictObject({ password: Credential }),
+  },
+  hmac: {
+    config: z.strictObject({
+      header: HeaderName,
+      algorithm: z.enum(['sha256', 'sha512']),
+      encoding: z.enum(['hex', 'base64']),
+    }),
+    secrets: z.strictObject({ secret: Credential }),
+  },
+} as const satisfies Record<
+  ConnectionType,
+  { readonly config: z.ZodType; readonly secrets: z.ZodType }
+>;
+
+/**
+ * `scheme://host:port`, lowercase, with the scheme's port filled in: the form the worker compares
+ * a resolved request URL against. Null when `raw` is not a bare http(s) origin.
+ */
+export function normalizeOrigin(raw: string): string | null {
+  const u = URL.parse(raw);
+  if (u === null || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
+  // An origin only: anything after the authority would read as a narrower grant than it is.
+  if (u.username !== '' || u.password !== '' || u.pathname !== '/' || u.hostname === '')
+    return null;
+  // One exact host: no wildcard that a later reader might treat as a pattern, no trailing-dot
+  // spelling of a name already listed, and a port something can listen on.
+  if (u.hostname.includes('*') || u.hostname.endsWith('.') || u.port === '0') return null;
+  // An empty `?` or `#` parses to nothing, so check what followed the authority as written.
+  const rest = raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
+  if (rest !== '' && rest !== '/') return null;
+  const port = u.port === '' ? (u.protocol === 'https:' ? '443' : '80') : u.port;
+  return `${u.protocol}//${u.hostname}:${port}`;
+}
+
+export const ConnectionOrigin = z
+  .string()
+  .max(300)
+  .transform((v, ctx) => {
+    const origin = normalizeOrigin(v);
+    if (origin === null) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'must be an http or https origin with no path, query, fragment or user info',
+      });
+      return z.NEVER;
+    }
+    return origin;
+  });
+
+const AllowedOrigins = z
+  .array(ConnectionOrigin)
+  .min(1)
+  .max(CONNECTION_ORIGINS_MAX)
+  .refine((o) => new Set(o).size === o.length, 'lists the same origin twice')
+  .describe('Where this credential may be sent: scheme, host and port, set by an admin');
+
+const putVariant = <T extends ConnectionType>(type: T) =>
+  z.strictObject({
+    type: z.literal(type),
+    config: CONNECTION_SHAPES[type].config,
+    secrets: CONNECTION_SHAPES[type].secrets
+      .optional()
+      .describe('Write-only. Omit to keep the current version’s credentials (same type only)'),
+    allowed_origins: AllowedOrigins,
+  });
+
+/** `PUT /connections/{name}`: the next version; the first one must carry `secrets`. */
+export const PutConnectionRequest = z.discriminatedUnion('type', [
+  putVariant('bearer'),
+  putVariant('api_key'),
+  putVariant('basic'),
+  putVariant('hmac'),
+]);
+export type PutConnectionRequest = z.infer<typeof PutConnectionRequest>;
+
+export const ConnectionParams = z.strictObject({ name: ConnectionName });
+export type ConnectionParams = z.infer<typeof ConnectionParams>;
+
+/** One version as the api shows it: settings and origins, never a credential. */
+export const ConnectionVersion = z.strictObject({
+  version: z.int().min(1),
+  type: ConnectionType,
+  config: z.record(z.string(), z.string()),
+  allowed_origins: z.array(z.string()),
+  secrets_from_version: z
+    .int()
+    .min(1)
+    .describe('The version whose credentials this one uses; its own number when it set them'),
+  created_at: Timestamp,
+});
+export type ConnectionVersion = z.infer<typeof ConnectionVersion>;
+
+export const ConnectionSummary = z.strictObject({
+  name: z.string(),
+  type: ConnectionType,
+  status: ConnectionStatus,
+  current_version: z.int().min(1),
+  allowed_origins: z.array(z.string()),
+  last_checked_at: Timestamp.nullable(),
+  last_error: z.string().nullable(),
+  updated_at: Timestamp,
+});
+export type ConnectionSummary = z.infer<typeof ConnectionSummary>;
+
+/** `GET /connections/{name}`: the summary and every version, newest first. */
+export const Connection = ConnectionSummary.extend({ versions: z.array(ConnectionVersion) });
+export type Connection = z.infer<typeof Connection>;
+
+export const ConnectionList = z.strictObject({ connections: z.array(ConnectionSummary) });
+export type ConnectionList = z.infer<typeof ConnectionList>;

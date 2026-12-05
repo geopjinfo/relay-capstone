@@ -145,6 +145,18 @@ export const OnFailure = z.strictObject({
   workflow_id: z.string().min(1).max(100),
 });
 
+/** v2 (REQ-571): what an AI step's prompt masks before it leaves Relay. */
+export const Redaction = z.strictObject({
+  paths: z
+    .array(z.string())
+    .optional()
+    .describe('Template paths (trigger.body.x, nodes.<id>.output.x, * for any one key) to mask'),
+  patterns: z
+    .array(z.string())
+    .optional()
+    .describe('Built-in patterns masked in every value an AI prompt reads: email, phone, card'),
+});
+
 export const WorkflowDefinition = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -152,6 +164,7 @@ export const WorkflowDefinition = z.strictObject({
   usage: WorkflowUsage.optional(),
   trigger: TriggerDefinition,
   on_failure: OnFailure.optional().describe('The workflow a failed run of this one starts'),
+  redaction: Redaction.optional().describe('Masking for AI step prompts (REQ-571)'),
   entry: NodeRef,
   limits: Limits,
   nodes: z.array(NodeDefinition),

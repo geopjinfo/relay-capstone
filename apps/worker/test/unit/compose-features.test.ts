@@ -36,6 +36,15 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');
   });
 
+  it('REQ-460: connection_refs is declared only with the connection resolver built', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toContain(
+      'connection_refs',
+    );
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
+      'connection_refs',
+    );
+  });
+
   it('REQ-265: every worker declares priority_credit, since its claim honours the credit', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).toEqual([
       'priority_credit',
@@ -54,12 +63,36 @@ describe('declared engine features', () => {
   });
 
   it('REQ-497: a worker declares code_step only when its extension catalog lists code', () => {
-    expect(declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: true })).toContain(
-      'code_step',
-    );
     expect(
-      declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: false }),
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: ['code'] }),
+    ).toContain('code_step');
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: [] }),
     ).not.toContain('code_step');
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('code_step');
+  });
+
+  it('REQ-284, REQ-623, REQ-626: a worker declares the step feature of each extension node its catalog lists', () => {
+    const all = declaredFeatures({
+      secrets: false,
+      enforceLimits: false,
+      extensionNodeTypes: ['code', 'match_input', 'wait_event', 'send_email'],
+    });
+    expect(all).toEqual(
+      expect.arrayContaining([
+        'code_step',
+        'match_input_step',
+        'wait_event_step',
+        'send_email_step',
+      ]),
+    );
+    const codeOnly = declaredFeatures({
+      secrets: false,
+      enforceLimits: false,
+      extensionNodeTypes: ['code'],
+    });
+    expect(codeOnly).not.toContain('wait_event_step');
+    expect(codeOnly).not.toContain('match_input_step');
+    expect(codeOnly).not.toContain('send_email_step');
   });
 });

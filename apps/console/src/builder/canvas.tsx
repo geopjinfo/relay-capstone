@@ -47,7 +47,7 @@ const READ_ONLY_HELP = {
 // In the builder a card can be selected and moved with the arrow keys; the step actions beside
 // the canvas change what's selected (REQ-316).
 const EDIT_HELP_TEXT =
-  'Press Enter or Space to select the card, with Shift to add it to the selection, then the arrow keys to move it. Press Tab to move to the next card.';
+  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas.';
 const EDIT_HELP = {
   'node.a11yDescription.default': EDIT_HELP_TEXT,
   'node.a11yDescription.keyboardDisabled': EDIT_HELP_TEXT,
@@ -153,6 +153,56 @@ function syncSelection(nodes: StepNode[], selected: ReadonlySet<string>): StepNo
   return nodes.map((n) => (off(n) ? { ...n, selected: selected.has(n.id) } : n));
 }
 
+// Reading order, top to bottom and then left to right, for the arrow keys.
+function readingOrder(nodes: readonly StepNode[]): string[] {
+  return nodes
+    .filter((n) => n.focusable === true)
+    .toSorted((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
+    .map((n) => n.id);
+}
+
+const NAV_KEYS = new Set(['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']);
+
+function nextStop(order: readonly string[], from: string, key: string): string | undefined {
+  const at = order.indexOf(from);
+  if (key === 'Home') return order[0];
+  if (key === 'End') return order.at(-1);
+  const step = key === 'ArrowDown' || key === 'ArrowRight' ? 1 : -1;
+  return order[Math.max(0, Math.min(order.length - 1, at + step))];
+}
+
+// Keyed by the card it came from, so a card that didn't change stays the same object and React
+// Flow doesn't redraw it.
+const untabbedCards = new WeakMap<StepNode, StepNode>();
+
+/** Every focusable card out of the Tab order, so the canvas is one stop, not one per card. */
+function offTabOrder(nodes: StepNode[]): StepNode[] {
+  return nodes.map((n) => {
+    if (n.focusable !== true) return n;
+    const known = untabbedCards.get(n);
+    if (known !== undefined) return known;
+    const card = {
+      ...n,
+      data: { ...n.data, inTabOrder: false },
+      domAttributes: { ...n.domAttributes, tabIndex: -1 },
+    };
+    untabbedCards.set(n, card);
+    return card;
+  });
+}
+
+function withTabStop(nodes: StepNode[], stop: string): StepNode[] {
+  return nodes.map((n) =>
+    n.id === stop
+      ? {
+          ...n,
+          data: { ...n.data, inTabOrder: true },
+          domAttributes: { ...n.domAttributes, tabIndex: 0 },
+        }
+      : n,
+  );
+}
+
 function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
   if (selected === undefined || selected.size === 0) return nodes;
   return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
@@ -242,6 +292,26 @@ export function Canvas(props: CanvasProps): JSX.Element {
     setState({ from: initial, nodes, sel: selectedIds });
   }
 
+  // One card holds the canvas's tab stop (roving tabindex, REQ-326): the last one focused while
+  // it's still drawn, else the first selected step, else the trigger.
+  const [focusedCard, setFocusedCard] = useState<string | null>(null);
+  const drawnIds = useMemo(
+    () => new Set(nodes.filter((n) => n.focusable === true).map((n) => n.id)),
+    [nodes],
+  );
+  const stop =
+    focusedCard !== null && drawnIds.has(focusedCard)
+      ? focusedCard
+      : (nodes.find((n) => n.selected === true && drawnIds.has(n.id))?.id ?? TRIGGER_ID);
+  // Two steps, so moving the stop gives React Flow two changed cards, not two hundred.
+  const untabbed = useMemo(() => (editing ? offTabOrder(nodes) : nodes), [nodes, editing]);
+  const shownNodes = useMemo(
+    () => (editing ? withTabStop(untabbed, stop) : untabbed),
+    [untabbed, stop, editing],
+  );
+  const cardOf = (target: EventTarget): HTMLElement | null =>
+    target instanceof HTMLElement ? target.closest<HTMLElement>('.react-flow__node') : null;
+
   const edges = useMemo(() => {
     const laned = withLanes(nodes, laid.edges);
     return editing ? insertable(nodes, laned) : laned;
@@ -287,6 +357,36 @@ export function Canvas(props: CanvasProps): JSX.Element {
           className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
           role="group"
           aria-label={label}
+          onFocusCapture={
+            editing
+              ? (event) => {
+                  const id = cardOf(event.target)?.dataset['id'];
+                  if (id !== undefined && drawnIds.has(id)) setFocusedCard(id);
+                }
+              : undefined
+          }
+          onKeyDown={
+            editing
+              ? (event) => {
+                  // React Flow has already moved a selected card for an arrow key.
+                  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey)
+                    return;
+                  if (event.shiftKey || !NAV_KEYS.has(event.key)) return;
+                  const card = cardOf(event.target);
+                  if (card === null || card !== event.target) return;
+                  const id = card.dataset['id'];
+                  if (id === undefined) return;
+                  const to = nextStop(readingOrder(nodes), id, event.key);
+                  if (to === undefined || to === id) return;
+                  event.preventDefault();
+                  // Node ids are the author's, so match the attribute rather than build a selector.
+                  const next = [
+                    ...event.currentTarget.querySelectorAll<HTMLElement>('.react-flow__node'),
+                  ].find((el) => el.dataset['id'] === to);
+                  next?.focus();
+                }
+              : undefined
+          }
           onPointerDownCapture={
             editing
               ? (event) => {
@@ -296,7 +396,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
           }
         >
           <ReactFlow
-            nodes={nodes}
+            nodes={shownNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
             edgeTypes={EDGE_TYPES}

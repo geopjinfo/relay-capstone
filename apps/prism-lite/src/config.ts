@@ -79,6 +79,7 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
   if (e.PRISM_RETRY_CAP_MS < e.PRISM_RETRY_BASE_MS) {
     throw new ConfigError(['PRISM_RETRY_CAP_MS'], 'must be at least PRISM_RETRY_BASE_MS');
   }
+  const adminToken = e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN;
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
     profile: e.RELAY_PROFILE,
@@ -102,7 +103,9 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       retryCapMs: e.PRISM_RETRY_CAP_MS,
     },
     sweepMs: e.PRISM_SWEEP_MS,
-    adminToken: e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN,
+    adminToken,
+    // In production the browser never calls the gateway; Relay's console proxies it (ADR-0006).
+    opsConsole: adminToken !== undefined && e.RELAY_PROFILE !== 'production',
     packDir,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''

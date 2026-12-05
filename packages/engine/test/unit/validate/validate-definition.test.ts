@@ -388,6 +388,25 @@ describe('validateDefinition', () => {
     ]);
   });
 
+  it('REQ-571: a redaction block publishes with real paths and known patterns, and is refused otherwise', () => {
+    const issues = (redaction: unknown) => {
+      const result = validateDefinition(definition({ redaction }), catalog, {});
+      return result.ok ? [] : result.errors.map((e) => [e.code, e.path]);
+    };
+    expect(
+      issues({ paths: ['trigger.body.email', 'nodes.n1.output.*'], patterns: ['email', 'card'] }),
+    ).toEqual([]);
+    expect(issues({ paths: ['nodes.gone.output.x', 'trigger.secret'], patterns: ['ssn'] })).toEqual(
+      [
+        ['invalid_redaction', 'redaction.paths.0'],
+        ['invalid_redaction', 'redaction.paths.1'],
+        ['invalid_redaction', 'redaction.patterns.0'],
+      ],
+    );
+    // Its shape is fixed: an unknown key is a parse error, not something ignored.
+    expect(parseDefinition({ ...definition({}), redaction: { fields: [] } }).ok).toBe(false);
+  });
+
   it('REQ-238: on_failure needs RELAY_FAILURE_ROUTING, takes no config and never chains', () => {
     const issues = (overrides: Record<string, unknown>, options: ValidateOptions) => {
       const result = validateDefinition(definition(overrides), catalog, options);

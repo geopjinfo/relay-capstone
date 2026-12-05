@@ -1,5 +1,6 @@
 import type {
   ApprovalPageQuery,
+  ApprovalPolicyRepository,
   ApprovalRepository,
   AuditRepository,
   PageKey,
@@ -13,8 +14,15 @@ import type {
   StepRepository,
   UnitOfWork,
 } from '@relay/db';
-import { higherRole, type Actor } from '../lib/permissions.js';
+import { roleOnWorkflow, type Actor } from '../lib/permissions.js';
 import type { AuditSource } from '../lib/audit-source.js';
+import type { InputChecker } from '../lib/input-check.js';
+import {
+  jsonBytesUpTo,
+  jsonDepthWithin,
+  USAGE_EXAMPLE_MAX_BYTES as FORM_MAX_BYTES,
+  USAGE_JSON_MAX_DEPTH,
+} from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -67,12 +75,15 @@ export interface DecisionInput {
   /** The platform hook's caller; absent means the v1 demo decider. */
   readonly actor?: Actor;
   readonly comment?: string;
+  /** Answers to the gate's form (REQ-287 part two); only with approval policies on. */
+  readonly form?: Readonly<Record<string, unknown>>;
 }
 
 /**
  * The decider to record. The demo token is the v1 `demo-approver` with nothing else, so its rows
  * read as v1 did. A key is named by its id. A person is named by their user id, with the role
- * they hold on this workflow: their workspace role, raised by a grant there.
+ * they hold on this workflow: their workspace role, narrowed by a project grant or raised by a
+ * workflow grant there (`roleOnWorkflow`).
  */
 export function deciderFor(input: DecisionInput, workflowId: string): Decider {
   const { actor } = input;
@@ -85,7 +96,7 @@ export function deciderFor(input: DecisionInput, workflowId: string): Decider {
     by: actor.userId,
     via: 'session',
     userId: actor.userId,
-    role: higherRole(actor.role, actor.grants.get(workflowId)),
+    role: roleOnWorkflow(actor, workflowId),
     ...comment,
   };
 }
@@ -100,6 +111,26 @@ export interface ApprovalRepositories {
   readonly steps: Pick<StepRepository, 'cancelUnleasedWaits'>;
   readonly runs: Pick<RunRepository, 'load' | 'cancelUnleased'>;
   readonly audit: Pick<AuditRepository, 'append'>;
+  /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
+  readonly policies?: Pick<
+    ApprovalPolicyRepository,
+    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer'
+  >;
+}
+
+type Policy = NonNullable<Awaited<ReturnType<ApprovalPolicyRepository['pinnedFor']>>>;
+
+/** Why a policy refuses this decider before anything is written, or null (REQ-287). */
+function policyRefusal(policy: Policy, decider: Decider, decision: Decision): string | null {
+  if (
+    policy.approverUserIds.length > 0 &&
+    (decider.userId === undefined || !policy.approverUserIds.includes(decider.userId))
+  )
+    return "Only this gate's named approvers can decide it";
+  // A vote needs a person to count; a key or the demo token has none.
+  if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId === undefined)
+    return `This gate needs ${String(policy.requiredApprovals)} approvals from signed-in people`;
+  return null;
 }
 
 /**
@@ -114,6 +145,43 @@ class ApprovalInvariantError extends Error {
   }
 }
 
+/** A refusal for a missing or mismatched form, or null when it matches (REQ-287 part two). */
+function formProblem(
+  check: InputChecker | undefined,
+  key: string,
+  version: number,
+  schema: Readonly<Record<string, unknown>>,
+  form: Readonly<Record<string, unknown>> | undefined,
+): Result<never> | null {
+  if (check === undefined)
+    throw new ApprovalInvariantError('a gate has a form but the api has no form check');
+  if (form === undefined)
+    return fail('input_invalid', 'This approval has a form; send its answers as form', [
+      { code: 'input_invalid', path: 'form', message: 'is required' },
+    ]);
+  // Before the schema, which may leave properties open: the stored answers have a size cap too.
+  if (
+    jsonBytesUpTo(form, FORM_MAX_BYTES) > FORM_MAX_BYTES ||
+    !jsonDepthWithin(form, USAGE_JSON_MAX_DEPTH)
+  )
+    return fail('input_invalid', 'form is too large', [
+      {
+        code: 'input_invalid',
+        path: 'form',
+        message: `must be at most ${String(FORM_MAX_BYTES)} bytes of JSON and ${String(USAGE_JSON_MAX_DEPTH)} levels deep`,
+      },
+    ]);
+  const problems = check.check(key, version, schema, form);
+  const [first] = problems;
+  return first === undefined
+    ? null
+    : fail(
+        'input_invalid',
+        `${first.path} ${first.message} (form of policy version ${String(version)})`,
+        problems,
+      );
+}
+
 const CURSOR_LIST = 'approvals';
 // The cursor names the status it was issued for; '*' is the unfiltered list.
 const ALL = '*';
@@ -126,8 +194,14 @@ export function createApprovalService(deps: {
   readonly metrics?: Pick<ApiMetrics, 'runCancelled'>;
   /** RELAY_NO_SELF_APPROVAL (REQ-214): the person who started a run can't decide its gates. */
   readonly noSelfApproval?: boolean;
+  /** Checks a decision's form against its gate's form_schema (REQ-287 part two). */
+  readonly formCheck?: InputChecker;
 }): ApprovalService {
   const { uow } = deps;
+  const selfApproval = (decider: Decider, startedBy: string | null | undefined): boolean =>
+    deps.noSelfApproval === true && decider.userId !== undefined && startedBy === decider.userId;
+  const selfRefused = () =>
+    fail('forbidden', 'You started this run, so someone else must decide its approval');
   return {
     list: (status) => uow.transaction(async (repos) => ok(await repos.approvals.list(status))),
 
@@ -176,6 +250,79 @@ export function createApprovalService(deps: {
         const before = await repos.runs.load(runId);
         if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
         const decider = deciderFor(request, before.workflowId);
+        if (repos.policies !== undefined) {
+          // A plain read: every writer of this gate holds the job lock taken above, so the
+          // status and the vote count below can't move until this transaction ends.
+          const gate = await repos.approvals.getListed(id);
+          if (gate === null) return fail('not_found', `Approval ${id} not found`);
+          if (gate.status !== 'pending')
+            return fail('approval_already_decided', `Approval ${id} is no longer pending`);
+          const policy = await repos.policies.pinnedFor(runId, before.workflowId, gate.nodeId);
+          const formSchema = policy?.formSchema ?? null;
+          const unasked = () => fail('invalid_request', `Approval ${id} has no form to fill in`);
+          if (policy === null && request.form !== undefined) return unasked();
+          if (policy !== null) {
+            const refused = policyRefusal(policy, decider, decision);
+            if (refused !== null) return fail('forbidden', refused);
+            if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
+            // Votes rely on the job lock to count, so the same invariant as a decision holds first.
+            if (job?.state !== 'parked')
+              throw new ApprovalInvariantError(
+                `approval ${id} was pending but its job is not parked`,
+              );
+            // After the refusals, so someone who may not decide hears that, not a form problem.
+            if (formSchema === null && request.form !== undefined) return unasked();
+            if (formSchema !== null) {
+              const refusedForm = formProblem(
+                deps.formCheck,
+                `${before.workflowId}\u0000${gate.nodeId}`,
+                policy.version,
+                formSchema,
+                request.form,
+              );
+              if (refusedForm !== null) return refusedForm;
+              // Stored before the vote or decision: if either then fails, the rollback takes it too.
+              await repos.policies.saveAnswer(id, {
+                author: decider.by,
+                decision,
+                policyVersion: policy.version,
+                answers: request.form ?? {},
+              });
+            }
+            if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
+              const counted = await repos.policies.castVote(id, {
+                userId: decider.userId,
+                role: decider.role ?? 'viewer',
+                comment: request.comment ?? null,
+              });
+              if (!counted)
+                return fail('approval_already_decided', `You have already approved ${id}`);
+              const votes = (await repos.policies.listVotes(id)).length;
+              if (votes < policy.requiredApprovals) {
+                await recordAudit(repos.audit, source, {
+                  area: 'approvals',
+                  action: 'vote_recorded',
+                  targetType: 'approval',
+                  targetId: id,
+                  summary: {
+                    run_id: runId,
+                    workflow_id: before.workflowId,
+                    node_id: gate.nodeId,
+                    policy_version: policy.version,
+                    votes,
+                    required: policy.requiredApprovals,
+                    ...(request.comment === undefined ? {} : { comment: request.comment }),
+                  },
+                });
+                log.info(
+                  { approval_id: id, run_id: runId, votes, required: policy.requiredApprovals },
+                  'approval vote recorded',
+                );
+                return ok({ approval: gate, runStatus: before.status });
+              }
+            }
+          }
+        }
         const decided = await repos.approvals.decidePending(id, decision, decider);
         if (decided.kind === 'not_pending') {
           return decided.exists
@@ -184,16 +331,7 @@ export function createApprovalService(deps: {
         }
         // After the pending check, so a decided gate still answers 409; failing rolls back. It
         // returns before the job invariant below, which the rollback leaves untouched anyway.
-        if (
-          deps.noSelfApproval === true &&
-          decider.userId !== undefined &&
-          before.triggeredByUserId === decider.userId
-        ) {
-          return fail(
-            'forbidden',
-            'You started this run, so someone else must decide its approval',
-          );
-        }
+        if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
         // Checked after the decide, so a second click on an approved (ready) job is still a 409.
         // Reject must not end a ready job: one with an open dispatching row needs its re-send.
         if (job?.state !== 'parked') {
