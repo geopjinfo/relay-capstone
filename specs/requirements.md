@@ -2230,7 +2230,7 @@ Depends on REQ-237. Decision D-690.
 
 ### REQ-460 Connections framework (v2 Must, G10, size M, GR)
 
-Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 and D-1271. Built in three parts; part one, the model and admin API, is below. Part two (references in definitions, pinning on the run and step-time resolution) and part three (the test button, `last_checked_at` and the org scope) follow.
+Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270, D-1271, D-1272 and D-1273. Built in three parts; part one (the model and admin API) and part two (references in definitions, pinning on the run and step-time resolution) are below. Part three (the test button, `last_checked_at`, the org scope and the "used by" list) follows.
 
 - The v2 flag `RELAY_CONNECTIONS` (production only, refused under `graded`, off by default) registers `PUT /connections/{name}`, `GET /connections`, `GET /connections/{name}` and `POST /connections/{name}/disable` and `/enable`. It needs `RELAY_SECRETS`: the api refuses to start without it, naming the variable. The routes take `secrets:manage` (admins and owners); no API key can call them. With the flag off the routes aren't there, and the graded route set and `openapi.json` don't change.
 - A connection has a name (the secret name pattern), a type, a status (`unchecked`, `ok`, `failing`, `disabled`) and versions. The types are `bearer` (token), `api_key` (header name; key), `basic` (user name without a colon; password) and `hmac` (header name, `sha256` or `sha512`, `hex` or `base64`; secret). Each type's `config` and `secrets` are checked by a strict schema, and a header the transport or the idempotency contract owns (`Host`, `Content-Length`, `Transfer-Encoding`, `Idempotency-Key`) is refused with 400.
@@ -2241,6 +2241,15 @@ Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 and D-1271. Built in t
 - Concurrent puts to one name get distinct versions: a write locks the workspace key row, then the connection row.
 - Every change is one audit row in the same transaction (area `secrets`, target type `connection`): `connection_version_added` with the version, type, origins and whether the credentials changed, `connection_disabled` and `connection_enabled` with the status before and after.
 - Versions are never rewritten or deleted: the api role holds INSERT and SELECT on both tables and only column UPDATEs on the connection row, under the workspace RLS every tenant table has.
+- A header credential (a bearer token or an API key) is printable Latin-1 with no control character and no leading or trailing space or tab, else 400: HTTP clients trim outer whitespace and refuse other characters, so what is sent would differ from what was stored.
+
+Part two:
+
+- With `RELAY_CONNECTIONS` on, a definition can name a connection as `{"$connection": "NAME"}`, only as an `http_request` header value and only in a node whose `url` has a literal scheme and host. Anything else holding a `$connection` key (a body, a URL, another node type, a reference with another key or a bad name) fails publish with 422 `invalid_connection_ref` naming its path. With the flag off such an object is ordinary data, as in v1.
+- A trigger pins the current version of every connection the definition names into `runs.connection_pins`, in the transaction that inserts the run. A name with no connection, or a disabled one, is 422 `connection_missing` and no run is made. A run that pins any connection needs the engine feature `connection_refs`, so only a worker with connections on claims it, and the api refuses to start with the flag on while a live worker lacks it.
+- Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
+- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
+- Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
 
 ## v2 G12 developer experience
 
