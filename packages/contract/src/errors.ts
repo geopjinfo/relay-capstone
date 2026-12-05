@@ -49,6 +49,7 @@ export const API_ERROR_CODES = [
   'webhook_limit_reached',
   'delivery_in_flight',
   'project_not_deletable',
+  'project_move_invalid',
   'feature_disabled',
   'rate_limited',
   'queue_full',
@@ -69,7 +70,10 @@ export const API_ERROR_CODES = [
  * Codes only production routes send. The graded OpenAPI document leaves them out so the graded
  * contract stays as v1 published it (REQ-085).
  */
-export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = ['project_not_deletable'];
+export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
+  'project_not_deletable',
+  'project_move_invalid',
+];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

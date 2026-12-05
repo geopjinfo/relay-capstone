@@ -2210,6 +2210,15 @@ Depends on REQ-210. Decisions D-900, D-901.
 - With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
+
+### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
+Depends on REQ-448. Decision D-1180.
+
+- A project may sit under a parent project in the same workspace, at most five levels deep. The default project stays at the root. The database refuses a parent in another workspace, a parent that is the project or one of its own projects, and a tree past five levels, whoever writes the row; two moves racing to close a loop end with one moved and one refused. A parent change at any level above READ COMMITTED is refused (`projects_parent_isolation`), because its tree walk would read a snapshot from before the lock.
+- `POST /projects` takes `{name, parent_id?}`. `PATCH /projects/{id}` takes `{name?, parent_id?}`, where `parent_id: null` moves to the root; an empty body is 400. A missing parent is 404 `not_found`; a loop, a tree past five levels or moving the default project is 409 `project_move_invalid` (production only, like `project_not_deletable`). Each rename and each move appends its own audit row (`project_renamed`, `project_moved` with the old and new parent); a refused write, or a move to the parent the project already has, appends none.
+- A project that still holds projects can't be deleted (409 `project_not_deletable`).
+- Projects in responses carry `parent_id`. `GET /workflows?project_id=…&include_subprojects=true` also lists the workflows in the project's nested projects, paged or not; `include_subprojects` is `true` or `false` and needs a session like `project_id`.
+- Same flag and roles as REQ-448: production only behind `RELAY_WORKSPACE_PROJECTS`, sessions only, admins and owners write. The graded OpenAPI document is unchanged.
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
