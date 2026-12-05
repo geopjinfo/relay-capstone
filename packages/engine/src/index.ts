@@ -53,6 +53,7 @@ export {
   USAGE_JSON_MAX_DEPTH,
 } from './schema/json-schema.js';
 export {
+  MAX_CODE_SOURCE_BYTES,
   validateDefinition,
   type PublishError,
   type PublishErrorCode,

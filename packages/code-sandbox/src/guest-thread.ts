@@ -13,6 +13,7 @@ import {
   type GuestMessage,
   type GuestReply,
 } from './protocol.js';
+import { prepareSource } from './prepare-source.js';
 
 // QuickJS needs some native stack of its own; deep recursion fails as a thrown RangeError.
 const STACK_BYTES = 512 * 1024;
@@ -34,8 +35,14 @@ function isCount(value: unknown): value is number {
 /** The host builds the job, but the thread boundary is still a boundary: check it once. */
 function parseJob(data: unknown): GuestJob {
   if (!isRecord(data)) throw new Error('code sandbox job is not an object');
-  const { source, inputJson, seed, limits } = data;
-  if (typeof source !== 'string' || typeof inputJson !== 'string' || !isRecord(limits)) {
+  const { source, language, checkOnly, inputJson, seed, limits } = data;
+  if (
+    typeof source !== 'string' ||
+    (language !== 'javascript' && language !== 'typescript') ||
+    typeof checkOnly !== 'boolean' ||
+    typeof inputJson !== 'string' ||
+    !isRecord(limits)
+  ) {
     throw new Error('code sandbox job is malformed');
   }
   const { memoryBytes, timeMs, outputBytes } = limits;
@@ -55,12 +62,21 @@ function parseJob(data: unknown): GuestJob {
     }
     parsedSeed = { clock: seed.clock, random: seed.random };
   }
-  return { source, inputJson, seed: parsedSeed, limits: { memoryBytes, timeMs, outputBytes } };
+  return {
+    source,
+    language,
+    checkOnly,
+    inputJson,
+    seed: parsedSeed,
+    limits: { memoryBytes, timeMs, outputBytes },
+  };
 }
 
 /**
  * Runs before the step's code. `finish` keeps its own copy of JSON.stringify, so the step can't
  * swap it out; the random seed is a checked integer, so it is safe to print into the source.
+ * `finish` returns its refusals as `{ refused }` rather than throwing them, so a step's own
+ * `toJSON` or `then` that throws can't pass for one (it reports `thrown`).
  */
 function prelude(randomSeed: number | null): string {
   const random =
@@ -80,19 +96,18 @@ function prelude(randomSeed: number | null): string {
     Object.defineProperty(Math, 'random', { value: random, writable: false, configurable: false });
     const stringify = JSON.stringify;
     return function finish(value) {
-      if (value === undefined) throw new TypeError('The step returned undefined; return a JSON value');
+      if (value === undefined) return { refused: 'The step returned undefined; return a JSON value' };
       if (value !== null && typeof value === 'object' && typeof value.then === 'function') {
-        throw new TypeError('The step returned a promise; code steps run synchronously');
+        return { refused: 'The step returned a promise; code steps run synchronously' };
       }
       const text = stringify(value);
-      if (typeof text !== 'string') throw new TypeError('The step returned a value JSON cannot carry');
+      if (typeof text !== 'string') return { refused: 'The step returned a value JSON cannot carry' };
       return text;
     };
   })()`;
 }
 
-/** `finish` is the prelude's check of the returned value; only its refusals are `invalid_output`. */
-type Stage = 'compile' | 'run' | 'finish';
+type Stage = 'compile' | 'run';
 
 function describeError(context: QuickJSContext, handle: QuickJSHandle, stage: Stage): CodeError {
   const dumped: unknown = context.dump(handle);
@@ -110,14 +125,14 @@ function describeError(context: QuickJSContext, handle: QuickJSHandle, stage: St
   if (stage === 'compile' && name === 'SyntaxError') {
     return codeError('syntax', `${name}: ${message}`, stack);
   }
-  const reason =
-    stage === 'finish' && name === 'TypeError' && message.startsWith('The step returned')
-      ? 'invalid_output'
-      : 'thrown';
-  return codeError(reason, `${name}: ${message}`, stack);
+  return codeError('thrown', `${name}: ${message}`, stack);
 }
 
 async function run(job: GuestJob): Promise<GuestReply> {
+  // Node's type stripper can break for the rest of its process on hostile input, so it runs
+  // here, in a thread that ends with this call, never in the api or worker thread (D-957).
+  const prepared = prepareSource(job.source, job.language);
+  if (!prepared.ok) return prepared;
   if (job.seed !== null) {
     // The WASM build reads the wall clock through this realm's Date.now, and this thread runs
     // nothing else, so pinning it here pins every clock read the guest can make.
@@ -150,7 +165,12 @@ async function run(job: GuestJob): Promise<GuestReply> {
     ok: false,
     error: codeError('time_limit', `The step ran past its ${String(job.limits.timeMs)} ms limit`),
   });
-  const fail = (error: CodeError): GuestReply => (timedOut ? overTime() : { ok: false, error });
+  // A long native call isn't interrupted, so a step can pass the deadline and then throw; an
+  // out-of-memory error still names memory, the limit it actually hit.
+  const fail = (error: CodeError): GuestReply =>
+    error.reason !== 'memory_limit' && (timedOut || performance.now() > deadline)
+      ? overTime()
+      : { ok: false, error };
 
   // The host's stop timer starts here, so start-up under load can't count against the step.
   send({ type: 'started' });
@@ -165,12 +185,18 @@ async function run(job: GuestJob): Promise<GuestReply> {
     context.newString(job.inputJson),
   );
   if (input.error !== undefined) return fail(describeError(context, input.error, 'run'));
-  const fn = context.evalCode(job.source, 'step.js');
+  // compileOnly stops at bytecode: a source that closes the wrapper early runs nothing here.
+  const fn = context.evalCode(prepared.source, 'step.js', { compileOnly: job.checkOnly });
   if (fn.error !== undefined) return fail(describeError(context, fn.error, 'compile'));
+  if (job.checkOnly) return { ok: true, outputJson: 'null' };
   const result = context.callFunction(fn.value, context.undefined, input.value);
   if (result.error !== undefined) return fail(describeError(context, result.error, 'run'));
   const text = context.callFunction(finish.value, context.undefined, result.value);
-  if (text.error !== undefined) return fail(describeError(context, text.error, 'finish'));
+  if (text.error !== undefined) return fail(describeError(context, text.error, 'run'));
+  if (context.typeof(text.value) !== 'string') {
+    const refused = context.getString(context.getProp(text.value, 'refused'));
+    return fail(codeError('invalid_output', `TypeError: ${refused}`));
+  }
   // One long native call (a join, say) isn't interrupted, so it can end past the deadline.
   if (performance.now() > deadline) return overTime();
   // Refuse here, before the text is copied out: UTF-8 is never shorter than its UTF-16 length,

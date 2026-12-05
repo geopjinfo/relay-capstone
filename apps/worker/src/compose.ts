@@ -33,6 +33,7 @@ import {
 } from './services/webhook-sender.js';
 import {
   aiExecutor,
+  codeExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -52,6 +53,7 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
+import { sandboxCodeRunner } from './sandbox-code-runner.js';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 
@@ -191,11 +193,16 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       maxTokens: config.ai.maxTokens,
       timeoutMs: config.ai.timeoutMs,
     }),
+    // Registered only when the extension catalog lists it, so graded never has a code executor.
+    ...(catalogs.extension?.nodeTypes.includes('code') === true
+      ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
   } as const satisfies ExecutorRegistry;
 
   const steps = createStepService({
     uow,
     catalog,
+    extension: catalogs.extension,
     executors,
     stepCeiling: config.engine.maxStepsCeiling,
     retry,

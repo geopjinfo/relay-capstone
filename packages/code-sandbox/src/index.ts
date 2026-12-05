@@ -1,4 +1,4 @@
-export { prepareSource, type CodeLanguage, type PreparedSource } from './prepare-source.js';
+export type { CodeLanguage } from './prepare-source.js';
 export {
   DEFAULT_CODE_LIMITS,
   MAX_OUTPUT_DEPTH,
@@ -10,4 +10,10 @@ export {
   type CodeSeed,
   type JsonValue,
 } from './protocol.js';
-export { runCode, STARTUP_LIMIT_MS, STOP_GRACE_MS, type RunCodeOptions } from './run-code.js';
+export {
+  checkCode,
+  runCode,
+  STARTUP_LIMIT_MS,
+  STOP_GRACE_MS,
+  type RunCodeOptions,
+} from './run-code.js';

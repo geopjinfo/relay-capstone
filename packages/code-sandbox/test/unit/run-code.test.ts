@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  prepareSource,
+  checkCode,
   runCode,
   MAX_OUTPUT_DEPTH,
   STOP_GRACE_MS,
@@ -14,11 +14,9 @@ const SLOW = 30_000;
 async function run(
   body: string,
   input: JsonValue = {},
-  extra: Omit<Parameters<typeof runCode>[0], 'source' | 'input'> = {},
+  extra: Omit<Parameters<typeof runCode>[0], 'source' | 'input' | 'language'> = {},
 ): Promise<CodeResult> {
-  const prepared = prepareSource(body, 'javascript');
-  if (!prepared.ok) throw new Error(prepared.error.message);
-  return runCode({ source: prepared.source, input, ...extra });
+  return runCode({ source: body, language: 'javascript', input, ...extra });
 }
 
 function errorOf(result: CodeResult) {
@@ -263,6 +261,39 @@ describe('runCode against hostile output and errors', () => {
     expect(errorOf(await run("throw new TypeError('The step returned undefined');")).reason).toBe(
       'thrown',
     );
+    // A throw from the step's own toJSON or then happens while its output is read, but it's
+    // still the step's throw, not a refusal of the output.
+    const junk = "return { toJSON() { throw new TypeError('The step returned junk'); } };";
+    expect(errorOf(await run(junk)).reason).toBe('thrown');
+    const thenable = "return { get then() { throw new TypeError('The step returned junk'); } };";
+    expect(errorOf(await run(thenable)).reason).toBe('thrown');
+  });
+
+  it(
+    'REQ-497: a throw after a long native call past the limit is a time_limit',
+    { timeout: SLOW },
+    async () => {
+      const error = errorOf(
+        await run(
+          "new Array(1e7).join('x'); throw new Error('boom');",
+          {},
+          {
+            limits: { timeMs: 50 },
+          },
+        ),
+      );
+      // The guest's own label, not the host backstop's "did not stop" a second later.
+      expect(error).toMatchObject({
+        reason: 'time_limit',
+        message: 'The step ran past its 50 ms limit',
+      });
+    },
+  );
+
+  it('REQ-497: input with no JSON form is a caller error, not a step failure', async () => {
+    await expect(
+      runCode({ source: 'return 1;', language: 'javascript', input: undefined }),
+    ).rejects.toThrow(TypeError);
   });
 
   it('REQ-497: caps message and stack at 4 KB of UTF-8', { timeout: SLOW }, async () => {
@@ -289,22 +320,69 @@ describe('runCode against hostile output and errors', () => {
   );
 });
 
-describe('prepareSource', () => {
+describe('TypeScript steps', () => {
   it('REQ-497: strips TypeScript types and keeps line numbers', { timeout: SLOW }, async () => {
-    const prepared = prepareSource(
-      'interface Item { price: number }\nconst items: Item[] = input.items;\nthrow new Error(String(items.length as number));',
-      'typescript',
-    );
-    if (!prepared.ok) throw new Error(prepared.error.message);
     const error = errorOf(
-      await runCode({ source: prepared.source, input: { items: [{ price: 1 }] } }),
+      await runCode({
+        source:
+          'interface Item { price: number }\nconst items: Item[] = input.items;\nthrow new Error(String(items.length as number));',
+        language: 'typescript',
+        input: { items: [{ price: 1 }] },
+      }),
     );
     expect(error.message).toBe('Error: 1');
     expect(error.stack).toMatch(/step\.js:3/);
   });
 
-  it('REQ-497: refuses TypeScript-only syntax with a code_error', () => {
-    const prepared = prepareSource('enum Color { Red }\nreturn Color.Red;', 'typescript');
-    expect(prepared).toMatchObject({ ok: false, error: { code: 'code_error', reason: 'syntax' } });
+  it('REQ-497: refuses TypeScript-only syntax with a code_error', { timeout: SLOW }, async () => {
+    const result = await runCode({
+      source: 'enum Color { Red }\nreturn Color.Red;',
+      language: 'typescript',
+      input: {},
+    });
+    expect(errorOf(result)).toMatchObject({ code: 'code_error', reason: 'syntax' });
   });
+});
+
+describe('checkCode', () => {
+  it('REQ-497: compiles without running, and names a syntax error', { timeout: SLOW }, async () => {
+    // A loop that never ends proves the body isn't called.
+    expect(await checkCode('while (true) {}', 'javascript')).toBeNull();
+    expect(await checkCode('const n: number = input.n; return { n };', 'typescript')).toBeNull();
+    expect(await checkCode('return { total: ;', 'javascript')).toMatchObject({ reason: 'syntax' });
+    expect(await checkCode('enum A { B } return 1;', 'typescript')).toMatchObject({
+      reason: 'syntax',
+    });
+  });
+
+  it(
+    'REQ-497: a source that closes its wrapper early runs nothing at check time',
+    { timeout: SLOW },
+    async () => {
+      const started = performance.now();
+      expect(await checkCode('}); while (true) {} (function () {', 'javascript')).toBeNull();
+      expect(
+        await checkCode('}); throw new Error("ran"); (function () {', 'javascript'),
+      ).toBeNull();
+      // Two thread starts, nowhere near the 1 s a running loop would take each.
+      expect(performance.now() - started).toBeLessThan(1_500);
+    },
+  );
+
+  it(
+    'REQ-497: deeply nested TypeScript fails on its own and leaves later checks working',
+    { timeout: SLOW },
+    async () => {
+      // Deep enough to break Node's type stripper for the rest of its process (D-957).
+      const hostile = 'return ' + '['.repeat(5000) + ']'.repeat(5000) + ';';
+      expect(await checkCode(hostile, 'typescript')).not.toBeNull();
+      expect(await checkCode('return 1 as number;', 'typescript')).toBeNull();
+      const run = await runCode({
+        source: 'return 2 as number;',
+        language: 'typescript',
+        input: {},
+      });
+      expect(run).toEqual({ ok: true, output: 2 });
+    },
+  );
 });

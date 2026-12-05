@@ -2116,7 +2116,7 @@ Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
-Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. Until the wiring part lands, a `code` node is listed by `GET /catalog` with `RELAY_EXT_CATALOG` on but refused at publish.
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, the wiring part makes a `code` node publishable and runnable.
 
 Part one, the sandbox runtime (D-951, D-952):
 
@@ -2125,7 +2125,7 @@ Part one, the sandbox runtime (D-951, D-952):
 - With no seed, `Date` is not defined and `Math.random` throws. With a seed (`clock` in epoch milliseconds and a 32-bit `random`), every clock read returns `clock` and `Math.random` is a seeded generator, so the same source, input and seed give the same output on every run.
 - Limits default to 64 MB of guest memory, 1 s of execution and 256 KB of serialized output. A loop past the time limit, an allocation past the memory limit or an output past the size limit (counted in UTF-8 bytes) ends the call with a `code_error` naming the limit, and the worker thread is torn down. A step that only ends past its time limit inside one native call is still a `time_limit`. A backstop terminates a thread that doesn't stop within 1 s of its limit, timed from the step's first instruction so a slow thread start doesn't count against it.
 - A thrown error, a syntax error, a promise, `undefined`, a value JSON can't carry or one nested deeper than 64 levels ends the call with a `code_error` that carries the message and the guest stack trace, each capped at 4 KB of UTF-8. A `code_error` is never retried. Nothing the step returns or throws can make `runCode` throw in the host, and a returned key named `__proto__` stays a plain key.
-- `prepareSource` strips TypeScript types with Node's `module.stripTypeScriptTypes` (strip mode, so line and column numbers hold) and refuses TypeScript-only syntax such as `enum` with a `code_error`.
+- For a TypeScript step the guest thread strips the types with Node's `module.stripTypeScriptTypes` (strip mode, so line and column numbers hold) and refuses TypeScript-only syntax such as `enum` with a `code_error`.
 - One call that hits a limit doesn't stop other calls: a test runs a `while (true) {}` call beside a normal one and the normal one finishes.
 
 Part two, the `code` node in the engine (D-954, D-955):
@@ -2135,3 +2135,10 @@ Part two, the `code` node in the engine (D-954, D-955):
 - The planner plans a `code` node like any step with no side effect: no idempotency key, and a resume rebuilds it the same way. A string in `input` that is one whole `{{path}}` keeps the looked-up value's JSON type; any other string renders as text, as templates do for pack nodes.
 - The executor sends `source`, `language` and the resolved `input` to a `CodeRunner` port and checks the returned value against `output_schema` with no repair call. A runner failure or a schema miss ends the step `failed` with `code_error`, a permanent code that is never retried, its message naming the reason and its body carrying the reason and the stack or schema errors.
 - With `clock: seeded` the runner gets the run's `created_at` as the clock and a 32-bit seed derived from the step's `{run_id}:{step_seq}`, so every attempt and a reclaimed step get the same seed.
+
+Part three, wiring in the api and worker (D-956, D-957):
+
+- With `RELAY_EXT_CATALOG` on, publish and `POST /workflows/validate` accept a `code` node and refuse source that doesn't parse, or TypeScript the sandbox can't strip, with `invalid_param_type` on `params.source` and the parser's message. With it off, a `code` node is still `invalid_node_type`.
+- With `RELAY_EXT_CATALOG` on, the worker runs a `code` step in the sandbox and hands its output to later nodes; a step that throws fails the run with `code_error` after one attempt, and a seeded step reads the run's `created_at` as its clock.
+- The sandbox labels a failure after its deadline `time_limit` (an out-of-memory error stays `memory_limit`), and a throw from the step's own `toJSON` or `then` `thrown`, never `invalid_output`.
+- Type stripping and the publish compile check run in a sandbox thread, never in the api or worker thread, so a hostile source fails only its own request: a valid TypeScript step still compiles and runs after one. The check compiles without running anything, and one publish checks at most 25 distinct code sources.

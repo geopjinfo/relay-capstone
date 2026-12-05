@@ -11,6 +11,7 @@ import {
   type GuestJob,
   type JsonValue,
 } from './protocol.js';
+import type { CodeLanguage } from './prepare-source.js';
 
 /** How long a thread may take to start and load the WASM module before it counts as failed. */
 export const STARTUP_LIMIT_MS = 10_000;
@@ -29,9 +30,11 @@ const LIMIT_CEILINGS: CodeLimits = {
 };
 
 export interface RunCodeOptions {
-  /** JavaScript from `prepareSource`. */
+  /** The step's body as written, run as `function (input)`. */
   readonly source: string;
-  readonly input: JsonValue;
+  readonly language: CodeLanguage;
+  /** Crosses to the guest as JSON; a value with no JSON form is a caller bug and throws. */
+  readonly input: unknown;
   readonly seed?: CodeSeed | null;
   readonly limits?: Partial<CodeLimits>;
 }
@@ -123,18 +126,42 @@ function fromReply(reply: unknown, limits: CodeLimits): CodeResult {
 }
 
 /**
- * Runs prepared step code in a fresh worker thread holding a fresh QuickJS runtime. Every call
+ * Runs step code in a fresh worker thread holding a fresh QuickJS runtime. Every call
  * gets its own thread, so a step that hits a limit, or a QuickJS bug it trips, takes down only
  * its own thread (D-951). Nothing the step's code does makes this throw; only bad limits do.
  */
 export async function runCode(options: RunCodeOptions): Promise<CodeResult> {
   const limits = resolveLimits(options.limits);
-  const job: GuestJob = {
+  const inputJson: unknown = JSON.stringify(options.input);
+  if (typeof inputJson !== 'string') throw new TypeError('code sandbox input has no JSON form');
+  return inThread({
     source: options.source,
-    inputJson: JSON.stringify(options.input),
+    language: options.language,
+    checkOnly: false,
+    inputJson,
     seed: options.seed ?? null,
     limits,
-  };
+  });
+}
+
+/**
+ * Publish's compile check (D-957): strips and compiles the source in its own thread exactly as
+ * `runCode` would, without calling it. Null when it compiles, else the `code_error`.
+ */
+export async function checkCode(source: string, language: CodeLanguage): Promise<CodeError | null> {
+  const result = await inThread({
+    source,
+    language,
+    checkOnly: true,
+    inputJson: 'null',
+    seed: null,
+    limits: DEFAULT_CODE_LIMITS,
+  });
+  return result.ok ? null : result.error;
+}
+
+async function inThread(job: GuestJob): Promise<CodeResult> {
+  const limits = job.limits;
   // Vitest and dev run the TypeScript source; the built worker runs compiled JS.
   const fromSource = import.meta.url.endsWith('.ts');
   const thread = new Worker(

@@ -20,6 +20,7 @@ import {
   type GateRow,
   type Lease,
   type NodeExecutor,
+  type ExtensionCatalog,
   type StepType,
   type OpenStep,
   type PlannedStep,
@@ -41,6 +42,8 @@ export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>
 export interface StepServiceDeps {
   readonly uow: UnitOfWork<Repositories>;
   readonly catalog: Catalog;
+  /** RELAY_EXT_CATALOG: extension node types the planner runs beside the pack's (REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   readonly executors: ExecutorRegistry;
   /** ENGINE_MAX_STEPS_CEILING (D-082). */
   readonly stepCeiling: number;
@@ -605,6 +608,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       signal: ctx.signal,
       ...budget,
       ...trace,
+      // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
+      runCreatedAtMs: p.run.createdAt.getTime(),
     });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
@@ -642,6 +647,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       runId: p.run.id,
       definition: p.run.snapshot,
       catalog,
+      extension: deps.extension ?? null,
       stepsExecuted: p.stepsExecuted,
       currentNodeId: p.currentNodeId,
       openStep: p.openStep,
