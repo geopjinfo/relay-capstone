@@ -8,6 +8,7 @@ import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
   CaptureStore,
+  Catalog,
   ChatBody,
   GatewayLog,
   KeyStore,
@@ -60,6 +61,8 @@ export interface GatewayDeps {
   readonly cache?: ResponseCache;
   /** Prompt capture (REQ-419); absent, nothing is ever captured. */
   readonly capture?: CaptureStore;
+  /** The loaded pack; absent, the built-in chains and prices. */
+  readonly catalog?: Catalog;
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
@@ -251,7 +254,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     routed: { reason?: string },
   ): string {
     if (req.model !== AUTO_MODEL) return req.model;
-    if (key.policy.origin !== 'showcase' || !key.allowedModels.includes(AUTO_MODEL)) {
+    // A key that may use both tiers may let the router pick between them; the pack's seed keys
+    // name only real aliases, so `auto` can't be required on the list (REQ-521).
+    const allowed = key.allowedModels;
+    const mayRoute =
+      allowed.includes(AUTO_MODEL) || (allowed.includes('fast') && allowed.includes('smart'));
+    if (key.policy.origin !== 'showcase' || !mayRoute) {
       throw new PrismError('model_not_allowed', `model ${AUTO_MODEL} is not allowed for this key`);
     }
     const route = routeAuto(req.messages);
@@ -280,7 +288,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
     const alias = resolveAlias(req, key, row.id, routed);
-    const chain = chainFor(alias);
+    const chain = chainFor(alias, deps.catalog?.routes);
     if (chain === undefined || !key.allowedModels.includes(alias)) {
       const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
       throw new PrismError(
@@ -322,7 +330,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (budgetMs < config.minAttemptMs) {
       throw new PrismError('deadline_exceeded', 'no time left for an attempt');
     }
-    const hold = holdMicros(chain, estimatePromptTokens(req.messages), maxTokens);
+    const hold = holdMicros(
+      chain,
+      estimatePromptTokens(req.messages),
+      maxTokens,
+      deps.catalog?.prices,
+    );
     const admission = await deps.meter.admit({
       key,
       reservationId,
@@ -355,7 +368,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const usage = result.usage;
           // No usable usage from the provider: charge the whole hold rather than nothing.
           charged =
-            usage === undefined ? hold : costMicros(target.model, usage.prompt, usage.completion);
+            usage === undefined
+              ? hold
+              : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
           row.provider = target.provider;
           row.model = target.model;
           row.promptTokens = usage?.prompt ?? null;

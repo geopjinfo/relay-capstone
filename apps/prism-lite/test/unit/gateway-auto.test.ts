@@ -109,10 +109,18 @@ describe('REQ-527: model auto in the gateway', () => {
     expect([upstream.calls.length, meter.admits.length, infos.length]).toEqual([0, 0, 0]);
   });
 
-  it('REQ-527: a showcase key without auto in its allowlist is refused', async () => {
+  it('REQ-527: a showcase key allowing both tiers may use auto without listing it', async () => {
     const { gateway, upstream } = setup({ ...SHOWCASE, allowedModels: ['fast', 'smart'] });
+    const reply = await gateway.chat(request(HARD));
+    expect(reply.status).toBe(200);
+    expect(upstream.calls[0]?.target.model).toBe('alpha-large');
+  });
+
+  it('REQ-527: a showcase key with one tier and no auto on its list is refused', async () => {
+    const { gateway, upstream } = setup({ ...SHOWCASE, allowedModels: ['fast'] });
     const reply = await gateway.chat(request(EASY));
     expect([reply.status, code(reply.body)]).toEqual([403, 'model_not_allowed']);
+    expect(reply.headers['x-prism-route-reason']).toBeUndefined();
     expect(upstream.calls).toHaveLength(0);
   });
 
