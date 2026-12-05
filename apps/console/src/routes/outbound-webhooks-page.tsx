@@ -119,7 +119,7 @@ function WebhookManagement({
     };
   }, [copyState, notice]);
 
-  const { issue, change, setEnabled, refresh } = useWebhookWrites({
+  const { issue, change, setEnabled, refreshKeys } = useWebhookWrites({
     visit: () => visit.current,
     issued: (command, secret, startedDuring) => {
       // Keep the value out of the mutation result and available only for this visit.
@@ -130,7 +130,6 @@ function WebhookManagement({
         setNotice(command.kind === 'create' ? 'Webhook created' : 'Signing secret rotated');
       }
     },
-    // The row may be stale (a test on an endpoint disabled meanwhile), so the hook rereads it.
     failed: () => {
       setTested(null);
     },
@@ -178,7 +177,7 @@ function WebhookManagement({
           label: VERBS.undo,
           undo: () => setEnabled(command.id, enabled),
           done: enabled ? 'Webhook enabled again.' : 'Webhook disabled again.',
-          refresh,
+          refresh: refreshKeys,
         });
       },
     });

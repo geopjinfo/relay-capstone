@@ -81,6 +81,7 @@ export function useWebhookWrites<Visit>(handlers: {
       }
     },
     onError: async () => {
+      // The row may be stale (a test on an endpoint disabled meanwhile), so reread it.
       handlers.failed();
       await refresh();
     },
@@ -89,9 +90,9 @@ export function useWebhookWrites<Visit>(handlers: {
       await refresh();
     },
   });
-  // For the undo toast: the caller picks the value, and the toast rereads `refresh` itself.
+  // For the undo toast: the caller picks the value, and the toast invalidates `refreshKeys`.
   const setEnabled = (id: string, enabled: boolean) => updateWebhook(client, id, { enabled });
-  return { issue, change, setEnabled, refresh: [queryKeys.webhooks(), queryKeys.audit()] };
+  return { issue, change, setEnabled, refreshKeys: [queryKeys.webhooks(), queryKeys.audit()] };
 }
 
 /** One webhook's recent deliveries, filtered by state. */
