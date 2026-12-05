@@ -100,7 +100,7 @@ describe('Simple view on the run page (REQ-359)', () => {
     expect(await screen.findByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
     for (const details of disclosure(document.body)) expect(details).not.toHaveAttribute('open');
     expect(screen.getByText('wf_slow_fulfillment', { selector: 'dd' })).not.toBeVisible();
-    expect(screen.getByRole('group', { name: 'Trigger input' })).not.toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Trigger input as JSON' })).toBeNull();
 
     const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
     expect(within(step).getByRole('heading', { name: 'Step 2: fulfil' })).toBeVisible();
@@ -112,7 +112,9 @@ describe('Simple view on the run page (REQ-359)', () => {
     expect(within(step).getByText('upstream_http', { selector: 'dd' })).not.toBeVisible();
 
     await user.click(within(step).getByRole('tab', { name: 'Input and output' }));
-    expect(within(step).getByRole('group', { name: 'Input of step 2' })).not.toBeVisible();
+    // The fields stay in plain sight (REQ-360); only the raw JSON is Developer only.
+    expect(within(step).getByRole('group', { name: 'Input of step 2' })).toBeVisible();
+    expect(within(step).queryByRole('tab', { name: 'JSON' })).toBeNull();
     await user.click(within(step).getByRole('tab', { name: 'Attempts' }));
     const table = within(step).getByRole('table', { name: 'Send attempts' });
     expect(table).not.toBeVisible();
@@ -159,9 +161,9 @@ describe('Shift+D (REQ-359)', () => {
     const user = userEvent.setup();
     savePreference('view', 'simple');
     renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
-    const summary = await screen.findByText('Trigger input', { selector: 'summary' });
+    const summary = await screen.findByText('Definition snapshot', { selector: 'summary' });
     const outer = summary.parentElement?.parentElement?.closest('details');
-    if (outer == null) throw new Error('the trigger input sits outside Technical details');
+    if (outer == null) throw new Error('the definition snapshot sits outside Technical details');
     await user.click(within(outer).getByText(/^Technical details/));
     await user.click(summary);
     expect(summary.closest('details')).toHaveAttribute('open');
