@@ -61,7 +61,17 @@ const screens: Screen[] = [
     heading: /expense/i,
     ready: 'section[aria-labelledby=workflow-versions-title] tbody',
   },
-  { path: `/workflows/${workflow}/builder`, heading: /^Builder:/, ready: '.react-flow__node' },
+  {
+    path: `/workflows/${workflow}/builder`,
+    heading: /^Builder:/,
+    // Below md the canvas starts hidden behind "Show the canvas", so the Steps list is the page.
+    ready: (page) =>
+      page.locator(
+        (page.viewportSize()?.width ?? desktop.width) >= 768
+          ? '.react-flow__node'
+          : '[data-step-row]',
+      ),
+  },
   { path: '/runs', heading: 'Runs', ready: 'tbody a' },
   {
     path: '/runs/:run?step=1',
@@ -70,7 +80,7 @@ const screens: Screen[] = [
     reveal: [
       {
         trigger: 'summary:text-is("Trigger input")',
-        content: 'pre[aria-label="Trigger input"]',
+        content: '[role="tablist"][aria-label="Trigger input views"]',
       },
       {
         trigger: 'summary:text-is("Definition snapshot")',
@@ -83,6 +93,7 @@ const screens: Screen[] = [
     heading: 'Approvals',
     ready: '#approval-detail-title',
   },
+  { path: `/approve/${approval}`, heading: `Approval ${approval}`, ready: 'main figure' },
   {
     path: '/settings/audit',
     heading: 'Audit log',
@@ -462,7 +473,7 @@ describe.each(screens)('console accessibility at $path ($heading)', (screen) => 
   );
 
   it.each(themes)(
-    'REQ-256: content and controls reflow at 400%% browser zoom in %s',
+    'REQ-256: content and controls reflow at 400 percent browser zoom in %s',
     async (theme) => {
       const context = await zoomContext();
       const page = await context.newPage();

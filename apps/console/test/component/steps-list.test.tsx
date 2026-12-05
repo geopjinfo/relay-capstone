@@ -95,7 +95,7 @@ describe('Steps list editor (REQ-317)', () => {
     const { pane, canvas, user } = await openBuilder();
     await user.click(row(pane, 'classify'));
     await user.click(
-      screen.getByRole('button', { name: 'Collapse the Yes branch of route, 3 steps' }),
+      screen.getByRole('button', { name: 'Collapse Yes branch of route, 3 steps' }),
     );
     await waitFor(() => {
       expect(card(canvas, 'refund_gate')).toBeNull();
