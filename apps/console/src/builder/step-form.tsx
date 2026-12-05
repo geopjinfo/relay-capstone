@@ -25,6 +25,8 @@ export interface FieldData {
   readonly sources: readonly DataSource[];
   readonly label: (part: RefPart) => string;
   readonly state: (part: RefPart) => RefState;
+  /** Called when a picker opens, so example values are read only once someone needs them. */
+  readonly onOpen?: () => void;
   /** Said in the picker when the example values didn't load. */
   readonly notice?: string;
 }
@@ -243,6 +245,7 @@ function Field(props: {
                 const el = box.current;
                 const end = shown.text.length;
                 setBack(true);
+                data.onOpen?.();
                 setPicking({ start: el?.selectionStart ?? end, end: el?.selectionEnd ?? end });
               }}
             >

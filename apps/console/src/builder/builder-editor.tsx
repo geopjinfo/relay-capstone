@@ -216,7 +216,9 @@ export function BuilderEditor(props: {
   }, []);
 
   // Example values: the samples store's, else the trigger example the definition carries.
-  const stored = useSampleData(props.workflowId);
+  // Read once a picker first opens, so a builder session that never inserts data costs nothing.
+  const [wantSamples, setWantSamples] = useState(false);
+  const stored = useSampleData(props.workflowId, ids, wantSamples);
   const example = definition.usage?.examples?.[0]?.input;
   const samples = useMemo(
     (): SampleData =>
@@ -240,8 +242,11 @@ export function BuilderEditor(props: {
       sources,
       label: (part) => refLabel(part.ref, { names, sources }),
       state: (part) => refState(part.ref, definition, available),
+      onOpen: () => {
+        setWantSamples(true);
+      },
       ...(stored.failed
-        ? { notice: "Example values didn't load. The fields are still right." }
+        ? { notice: "Some example values didn't load. The fields are still right." }
         : {}),
     };
   }, [definition, only, catalog.data, names, samples, stored.failed]);

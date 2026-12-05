@@ -99,11 +99,8 @@ const NODES: CatalogNode[] = [
   ),
 ];
 
-async function openBuilder(
-  workflow = workflowFor(WF),
-  extra: Record<string, Responder> = {},
-) {
-  renderSignedIn({
+async function openBuilder(workflow = workflowFor(WF), extra: Record<string, Responder> = {}) {
+  const view = renderSignedIn({
     hash: `#/workflows/${WF}/builder`,
     routes: {
       [`GET /workflows/${WF}`]: () => json(200, workflow),
@@ -124,7 +121,7 @@ async function openBuilder(
     await within(form).findAllByRole('button', { name: /^Insert data into/ });
     return form;
   };
-  return { user, select };
+  return { user, select, calls: view.calls };
 }
 
 /** What a chip says, without its remove button. */
@@ -338,15 +335,21 @@ describe('builder data picker and chips', () => {
       updated_at: '2026-12-05T00:00:00Z',
       expires_at: '2027-01-04T00:00:00Z',
     });
-    const { user, select } = await openBuilder(workflowFor(WF), {
+    const { user, select, calls } = await openBuilder(workflowFor(WF), {
       [`GET /workflows/${WF}/samples`]: () =>
         json(200, {
           samples: [
             summary('smp_1', 'trigger', null),
             summary('smp_2', 'trigger', null),
             summary('pin_1', 'pin', 'classify'),
+            summary('pin_2', 'pin', 'route'),
+            // A pin for a step the definition no longer has isn't read.
+            summary('pin_3', 'pin', 'deleted_step'),
           ],
         }),
+      // One failed read keeps the rest and says some examples didn't load.
+      [`GET /workflows/${WF}/samples/pin_2`]: () =>
+        json(500, { error: { code: 'internal', message: 'x' } }),
       [`GET /workflows/${WF}/samples/smp_1`]: () =>
         json(200, { ...summary('smp_1', 'trigger', null), data: { order_id: 'A-1001' } }),
       [`GET /workflows/${WF}/samples/pin_1`]: () =>
@@ -356,14 +359,24 @@ describe('builder data picker and chips', () => {
         }),
     });
     const form = await select('notify_customer');
+    // Nothing is read from the store until a picker opens.
+    expect(calls.some((c) => c.path.includes('/samples'))).toBe(false);
     await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
-    expect(within(dialog).getByRole('radio', { name: 'Order id' })).toHaveAccessibleDescription(
-      'Example: A-1001 trigger.body.order_id',
-    );
-    expect(within(dialog).getByRole('radio', { name: 'Summary' })).toHaveAccessibleDescription(
-      'Example: Wants a refund nodes.classify.output.summary',
-    );
+    expect(
+      await within(dialog).findByText(
+        "Some example values didn't load. The fields are still right.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      calls.filter((c) => c.path.includes('/samples/')).map((c) => c.path.split('/').at(-1)),
+    ).toEqual(['smp_1', 'pin_1', 'pin_2']);
+    expect(
+      within(dialog).getByRole('radio', { name: 'Order id from Input' }),
+    ).toHaveAccessibleDescription('Example: A-1001 trigger.body.order_id');
+    expect(
+      within(dialog).getByRole('radio', { name: 'Summary from Step: classify' }),
+    ).toHaveAccessibleDescription('Example: Wants a refund nodes.classify.output.summary');
   });
 
   it('REQ-319: without a samples store the definition’s first usage example gives the input values', async () => {
@@ -382,16 +395,16 @@ describe('builder data picker and chips', () => {
     const dialog = await screen.findByRole('alertdialog', {
       name: 'Insert data into Instructions',
     });
-    expect(within(dialog).getByRole('radio', { name: 'Order id' })).toHaveAccessibleDescription(
-      'Example: ord_1001 trigger.body.order_id',
-    );
+    expect(
+      within(dialog).getByRole('radio', { name: 'Order id from Input' }),
+    ).toHaveAccessibleDescription('Example: ord_1001 trigger.body.order_id');
     // The first step reads only the input.
     expect(
       within(dialog)
         .getAllByRole('group')
         .map((g) => g.querySelector('legend')?.textContent),
     ).toEqual(['Input']);
-    expect(within(dialog).queryByText(/Example values didn't load/)).toBeNull();
+    expect(within(dialog).queryByText(/example values didn't load/)).toBeNull();
   });
 
   it('REQ-319: a samples store failure says the examples didn’t load, and the fields still list', async () => {
@@ -403,7 +416,9 @@ describe('builder data picker and chips', () => {
     await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
     expect(
-      await within(dialog).findByText("Example values didn't load. The fields are still right."),
+      await within(dialog).findByText(
+        "Some example values didn't load. The fields are still right.",
+      ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: /^Category/ })).toBeInTheDocument();
   });
