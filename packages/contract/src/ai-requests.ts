@@ -78,3 +78,39 @@ export const AiRequestList = z.strictObject({
   next_cursor: z.string().nullable(),
 });
 export type AiRequestList = z.infer<typeof AiRequestList>;
+
+/** The gateway's prompt capture setting (REQ-419, REQ-424). */
+export const AiCapture = z.strictObject({
+  enabled: z.boolean().describe('Whether the gateway stores prompt and answer text'),
+  retention_days: z.int().min(1).max(90).describe('Days stored text is kept'),
+  updated_at: z.string().describe('UTC, with microseconds'),
+});
+export type AiCapture = z.infer<typeof AiCapture>;
+
+/** `PUT /ai/capture` body: either field or both; one left out keeps its value. */
+export const AiCaptureUpdate = z
+  .strictObject({
+    enabled: z.boolean().optional(),
+    retention_days: z.int().min(1).max(90).optional().describe('1 to 90'),
+  })
+  .refine((b) => b.enabled !== undefined || b.retention_days !== undefined, {
+    error: 'give enabled, retention_days or both',
+  });
+export type AiCaptureUpdate = z.infer<typeof AiCaptureUpdate>;
+
+export const AiCaptureChange = z.strictObject({ before: AiCapture, after: AiCapture });
+export type AiCaptureChange = z.infer<typeof AiCaptureChange>;
+
+export const AiRequestIdParams = z.strictObject({
+  requestId: z.uuid().describe("The call's id from GET /ai/requests"),
+});
+export type AiRequestIdParams = z.infer<typeof AiRequestIdParams>;
+
+/** One call's stored text, with `{"$secret": ...}` references already masked by the gateway. */
+export const AiRequestContent = z.strictObject({
+  request_id: z.string(),
+  created_at: z.string().describe('UTC, with microseconds'),
+  messages: z.array(z.strictObject({ role: z.string(), content: z.string() })),
+  answer: z.string().nullable().describe('Null when no upstream answered'),
+});
+export type AiRequestContent = z.infer<typeof AiRequestContent>;

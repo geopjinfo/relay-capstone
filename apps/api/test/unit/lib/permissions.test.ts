@@ -1,6 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { GRANT_ROLES, WORKSPACE_ROLES, type GrantRole, type WorkspaceRole } from '@relay/contract';
+import {
+  API_KEY_SCOPES,
+  GRANT_ROLES,
+  WORKSPACE_ROLES,
+  type GrantRole,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   ACTIONS,
   can,
@@ -98,6 +104,28 @@ describe('can(actor, action, resource)', () => {
     // Workspace-wide actions ignore grants: a grant can't create workflows or manage keys.
     expect(can(viewer, 'workflows:write', { workspaceId: WS })).toBe(false);
     expect(can(session('viewer', { wf_a: 'editor' }), 'keys:manage', onA)).toBe(false);
+  });
+
+  it('REQ-424: only owners and admins manage the AI gateway, never through a grant or any key', () => {
+    for (const role of WORKSPACE_ROLES) {
+      expect(can(session(role), 'ai:manage', { workspaceId: WS }), role).toBe(
+        role === 'admin' || role === 'owner',
+      );
+    }
+    expect(can(session('viewer', { wf_a: 'editor' }), 'ai:manage', { workspaceId: WS })).toBe(
+      false,
+    );
+    const key: Actor = {
+      kind: 'api_key',
+      keyId: 'k',
+      workspaceId: WS,
+      scopes: [...API_KEY_SCOPES],
+    };
+    expect(decide(key, 'ai:manage', { workspaceId: WS })).toEqual({
+      allowed: false,
+      reason: 'no_key_route',
+    });
+    expect(KEY_SCOPE['ai:manage']).toBe('no_key');
   });
 
   it('REQ-213: a grant never lowers a role', () => {

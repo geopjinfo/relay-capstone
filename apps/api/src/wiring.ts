@@ -178,6 +178,7 @@ import { auditRoutes } from './routes/audit-routes.js';
 import { aiRequestRoutes } from './routes/ai-request-routes.js';
 import { createAiRequestController } from './controllers/ai-request-controller.js';
 import { createAiRequestService } from './services/ai-request-service.js';
+import { createAiCaptureService } from './services/ai-capture-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
@@ -604,6 +605,15 @@ export function wireApi(w: Wiring): WiredApi {
           aiRequestRoutes(
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
+              createAiCaptureService({
+                gateway: w.aiGateway,
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({ audit: createAuditRepository(ex, DEFAULT_SCOPE) }),
+                  hooks,
+                ),
+                logger: w.logger,
+              }),
             ),
           ),
         ]
