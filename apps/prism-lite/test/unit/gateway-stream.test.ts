@@ -8,6 +8,7 @@ import {
   type GatewayConfig,
 } from '../../src/services/gateway-service.js';
 import type { VirtualKey } from '../../src/domain/keys.js';
+import type { StreamEvent, StreamingUpstream } from '../../src/services/ports.js';
 import {
   delta,
   failed,
@@ -59,17 +60,22 @@ function request(over: Partial<ChatRequest> = {}): ChatRequest {
   };
 }
 
-function setup(scripts: readonly StreamScript[], meter: FakeMeter = fakeMeter()) {
+function setup(
+  scripts: readonly StreamScript[],
+  meter: FakeMeter = fakeMeter(),
+  config: GatewayConfig = CONFIG,
+  custom?: StreamingUpstream,
+) {
   const streamer = scriptedStreamer(scripts);
   const upstream = scriptedUpstream([]);
   const log = memoryLog();
   const cache = fakeCache();
   const warnings: string[] = [];
-  const gateway = createGatewayService(CONFIG, {
+  const gateway = createGatewayService(config, {
     keys: fakeKeys({ [KEY]: VKEY, [STREAM_KEY]: SVKEY }),
     meter,
     upstream,
-    streamer,
+    streamer: custom ?? streamer,
     requests: log,
     cache,
     log: { warn: (_f, msg) => warnings.push(msg) },
@@ -79,18 +85,39 @@ function setup(scripts: readonly StreamScript[], meter: FakeMeter = fakeMeter())
   return { gateway, streamer, upstream, log, cache, meter, warnings };
 }
 
-/** Pipes a stream reply into memory; `abortAfter` aborts once that many writes are in. */
-async function pipe(reply: ChatReply, ctl?: AbortController, abortAfter = Infinity) {
+/**
+ * Pipes a stream reply into memory. `abortAfter` aborts once that many writes are in; past
+ * `stallAfter` writes, a write never completes, as for a client that stopped reading.
+ */
+async function pipe(
+  reply: ChatReply,
+  opts: { ctl?: AbortController; abortAfter?: number; stallAfter?: number } = {},
+) {
   const writes: string[] = [];
+  let closed = 0;
   if (reply.stream === undefined) throw new Error(`not a stream: ${String(reply.status)}`);
   await reply.stream.pipe({
     write: (chunk) => {
+      if (writes.length >= (opts.stallAfter ?? Infinity)) return new Promise(() => undefined);
       writes.push(chunk);
-      if (writes.length >= abortAfter) ctl?.abort();
+      if (writes.length >= (opts.abortAfter ?? Infinity)) opts.ctl?.abort();
       return Promise.resolve();
     },
+    close: () => {
+      closed += 1;
+    },
   });
-  return writes;
+  return Object.assign(writes, { closed });
+}
+
+/** A streamer that opens on `first` and then runs `later` for the rest. */
+function oneStream(
+  first: StreamEvent,
+  later: () => AsyncGenerator<StreamEvent>,
+): StreamingUpstream {
+  return {
+    stream: () => Promise.resolve({ kind: 'open', first, rest: later(), cancel: () => undefined }),
+  };
 }
 
 const HOLD = holdMicros(chainFor('fast') ?? [], 4, 100);
@@ -127,7 +154,7 @@ describe('gateway: streaming (REQ-523)', () => {
     expect([meter.settles.length, log.rows.length]).toEqual([0, 0]);
     const writes = await pipe(reply);
     const cost = costMicros('alpha-small', 4, 2);
-    expect(writes).toEqual([
+    expect([...writes]).toEqual([
       `data: ${JSON.stringify(delta('Hel'))}\n\n`,
       `data: ${JSON.stringify(delta('lo'))}\n\n`,
       `data: ${JSON.stringify(usageChunk(4, 2))}\n\n`,
@@ -195,17 +222,83 @@ describe('gateway: streaming (REQ-523)', () => {
   });
 
   it('REQ-523: a client that disconnects mid-stream cancels upstream and settles exactly once', async () => {
-    const { gateway, meter, log, streamer } = setup([
-      { events: [delta('one'), delta('two'), delta('three')], hang: true },
-    ]);
+    // The provider goes quiet after one event: only the cancel on abort can end this stream.
+    const { gateway, meter, log, streamer } = setup([{ events: [delta('one')], hang: true }]);
     const ctl = new AbortController();
     const reply = await gateway.chat(request({ signal: ctl.signal }));
-    const writes = await pipe(reply, ctl, 2);
-    expect(writes).toHaveLength(2);
+    const writes = await pipe(reply, { ctl, abortAfter: 1 });
+    expect(writes).toHaveLength(1);
     expect(streamer.cancels).toBe(1);
     expect(meter.settles).toHaveLength(1);
     expect(log.rows).toHaveLength(1);
     expect(log.rows[0]).toMatchObject({ errorCode: 'client_closed', completionTokens: null });
+  });
+
+  it('REQ-523: a client that stops reading is dropped after the idle limit and still charged once', async () => {
+    const { gateway, meter, log } = setup(
+      [{ events: [delta('one'), delta('two'), delta('three')], hang: true }],
+      fakeMeter(),
+      { ...CONFIG, streamIdleMs: 50 },
+    );
+    const writes = await pipe(await gateway.chat(request()), { stallAfter: 1 });
+    expect([writes.length, writes.closed]).toEqual([1, 1]);
+    expect(meter.settles).toHaveLength(1);
+    expect((meter.settles[0]?.actualMicros ?? 0n) > 0n).toBe(true);
+    expect(log.rows).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'client_stalled' });
+  });
+
+  it('REQ-523: a client gone before the first byte is logged as client_closed, not as the provider', async () => {
+    const ctl = new AbortController();
+    ctl.abort();
+    const { gateway, meter, log, streamer } = setup([]);
+    const reply = await gateway.chat(request({ signal: ctl.signal }));
+    expect(reply.stream).toBeUndefined();
+    expect(streamer.calls).toHaveLength(0);
+    expect(meter.settles).toEqual([{ reservationId: 'res-1', actualMicros: 0n }]);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'client_closed' });
+  });
+
+  it('REQ-523: a gateway bug mid-stream sends an error event, settles and logs once, then surfaces', async () => {
+    const bug = new TypeError('boom');
+    const { gateway, meter, log } = setup(
+      [],
+      fakeMeter(),
+      CONFIG,
+      oneStream({ raw: '{}', data: {} }, async function* () {
+        await Promise.resolve();
+        yield* [];
+        throw bug;
+      }),
+    );
+    const reply = await gateway.chat(request());
+    const writes: string[] = [];
+    await expect(
+      reply.stream?.pipe({
+        write: (c) => {
+          writes.push(c);
+          return Promise.resolve();
+        },
+        close: () => undefined,
+      }),
+    ).rejects.toBe(bug);
+    expect(writes.at(-1)).toContain('event: error');
+    expect(meter.settles).toHaveLength(1);
+    expect(log.rows[0]).toMatchObject({ errorCode: 'internal' });
+  });
+
+  it('REQ-523: a multi-line provider event keeps a data: prefix on every line', async () => {
+    const { gateway } = setup(
+      [],
+      fakeMeter(),
+      CONFIG,
+      oneStream({ raw: '{"a":\n1}', data: { a: 1 } }, async function* () {
+        yield* [];
+        await Promise.resolve();
+      }),
+    );
+    const writes = await pipe(await gateway.chat(request()));
+    expect(writes[0]).toBe('data: {"a":\ndata: 1}\n\n');
   });
 
   it('REQ-523: without usage the cost is estimated from what streamed, capped at the hold', async () => {

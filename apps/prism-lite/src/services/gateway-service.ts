@@ -44,7 +44,12 @@ export interface ChatRequest {
 /** Where a stream's SSE text goes; write resolves once the chunk is handed off. */
 export interface StreamSink {
   write(chunk: string): Promise<void>;
+  /** Drops the client: called when it stops reading, so its buffers and socket go too. */
+  close(): void;
 }
+
+/** The client stopped reading: a write waited longer than the idle limit. */
+class ClientStalled extends Error {}
 
 export interface StreamPipe {
   /** Writes the stream, then settles and logs the call; resolves once all of that is done. */
@@ -144,8 +149,10 @@ function deltaText(data: Readonly<Record<string, unknown>>): string {
   return typeof d.content === 'string' ? d.content : '';
 }
 
+// Every line of a multi-line payload needs its own data: prefix, or the client loses all but
+// the first; the client joins them back with newlines.
 const sse = (data: string, event?: string): string =>
-  `${event === undefined ? '' : `event: ${event}\n`}data: ${data}\n\n`;
+  `${event === undefined ? '' : `event: ${event}\n`}data: ${data.replaceAll(/\r\n|\r|\n/g, '\ndata: ')}\n\n`;
 
 function errorReply(err: PrismError): ChatReply {
   return {
@@ -158,6 +165,7 @@ function errorReply(err: PrismError): ChatReply {
 
 export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   const streamMaxMs = config.streamMaxMs ?? STREAM_MAX_MS;
+  const streamIdleMs = config.streamIdleMs ?? STREAM_IDLE_MS;
   async function authenticate(apiKey: string | undefined): Promise<VirtualKey> {
     const key = apiKey === undefined ? undefined : await deps.keys.findByHash(hashKey(apiKey));
     // A missing, unknown and disabled key look the same to the caller.
@@ -240,7 +248,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           throw err;
         }
         reply = errorReply(err);
-        row.errorCode = err.code;
+        // A stream whose client left before the first byte isn't the provider's failure.
+        row.errorCode =
+          req.stream === true && req.signal?.aborted === true ? 'client_closed' : err.code;
       }
       // An open stream logs its own row once it ends.
       if (reply.stream !== undefined) return reply;
@@ -320,6 +330,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
+    // Checked again here: the key's policy may have changed since chat()'s first look.
+    if (req.stream === true && !key.policy.stream) {
+      throw new PrismError('invalid_request', 'streaming is not enabled for this key');
+    }
     const chain = chainFor(req.model);
     if (chain === undefined || !key.allowedModels.includes(req.model)) {
       throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
@@ -466,7 +480,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         target,
         body,
         timeoutMs,
-        idleMs: config.streamIdleMs ?? STREAM_IDLE_MS,
+        idleMs: streamIdleMs,
         maxMs: streamMaxMs,
         signal,
       });
@@ -501,7 +515,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
   ): Promise<void> {
     let text = '';
     let usage: { prompt: number; completion: number } | undefined;
-    let outcome: 'done' | 'client_closed' | PrismError = 'done';
+    let errorCode: string | null = null;
+    let surface: unknown;
+    let stalled = false;
     const take = (e: StreamEvent) => {
       text += deltaText(e.data);
       const u = e.data['usage'];
@@ -518,6 +534,25 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         }
       }
     };
+    // A client that stays connected but stops reading would hold the stream, and its charge,
+    // open forever; each write gets the idle limit.
+    const send = async (chunk: string): Promise<void> => {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          sink.write(chunk),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              reject(new ClientStalled());
+            }, streamIdleMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    const errorEvent = (code: string, message: string) =>
+      send(sse(JSON.stringify({ error: { code, message } }), 'error')).catch(() => undefined);
     const onAbort = () => {
       open.cancel();
     };
@@ -525,17 +560,17 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     let charged = hold;
     try {
       take(open.first);
-      await sink.write(sse(open.first.raw));
+      await send(sse(open.first.raw));
       for await (const e of open.rest) {
         if (signal.aborted) break;
         take(e);
-        await sink.write(sse(e.raw));
+        await send(sse(e.raw));
       }
       charged = costOf(target, req, usage, text, hold);
       if (signal.aborted) {
-        outcome = 'client_closed';
+        errorCode = 'client_closed';
       } else {
-        await sink.write(
+        await send(
           sse(
             JSON.stringify({
               prompt_tokens: usage?.prompt ?? estimatePromptTokens(req.messages),
@@ -546,39 +581,40 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
             'prism.usage',
           ),
         );
-        await sink.write(sse('[DONE]'));
+        await send(sse('[DONE]'));
       }
     } catch (err) {
       charged = costOf(target, req, usage, text, hold);
       if (signal.aborted) {
-        outcome = 'client_closed';
+        errorCode = 'client_closed';
+      } else if (err instanceof ClientStalled) {
+        errorCode = 'client_stalled';
+        stalled = true;
       } else if (err instanceof StreamFailure) {
-        outcome = new PrismError(FAILURE_CODE[err.failure], `${target.provider}: ${err.message}`);
-        await sink
-          .write(
-            sse(
-              JSON.stringify({ error: { code: outcome.code, message: outcome.message } }),
-              'error',
-            ),
-          )
-          .catch(() => undefined);
+        const code = FAILURE_CODE[err.failure];
+        errorCode = code;
+        await errorEvent(code, `${target.provider}: ${err.message}`);
       } else {
-        // A bug or a failed write: the call is still settled and logged, then it surfaces.
-        outcome = new PrismError('upstream_unavailable', 'stream failed');
-        deps.log.warn({ err, request_id: row.id }, 'stream failed');
+        // A gateway bug: the call is still settled and logged, then the error goes to the route.
+        errorCode = 'internal';
+        surface = err;
+        await errorEvent('internal', 'internal error');
       }
     } finally {
       signal.removeEventListener('abort', onAbort);
       open.cancel();
+      if (stalled) sink.close();
       await settle(row.id, charged);
       row.status = 200;
-      row.errorCode =
-        outcome === 'done' ? null : outcome === 'client_closed' ? outcome : outcome.code;
+      row.errorCode = errorCode;
       row.promptTokens = usage?.prompt ?? null;
       row.completionTokens = usage?.completion ?? null;
       row.costMicros = charged;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
       if (await writeRow(row)) await capture(row, req, text);
+    }
+    if (surface !== undefined) {
+      throw surface instanceof Error ? surface : new Error('stream failed', { cause: surface });
     }
   }
 
