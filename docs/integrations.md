@@ -148,6 +148,18 @@ When a retry is safe:
 - Send the same body, byte for byte, and the same `webhook-id` or `Idempotency-Key`, within 24 hours. A different body with the same id is refused with 422 `idempotency_key_reused`.
 - Sign each signed retry again with a fresh `webhook-timestamp`. Relay refuses a timestamp more than 5 minutes off.
 
+## 6. Re-run without repeating a send
+
+A re-run is a new run with a new `run_id`, so every side-effect step sends a new `Idempotency-Key` (`{run_id}:{step_seq}`). A target that dedupes on the key can't tell a re-run's charge or message from a new one. The re-run preview marks each side effect "may repeat on a re-run" for this reason, and the console asks you to acknowledge it before it starts the re-run (REQ-482).
+
+To make a send safe to repeat across runs, check before you send:
+
+1. Give the effect a key of your own that stays the same across runs, such as the order id from the input (`{{trigger.body.order_id}}`), and send it in the body or a header the target stores.
+2. Before the send, add an `http_request` GET that asks the target whether that key already has an effect (a refund for this order, a note on this ticket). The lookup must answer 2xx whether or not it finds one: any other status fails the step, and the run with it, before anything can branch. A search endpoint that returns a list or a count fits; a `GET /refunds/{id}` that answers 404 for "none" doesn't.
+3. Add a `condition` on a field the lookup always returns, such as `{{nodes.lookup.output.body.count}}` equals `0`, so the send runs only when nothing was found. Templates are path lookups, and a path that doesn't resolve fails the step, so don't branch on a field that exists only when something was found.
+
+Within one run, the step's own badge still applies: a "Sent once" step is safe to retry or resume after a crash, because the key doesn't change. Check-before-send covers the case the key can't: a second run.
+
 ## Examples
 
 | Example | Shows |
@@ -166,3 +178,4 @@ When a retry is safe:
 - [ ] A 422 `input_invalid` is shown or logged, and never retried
 - [ ] Retries happen only with `dedupe` signing or an `Idempotency-Key`, with the same body and id
 - [ ] Only the branch with free text calls a model
+- [ ] A send that must never repeat across runs checks the target first (section 6)

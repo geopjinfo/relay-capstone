@@ -268,6 +268,8 @@ describe('re-run impact preview (REQ-368)', () => {
         gates: [],
         may_repeat_up_to: 1,
         idempotency_key_format: '{run_id}:{step_seq}',
+        effects: [{ node_id: 'say', support: 'honoured', source: 'node_type', by: 'notify' }],
+        acknowledgement_required: true,
       });
     }
     expect(await counts()).toEqual(before);
@@ -289,5 +291,114 @@ describe('re-run impact preview (REQ-368)', () => {
     expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('run_not_finished');
     expect((await preview(prod, source)).statusCode).toBe(404);
     expect((await preview(graded, source)).statusCode).toBe(404);
+  });
+});
+
+describe('re-run preview badges and acknowledgement (REQ-482)', () => {
+  const auditOf = async (runId: string) =>
+    (
+      await sql<{ summary: Record<string, unknown> }>`SELECT summary FROM audit_events
+        WHERE action = 'rerun' AND target_id = ${runId}`.execute(prod.db)
+    ).rows.map((r) => r.summary);
+
+  it('REQ-482: an acknowledged re-run records the acknowledgement in its audit row, and one without records none', async () => {
+    await published('wf_r_ack');
+    const source = await finishedRun('wf_r_ack');
+    const acked = await rerun(source, { confirm: true, acknowledge_repeats: true });
+    expect(acked.statusCode, acked.body).toBe(202);
+    const ackedId = RerunResponse.parse(JSON.parse(acked.body)).run_id;
+    expect(await auditOf(ackedId)).toEqual([
+      expect.objectContaining({ rerun_of: source, acknowledged_repeats: true }),
+    ]);
+
+    const plain = await rerun(source);
+    expect(plain.statusCode, plain.body).toBe(202);
+    const [summary] = await auditOf(RerunResponse.parse(JSON.parse(plain.body)).run_id);
+    expect(summary).toMatchObject({ rerun_of: source });
+    expect(summary).not.toHaveProperty('acknowledged_repeats');
+
+    const refused = await rerun(source, { confirm: true, acknowledge_repeats: false });
+    expect(refused.statusCode).toBe(400);
+  });
+
+  it('REQ-482: the preview badges a connection step with its current declaration', async () => {
+    const kek = Buffer.alloc(32, 9).toString('base64');
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_CONNECTIONS: 'true',
+        RELAY_SECRETS_KEK: kek,
+      },
+    });
+    try {
+      const put = (idempotency: string) =>
+        send(h, 'PUT', '/connections/CRM', {
+          type: 'bearer',
+          config: {},
+          secrets: { token: 'tok_test_only' },
+          allowed_origins: ['https://crm.example'],
+          idempotency,
+        });
+      expect((await put('not_honoured')).statusCode).toBe(201);
+      const wf = {
+        id: 'wf_r_badge',
+        name: 'Rerun badge',
+        trigger: { type: 'manual' },
+        entry: 'note',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [
+          {
+            id: 'note',
+            type: 'http_request',
+            params: {
+              method: 'POST',
+              url: 'https://crm.example/notes',
+              headers: { Authorization: { $connection: 'CRM' } },
+              body: { note: 'hi' },
+            },
+            next: null,
+          },
+        ],
+      };
+      expect((await send(h, 'POST', '/workflows', wf)).statusCode).toBe(201);
+      expect((await send(h, 'POST', '/workflows/wf_r_badge/publish')).statusCode).toBe(200);
+      const res = await send(h, 'POST', '/workflows/wf_r_badge/trigger', { input: {} });
+      expect(res.statusCode, res.body).toBe(202);
+      const runId = TriggerResponse.parse(JSON.parse(res.body)).run_id;
+      await sql`UPDATE runs SET status = 'failed', finished_at = now() WHERE id = ${runId}`.execute(
+        h.db,
+      );
+      // The demo token keeps v1's run page, so the preview needs a key (REQ-368).
+      const minted = mintApiKey('test');
+      await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+        id: 'key_badge_reader',
+        name: 'rerun',
+        prefix: minted.prefix,
+        secretSha256: minted.secretSha256,
+        scopes: ['runs:write'],
+        createdByUserId: null,
+        expiresAt: null,
+      });
+      const read = async () => {
+        const out = await h.app.inject({
+          method: 'GET',
+          url: `/runs/${runId}/rerun/preview`,
+          headers: { authorization: `Bearer ${minted.key}` },
+        });
+        expect(out.statusCode, out.body).toBe(200);
+        return RerunPreview.parse(JSON.parse(out.body));
+      };
+      const first = await read();
+      expect(first.could_happen).toEqual([{ node_id: 'note' }]);
+      expect(first.effects).toEqual([
+        { node_id: 'note', support: 'not_honoured', source: 'connection', by: 'CRM' },
+      ]);
+      expect(first.acknowledgement_required).toBe(true);
+      expect((await put('honoured')).statusCode).toBe(201);
+      expect((await read()).effects?.[0]?.support).toBe('honoured');
+    } finally {
+      await h.close();
+    }
   });
 });

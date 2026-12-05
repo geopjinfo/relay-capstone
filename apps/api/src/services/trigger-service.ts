@@ -59,6 +59,8 @@ export interface RerunOptions {
   readonly input?: Readonly<Record<string, unknown>>;
   /** `original`: the version the run executed (D-R); `current`: the serving one. */
   readonly version: 'original' | 'current';
+  /** The caller saw that side effects may repeat (REQ-482); recorded in the audit row. */
+  readonly acknowledgedRepeats?: boolean;
 }
 
 /** Statuses a run never leaves; only these are re-run (REQ-230). */
@@ -444,6 +446,8 @@ export function createTriggerService(deps: {
       readonly pinVersion?: boolean;
       /** The bulk re-run this run is part of (REQ-232), for the audit row. */
       readonly bulkActionId?: string;
+      /** A re-run whose caller acknowledged repeats (REQ-482), for the audit row. */
+      readonly acknowledgedRepeats?: boolean;
     },
   ): Promise<Result<QueuedRun>> {
     if (wf.status !== 'published' || wf.version === null) {
@@ -501,6 +505,7 @@ export function createTriggerService(deps: {
             ? {}
             : { rerun_of: extra.rerunOf, workflow_version: wf.version }),
           ...(extra.bulkActionId === undefined ? {} : { bulk_action_id: extra.bulkActionId }),
+          ...(extra.acknowledgedRepeats === true ? { acknowledged_repeats: true } : {}),
           ...(extra.scheduledFor === undefined
             ? {}
             : { scheduled_for: extra.scheduledFor.toISOString() }),
@@ -650,6 +655,7 @@ export function createTriggerService(deps: {
         rerunOf: original.id,
         pinVersion: options.version === 'original',
         ...(options.bulkActionId === undefined ? {} : { bulkActionId: options.bulkActionId }),
+        ...(options.acknowledgedRepeats === true ? { acknowledgedRepeats: true } : {}),
       }),
     );
     if (!res.ok) return res;
