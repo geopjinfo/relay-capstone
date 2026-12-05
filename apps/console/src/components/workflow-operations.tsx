@@ -317,43 +317,50 @@ export function WorkflowOperations(props: { workflow: Workflow }): JSX.Element {
             {all.length === 0 ? (
               <p className="m-0 text-sm text-fg-muted">No version has been published yet.</p>
             ) : (
-              <table>
-                <caption className="visually-hidden">Published versions, newest first</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Version</th>
-                    <th scope="col">Published</th>
-                    <th scope="col">Serving</th>
-                    <th scope="col">
-                      <span className="visually-hidden">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {all.map((v) => (
-                    <tr key={v.version}>
-                      <td className="tabular-nums">{v.version}</td>
-                      <td>
-                        <Time value={v.created_at} />
-                      </td>
-                      <td>{v.serving ? 'Serving now' : ''}</td>
-                      <td>
-                        {!v.serving && (
-                          <Button
-                            variant="secondary"
-                            disabled={stale}
-                            onClick={() => {
-                              askRollback(v.version);
-                            }}
-                          >
-                            Roll back to version {v.version}
-                          </Button>
-                        )}
-                      </td>
+              <div
+                className="table-scroll"
+                role="region"
+                aria-label="Published versions"
+                tabIndex={0}
+              >
+                <table>
+                  <caption className="visually-hidden">Published versions, newest first</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col">Version</th>
+                      <th scope="col">Published</th>
+                      <th scope="col">Serving</th>
+                      <th scope="col">
+                        <span className="visually-hidden">Actions</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {all.map((v) => (
+                      <tr key={v.version}>
+                        <td className="tabular-nums">{v.version}</td>
+                        <td>
+                          <Time value={v.created_at} />
+                        </td>
+                        <td>{v.serving ? 'Serving now' : ''}</td>
+                        <td>
+                          {!v.serving && (
+                            <Button
+                              variant="secondary"
+                              disabled={stale}
+                              onClick={() => {
+                                askRollback(v.version);
+                              }}
+                            >
+                              Roll back to version {v.version}
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
             {versions.isFetchNextPageError && <ErrorBanner error={versions.error} />}
             {versions.hasNextPage && (
