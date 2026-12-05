@@ -3,8 +3,8 @@ import { useState, type JSX } from 'react';
 import { useView } from '../app/view.js';
 import { readFields, type Field, type FieldValue } from './fields.js';
 import { JsonView } from './json-view.js';
-import { Time } from './time.js';
 
+const LOCAL = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0 min-w-0 break-words';
 const MUTED = 'text-fg-muted';
@@ -65,7 +65,12 @@ function Value(props: { value: FieldValue }): JSX.Element {
         </time>
       );
     case 'datetime':
-      return <Time value={value.raw} />;
+      // The raw value may carry any offset, so the hover shows it as sent rather than calling it UTC.
+      return (
+        <time dateTime={value.raw} title={value.raw}>
+          {LOCAL.format(new Date(value.raw))}
+        </time>
+      );
     case 'text':
       return (
         <span className="whitespace-pre-wrap">
@@ -126,9 +131,10 @@ export function FieldsView(props: {
           <Rows fields={value.fields} more={value.more} />
         )
       ) : (
-        <p className="m-0 text-sm">
+        // A div, not a p: a list or group here holds block elements.
+        <div className="text-sm">
           <Value value={value} />
-        </p>
+        </div>
       )}
     </div>
   );

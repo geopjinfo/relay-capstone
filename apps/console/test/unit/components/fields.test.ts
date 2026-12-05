@@ -51,6 +51,8 @@ describe('Fields view model (REQ-360)', () => {
     // A non-string or blank title falls back to the key.
     const odd = { properties: { a: { title: 3 }, b: { title: '  ' } } };
     expect(group(read({ a: 1, b: 2 }, odd)).fields.map((f) => f.label)).toEqual(['A', 'B']);
+    const long = { properties: { a: { title: `  ${'t'.repeat(FIELD_LIMITS.title + 50)}  ` } } };
+    expect(group(read({ a: 1 }, long)).fields[0]?.label).toBe('t'.repeat(FIELD_LIMITS.title));
   });
 
   it('REQ-360: scalars are typed: none, empty, yes or no, grouped numbers and text', () => {
@@ -87,12 +89,41 @@ describe('Fields view model (REQ-360)', () => {
     expect(field(read({ amount: 3, currency: 'XYZ1' }), 'amount').kind).toBe('number');
     expect(field(read({ amount_abc: 3 }), 'amount_abc').kind).toBe('number');
     expect(field(read({ amount: '3', currency: 'USD' }), 'amount').kind).toBe('text');
+    const siblings = read({
+      tax_rate: 0.2,
+      payment_id: 12345,
+      due_days: 30,
+      total_items: 3,
+      amount_due: 9,
+      currency: 'USD',
+    });
+    expect(
+      ['tax_rate', 'payment_id', 'due_days', 'total_items'].map((k) => field(siblings, k).kind),
+    ).toEqual(['number', 'number', 'number', 'number']);
+    expect(field(siblings, 'amount_due')).toMatchObject({ kind: 'currency', text: '$9.00' });
+    // ISO codes that are also words (Albanian lek, Turkish lira, Tongan pa'anga) aren't read from a suffix.
+    const words = read({ total_all: 3, price_try: 4, fee_top: 5, fee_inr: 6 });
+    expect(['total_all', 'price_try', 'fee_top'].map((k) => field(words, k).kind)).toEqual([
+      'number',
+      'number',
+      'number',
+    ]);
+    expect(field(words, 'fee_inr')).toMatchObject({ kind: 'currency', code: 'INR' });
+  });
+
+  it('REQ-360: numbers too small or large for grouping are shown exactly, never rounded to zero', () => {
+    expect(read(1e-25)).toEqual({ kind: 'number', text: '1e-25' });
+    expect(read(1.5e21)).toEqual({ kind: 'number', text: '1.5e+21' });
+    expect(read(-0)).toEqual({ kind: 'number', text: '0' });
+    expect(field(read({ amount_usd: 1e-9 }), 'amount_usd')).toMatchObject({ text: 'USD 1e-9' });
   });
 
   it('REQ-360: emails are typed from the schema format or their shape, and stay text', () => {
     expect(read('ana@example.com')).toEqual({ kind: 'email', text: 'ana@example.com' });
     expect(read('not an@email')).toMatchObject({ kind: 'text' });
     expect(read('x@y', { format: 'email' })).toEqual({ kind: 'email', text: 'x@y' });
+    // A huge value claiming to be an email is text, so the text cap still applies.
+    expect(read('x'.repeat(3000), { format: 'email' })).toMatchObject({ kind: 'text', cut: 1000 });
   });
 
   it('REQ-360: dates and date-times are typed, and invalid ones stay text', () => {

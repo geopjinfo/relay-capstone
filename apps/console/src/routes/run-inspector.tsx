@@ -5,7 +5,7 @@ import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
 import { Duration } from '../components/duration.js';
 import { ErrorBanner } from '../components/error-banner.js';
-import { FieldsWithJson } from '../components/fields-view.js';
+import { FieldsView, FieldsWithJson } from '../components/fields-view.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
@@ -154,14 +154,28 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
-              <details>
-                <summary>Trigger input</summary>
-                <FieldsWithJson
-                  value={run.data.input}
-                  schema={run.data.definition.usage?.input_schema}
-                  label="Trigger input"
-                />
-              </details>
+              {simple ? (
+                // The Simple view's readers come for what was sent, so it is open, not a disclosure.
+                <section aria-labelledby="trigger-input-title" className="grid gap-2">
+                  <h2 id="trigger-input-title" className="m-0 text-base">
+                    Trigger input
+                  </h2>
+                  <FieldsView
+                    value={run.data.input}
+                    schema={run.data.definition.usage?.input_schema}
+                    label="Trigger input"
+                  />
+                </section>
+              ) : (
+                <details>
+                  <summary>Trigger input</summary>
+                  <FieldsWithJson
+                    value={run.data.input}
+                    schema={run.data.definition.usage?.input_schema}
+                    label="Trigger input"
+                  />
+                </details>
+              )}
               <TechnicalDetails about="run">
                 {simple && (
                   <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">

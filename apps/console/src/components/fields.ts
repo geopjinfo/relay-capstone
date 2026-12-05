@@ -88,6 +88,32 @@ const CURRENCY_KEYS = new Set(['currency', 'currency_code']);
 
 const CURRENCIES: ReadonlySet<string> = new Set(Intl.supportedValuesOf('currency'));
 
+// A key suffix is only read as a currency from this short list: many ISO codes are also English
+// words (ALL, TRY, TOP), so `total_all` must stay a number. A sibling `currency` field may name any code.
+const SUFFIX_CURRENCIES = new Set([
+  'aed',
+  'aud',
+  'brl',
+  'cad',
+  'chf',
+  'cny',
+  'dkk',
+  'eur',
+  'gbp',
+  'hkd',
+  'inr',
+  'jpy',
+  'krw',
+  'mxn',
+  'nok',
+  'nzd',
+  'sar',
+  'sek',
+  'sgd',
+  'usd',
+  'zar',
+]);
+
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 // Full time with seconds and a zone, as the wire and most APIs send it; a bare local time stays text.
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
@@ -154,21 +180,40 @@ function validDate(raw: string): boolean {
 }
 
 /**
- * The currency of a number field, when the key names money and either ends in an ISO 4217
- * code (`amount_usd`) or sits beside a `currency` field. Null means show a plain number.
+ * The currency of a number field, when the key ends in a money word (`refund_amount`, `totalPrice`)
+ * and either carries a common ISO 4217 suffix (`amount_usd`) or sits beside a `currency` field.
+ * The money word must be last, so `tax_rate`, `payment_id` and `total_items` stay numbers.
  */
 function currencyOf(key: string, siblings: Record<string, unknown> | null): string | null {
   const parts = words(key);
-  if (!parts.some((w) => MONEY_WORDS.has(w))) return null;
-  const last = parts.at(-1)?.toUpperCase();
-  if (parts.length > 1 && last !== undefined && CURRENCIES.has(last)) return last;
-  if (siblings === null) return null;
+  const last = parts.at(-1);
+  if (last !== undefined && parts.length > 1 && SUFFIX_CURRENCIES.has(last)) {
+    const head = parts.at(-2);
+    return head !== undefined && MONEY_WORDS.has(head) ? last.toUpperCase() : null;
+  }
+  if (last === undefined || !MONEY_WORDS.has(last) || siblings === null) return null;
   for (const [k, v] of Object.entries(siblings)) {
     if (typeof v !== 'string' || !CURRENCY_KEYS.has(words(k).join('_'))) continue;
     const code = v.trim().toUpperCase();
     if (CURRENCIES.has(code)) return code;
   }
   return null;
+}
+
+/**
+ * Grouped digits for everyday sizes; outside them Intl would round (1e-25 reads "0") or pad,
+ * so the number is shown exactly as JavaScript writes it.
+ */
+function exactNumber(value: number, ctx: Context, currency: string | null): string {
+  const n = Object.is(value, -0) ? 0 : value;
+  const abs = Math.abs(n);
+  if (abs !== 0 && (abs < 1e-6 || abs >= 1e21)) {
+    return currency === null ? String(n) : `${currency} ${String(n)}`;
+  }
+  return new Intl.NumberFormat(ctx.locale, {
+    maximumFractionDigits: 20,
+    ...(currency === null ? {} : { style: 'currency', currency }),
+  }).format(n);
 }
 
 interface Budget {
@@ -190,23 +235,13 @@ function readScalar(
   if (typeof value === 'boolean') return { kind: 'boolean', value };
   if (typeof value === 'number') {
     const code = key === null ? null : currencyOf(key, siblings);
-    if (code !== null) {
-      const text = new Intl.NumberFormat(ctx.locale, {
-        style: 'currency',
-        currency: code,
-        maximumFractionDigits: 20,
-      }).format(value);
-      return { kind: 'currency', text, code };
-    }
-    // Up to 20 fraction digits, so the view never rounds away part of a value.
-    return {
-      kind: 'number',
-      text: new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 20 }).format(value),
-    };
+    if (code !== null) return { kind: 'currency', text: exactNumber(value, ctx, code), code };
+    return { kind: 'number', text: exactNumber(value, ctx, null) };
   }
   if (value === '') return { kind: 'empty' };
   const format = schemaFormat(schema);
-  if (format === 'email' || (value.length <= 254 && EMAIL.test(value))) {
+  // 254 is the longest address SMTP allows; anything longer is text, and so gets the text cap.
+  if (value.length <= 254 && (format === 'email' || EMAIL.test(value))) {
     return { kind: 'email', text: value };
   }
   if (validDate(value)) {
