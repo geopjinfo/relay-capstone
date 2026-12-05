@@ -49,7 +49,7 @@ function gatewayApp(catalog: Catalog | undefined): PrismFastify {
       }),
       requests: createRequestRepository(db.wide),
       ...(catalog === undefined ? {} : { catalog }),
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: randomUUID,
       now: () => performance.now(),
     },
