@@ -1,6 +1,7 @@
 import type { Customer, Order, Ticket } from '../domain/dataset.js';
 import type { Escalation, NewDraft, NewEscalation, ReplyDraft } from '../domain/desk.js';
 import type { ReturnRule } from '../domain/policy.js';
+import type { RefundReview } from '../domain/tool.js';
 
 export type AuthVerdict = 'allowed' | 'denied' | 'unavailable';
 
@@ -59,7 +60,11 @@ export interface KbHit {
 export interface KbRepository {
   /** Chunks matching any of the words, best first; empty words find nothing. */
   search(words: readonly string[], limit: number): Promise<KbHit[]>;
+  /** The chunks with these ids that exist, in the order given. */
+  chunks(ids: readonly string[]): Promise<KbPassage[]>;
 }
+
+export type KbPassage = Omit<KbHit, 'score'>;
 
 export interface PolicyRepository {
   returnRules(): Promise<ReturnRule[]>;
@@ -81,4 +86,12 @@ export interface DeskRepository {
     key: string,
     escalation: NewEscalation,
   ): Promise<{ readonly created: boolean; readonly escalation: Escalation }>;
+}
+
+export interface ToolRepository {
+  /** Opens a review for the order's total; null when the order is unknown or a conflict wrote nothing. */
+  openRefundReview(key: string, orderId: string): Promise<RefundReview | null>;
+  findByKey(key: string): Promise<RefundReview | null>;
+  findOpenByOrder(orderId: string): Promise<RefundReview | null>;
+  orderExists(orderId: string): Promise<boolean>;
 }
