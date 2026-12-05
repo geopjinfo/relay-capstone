@@ -17,6 +17,7 @@
     {
       "path": "./packages/nl-compiler"
     },
+    { "path": "./packages/openapi-import" },
     {
       "path": "./packages/sdk"
     },
@@ -49,6 +50,7 @@
     {
       "path": "./packages/nl-compiler/test"
     },
+    { "path": "./packages/openapi-import/test" },
     {
       "path": "./packages/clients/test"
     },

@@ -324,6 +324,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_SLACK_APPROVALS',
+    description:
+      'Slack approvals: people link their Slack account to act as their Relay user there; needs sign-in and RELAY_WEBHOOKS (REQ-461)',
+    graded: 'forced_off',
+    // Off by default: it needs a Slack app's signing secret and the console's public URL.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -363,6 +373,7 @@ export const FLAG_NAMES = [
   'RELAY_SUPPORT_DESK',
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
+  'RELAY_SLACK_APPROVALS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

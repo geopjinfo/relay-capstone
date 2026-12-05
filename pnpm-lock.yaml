@@ -32,6 +32,9 @@ importers:
       '@relay/nl-compiler':
         specifier: workspace:*
         version: link:packages/nl-compiler
+      '@relay/openapi-import':
+        specifier: workspace:*
+        version: link:packages/openapi-import
       '@relay/platform':
         specifier: workspace:*
         version: link:packages/platform
@@ -450,6 +453,15 @@ importers:
       '@relay/engine':
         specifier: workspace:*
         version: link:../engine
+
+  packages/openapi-import:
+    dependencies:
+      '@relay/engine':
+        specifier: workspace:*
+        version: link:../engine
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
 
   packages/platform: {}
 

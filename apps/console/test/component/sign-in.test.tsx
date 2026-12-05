@@ -112,7 +112,8 @@ describe('console sign-in', () => {
     await user.type(screen.getByLabelText('Authenticator code'), '654321');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('navigation', { name: 'Main' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ops' })).toBeInTheDocument();
+    // The user menu loads after the first paint (D-872); until then the name is a plain span.
+    expect(await screen.findByRole('button', { name: 'Ops' })).toBeInTheDocument();
     // Nothing about the session is kept in the page's storage: it lives in the HttpOnly cookie.
     expect(window.sessionStorage.length).toBe(0);
     expect(window.localStorage.length).toBe(0);

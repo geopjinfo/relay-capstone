@@ -94,6 +94,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Publish upserts the schedule, the scheduler claims and advances it, and publishing another
     // trigger type removes it (REQ-233).
     schedules: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
+    // Slack links and one-time codes (REQ-461): links and codes are added and removed; UPDATE
+    // is a column grant (moving a link, replacing or spending a code).
+    slack_link_codes: ['DELETE', 'INSERT', 'SELECT'],
+    slack_user_links: ['DELETE', 'INSERT', 'SELECT'],
     // Secrets are written and revoked, never deleted or rewritten (REQ-223): UPDATE only on
     // status and revoked_at, a column grant (checked below).
     secrets: ['INSERT', 'SELECT'],
@@ -182,7 +186,18 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
-  it('REQ-218: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
+  it('REQ-461: the api can not rewrite which Slack account or workspace a link or code is for', async () => {
+    for (const sql of [
+      `UPDATE slack_user_links SET slack_user_id = 'U9'`,
+      `UPDATE slack_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE slack_link_codes SET slack_user_id = 'U9'`,
+      `UPDATE slack_link_codes SET workspace_id = 'ws_other'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
+  it('REQ-218, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
         `SELECT table_name, privilege_type FROM information_schema.role_table_grants
@@ -323,7 +338,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets and schedules", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets, schedules and Slack links and codes", async () => {
     for (const table of [
       'api_keys',
       'users',

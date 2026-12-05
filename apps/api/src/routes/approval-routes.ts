@@ -9,6 +9,9 @@ import {
   DecisionResponse,
   ErrorBody,
   NoBody,
+  ProductionApproval,
+  ProductionApprovalListResponse,
+  ProductionDecisionResponse,
 } from '@relay/contract';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
@@ -27,7 +30,10 @@ const decisionErrors = {
 };
 
 export interface ApprovalRouteOptions {
-  /** Production takes an optional `{comment}` on approve and reject (REQ-214); graded keeps v1's empty body. */
+  /**
+   * Production takes an optional `{comment}` on approve and reject (REQ-214), and its answers may
+   * say a decision came from Slack (REQ-461); graded keeps v1's empty body and shapes.
+   */
   readonly comments: boolean;
   /** RELAY_APPROVAL_POLICIES: the body also takes `form`, so 422 is declared (REQ-287 part two). */
   readonly forms?: boolean;
@@ -38,6 +44,14 @@ export function approvalRoutes(
   controller: ApprovalController,
   opts: ApprovalRouteOptions = { comments: false },
 ): RouteRegistrar {
+  // Production answers may name Slack as the way a decision came (REQ-461); graded keeps v1's.
+  const shapes = opts.comments
+    ? {
+        approval: ProductionApproval,
+        list: ProductionApprovalListResponse,
+        decided: ProductionDecisionResponse,
+      }
+    : { approval: Approval, list: ApprovalListResponse, decided: DecisionResponse };
   return (app) => {
     app.get(
       '/approvals',
@@ -49,7 +63,7 @@ export function approvalRoutes(
             'newest first. With either, { approvals, next_cursor } keyset paged in the same ' +
             'order with nothing cut off; a cursor works only with the status it came from.',
           querystring: ApprovalListQuery,
-          response: { 200: ApprovalListResponse, 400: ErrorBody, ...always },
+          response: { 200: shapes.list, 400: ErrorBody, ...always },
         },
       },
       async (req, reply) => {
@@ -73,7 +87,7 @@ export function approvalRoutes(
         schema: {
           tags: ['approvals'],
           params: ApprovalParams,
-          response: { 200: Approval, 400: ErrorBody, 404: ErrorBody, ...always },
+          response: { 200: shapes.approval, 400: ErrorBody, 404: ErrorBody, ...always },
         },
       },
       async (req, reply) => sendResult(reply, await controller.get(req.params.approvalId)),
@@ -86,7 +100,7 @@ export function approvalRoutes(
       const schema = {
         tags: ['approvals'],
         params: ApprovalParams,
-        response: { 200: DecisionResponse, ...decisionErrors },
+        response: { 200: shapes.decided, ...decisionErrors },
       };
       if (opts.comments && opts.forms === true) {
         app.post(
