@@ -304,8 +304,8 @@ describe('route scopes', () => {
       const headers = { authorization: `Bearer ${ENV.RELAY_DEMO_TOKEN}` };
       const flags = await graded.inject({ url: '/ops/flags', headers });
       expect(
-        FlagsResponse.parse(flags.json()).flags.find(({ name }) => name === 'RELAY_SETUP_WIZARD'),
-      ).toMatchObject({ value: false, graded: 'forced_off' });
+        FlagsResponse.parse(flags.json()).flags.some(({ name }) => name === 'RELAY_SETUP_WIZARD'),
+      ).toBe(false);
       expect((await enabled.inject({ url: '/workspace/setup', headers })).statusCode).toBe(403);
       expect(() => loadApiConfig({ ...ENV, RELAY_SETUP_WIZARD: 'true' })).toThrow(
         /RELAY_SETUP_WIZARD/,

@@ -261,6 +261,7 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     graded: 'forced_off',
     defaults: { graded: false, production: false },
     readBy: ['api'],
+    reportInGraded: false,
   },
   {
     name: 'RELAY_FAILURE_ROUTING',

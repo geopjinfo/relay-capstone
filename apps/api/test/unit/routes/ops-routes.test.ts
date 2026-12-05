@@ -103,7 +103,6 @@ describe('ops routes', () => {
       'RELAY_RETENTION',
       'RELAY_WEBHOOKS',
       'RELAY_RECOVERY',
-      'RELAY_SETUP_WIZARD',
       'RELAY_FAILURE_ROUTING',
     ]);
   });
