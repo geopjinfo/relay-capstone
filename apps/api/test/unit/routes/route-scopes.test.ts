@@ -366,6 +366,7 @@ describe('route scopes', () => {
       'POST /sandbox/simulate': 'workflows:read',
       'GET /catalog': 'workflows:read',
       'GET /catalog/workflows': 'workflows:read',
+      'GET /catalog/connections': 'workflows:read',
       'GET /workflows': 'workflows:read',
       'GET /workflows/:workflowId': 'workflows:read',
       'GET /workflows/:workflowId/builder': 'workflows:read',

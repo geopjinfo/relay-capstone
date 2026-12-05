@@ -334,6 +334,8 @@ export interface ConnectionsTable {
 }
 
 /** One version of a connection; `ciphertext` is set only where `secrets_from = version`. */
+export type ConnectionIdempotencyColumn = 'honoured' | 'not_honoured' | 'unknown';
+
 export interface ConnectionVersionsTable {
   workspace_id: string;
   name: string;
@@ -343,6 +345,8 @@ export interface ConnectionVersionsTable {
   allowed_origins: ColumnType<string[], string[], never>;
   secrets_from: number;
   ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  /** What the target does with a repeated Idempotency-Key, as declared (REQ-480). */
+  idempotency: ColumnType<ConnectionIdempotencyColumn, ConnectionIdempotencyColumn | undefined, never>;
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;

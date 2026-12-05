@@ -31,6 +31,11 @@ export interface ConnectionRepositories {
   readonly audit: AuditRepository;
 }
 
+export interface ConnectionDeclarationView {
+  readonly name: string;
+  readonly idempotency: ConnectionSummary['idempotency'];
+}
+
 export interface ConnectionDetail {
   readonly summary: ConnectionSummaryView;
   readonly versions: readonly ConnectionVersionView[];
@@ -44,6 +49,8 @@ export interface ConnectionService {
     source: AuditSource,
   ): Promise<Result<ConnectionDetail>>;
   list(): Promise<Result<readonly ConnectionSummaryView[]>>;
+  /** Each connection's name and declared idempotency support, for the builder (REQ-480). */
+  declarations(): Promise<Result<readonly ConnectionDeclarationView[]>>;
   get(name: string): Promise<Result<ConnectionDetail>>;
   /** One live GET with the current version's credential; records ok or failing (part three). */
   check(name: string, url: string, source: AuditSource): Promise<Result<ConnectionCheckView>>;
@@ -158,6 +165,8 @@ export function createConnectionService(deps: {
               type: body.type,
               config: body.config,
               allowedOrigins: body.allowed_origins,
+              // REQ-480: an omitted declaration keeps what an admin said before.
+              idempotency: body.idempotency ?? current?.idempotency ?? 'unknown',
               secrets:
                 kept === null
                   ? {
@@ -183,6 +192,7 @@ export function createConnectionService(deps: {
               version: added.version,
               type: added.type,
               allowed_origins: added.allowedOrigins,
+              idempotency: added.idempotency,
               secrets_changed: added.secretsFrom === added.version,
               ...(keyChange === null ? {} : { workspace_key: keyChange }),
             },
@@ -202,6 +212,11 @@ export function createConnectionService(deps: {
     },
 
     list: () => deps.uow.transaction(async ({ connections }) => ok(await connections.list())),
+
+    declarations: () =>
+      deps.uow.transaction(async ({ connections }) =>
+        ok((await connections.list()).map((c) => ({ name: c.name, idempotency: c.idempotency }))),
+      ),
 
     get: (name) =>
       deps.uow.transaction(async ({ connections }) => {

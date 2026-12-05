@@ -1741,6 +1741,18 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
 
+### REQ-480 Idempotency support badge (v2 Must, G11)
+Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
+
+- Every side-effect step has an idempotency support value, `honoured`, `not_honoured` or `unknown`, and a source, `node_type`, `vendor`, `connection` or `default`. One pure function, `stepIdempotency` in `@relay/contract/idempotency`, decides it from the step and the connections' declarations, so every surface agrees. A step with no side effect has no badge.
+- `notify` and `order_action` are `honoured` (`node_type`): they call Relay's own targets on the pack's mock-world contract, which replays a repeated `Idempotency-Key` instead of acting twice.
+- An `http_request` whose `url` is a literal on a vendor preset host takes the preset (`vendor`): `api.stripe.com` and `api.resend.com` are `honoured`; `slack.com` and `hooks.slack.com` are `not_honoured`. A preset needs the literal URL: a templated host can't be checked before the run.
+- Otherwise an `http_request` whose headers use `{"$connection": NAME}` takes what that connection's current version declares (`connection`). `PUT /connections/{name}` takes an optional `idempotency`; omitted, a new version keeps the current version's value, and a first version is `unknown`. The value is shown on each version and in the summary, and the existing `connection_version_added` audit row records it.
+- Anything else, including a templated URL or a connection nobody declared, is `unknown` (`default`).
+- `GET /catalog/connections` (production profile with `RELAY_CONNECTIONS` on, `workflows:read`) lists each connection's name and declared support and nothing else, so the builder can show badges to an editor without secrets access. Graded serves neither field nor route, and its OpenAPI document is unchanged.
+- In the builder, each side-effect step card shows its badge. The step inspector shows the badge, its source and what it means for a retried or resumed step. The publish dialog lists the side-effect steps by badge. Only `honoured` uses the words "sent once"; `not_honoured` says "may repeat" and `unknown` says "may repeat, not known". The badge code loads with the builder chunk, never in the first load.
+- The template card arrives with REQ-342's gallery and calls the same function; nothing in this REQ draws one.
+
 ## v2 integration and input routing
 
 How callers find, feed and integrate with workflows: a usage contract on each workflow, deterministic input routing, integration examples and real email delivery (D-360).

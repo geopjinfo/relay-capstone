@@ -82,6 +82,7 @@ export const SUCCESS_STATUS = {
   revokeSecret: 200,
   putConnection: 201,
   listConnections: 200,
+  catalogConnections: 200,
   getConnection: 200,
   setConnectionEnabled: 200,
   checkConnection: 200,
