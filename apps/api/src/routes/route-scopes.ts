@@ -92,6 +92,8 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /bulk-actions/rerun': on('runs:trigger'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /workspace/setup': on('setup:read'),
+  'PUT /workspace/setup': on('setup:manage'),
   'GET /workspace/members': on('members:manage'),
   'PATCH /workspace/members/:userId': on('members:manage'),
   'DELETE /workspace/members/:userId': on('members:manage'),

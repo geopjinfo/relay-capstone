@@ -2545,3 +2545,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `availableSteps` in `apps/console/src/builder/data-sources.ts` computes, in the browser, which steps a step can read and whether each one is "always" (it dominates the step) or "only on some paths", using the same reach and dominator rule as publish lint's `template_unresolvable` and `template_some_paths` (REQ-312). A root unit test compares the two on 1,500 random flows with loops, joins and dead ends.
 - **Why:** the picker has to answer before anything is typed and while a check is in flight, so it can't wait on `POST /workflows/validate`. The console may not import `@relay/engine` (its import boundary in `eslint.config.js`: it talks to the api over HTTP), and the rule is 60 lines.
 - **Trade-off:** the rule now lives in two places. The parity test fails the build if they drift, but a change to lint's rule has to be made in both.
+
+## D-930 First-run setup uses versioned workspace settings
+- **Date:** 2026-12-05
+- **Decision:** REQ-431 uses one versioned workspace settings row from migration 0038. A production-only boot flag controls setup. A workspace with no workflows is eligible while its setup row is absent. Owners share progress, including the saved display name, and the wizard uses the existing invitation service. Completing setup creates one editable workflow draft in the same transaction.
+- **Why:** Progress should survive a different browser or API process, and concurrent setup actions should agree on the next step.
+- **Trade-off:** Sign-in is configured by the operator. Setup confirms the signed-in method and leaves those boot settings alone.

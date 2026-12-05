@@ -6,6 +6,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 ## [Unreleased]
 
 ### Added
+- Production owners can name their workspace, check sign-in, invite teammates and start with a showcase or blank workflow in a resumable first-run wizard. Enable it with `RELAY_SETUP_WIZARD` (REQ-431, D-930).
 - Production sessions can read their organization, workspace and projects, manage the hierarchy with the appropriate roles, and filter workflows by project when `RELAY_WORKSPACE_PROJECTS` is enabled. Each workspace gains a default project, and every hierarchy write is audited (REQ-448, D-900, D-901).
 - Undo toasts in the console (REQ-362 part two, D-961): publishing offers Roll back to the version that served before, a rollback offers Undo back to it, and pausing or resuming a schedule and disabling or enabling an outbound webhook each offer Undo. The way back runs at once, without another confirm.
 - Safety confirms in the console (REQ-362 part one, D-960): revoking an API key or a secret version asks for its name to be typed before the Revoke button works, and Cancel run in a signed-in session asks first, naming what happens to the run. Token tabs keep the one-click cancel.

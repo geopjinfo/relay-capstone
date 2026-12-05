@@ -1915,6 +1915,16 @@ Depends on REQ-333, REQ-315 and REQ-334. Decisions D-860, D-861.
 
 ## v2 G9 administration
 
+### REQ-431 First-run setup wizard (v2 Must, G9, size M)
+
+Depends on REQ-430 and REQ-435. Decision D-930.
+
+- On a fresh production install with the setup flag enabled, the first signed-in workspace owner gets a guided setup. The flag is off by default and the wizard never shows under graded.
+- The owner can save a workspace name and confirm the existing local or OIDC sign-in method without changing its configuration.
+- When OIDC is configured, the owner can invite teammates through REQ-435. The owner can continue without inviting anyone with either sign-in method.
+- The owner can pick a showcase or blank workflow to finish setup.
+- The owner can skip setup and resume from the last saved step. Completion suppresses the first-run prompt for the workspace.
+
 ### REQ-432 Admin shell and navigation (v2 Must, G9, size M)
 
 Depends on REQ-243 and REQ-252. Decision D-681.

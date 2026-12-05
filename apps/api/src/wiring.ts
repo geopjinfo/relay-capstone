@@ -10,6 +10,7 @@ import {
   createSecretRepository,
   createHierarchyRepository,
   createRepositories,
+  createWorkflowRepository,
   createRecoveryRepository,
   createWebhookRepository,
   createWebhookDeriveRepository,
@@ -144,6 +145,9 @@ import { hierarchyRoutes } from './routes/hierarchy-routes.js';
 import { createHierarchyService } from './services/hierarchy-service.js';
 import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
+import { setupRoutes } from './routes/setup-routes.js';
+import { createSetupService } from './services/setup-service.js';
+import { createSetupController } from './controllers/setup-controller.js';
 import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
@@ -870,6 +874,25 @@ export function wireApi(w: Wiring): WiredApi {
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
+        ? [
+            setupRoutes(
+              createSetupController(
+                createSetupService(
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : []),
       ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
       ...(production
         ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
