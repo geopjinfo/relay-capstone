@@ -2925,3 +2925,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `examples/support-triage/desk-bridge.ts` parses the masked ticket context with a Zod schema of only the fields the desk shows and returns the parsed value. A context that doesn't match is a 503, like a bad ticket page.
 - **Why:** the bridge passed TrustDesk's context through unchecked, so any field added upstream (customer id, internal notes, order totals) would reach the browser. Projection keeps the browser's view to what REQ-548 shows.
 - **Trade-off:** a new field the desk should show needs a bridge change as well as a page change.
+
+## D-1244 The support desk draws its two view tabs itself
+- **Date:** 2026-12-05
+- **Decision:** the desk's Tickets and Eval tabs are a small WAI-ARIA tablist in `support-desk/page.tsx` (one Tab stop; arrow keys, Home and End switch and focus), not Base UI `Tabs`.
+- **Why:** importing Base UI `Tabs` from the lazy desk chunk made the bundler split Base UI's shared internals into separate first-load chunks, and gzipping them apart put the initial load at 200.8 KB, over the 200 KB budget (REQ-244). Without it the first load is 199.1 KB.
+- **Trade-off:** one more hand-written widget to keep accessible; a component test covers its keys and roles.

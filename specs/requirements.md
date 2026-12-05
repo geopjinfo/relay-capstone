@@ -1877,6 +1877,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The run's pending reply approval offers Approve and Reject. A submitted decision disables both actions until its result is known, and a decided approval can't be submitted again. Switching tickets and back while a decision is in flight keeps both actions disabled.
 - Leaving the desk (for example through "View run") and coming back keeps each triaged ticket on its run, and a retried triage reuses the ticket's first idempotency key. This state ends with the credential.
 - The bridge parses the masked context and returns only the fields the desk shows; a context that doesn't match is a 503.
+- A run parked on either reply gate is decided from the desk: `approve_reply`, or `approve_review` for an eligible refund (REQ-545), where the desk notes that approving also starts a refund review.
 - The Eval tab reads the latest `pnpm eval:trustdesk` JSON report on opening and explains when no report is available.
 - The support desk has a lazy production chunk absent from the entry's eager imports and HTML preloads. A build test checks the chunk and the existing initial-load budget.
 
