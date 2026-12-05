@@ -17,7 +17,7 @@ export {
   type CompileIssueCode,
   type DraftIdentity,
 } from './referee.js';
-export { approvalDominates, hasLiveBranching } from './graph.js';
+export { approvalDominates, approvalGaps, hasLiveBranching, type ApprovalGap } from './graph.js';
 export {
   parseEvalCase,
   runEval,
@@ -27,3 +27,14 @@ export {
   type EvalCase,
   type EvalReport,
 } from './eval/score.js';
+export {
+  ADVERSARIAL_ATTACKS,
+  parseAdversarialCase,
+  runAdversarial,
+  scoreAdversarial,
+  summarizeAdversarial,
+  type AdversarialAttack,
+  type AdversarialCase,
+  type AdversarialReport,
+  type AdversarialScore,
+} from './eval/adversarial.js';

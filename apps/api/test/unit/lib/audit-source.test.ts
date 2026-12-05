@@ -14,6 +14,7 @@ describe('audit source', () => {
           workspaceId: 'ws_default',
           role: 'editor',
           grants: new Map(),
+          caps: new Map(),
         },
         'req-1',
         TRACE,

@@ -47,6 +47,7 @@ import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
+import { keepUnchanged } from './stable-graph.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
 
@@ -202,10 +203,15 @@ export function BuilderEditor(props: {
     [definition, overlay, names, branchNames],
   );
   const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
-  const drawn = useMemo(
+  const fresh = useMemo(
     () => decorate(graph, counts, new Set(pathIds ?? [])),
     [graph, counts, pathIds],
   );
+  // Most edits change a step's settings, not its card: keep the drawn graph, so the canvas
+  // doesn't lay out and redraw 200 cards on every key press (REQ-326).
+  const [kept, setKept] = useState(() => ({ from: fresh, graph: fresh }));
+  const drawn = kept.from === fresh ? kept.graph : keepUnchanged(kept.graph, fresh);
+  if (kept.from !== fresh) setKept({ from: fresh, graph: drawn });
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();

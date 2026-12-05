@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
+import '../support/builder-chunk.js';
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CATEGORIES, CategoryMark } from '../../src/builder/categories.js';
