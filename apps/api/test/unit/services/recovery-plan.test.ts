@@ -66,6 +66,42 @@ function plan(steps: RecoveryStep[] = [gate, read, boundary], ceiling = 8) {
 }
 
 describe('failed-run recovery planning', () => {
+  it('REQ-460: a run that names a connection it never pinned is not recoverable; one that pinned it is', () => {
+    const withConnection: WorkflowDefinition = {
+      ...snapshot,
+      nodes: snapshot.nodes.map((n) =>
+        n.id === 'lookup'
+          ? {
+              ...n,
+              params: {
+                method: 'GET',
+                url: 'https://api.example.test/orders',
+                headers: { Authorization: { $connection: 'crm' } },
+              },
+            }
+          : n,
+      ),
+    };
+    const source = (connectionPins?: Record<string, number>) =>
+      planRecovery(
+        {
+          status: 'failed',
+          snapshot: withConnection,
+          stepsExecuted: 3,
+          currentNodeId: 'refund',
+          workflowVersion: 1,
+          secretPins: {},
+          ...(connectionPins === undefined ? {} : { connectionPins }),
+          error: null,
+        },
+        [gate, read, boundary],
+        catalog,
+        8,
+      );
+    expect(source()).toEqual({ outcome: 'ineligible', reason: 'missing_connection_pin' });
+    expect(source({ crm: 2 })).toMatchObject({ outcome: 'eligible' });
+  });
+
   it('REQ-581: re-asks the selected gate with its original recorded prompt', () => {
     expect(plan()).toMatchObject({
       outcome: 'eligible',

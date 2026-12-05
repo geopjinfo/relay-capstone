@@ -56,4 +56,27 @@ describe('connections contract (REQ-460)', () => {
       expect(PutConnectionRequest.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
   });
+
+  it('REQ-460: a header credential is printable Latin-1 with no outer space, so what is sent is what was stored', () => {
+    const put = (token: string) =>
+      PutConnectionRequest.safeParse({
+        type: 'bearer',
+        config: {},
+        secrets: { token },
+        allowed_origins: ['https://a.example'],
+      }).success;
+    expect(put('tok_live-abc.123/=')).toBe(true);
+    expect(put('caf\u00e9')).toBe(true);
+    for (const bad of [
+      'tok\n',
+      'tok\r\nX-Evil: 1',
+      ' tok',
+      'tok ',
+      '\ttok',
+      'tok\u0100',
+      'tok\u{1F511}',
+      'a\u007fb',
+    ])
+      expect(put(bad), JSON.stringify(bad)).toBe(false);
+  });
 });

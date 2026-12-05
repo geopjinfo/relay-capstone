@@ -36,6 +36,15 @@ describe('declared engine features', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).not.toContain('secret_refs');
   });
 
+  it('REQ-460: connection_refs is declared only with the connection resolver built', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toContain(
+      'connection_refs',
+    );
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
+      'connection_refs',
+    );
+  });
+
   it('REQ-265: every worker declares priority_credit, since its claim honours the credit', () => {
     expect(declaredFeatures({ secrets: false, enforceLimits: false })).toEqual([
       'priority_credit',

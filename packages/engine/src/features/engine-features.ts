@@ -17,6 +17,7 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * and is needed by runs with an `on_failure` field or trigger (REQ-238). `code_step` is needed by a
  * run whose snapshot holds a `code` node and guards RELAY_EXT_CATALOG: only a worker whose
  * extension catalog lists `code` can run one (REQ-497, D-1222).
+ * `connection_refs` is needed by a run that pinned connections (REQ-460).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -25,6 +26,7 @@ export const ENGINE_FEATURES = [
   'failure_routing',
   'failed_run_recovery',
   'code_step',
+  'connection_refs',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -49,6 +51,7 @@ export type EngineFeature = (typeof ENGINE_FEATURES)[number];
 /** What a run needs, from what the trigger pinned. Sorted, so equal needs compare equal. */
 export function requiredFeatures(run: {
   readonly secretPins?: Readonly<Record<string, number>>;
+  readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger'> & {
     readonly nodes?: readonly { readonly type: string }[];
@@ -69,6 +72,9 @@ export function requiredFeatures(run: {
   if (run.priorityCredit === true) needs.push('priority_credit');
   if (run.secretPins !== undefined && Object.keys(run.secretPins).length > 0) {
     needs.push('secret_refs');
+  }
+  if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
+    needs.push('connection_refs');
   }
   return needs.sort();
 }

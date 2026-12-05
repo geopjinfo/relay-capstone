@@ -17,6 +17,15 @@ describe('engine features (REQ-223b)', () => {
     ]);
   });
 
+  it('REQ-460: a run with pinned connections needs connection_refs; an empty pin map needs nothing', () => {
+    expect(requiredFeatures({ connectionPins: { crm: 2 } })).toEqual(['connection_refs']);
+    expect(requiredFeatures({ connectionPins: {} })).toEqual([]);
+    expect(requiredFeatures({ connectionPins: { crm: 1 }, secretPins: { A: 1 } })).toEqual([
+      'connection_refs',
+      'secret_refs',
+    ]);
+  });
+
   it('REQ-223b: every feature a run can need is a known feature name', () => {
     for (const f of requiredFeatures({ secretPins: { A: 1 } })) {
       expect(ENGINE_FEATURES).toContain(f);

@@ -131,6 +131,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
     audit_seals: ['INSERT', 'SELECT'],
+    // Read only, to resolve a pinned connection version at step time (REQ-460).
+    connection_versions: ['SELECT'],
+    connections: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).

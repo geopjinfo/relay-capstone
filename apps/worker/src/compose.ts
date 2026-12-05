@@ -15,6 +15,7 @@ import {
   createDb,
   createPool,
   createRepositories,
+  createConnectionReader,
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
@@ -55,6 +56,10 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
+import {
+  createConnectionResolver,
+  type ConnectionResolver,
+} from './services/connection-resolver.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
 import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
@@ -92,6 +97,7 @@ export function guardedDispatcher(
  */
 export function declaredFeatures(on: {
   readonly secrets: boolean;
+  readonly connections?: boolean;
   readonly enforceLimits: boolean;
   readonly recoveryStepCeiling?: number;
   /** The extension catalog lists `code`, so this worker can run code steps (D-1222). */
@@ -99,6 +105,7 @@ export function declaredFeatures(on: {
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
+    ...(on.connections === true ? (['connection_refs'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
@@ -175,6 +182,22 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
+  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
+  // header values open at step time.
+  const connections: ConnectionResolver | null =
+    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
+      ? null
+      : createConnectionResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              connectionReads: createConnectionReader(ex),
+            }),
+            hooks,
+          ),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+        });
 
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
@@ -244,6 +267,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     retry,
     metrics,
     ...(secrets === null ? {} : { secrets }),
+    ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
   });
   const features = declaredFeatures({
@@ -251,6 +275,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       ? { recoveryStepCeiling: config.engine.maxStepsCeiling }
       : {}),
     secrets: secrets !== null,
+    connections: connections !== null,
     enforceLimits: config.enforceLimits,
     codeSteps: catalogs.extension?.nodeTypes.includes('code') === true,
   });

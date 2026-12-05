@@ -279,8 +279,11 @@ export {
   type WorkspaceKeyRepository,
 } from './repositories/secret-repository.js';
 export {
+  createConnectionReader,
   createConnectionRepository,
+  type ConnectionReader,
   type ConnectionRepository,
+  type PinnedConnection,
   type ConnectionStatus,
   type ConnectionSummary,
   type ConnectionType,

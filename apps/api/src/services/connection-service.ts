@@ -7,7 +7,7 @@ import type {
   SecretRepository,
   UnitOfWork,
 } from '@relay/db';
-import { SecretsUnavailableError, type SecretCipher, type SecretRef } from '@relay/engine';
+import { connectionSecretRef, SecretsUnavailableError, type SecretCipher } from '@relay/engine';
 import type { AuditSource } from '../lib/audit-source.js';
 import { recordAudit } from './audit.js';
 import { fail, ok, type Result } from './result.js';
@@ -44,16 +44,6 @@ export interface ConnectionService {
     source: AuditSource,
   ): Promise<Result<ConnectionDetail>>;
 }
-
-/**
- * The sealing context of a version's credentials. The `connection:` prefix can't appear in a
- * secret name, so a connection's ciphertext never opens as a secret, nor a secret as this.
- */
-export const connectionSecretRef = (
-  workspaceId: string,
-  name: string,
-  version: number,
-): SecretRef => ({ workspaceId, name: `connection:${name}`, version });
 
 /**
  * Connection management for the api's workspace (REQ-460, D-1270). Credentials are write-only:

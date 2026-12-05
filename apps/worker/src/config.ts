@@ -354,6 +354,12 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // Connection credentials are sealed under the secrets store's workspace key (REQ-460).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&

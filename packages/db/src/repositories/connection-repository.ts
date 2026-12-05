@@ -55,6 +55,8 @@ export interface ConnectionRepository {
   get(name: string): Promise<ConnectionSummary | null>;
   /** Every version, newest first; empty when there is no such connection. */
   versions(name: string): Promise<readonly ConnectionVersion[]>;
+  /** The current version of each named connection that isn't disabled; others are missing. */
+  currentVersions(names: readonly string[]): Promise<ReadonlyMap<string, number>>;
 }
 
 interface VersionRow {
@@ -186,6 +188,18 @@ export function createConnectionRepository(
 
     get,
 
+    async currentVersions(names) {
+      if (names.length === 0) return new Map();
+      const rows = await db
+        .selectFrom('connections')
+        .select(['name', 'current_version'])
+        .where('workspace_id', '=', ws)
+        .where('name', 'in', [...names])
+        .where('status', '<>', 'disabled')
+        .execute();
+      return new Map(rows.map((r) => [r.name, r.current_version]));
+    },
+
     async versions(name) {
       const rows = await db
         .selectFrom('connection_versions')
@@ -195,6 +209,66 @@ export function createConnectionRepository(
         .orderBy('version', 'desc')
         .execute();
       return rows.map(toVersion);
+    },
+  };
+}
+
+/** A pinned version as the worker reads it at step time, with the credentials it uses. */
+export interface PinnedConnection {
+  /** The connection's status now, not when it was pinned: disabling stops every use at once. */
+  readonly status: ConnectionStatus;
+  readonly type: ConnectionType;
+  readonly config: Readonly<Record<string, string>>;
+  readonly allowedOrigins: readonly string[];
+  /** The version that sealed the credentials, which the ciphertext is bound to. */
+  readonly sealedVersion: number;
+  readonly ciphertext: Buffer;
+}
+
+/**
+ * The worker's read of connections (REQ-460 part two). It runs as `relay_worker`, which may only
+ * select, by the run's own workspace id; the api's scoped repository never serves it.
+ */
+export interface ConnectionReader {
+  /** One pinned version; null when the version or its sealing version isn't stored. */
+  version(workspaceId: string, name: string, version: number): Promise<PinnedConnection | null>;
+}
+
+export function createConnectionReader(db: Kysely<Database>): ConnectionReader {
+  return {
+    async version(workspaceId, name, version) {
+      const row = await db
+        .selectFrom('connection_versions as v')
+        .innerJoin('connections as c', (j) =>
+          j.onRef('c.workspace_id', '=', 'v.workspace_id').onRef('c.name', '=', 'v.name'),
+        )
+        .innerJoin('connection_versions as s', (j) =>
+          j
+            .onRef('s.workspace_id', '=', 'v.workspace_id')
+            .onRef('s.name', '=', 'v.name')
+            .onRef('s.version', '=', 'v.secrets_from'),
+        )
+        .select([
+          'c.status',
+          'v.type',
+          'v.config',
+          'v.allowed_origins',
+          's.version as sealed_version',
+          's.ciphertext',
+        ])
+        .where('v.workspace_id', '=', workspaceId)
+        .where('v.name', '=', name)
+        .where('v.version', '=', version)
+        .executeTakeFirst();
+      if (row === undefined || row.ciphertext === null) return null;
+      return {
+        status: row.status,
+        type: row.type,
+        config: row.config,
+        allowedOrigins: row.allowed_origins,
+        sealedVersion: row.sealed_version,
+        ciphertext: row.ciphertext,
+      };
     },
   };
 }

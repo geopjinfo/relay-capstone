@@ -525,6 +525,24 @@ describe('workspace row-level security', () => {
     }
   });
 
+  it("REQ-460: the worker reads every workspace's connections to resolve a pinned version, and writes neither table", async () => {
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SET LOCAL ROLE relay_worker');
+      const read = await client.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM connection_versions v JOIN connections c USING (workspace_id, name)',
+      );
+      expect(read.rows[0]?.n).toBe(2);
+      await expect(
+        client.query("UPDATE connections SET status = 'disabled'"),
+      ).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await client.query('ROLLBACK');
+      client.release();
+    }
+  });
+
   it('REQ-219: key lookup and use stamping work before the workspace is known, and only for the api', async () => {
     const pool = createPool(
       {
