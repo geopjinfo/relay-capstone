@@ -21,11 +21,11 @@ export interface FlagDefinition {
   readonly name: string;
   readonly description: string;
   readonly graded: GradedPolicy;
-  /** Keep production-only metadata out of the graded flag report. */
-  readonly productionOnly?: true;
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
+  /** Omit production-only presentation flags from the graded flag response after validation, so the pinned graded /ops/flags list stays as v1 shipped it. */
+  readonly reportInGraded?: false;
 }
 
 /**
@@ -268,9 +268,18 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     description:
       'Organization, workspace and project management and workflow project filters (REQ-448)',
     graded: 'forced_off',
-    productionOnly: true,
     defaults: { graded: false, production: false },
     readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
+    name: 'RELAY_ADMIN_INTEGRATIONS',
+    description:
+      'Explain disabled integration sections in Admin using the API boot flags (REQ-437)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
   },
 ];
 
@@ -305,6 +314,7 @@ export const FLAG_NAMES = [
   'RELAY_RECOVERY',
   'RELAY_FAILURE_ROUTING',
   'RELAY_WORKSPACE_PROJECTS',
+  'RELAY_ADMIN_INTEGRATIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
@@ -357,7 +367,7 @@ export function resolveProfile(
       issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
       continue;
     }
-    if (profile === 'graded' && def.productionOnly === true) continue;
+    if (profile === 'graded' && def.reportInGraded === false) continue;
     flags.push({
       name: def.name,
       value: on,

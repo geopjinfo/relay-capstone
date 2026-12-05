@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import { useEffect, useRef, type JSX } from 'react';
-import type { FlagsResponse } from '@relay/contract';
+import { useEffect, useRef, useState, type JSX } from 'react';
+import type { FlagName, FlagsResponse } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import { SETTINGS_PAGES, type AdminSectionId } from '../app/settings.js';
 import { Button } from '../components/button.js';
@@ -35,8 +35,27 @@ const MANAGEMENT_PAGES = {
   'outbound-webhooks': 'outbound webhooks',
 } as const;
 
+const INTEGRATION_FLAGS = {
+  'api-keys': 'RELAY_API_KEYS',
+  secrets: 'RELAY_SECRETS',
+  'outbound-webhooks': 'RELAY_WEBHOOKS',
+  schedules: 'RELAY_SCHEDULES',
+} as const satisfies Record<keyof typeof MANAGEMENT_PAGES | 'schedules', FlagName>;
+
 function isManagementPage(page: AdminPageId): page is keyof typeof MANAGEMENT_PAGES {
   return Object.hasOwn(MANAGEMENT_PAGES, page);
+}
+
+function disabledIntegration(boot: FlagsResponse, page: AdminPageId): FlagName | undefined {
+  if (page !== 'schedules' && !isManagementPage(page)) return undefined;
+  if (boot.profile !== 'production' || !bootFlagEnabled(boot, 'RELAY_ADMIN_INTEGRATIONS'))
+    return undefined;
+  const flag = INTEGRATION_FLAGS[page];
+  return bootFlagEnabled(boot, flag) ? undefined : flag;
+}
+
+function bootFlagEnabled(boot: FlagsResponse, flag: FlagName): boolean {
+  return boot.flags.some(({ name, value }) => name === flag && value);
 }
 
 const NAV_LINK =
@@ -83,10 +102,6 @@ function AdminNav({ writable }: { writable: boolean }): JSX.Element {
   );
 }
 
-function retentionEnabled(boot: FlagsResponse): boolean {
-  return boot.flags.some(({ name, value }) => name === 'RELAY_RETENTION' && value);
-}
-
 function SystemSettings({ boot }: { boot: FlagsResponse }): JSX.Element {
   return (
     <dl className="m-0 grid gap-2">
@@ -124,6 +139,9 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     features && verified?.boot.profile === 'production',
   );
   const writable = features ? featuresWritable : verified?.writable === true;
+  // A failed re-check before a schedule change keeps the page read-only instead of unmounting it.
+  const [checkedOnce, setCheckedOnce] = useState(false);
+  if (verified !== undefined && !checkedOnce) setCheckedOnce(true);
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -142,7 +160,11 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
   async function verifyWriteAccess(): Promise<boolean> {
     const result = await settings.refetch({ throwOnError: true });
     const access = result.data;
-    return access?.writable === true && (page !== 'data' || retentionEnabled(access.boot));
+    return (
+      access?.writable === true &&
+      disabledIntegration(access.boot, page) === undefined &&
+      (page !== 'data' || bootFlagEnabled(access.boot, 'RELAY_RETENTION'))
+    );
   }
 
   function content(): JSX.Element | null {
@@ -158,9 +180,21 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
+    if (page === 'schedules' && verified === undefined && !checkedOnce) {
+      // Schedule data waits for the first access and flag check, so a failed one loads nothing.
+      return settings.isError ? null : <Loading />;
+    }
     if (isManagementPage(page) && !writable) {
       return graded ? null : <p>Only admins and owners can manage {MANAGEMENT_PAGES[page]}.</p>;
     }
+    const disabled = verified === undefined ? undefined : disabledIntegration(verified.boot, page);
+    if (disabled !== undefined)
+      return (
+        <p>
+          This section is disabled for this deployment. Enable <code>{disabled}</code> and the
+          settings it needs, then restart the affected processes.
+        </p>
+      );
     switch (page) {
       case 'admin':
         return (
@@ -207,7 +241,7 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
         if (graded) return <p>The graded profile keeps finished runs indefinitely.</p>;
         if (verified?.writable !== true)
           return <p>Only admins and owners can view or manage run retention and erasure.</p>;
-        if (!retentionEnabled(verified.boot))
+        if (!bootFlagEnabled(verified.boot, 'RELAY_RETENTION'))
           return <p>Run retention and erasure are disabled for this deployment.</p>;
         return <DataRetentionPage verifyWriteAccess={verifyWriteAccess} />;
       case 'limits':
