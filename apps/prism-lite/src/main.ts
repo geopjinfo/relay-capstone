@@ -40,6 +40,14 @@ const meter = createMeterRepository(pool);
 const requests = createRequestRepository(pool);
 const cache = createCacheRepository(pool);
 const capture = createCaptureRepository(pool);
+const keys = createKeyRepository(pool);
+// Pack keys are public in the repo, so they must never be live on a production gateway, even if
+// the migrate job was run without RELAY_PROFILE (D-1091).
+if (config.profile === 'production' && (await keys.hasShowcaseKeys())) {
+  logger.fatal('showcase keys exist in prism.keys; a production gateway never serves them');
+  await pool.end();
+  process.exit(1);
+}
 const catalog = await loadCatalog(pool);
 logger.info(
   catalog === undefined
@@ -48,7 +56,7 @@ logger.info(
   'alias chains loaded',
 );
 const gateway = createGatewayService(config.gateway, {
-  keys: createKeyRepository(pool),
+  keys,
   meter,
   upstream: createUpstreamClient(config.upstream),
   requests,

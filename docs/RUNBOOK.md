@@ -365,7 +365,7 @@ ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
 
 Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving, with a 2-second connection deadline and a 6-second query deadline. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
 
-On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the SQL in `0004_database_role.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
+On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the grants in `0004_database_role.sql`, `0009_prompt_capture.sql` and `0011_pack_data.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
 
 The 10-connection limit is shared across the cluster by all processes using this login. Include those 10 connections alongside api, worker, purge, and administrative connections in the database connection budget. With a pooler, preserve database authentication as `prism_gateway`.
 

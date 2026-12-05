@@ -2572,7 +2572,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 
 ## D-1091 Pack keys are `showcase` keys, short literal values allowed, never under production
 - **Date:** 2026-12-05
-- **Decision:** seed keys are stored by SHA-256 of their literal value, like every key, with origin `showcase`, the config's `retry.max_retries`, and the semantic cache and streaming flags on, so REQ-522..524 can use them as they land. Values of 8 to 256 printable characters are allowed on this path only; `PRISM_DEMO_KEY` keeps its 32-character minimum. `PRISM_PACK_DIR` is refused under `RELAY_PROFILE=production`.
+- **Decision:** seed keys are stored by SHA-256 of their literal value, like every key, with origin `showcase`, the config's `retry.max_retries`, and the semantic cache and streaming flags on, so REQ-522..524 can use them as they land. Values of 8 to 256 printable characters are allowed on this path only; `PRISM_DEMO_KEY` keeps its 32-character minimum. `PRISM_PACK_DIR` is refused under `RELAY_PROFILE=production`, the id `demo` is reserved for Relay's demo key, and a gateway started under production refuses to serve while any `showcase` key exists, in case the migrate job ran without the profile.
 - **Why:** the brief's demo uses short readable keys. Those values are public in the repo, so they must never turn into live keys on a production gateway; the refusal makes that a config error, not a review item.
 - **Trade-off:** anyone who can reach a showcase gateway can use its seed keys. The showcase publishes on 127.0.0.1 only (D-1011), and each key has a budget and an RPM limit.
 
@@ -2580,4 +2580,5 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Date:** 2026-12-05
 - **Decision:** Prism migration 0011 adds `prism.routes (alias, version, chain)` and `prism.model_prices`, readable by `prism_gateway`. The seed runs in one transaction: prices upsert by model and count only real changes, and an alias gets a new version only when its chain differs from its latest one, so a second run with the same files changes nothing. At start the gateway reads the latest version of each alias and all prices; with no route rows it keeps its built-in chains and prices, and a route model with no price stops the start, naming the model.
 - **Why:** REQ-415 will edit routes as versions with a diff, so the table starts versioned instead of being rewritten later. Reading once at start keeps the hot path free of extra queries.
-- **Trade-off:** a re-seed takes effect at the gateway's next start, not live. Price history isn't kept here; REQ-281 owns a versioned price table.
+The two reads share one REPEATABLE READ snapshot, and stored alias and model names must match the pack's name rules.
+- **Trade-off:** a re-seed takes effect at the gateway's next start, not live. Price history isn't kept here; REQ-281 owns a versioned price table. Once any route row exists the built-in chains are gone, so an alias left out of the pack answers 403 for every key, and an alias dropped from a later pack keeps serving its last version until someone deletes its rows; retiring routes is REQ-415's job.

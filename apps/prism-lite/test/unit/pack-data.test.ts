@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -132,12 +133,33 @@ describe('Prism pack data', () => {
     await expect(loadPackData('/nonexistent-pack')).rejects.toThrow(
       /model_pricing\.json: cannot read/,
     );
+    const dir = mkdtempSync(join(tmpdir(), 'prism-pack-'));
+    try {
+      for (const file of Object.values(PACK_FILES)) {
+        writeFileSync(join(dir, file), readFileSync(join(BUNDLED_PACK_DIR, file)));
+      }
+      writeFileSync(join(dir, PACK_FILES.keys), '{"keys": [{"key": "prism-team-alpha",');
+      const err: unknown = await loadPackData(dir).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(PackDataError);
+      expect(err instanceof PackDataError ? err.problems : []).toEqual([
+        'seed_keys.json: not valid JSON',
+      ]);
+      expect(String(err)).not.toContain('prism-team-alpha');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     const problems = problemsOf({ pricing: undefined, keys: undefined, config: undefined });
     expect(problems.map((p) => p.split(' ')[0])).toEqual([
       'model_pricing.json',
       'seed_keys.json',
       'gateway_config.sample.json',
     ]);
+  });
+
+  it("REQ-521: a pack key can't take Relay's demo key id", () => {
+    const raw = bundled();
+    at(raw.keys.keys, 0)['id'] = 'demo';
+    expect(problemsOf(raw)).toEqual(['seed_keys.json keys.0.id: is reserved for the demo key']);
   });
 
   it('REQ-521: PRISM_PACK_DIR is optional and refused under RELAY_PROFILE=production', () => {

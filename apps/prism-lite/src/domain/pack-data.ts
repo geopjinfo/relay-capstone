@@ -24,8 +24,13 @@ const usd = z
   .refine((v) => Math.round(v * MICROS) / MICROS === v, 'at most 6 decimal places');
 const toMicros = (v: number): bigint => BigInt(Math.round(v * MICROS));
 
-const modelName = z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/, 'not a model name');
-const aliasName = z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/, 'not an alias name');
+export const MODEL_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const ALIAS_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+// Relay's own demo key (migrate.ts); a pack key with this id would take it over.
+const RESERVED_KEY_IDS = new Set(['demo']);
+
+const modelName = z.string().regex(MODEL_NAME, 'not a model name');
+const aliasName = z.string().regex(ALIAS_NAME, 'not an alias name');
 
 const PricingFile = z.strictObject({
   currency: z.literal('USD'),
@@ -56,7 +61,10 @@ const KeysFile = z.strictObject({
   keys: z
     .array(
       z.strictObject({
-        id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'not a key id'),
+        id: z
+          .string()
+          .regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'not a key id')
+          .refine((id) => !RESERVED_KEY_IDS.has(id), 'is reserved for the demo key'),
         // Short literal values are allowed here only, because the demo scripts name them (D-1091).
         key: z.string().regex(/^[\x21-\x7e]{8,256}$/, '8 to 256 printable characters, no spaces'),
         allowed_models: z.array(aliasName).min(1),

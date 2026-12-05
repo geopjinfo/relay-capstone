@@ -84,16 +84,26 @@ describe('Prism pack seed', () => {
     const again = await migrateAndSeed({ databaseUrl: db.url, pack });
     expect(again.pack).toEqual({ keys: 4, pricesChanged: 0, routesAdded: [] });
     expect(await versions()).toEqual(['fast@1', 'smart@1']);
-    const keys = await db.pool.query<{ id: string; origin: string; max_retries: number }>(
-      `SELECT id, origin, max_retries FROM prism.keys WHERE origin = 'showcase' ORDER BY id`,
+    const keys = await db.pool.query(
+      `SELECT id, origin, max_retries, semantic_cache, stream, rpm_limit,
+              monthly_budget_micros::text AS budget, allowed_models
+       FROM prism.keys WHERE origin = 'showcase' ORDER BY id`,
     );
     expect(keys.rows).toEqual(
-      ['team-alpha', 'team-beta', 'team-broke', 'team-throttled'].map((id) => ({
-        id,
-        origin: 'showcase',
-        max_retries: 2,
-      })),
+      [...pack.keys]
+        .sort((a, b) => a.id.localeCompare(b.id))
+        .map((k) => ({
+          id: k.id,
+          origin: 'showcase',
+          max_retries: 2,
+          semantic_cache: true,
+          stream: true,
+          rpm_limit: k.rpmLimit,
+          budget: k.monthlyBudgetMicros.toString(),
+          allowed_models: k.allowedModels,
+        })),
     );
+    expect(await createKeyRepository(db.pool).hasShowcaseKeys()).toBe(true);
   }, 30_000);
 
   it('REQ-521: every seed key authenticates with its literal value and every alias resolves', async () => {
@@ -145,6 +155,35 @@ describe('Prism pack seed', () => {
     } finally {
       await app.close();
     }
+  }, 30_000);
+
+  it('REQ-521: the seed is one transaction, so a failing key leaves no new route or price', async () => {
+    const before = await versions();
+    const prices = await db.pool.query('SELECT * FROM prism.model_prices ORDER BY model');
+    const broken: PackData = {
+      ...pack,
+      prices: {
+        ...pack.prices,
+        'alpha-small': { provider: 'alpha', inputPerMillion: 1n, outputPerMillion: 1n },
+      },
+      routes: { ...pack.routes, extra: [{ provider: 'alpha', model: 'alpha-small' }] },
+      // Same value as team-alpha under another id: the unique key_hash refuses it last.
+      keys: [
+        ...pack.keys,
+        {
+          id: 'team-copy',
+          key: 'prism-team-alpha',
+          allowedModels: ['fast'],
+          rpmLimit: 1,
+          monthlyBudgetMicros: 0n,
+        },
+      ],
+    };
+    await expect(migrateAndSeed({ databaseUrl: db.url, pack: broken })).rejects.toThrow(/key_hash/);
+    expect(await versions()).toEqual(before);
+    expect((await db.pool.query('SELECT * FROM prism.model_prices ORDER BY model')).rows).toEqual(
+      prices.rows,
+    );
   }, 30_000);
 
   it('REQ-521: a route model with no price stops the gateway start, naming the model', async () => {

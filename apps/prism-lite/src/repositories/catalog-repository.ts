@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PROVIDERS, type Target } from '../domain/aliases.js';
 import type { KeyPolicy } from '../domain/keys.js';
 import { hashKey } from '../domain/keys.js';
-import type { PackData } from '../domain/pack-data.js';
+import { ALIAS_NAME, MODEL_NAME, type PackData } from '../domain/pack-data.js';
 import type { Price } from '../domain/prices.js';
 import type { Catalog } from '../services/ports.js';
 import { createKeyRepository } from './key-repository.js';
@@ -33,12 +33,13 @@ SELECT model, input_per_million::text AS input, output_per_million::text AS outp
 FROM prism.model_prices`;
 
 const Chain = z
-  .array(z.strictObject({ provider: z.enum(PROVIDERS), model: z.string().min(1) }))
+  .array(z.strictObject({ provider: z.enum(PROVIDERS), model: z.string().regex(MODEL_NAME) }))
   .min(1);
-const RouteRow = z.object({ alias: z.string(), chain: Chain });
+// The same names the pack allows, so no row can name an object's prototype.
+const RouteRow = z.object({ alias: z.string().regex(ALIAS_NAME), chain: Chain });
 const VersionRow = z.object({ version: z.number().int(), chain: Chain });
 const PriceRow = z.object({
-  model: z.string(),
+  model: z.string().regex(MODEL_NAME),
   input: z.string().regex(/^\d+$/),
   output: z.string().regex(/^\d+$/),
 });
@@ -113,7 +114,21 @@ export async function seedPack(
  * gateway keeps its built-in chains. A chain model without a price stops the start (REQ-521).
  */
 export async function loadCatalog(pool: pg.Pool): Promise<Catalog | undefined> {
-  const [routeRes, priceRes] = await Promise.all([pool.query(LATEST_ROUTES), pool.query(PRICES)]);
+  const client = await pool.connect();
+  let routeRes: pg.QueryResult;
+  let priceRes: pg.QueryResult;
+  try {
+    // One snapshot, so a seed committing between the two reads can't pair new routes with old prices.
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    routeRes = await client.query(LATEST_ROUTES);
+    priceRes = await client.query(PRICES);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
   if (routeRes.rows.length === 0) return undefined;
   const prices: Record<string, Price> = {};
   for (const row of priceRes.rows) {
