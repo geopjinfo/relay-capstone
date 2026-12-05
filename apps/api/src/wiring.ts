@@ -901,6 +901,7 @@ export function wireApi(w: Wiring): WiredApi {
         createSandboxController(
           createSandboxService({
             catalog: w.catalog,
+            code: w.extension?.nodeTypes.includes('code') === true,
             ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
             validation: {
               ...publishFlags,

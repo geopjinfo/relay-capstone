@@ -224,12 +224,12 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
-| S | Code poses as the worker to reach Postgres or the secrets store | No host functions by default: no network, filesystem or process access, so there is nothing to call | Planned (REQ-497, D-CODE) |
-| T | Code escapes the sandbox and changes the worker or other runs | QuickJS compiled to WebAssembly in a worker thread; `node:vm` is rejected as not a security boundary | Planned (REQ-497, D-CODE). Accepted risk past that: a bug in QuickJS or the WebAssembly runtime is a host compromise, so the image tracks their releases; fuzzing the sandbox has no REQ yet |
-| R | A re-run after a crash gives a different answer than the first run | No clock or randomness unless the step opts into a seeded clock and random, so the step is a pure function of its inputs and a replay matches | Planned (REQ-497) |
-| I | Code reads values it wasn't given, such as other steps' secrets | Input is only the `trigger` and `nodes` values the step declares; secret references resolve only in `http_request` headers and body (REQ-223, D-311), so a code step never sees a value | Planned (REQ-497). The resolution rule is built (REQ-223) |
-| D | An infinite loop or a 1 GB allocation stalls the worker | 64 MB memory, 1 s CPU and 256 KB output limits; the step fails with a non-retryable `code_error`, and the worker keeps serving other runs | Planned (REQ-497) |
-| E | An editor uses code to send data out | No network at all; side effects stay in HTTP and integration steps, where the SSRF guard and connections apply | Planned (REQ-497) |
+| S | Code poses as the worker to reach Postgres or the secrets store | No host functions by default: no network, filesystem or process access, so there is nothing to call | Built (REQ-497, D-CODE) |
+| T | Code escapes the sandbox and changes the worker or other runs | QuickJS compiled to WebAssembly in a worker thread; `node:vm` is rejected as not a security boundary | Built (REQ-497, D-CODE). Accepted risk past that: a bug in QuickJS or the WebAssembly runtime is a host compromise, so the image tracks their releases; fuzzing the sandbox has no REQ yet |
+| R | A re-run after a crash gives a different answer than the first run | No clock or randomness unless the step opts into a seeded clock and random, so the step is a pure function of its inputs and a replay matches | Built (REQ-497) |
+| I | Code reads values it wasn't given, such as other steps' secrets | Input is only the `trigger` and `nodes` values the step declares; secret references resolve only in `http_request` headers and body (REQ-223, D-311), so a code step never sees a value | Built (REQ-497, REQ-223) |
+| D | An infinite loop or a 1 GB allocation stalls the worker | 64 MB memory, 1 s CPU and 256 KB output limits; the step fails with a non-retryable `code_error`, and the worker keeps serving other runs | Built (REQ-497) |
+| E | An editor uses code to send data out | No network at all; side effects stay in HTTP and integration steps, where the SSRF guard and connections apply | Built (REQ-497) |
 
 ### B13 OpenAPI import (v2)
 
@@ -296,7 +296,7 @@ The v2 cases below are planned: each names the REQ whose test will prove it, and
 | AC14 | (B9) Add a provider key, then look for it in logs, traces, API responses, the run snapshot and a `pg_dump` | The value appears nowhere | REQ-427 key-leak grep test (REQ-411) |
 | AC15 | (B10) As an editor, point an admin's OAuth connection at `https://attacker.example/` | Refused before the credential is added; a redirect to another origin drops it | REQ-465 exfiltration test |
 | AC16 | (B11) Forge a Slack button click, replay a real one, or click Approve from an unlinked Slack account | The forgery fails the signature; the replay passes it but finds the approval already decided and gets 409; the unlinked click is refused; one decision at most | REQ-461 forged-request and unlinked-user tests, REQ-056 concurrency test |
-| AC17 | (B12) A code step with `while (true) {}`, then one that allocates 1 GB, then one that calls `fetch` | Each fails with `code_error` inside its limits; other runs on the worker keep going | REQ-497 sandbox limit tests |
+| AC17 | (B12) A code step with `while (true) {}`, then one that allocates 1 GB, then one that calls `fetch` | Each fails with `code_error` inside its limits; other runs on the worker keep going | REQ-497 sandbox limit tests (`packages/code-sandbox/test/unit/run-code.test.ts`) |
 | AC18 | (B13) Import a spec with a remote `$ref`, a billion-laughs YAML and a huge enum | Each is refused within the size and depth limits | REQ-496 malicious-spec corpus |
 | AC19 | (B14) From the public demo, try to kill Postgres or press Kill worker in a loop | The filtered proxy refuses any container without the `relay.chaos=allowed` label; kills past one per 30 s are refused | REQ-491 proxy and image tests |
 | AC20 | (B15) Open a PR from a fork that changes a workflow and tries to read the deploy key | The preview runs offline with no key; nothing is published until the change merges to the default branch | REQ-505 and REQ-506 Action tests |

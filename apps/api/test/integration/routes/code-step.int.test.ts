@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CatalogResponse, ErrorBody, ValidateResponse } from '@relay/contract';
+import { CatalogResponse, ErrorBody, SimulationEvent, ValidateResponse } from '@relay/contract';
 import { MAX_CODE_CHECKS } from '../../../src/services/workflow-service.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
@@ -141,5 +141,54 @@ describe('code step at publish', () => {
     expect(refused.errors.map((e) => [e.code, e.path])).toEqual([
       ['invalid_node_type', 'nodes.0.type'],
     ]);
+  });
+});
+
+describe('code step in the simulator', () => {
+  const simulate = (h: ApiHarness, body: unknown) =>
+    h.app.inject({
+      method: 'POST',
+      url: '/sandbox/simulate',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(body),
+    });
+  const events = (body: string) =>
+    body
+      .trimEnd()
+      .split('\n')
+      .map((l) => SimulationEvent.parse(JSON.parse(l)));
+
+  it('REQ-497: runs TypeScript in the real sandbox and reports a throw as code_error', async () => {
+    const ok = await simulate(withCode, {
+      definition: codeWorkflow('return { total: (input.items as number[]).length };'),
+      trigger: { body: { items: [1, 2] } },
+    });
+    expect(ok.statusCode).toBe(200);
+    const okEvents = events(ok.body);
+    expect(okEvents[0]).toMatchObject({ type: 'step', status: 'succeeded', output: { total: 2 } });
+    expect(okEvents.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
+
+    const thrown = events(
+      (
+        await simulate(withCode, {
+          definition: codeWorkflow('throw new Error("bad row");'),
+          trigger: { body: { items: [] } },
+        })
+      ).body,
+    );
+    expect(thrown.at(-1)).toMatchObject({
+      type: 'end',
+      status: 'failed',
+      error: { code: 'code_error' },
+    });
+  });
+
+  it('REQ-497: without the extension the simulator refuses a code step', async () => {
+    const res = await simulate(packOnly, {
+      definition: codeWorkflow('return { total: 1 };'),
+      trigger: { body: { items: [] } },
+    });
+    expect(res.statusCode).toBe(422);
+    expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('invalid_node_type');
   });
 });
