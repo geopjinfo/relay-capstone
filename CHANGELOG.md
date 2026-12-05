@@ -295,6 +295,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - The console's first load is 37.5 KB smaller (199.6 KB to 162.1 KB gzipped, budget unchanged at 200 KB): the signed-in user menu and Base UI's positioning code now load after the first paint (REQ-244, D-872).
+- The console's Support desk page reads tickets, starts triage and decides replies through `routes/support-desk/use-support-desk.ts`, a hook file beside the page (REQ-650, D-1315). Same calls, cache keys, idempotency key reuse, polling and locks. Two entries leave `LAYER_BASELINE`.
 - The console's sign-in page and first-run setup wizard call the api through `hooks/use-sign-in.ts` and `hooks/use-workspace-setup.ts` (REQ-650, D-1315). Same calls, cache keys, conflict reread and navigation; an invite token still shows only if the page wasn't hidden mid-request. Two entries leave `LAYER_BASELINE`.
 - The console's Audit, Data and retention, and System health screens read and write through hooks (`hooks/use-retention.ts`, `hooks/use-system-health.ts`, and `auditExportHref` from `hooks/use-audit.ts`) (REQ-650, D-1315). Same calls, cache keys, cache drops after an erase, and messages. Three entries leave `LAYER_BASELINE`.
 - The console's Outbound webhooks screen and its deliveries list read and write through `hooks/use-webhooks.ts` (REQ-650, D-1315). Same calls, cache keys, focus moves and messages; a signing secret still shows only to the visit that asked and never becomes mutation data. Two entries leave `LAYER_BASELINE`.
