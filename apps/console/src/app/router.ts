@@ -20,6 +20,8 @@ export type Route =
   | { name: 'audit' }
   /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
   | { name: 'ai_requests' }
+  /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
+  | { name: 'integrations' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -114,6 +116,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/settings/audit';
     case 'ai_requests':
       return '#/ai/requests';
+    case 'integrations':
+      return '#/integrations';
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':
