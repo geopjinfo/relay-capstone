@@ -8,6 +8,9 @@ import type {
   DiscoveryPage,
   Project,
   ProjectCreate,
+  ProjectGrant,
+  ProjectGrantRole,
+  ProjectGrants,
   Projects,
   ProjectUpdate,
   PutSecretRequest,
@@ -753,4 +756,43 @@ export async function updateProject(
 
 export async function deleteProject(client: ApiClient, id: string): Promise<void> {
   await client.request<undefined>(`/projects/${seg(id)}`, { method: 'DELETE', cookieOnly: true });
+}
+
+export async function listProjectGrants(
+  client: ApiClient,
+  projectId: string,
+  signal: AbortSignal,
+): Promise<ProjectGrant[]> {
+  return (
+    await client.request<ProjectGrants>(`/projects/${seg(projectId)}/grants`, {
+      signal,
+      cookieOnly: true,
+    })
+  ).body.grants;
+}
+
+export async function setProjectGrant(
+  client: ApiClient,
+  projectId: string,
+  userId: string,
+  role: ProjectGrantRole,
+): Promise<ProjectGrant> {
+  return (
+    await client.request<ProjectGrant>(`/projects/${seg(projectId)}/grants/${seg(userId)}`, {
+      method: 'PUT',
+      body: { role },
+      cookieOnly: true,
+    })
+  ).body;
+}
+
+export async function removeProjectGrant(
+  client: ApiClient,
+  projectId: string,
+  userId: string,
+): Promise<void> {
+  await client.request<undefined>(`/projects/${seg(projectId)}/grants/${seg(userId)}`, {
+    method: 'DELETE',
+    cookieOnly: true,
+  });
 }

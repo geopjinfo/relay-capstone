@@ -1,5 +1,19 @@
-import type { Organization, Project, Projects, Workspace } from '@relay/contract';
-import type { AuditRepository, HierarchyRepository, ParentRefusal, UnitOfWork } from '@relay/db';
+import type {
+  Organization,
+  Project,
+  ProjectGrant,
+  ProjectGrantRole,
+  ProjectGrants,
+  Projects,
+  Workspace,
+} from '@relay/contract';
+import type {
+  AccessRepository,
+  AuditRepository,
+  HierarchyRepository,
+  ParentRefusal,
+  UnitOfWork,
+} from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import { recordAudit, type AuditedAction } from './audit.js';
@@ -8,6 +22,10 @@ import { fail, ok, type Result } from './result.js';
 export interface HierarchyRepos {
   readonly hierarchy: HierarchyRepository;
   readonly audit: Pick<AuditRepository, 'append'>;
+  readonly access: Pick<
+    AccessRepository,
+    'projectGrants' | 'setProjectGrant' | 'removeProjectGrant'
+  >;
 }
 
 type Session = Extract<Actor, { kind: 'session' }>;
@@ -49,6 +67,22 @@ export interface HierarchyService {
     source: AuditSource,
     workflowId: string,
     projectId: string,
+  ): Promise<Result<undefined>>;
+  /** The project grants on one project (REQ-451, D-1183). */
+  projectGrants(actor: Actor | undefined, projectId: string): Promise<Result<ProjectGrants>>;
+  /** Narrows a member below admin inside a project, replacing an earlier grant there. */
+  setProjectGrant(
+    actor: Actor | undefined,
+    source: AuditSource,
+    projectId: string,
+    userId: string,
+    role: ProjectGrantRole,
+  ): Promise<Result<ProjectGrant>>;
+  removeProjectGrant(
+    actor: Actor | undefined,
+    source: AuditSource,
+    projectId: string,
+    userId: string,
   ): Promise<Result<undefined>>;
 }
 
@@ -220,6 +254,70 @@ export function createHierarchyService(deps: {
           targetId: workflowId,
           summary: { project_id: { before: result.before, after: projectId } },
         });
+      }),
+    projectGrants: (actor, projectId) =>
+      inSession(actor, async ({ hierarchy, access }) => {
+        const projects = await hierarchy.projects();
+        if (!projects.some((p) => p.id === projectId)) return notFound();
+        const grants = await access.projectGrants(projectId);
+        return ok({
+          grants: grants.map((g) => ({ user_id: g.userId, email: g.email, role: g.role })),
+        });
+      }),
+
+    setProjectGrant: (actor, source, projectId, userId, role) =>
+      inSession(actor, async (repos, session) => {
+        const set = await repos.access.setProjectGrant(userId, projectId, role, session.userId);
+        switch (set.outcome) {
+          case 'not_admin':
+            return fail('forbidden', 'An admin or owner is required');
+          case 'not_member':
+            return fail('not_found', 'Member not found in this workspace');
+          case 'no_project':
+            return notFound();
+          case 'privileged':
+            return fail(
+              'project_grant_invalid',
+              'Admins and owners manage grants, so a project grant cannot narrow them',
+            );
+          case 'unchanged':
+          case 'set': {
+            const granted = (await repos.access.projectGrants(projectId)).find(
+              (g) => g.userId === userId,
+            );
+            if (granted === undefined) return notFound();
+            const result = { user_id: userId, email: granted.email, role: granted.role };
+            // Setting the role a member already has changes nothing, so it leaves no audit row.
+            if (set.outcome === 'unchanged') return ok(result);
+            await recordAudit(repos.audit, source, {
+              area: 'members',
+              action: 'project_grant_set',
+              targetType: 'project',
+              targetId: projectId,
+              summary: { user_id: userId, role: { before: set.previous, after: role } },
+            });
+            return ok(result);
+          }
+        }
+      }),
+
+    removeProjectGrant: (actor, source, projectId, userId) =>
+      inSession(actor, async (repos, session) => {
+        const removed = await repos.access.removeProjectGrant(userId, projectId, session.userId);
+        switch (removed.outcome) {
+          case 'not_admin':
+            return fail('forbidden', 'An admin or owner is required');
+          case 'missing':
+            return notFound();
+          case 'removed':
+            return audited(repos, source, undefined, {
+              area: 'members',
+              action: 'project_grant_removed',
+              targetType: 'project',
+              targetId: projectId,
+              summary: { user_id: userId, role: removed.role },
+            });
+        }
       }),
   };
 }

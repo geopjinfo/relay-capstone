@@ -446,4 +446,9 @@ export default tseslint.config(
     files: ['**/*.{js,mjs}'],
     ...tseslint.configs.disableTypeChecked,
   },
+  {
+    // The gateway's ops console script runs in the browser (REQ-531).
+    files: ['apps/prism-lite/console/**/*.js'],
+    languageOptions: { globals: globals.browser },
+  },
 );

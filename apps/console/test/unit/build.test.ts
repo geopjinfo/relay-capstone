@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ProxyOptions } from 'vite';
+import * as z from '@relay/contract/browser-zod';
 import { afterAll, describe, expect, it } from 'vitest';
 import { build } from 'vite';
 import { checkBundle } from '../../../../scripts/check-bundle-size.mjs';
@@ -46,14 +47,51 @@ describe('console build', () => {
   it('REQ-042: vite build emits the console', async () => {
     const vite = join(consoleDir, 'node_modules', 'vite', 'bin', 'vite.js');
     // Vitest sets NODE_ENV=test, which would give React's development build; ship what ships.
-    await buildInChild(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
-      cwd: consoleDir,
-      env: { ...process.env, NODE_ENV: 'production' },
-    });
+    await buildInChild(
+      process.execPath,
+      [vite, 'build', '--outDir', outDir, '--emptyOutDir', '--manifest'],
+      {
+        cwd: consoleDir,
+        env: { ...process.env, NODE_ENV: 'production' },
+      },
+    );
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
     expect(html).toMatch(/<script type="module"[^>]+src="\/console\/assets\/[^"]+\.js"/);
     expect(existsSync(join(outDir, 'assets'))).toBe(true);
   }, 60_000);
+
+  it('REQ-548: the support desk production chunk is absent from the initial load', () => {
+    const files = readdirSync(join(outDir, 'assets'));
+    const chunks = files.filter((file) => /^support-desk-[A-Za-z0-9_-]{8}\.js$/.test(file));
+    expect(chunks).toHaveLength(1);
+    expect(readFileSync(join(outDir, 'assets', chunks[0] ?? ''), 'utf8')).toContain(
+      'Draft check passed.',
+    );
+    const manifest = z
+      .record(
+        z.string(),
+        z.object({
+          file: z.string(),
+          isEntry: z.optional(z.boolean()),
+          imports: z.optional(z.array(z.string())),
+        }),
+      )
+      .parse(JSON.parse(readFileSync(join(outDir, '.vite', 'manifest.json'), 'utf8')));
+    const entry = Object.keys(manifest).find((name) => manifest[name]?.isEntry);
+    expect(entry).toBeDefined();
+    const visited = new Set<string>();
+    const eager = [entry ?? ''];
+    while (eager.length > 0) {
+      const name = eager.pop();
+      if (name === undefined || visited.has(name)) continue;
+      visited.add(name);
+      const chunk = manifest[name];
+      expect(chunk).toBeDefined();
+      expect(chunk?.file.split('/').at(-1)).not.toBe(chunks[0]);
+      eager.push(...(chunk?.imports ?? []));
+    }
+    expect(checkBundle(outDir).failures).toEqual([]);
+  });
 
   it('REQ-038: the bundle carries no VITE_ variable and no demo token', () => {
     const files = readdirSync(join(outDir, 'assets')).filter((f) => f.endsWith('.js'));

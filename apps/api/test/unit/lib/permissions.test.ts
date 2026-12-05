@@ -11,8 +11,10 @@ import {
   ACTIONS,
   can,
   decide,
+  capCouldDeny,
   grantCouldAllow,
   KEY_SCOPE,
+  roleOnWorkflow,
   type Action,
   type Actor,
 } from '../../../src/lib/permissions.js';
@@ -29,6 +31,7 @@ const session = (
   workspaceId,
   role,
   grants: new Map(Object.entries(grants)),
+  caps: new Map(),
 });
 
 // The whole matrix, written out so a change to it is a visible diff here (REQ-213, D-291).
@@ -190,5 +193,59 @@ describe('can(actor, action, resource)', () => {
       (m[1] ?? '').match(/'[^']+'/g)?.map((s) => s.slice(1, -1)),
     );
     expect(lists).toEqual([[...WORKSPACE_ROLES], [...GRANT_ROLES]]);
+  });
+});
+
+describe('REQ-451: project grants narrow a session on the workflows under them', () => {
+  type Cap = 'editor' | 'approver' | 'viewer';
+  const capped = (
+    role: WorkspaceRole,
+    caps: Record<string, Cap>,
+    grants: Record<string, GrantRole> = {},
+  ) => ({
+    kind: 'session' as const,
+    sessionId: 'ses_1',
+    userId: 'usr_1',
+    workspaceId: WS,
+    role,
+    grants: new Map(Object.entries(grants)),
+    caps: new Map(Object.entries(caps)),
+  });
+
+  it('REQ-451: the cap lowers the role on its workflows only, and never raises it', () => {
+    const editor = capped('editor', { wf_a: 'viewer' });
+    expect(roleOnWorkflow(editor, 'wf_a')).toBe('viewer');
+    expect(roleOnWorkflow(editor, 'wf_b')).toBe('editor');
+    expect(roleOnWorkflow(capped('viewer', { wf_a: 'editor' }), 'wf_a')).toBe('viewer');
+    expect(can(editor, 'runs:trigger', { workspaceId: WS, workflowId: 'wf_a' })).toBe(false);
+    expect(can(editor, 'runs:read', { workspaceId: WS, workflowId: 'wf_a' })).toBe(true);
+    expect(can(editor, 'runs:trigger', { workspaceId: WS, workflowId: 'wf_b' })).toBe(true);
+    expect(decide(editor, 'runs:trigger', { workspaceId: WS, workflowId: 'wf_a' })).toEqual({
+      allowed: false,
+      reason: 'role',
+      role: 'viewer',
+    });
+  });
+
+  it('REQ-451: a workflow grant raises past the cap on its own workflow', () => {
+    const actor = capped('viewer', { wf_a: 'viewer' }, { wf_a: 'approver' });
+    expect(roleOnWorkflow(actor, 'wf_a')).toBe('approver');
+  });
+
+  it('REQ-451: admins and owners ignore caps', () => {
+    for (const role of ['admin', 'owner'] as const) {
+      const actor = capped(role, { wf_a: 'viewer' });
+      expect(roleOnWorkflow(actor, 'wf_a')).toBe(role);
+      expect(capCouldDeny(actor, 'runs:trigger')).toBe(false);
+    }
+  });
+
+  it('REQ-451: capCouldDeny says when a workspace pass is not enough', () => {
+    const actor = capped('editor', { wf_a: 'approver' });
+    expect(capCouldDeny(actor, 'runs:trigger')).toBe(true);
+    expect(capCouldDeny(actor, 'approvals:decide')).toBe(false);
+    expect(capCouldDeny(actor, 'runs:read')).toBe(false);
+    expect(capCouldDeny(capped('editor', {}), 'runs:trigger')).toBe(false);
+    expect(capCouldDeny({ kind: 'demo_token' }, 'runs:trigger')).toBe(false);
   });
 });

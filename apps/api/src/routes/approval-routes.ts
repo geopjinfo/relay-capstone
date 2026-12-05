@@ -4,6 +4,7 @@ import {
   ApprovalListResponse,
   DEFAULT_PAGE_SIZE,
   ApprovalParams,
+  DecisionFormRequest,
   DecisionRequest,
   DecisionResponse,
   ErrorBody,
@@ -28,6 +29,8 @@ const decisionErrors = {
 export interface ApprovalRouteOptions {
   /** Production takes an optional `{comment}` on approve and reject (REQ-214); graded keeps v1's empty body. */
   readonly comments: boolean;
+  /** RELAY_APPROVAL_POLICIES: the body also takes `form`, so 422 is declared (REQ-287 part two). */
+  readonly forms?: boolean;
 }
 
 /** Approvals (AC §4). Platform routes: behind the Bearer check. */
@@ -85,7 +88,38 @@ export function approvalRoutes(
         params: ApprovalParams,
         response: { 200: DecisionResponse, ...decisionErrors },
       };
-      if (opts.comments) {
+      if (opts.comments && opts.forms === true) {
+        app.post(
+          url,
+          {
+            schema: {
+              ...schema,
+              description:
+                "A gate whose policy has a form_schema needs `form`; answers that don't match it " +
+                'are a 422 `input_invalid` naming the first field that fails as `form.<field>`.',
+              body: DecisionFormRequest,
+              response: { ...schema.response, 422: ErrorBody },
+            },
+          },
+          async (req, reply) => {
+            const comment = req.body?.comment;
+            const form = req.body?.form;
+            return sendResult(
+              reply,
+              await controller.decide(
+                req.params.approvalId,
+                decision,
+                withActor(actorOf(req), {
+                  ...(comment === undefined ? {} : { comment }),
+                  ...(form === undefined ? {} : { form }),
+                }),
+                req.log,
+                auditSourceFor(req),
+              ),
+            );
+          },
+        );
+      } else if (opts.comments) {
         app.post(url, { schema: { ...schema, body: DecisionRequest } }, async (req, reply) => {
           const comment = req.body?.comment;
           return sendResult(

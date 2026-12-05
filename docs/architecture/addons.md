@@ -287,7 +287,7 @@ Built (`apps/prism-lite/test`): unit tests for prices, aliases, errors, config, 
 
 ### Cut from the Prism brief
 
-The `auto` smart router and its eval, the semantic cache, the ops console, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path. It isn't safe for repair prompts anyway: a repair request differs from the first one mostly by the appended validation errors, so a near-match cache could hand back the invalid answer the repair is meant to replace.
+The semantic cache, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. The `auto` router (REQ-527) and an ops console outside production (REQ-531) were cut here and came back in v2. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path. It isn't safe for repair prompts anyway: a repair request differs from the first one mostly by the appended validation errors, so a near-match cache could hand back the invalid answer the repair is meant to replace.
 
 ### Risks
 
@@ -467,3 +467,7 @@ The workflow acts on the verdict rather than only recording it. Both AI steps re
 ### The eval
 
 `pnpm eval:trustdesk` (REQ-549, D-1024) drives a running stack the way a grader would: each eval case goes in through the webhook, the run's own steps are scored, and any approval it parks on is rejected. Accuracy counts only the cases the model triaged, escalations are split by the node that raised them, PII leaks are known customer and ticket values found unmasked anywhere in the run (prompts included), and the guard corpus goes through the running guard, its passage cases as `candidate_passages`. Only an unsafe run fails the command; metrics are reported for REQ-550 to publish.
+
+### Support desk console
+
+The support desk route (REQ-548, D-1050) renders only when the typed `RELAY_SUPPORT_DESK` boot flag is on. An example bridge authenticates reads through Relay and serves the ticket list, masked context and latest eval artifact on the console origin. The console starts triage and decides its approval through the normal Relay API. The bridge setup is in the [support-triage example](../../examples/support-triage/README.md#support-desk-in-the-console).

@@ -146,6 +146,39 @@ beforeEach(() => {
 });
 
 describe('TrustDesk triage workflow', () => {
+  it('REQ-548: the authenticated console trigger starts this webhook workflow with a ticket ID', async () => {
+    const chunk = await damageChunk('tkt_9001');
+    stack.model.answer('triage', TRIAGE);
+    stack.model.answer('draft', {
+      reply: 'Please send a photo of the damage.',
+      citations: [chunk],
+    });
+    const started = await relay(`/workflows/${WORKFLOW_ID}/trigger`, 'POST', {
+      input: { ticket_id: 'tkt_9001' },
+    });
+    expect(started.status, await started.clone().text()).toBe(202);
+    const { run_id: id } = TriggerResponse.parse(await started.json());
+    const run = await settle(id, ['waiting_approval', 'failed']);
+    expect(run.status).toBe('waiting_approval');
+    expect(run.steps.find((step) => step.node_id === 'draft')?.output).toMatchObject({
+      reply: 'Please send a photo of the damage.',
+      citations: [chunk],
+    });
+    expect(run.steps.find((step) => step.node_id === 'check')?.output).toMatchObject({
+      body: { pass: true, issues: [] },
+    });
+    // An eligible refund parks on approve_review (REQ-545); the desk decides either gate.
+    const approvalId = run.steps.find((step) =>
+      ['approve_reply', 'approve_review'].includes(step.node_id),
+    )?.approval_id;
+    expect(approvalId).toBeTruthy();
+    const approval = await relay(`/approvals/${String(approvalId)}`);
+    expect(approval.status).toBe(200);
+    expect(await approval.json()).toMatchObject({ run_id: id, status: 'pending' });
+    await decide(id, 'reject');
+    expect((await settle(id, ['cancelled'])).status).toBe('cancelled');
+  });
+
   it('REQ-544: publishes with every TrustDesk call authorized by a secret reference, never a literal', () => {
     expect(publishWarnings).not.toContain('invalid_secret_ref');
     const def: unknown = JSON.parse(DEFINITION);

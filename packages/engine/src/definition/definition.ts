@@ -92,6 +92,12 @@ const nodeSchema = z.strictObject({
   on_false: edge,
 });
 
+// v2 (REQ-571): what an ai step's prompt masks before it leaves Relay; checked at publish.
+const redactionSchema = z.strictObject({
+  paths: z.array(z.string()).optional(),
+  patterns: z.array(z.string()).optional(),
+});
+
 const definitionSchema = z.strictObject({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -99,6 +105,7 @@ const definitionSchema = z.strictObject({
   usage: usageSchema.optional(),
   trigger: triggerSchema,
   on_failure: onFailureSchema.optional(),
+  redaction: redactionSchema.optional(),
   entry: nodeRef,
   limits: limitsSchema,
   nodes: z.array(nodeSchema),

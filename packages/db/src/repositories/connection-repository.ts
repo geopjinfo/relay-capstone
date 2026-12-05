@@ -1,0 +1,200 @@
+import { sql, type Kysely } from 'kysely';
+import type { ConnectionStatusColumn, ConnectionTypeColumn, Database } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
+
+export type ConnectionType = ConnectionTypeColumn;
+export type ConnectionStatus = ConnectionStatusColumn;
+
+export interface ConnectionSummary {
+  readonly name: string;
+  readonly type: ConnectionType;
+  readonly status: ConnectionStatus;
+  readonly currentVersion: number;
+  /** The current version's origins. */
+  readonly allowedOrigins: readonly string[];
+  readonly lastCheckedAt: Date | null;
+  readonly lastError: string | null;
+  readonly updatedAt: Date;
+}
+
+/** A version's metadata; its sealed credentials never leave the repository through the api. */
+export interface ConnectionVersion {
+  readonly version: number;
+  readonly type: ConnectionType;
+  readonly config: Readonly<Record<string, string>>;
+  readonly allowedOrigins: readonly string[];
+  readonly secretsFrom: number;
+  readonly createdAt: Date;
+}
+
+export interface NewConnectionVersion {
+  readonly name: string;
+  readonly version: number;
+  readonly type: ConnectionType;
+  readonly config: Readonly<Record<string, string>>;
+  readonly allowedOrigins: readonly string[];
+  /** Sealed credentials, or the earlier version whose credentials this one uses. */
+  readonly secrets:
+    | { readonly kind: 'own'; readonly ciphertext: Buffer }
+    | { readonly kind: 'borrow'; readonly from: number };
+}
+
+/**
+ * A workspace's connections as the api manages them (REQ-460). Writers lock the workspace key row
+ * first (through SecretRepository), then the connection row, so versions are numbered one writer
+ * at a time and the lock order is the same for every writer.
+ */
+export interface ConnectionRepository {
+  /** The connection's row, locked until the transaction ends; null when there is none. */
+  lock(name: string): Promise<ConnectionSummary | null>;
+  /** Adds the version and points the connection at it, creating the connection on version 1. */
+  addVersion(v: NewConnectionVersion): Promise<ConnectionVersion>;
+  setStatus(name: string, status: ConnectionStatus): Promise<void>;
+  /** Every connection, by name. */
+  list(): Promise<readonly ConnectionSummary[]>;
+  get(name: string): Promise<ConnectionSummary | null>;
+  /** Every version, newest first; empty when there is no such connection. */
+  versions(name: string): Promise<readonly ConnectionVersion[]>;
+}
+
+interface VersionRow {
+  version: number;
+  type: ConnectionType;
+  config: Record<string, string>;
+  allowed_origins: string[];
+  secrets_from: number;
+  created_at: Date;
+}
+
+const toVersion = (r: VersionRow): ConnectionVersion => ({
+  version: r.version,
+  type: r.type,
+  config: r.config,
+  allowedOrigins: r.allowed_origins,
+  secretsFrom: r.secrets_from,
+  createdAt: r.created_at,
+});
+
+export function createConnectionRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope,
+): ConnectionRepository {
+  const ws = scope.workspaceId;
+
+  const summaries = () =>
+    db
+      .selectFrom('connections as c')
+      .innerJoin('connection_versions as v', (j) =>
+        j
+          .onRef('v.workspace_id', '=', 'c.workspace_id')
+          .onRef('v.name', '=', 'c.name')
+          .onRef('v.version', '=', 'c.current_version'),
+      )
+      .select([
+        'c.name',
+        'c.type',
+        'c.status',
+        'c.current_version',
+        'v.allowed_origins',
+        'c.last_checked_at',
+        'c.last_error',
+        'c.updated_at',
+      ])
+      .where('c.workspace_id', '=', ws);
+
+  type SummaryRow = Awaited<ReturnType<ReturnType<typeof summaries>['execute']>>[number];
+  const toSummary = (r: SummaryRow): ConnectionSummary => ({
+    name: r.name,
+    type: r.type,
+    status: r.status,
+    currentVersion: r.current_version,
+    allowedOrigins: r.allowed_origins,
+    lastCheckedAt: r.last_checked_at,
+    lastError: r.last_error,
+    updatedAt: r.updated_at,
+  });
+
+  async function get(name: string): Promise<ConnectionSummary | null> {
+    const row = await summaries().where('c.name', '=', name).executeTakeFirst();
+    return row === undefined ? null : toSummary(row);
+  }
+
+  return {
+    async lock(name) {
+      const locked = await db
+        .selectFrom('connections')
+        .select('name')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .forUpdate()
+        .executeTakeFirst();
+      return locked === undefined ? null : get(name);
+    },
+
+    async addVersion(v) {
+      if (v.version === 1) {
+        await db
+          .insertInto('connections')
+          .values({ workspace_id: ws, name: v.name, type: v.type, current_version: 1 })
+          .execute();
+      }
+      const row = await db
+        .insertInto('connection_versions')
+        .values({
+          workspace_id: ws,
+          name: v.name,
+          version: v.version,
+          type: v.type,
+          config: JSON.stringify(v.config),
+          allowed_origins: [...v.allowedOrigins],
+          secrets_from: v.secrets.kind === 'own' ? v.version : v.secrets.from,
+          ciphertext: v.secrets.kind === 'own' ? v.secrets.ciphertext : null,
+        })
+        .returning(['version', 'type', 'config', 'allowed_origins', 'secrets_from', 'created_at'])
+        .executeTakeFirstOrThrow();
+      if (v.version > 1) {
+        // A new version is a new grant to check: the last check spoke for the old one.
+        await db
+          .updateTable('connections')
+          .set({
+            type: v.type,
+            current_version: v.version,
+            status: sql<ConnectionStatus>`CASE WHEN status = 'disabled' THEN 'disabled' ELSE 'unchecked' END`,
+            last_checked_at: null,
+            last_error: null,
+            updated_at: sql<Date>`now()`,
+          })
+          .where('workspace_id', '=', ws)
+          .where('name', '=', v.name)
+          .execute();
+      }
+      return toVersion(row);
+    },
+
+    async setStatus(name, status) {
+      await db
+        .updateTable('connections')
+        .set({ status, updated_at: sql<Date>`now()` })
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .execute();
+    },
+
+    async list() {
+      return (await summaries().orderBy('c.name').execute()).map(toSummary);
+    },
+
+    get,
+
+    async versions(name) {
+      const rows = await db
+        .selectFrom('connection_versions')
+        .select(['version', 'type', 'config', 'allowed_origins', 'secrets_from', 'created_at'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .orderBy('version', 'desc')
+        .execute();
+      return rows.map(toVersion);
+    },
+  };
+}

@@ -108,8 +108,10 @@ const fail = (status: number, code: string, message: string): AdminReply => ({
 const digest = (s: string): Buffer => createHash('sha256').update(s).digest();
 
 /**
- * The gateway's admin surface, for the Relay api only (ADR-0006). The api checks who may ask and
- * audits each change and content read (REQ-424); here the token is the whole check.
+ * The gateway's admin surface (ADR-0006). In production only the Relay api calls it, and the api
+ * checks who may ask and audits each capture change and content read (REQ-424); here the token
+ * is the whole check. Elsewhere the ops console page (REQ-531, D-1186) uses the same token for
+ * reads only: it never calls the capture or content routes (D-1263).
  */
 export function createAdminController(
   token: string,
