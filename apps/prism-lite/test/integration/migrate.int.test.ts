@@ -24,7 +24,7 @@ const MIGRATIONS = [
   '0007_validate_retention',
   '0008_request_search',
   '0009_prompt_capture',
-  '0011_key_origin',
+  '0010_key_origin',
 ];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
@@ -140,7 +140,7 @@ describe('prism migrate', () => {
           '0007_validate_retention',
           '0008_request_search',
           '0009_prompt_capture',
-          '0011_key_origin',
+          '0010_key_origin',
         ]);
       } finally {
         await writer.query('ROLLBACK');
