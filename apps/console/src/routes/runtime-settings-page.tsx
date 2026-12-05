@@ -1,5 +1,4 @@
 import { useId, useState, type JSX } from 'react';
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Use the shared numeric setting registry in the console.
 import {
   RUNTIME_SETTINGS,
   type BootSetting,

@@ -1,4 +1,3 @@
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The setup entry point uses Zod Mini under the console CSP.
 import { SetupInviteReceipt, SetupResponse, type SetupWrite } from '@relay/contract/setup';
 import type { InviteWrite } from '@relay/contract';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';

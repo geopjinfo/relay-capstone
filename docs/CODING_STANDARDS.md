@@ -249,7 +249,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `apps/mcp-server` (add-on) | its own `tools/` (controller role), `services/` and `api-client/` (outbound HTTP with timeouts); `packages/contract` schemas, undici, zod, pino, `@modelcontextprotocol/server` | `packages/engine`, `packages/db`, `packages/clients`, fastify (addons.md section 4) |
 | `examples/`, `test/adversarial` (not workspaces) | test files may read their fixtures | no `src/**` file in any workspace imports from them |
 | `main.ts` | everything in its app | (it's the only file allowed to see concrete classes from every layer) |
-| `apps/console` | `packages/contract` with `import type` only | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
+| `apps/console` | `packages/contract` with `import type`, and by value only its browser entry points (`@relay/contract/<entry>`, Zod Mini or plain TypeScript, listed in `CONTRACT_BROWSER_ENTRIES`, D-1316) | `packages/engine`, `packages/db`, `packages/clients`, any Node module |
 | Any package | another package's `index.ts` (or a declared subpath like `./testing` from tests) | deep imports into another package's `src/` |
 
 Enforcement, in `eslint.config.js` (items 1 to 4 are live; `test/unit/tooling/lint-boundaries.test.ts` checks a row of the table per case):
