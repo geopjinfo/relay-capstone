@@ -148,9 +148,9 @@ export const OnFailure = z.strictObject({
 /** v2 (REQ-499): what the input guard does on this workflow's ai steps; needs RELAY_AI_INPUT_GUARD. */
 export const WorkflowGuards = z.strictObject({
   ai_input: z
-    .enum(['record', 'block'])
+    .enum(['record', 'block', 'require_approval'])
     .describe(
-      'record checks and stores a verdict; block also fails a flagged step before the model call',
+      'record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it',
     ),
 });
 

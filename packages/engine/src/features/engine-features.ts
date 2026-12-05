@@ -26,6 +26,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `connection_refs` is needed by a run that pinned connections (REQ-460).
  * `ai_input_guard` is needed by a run whose snapshot declares `guards.ai_input` and guards
  * RELAY_AI_INPUT_GUARD: an older worker would run its ai steps unchecked (REQ-499, D-1195).
+ * `ai_input_guard_approval` is also needed under `require_approval`: a part-one worker would
+ * send a flagged input to the model (D-1197).
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -39,6 +41,7 @@ export const ENGINE_FEATURES = [
   'send_email_step',
   'connection_refs',
   'ai_input_guard',
+  'ai_input_guard_approval',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -93,6 +96,7 @@ export function requiredFeatures(run: {
   if (run.recovery === true) needs.push('failed_run_recovery');
   needs.push(...extensionStepFeatures(run.snapshot?.nodes?.map((node) => node.type) ?? []));
   if (run.snapshot?.guards?.ai_input !== undefined) needs.push('ai_input_guard');
+  if (run.snapshot?.guards?.ai_input === 'require_approval') needs.push('ai_input_guard_approval');
   if (
     run.snapshot?.on_failure !== undefined ||
     run.snapshot?.trigger.type === FAILURE_TRIGGER ||
