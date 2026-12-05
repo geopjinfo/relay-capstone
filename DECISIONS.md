@@ -2551,3 +2551,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-548 uses the production-only, default-off `RELAY_SUPPORT_DESK` flag for both demo-token tabs and signed-in sessions. It starts the published TrustDesk workflow through Relay's authenticated manual trigger, reads the run trace and uses the gate's approval ID. An example bridge serves only the ticket list, masked context and the latest eval report on the console origin.
 - **Why:** Relay already scopes triggers and decisions. The bridge can check Relay access before reading the shared showcase dataset while keeping the TrustDesk service credential on the server. Vite's bundle check holds the new route out of the first load. Workflow details also load on navigation, keeping the entry within its existing budget.
 - **Trade-off:** Operators mount the bridge and configure the eval report path. The page reads the latest completed report and never runs an eval itself.
+
+## D-1242 Keep the support desk's triage and decision state in the query client
+- **Date:** 2026-12-05
+- **Decision:** the desk keeps each ticket's trigger idempotency key and run id in a query-client entry (`['support-desk', 'triages']`, never stale, never collected) and locks a reply decision by a per-approval mutation key, read with `useIsMutating`. Both are written inside `mutationFn`, so a result lands even if the page unmounted.
+- **Why:** page state and refs died on every remount, so "View run" and back offered Triage again with a fresh key, and switching tickets mid-decision re-enabled both buttons. The query client already outlives routes and is cleared when the credential ends (`app.tsx`), which is the scope this state needs. No new store or dependency.
+- **Trade-off:** a page reload still forgets the mapping. The trigger key then is new, so a reload and a second Triage can start a second run; persisting keys to storage would outlive the credential, which we don't want.
+
+## D-1243 Parse and project the ticket context in the support desk bridge
+- **Date:** 2026-12-05
+- **Decision:** `examples/support-triage/desk-bridge.ts` parses the masked ticket context with a Zod schema of only the fields the desk shows and returns the parsed value. A context that doesn't match is a 503, like a bad ticket page.
+- **Why:** the bridge passed TrustDesk's context through unchecked, so any field added upstream (customer id, internal notes, order totals) would reach the browser. Projection keeps the browser's view to what REQ-548 shows.
+- **Trade-off:** a new field the desk should show needs a bridge change as well as a page change.
