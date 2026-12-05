@@ -157,12 +157,21 @@ describe('Shift+D (REQ-359)', () => {
 
   it('REQ-359: switching views keeps focus on the control the reader is on', async () => {
     const user = userEvent.setup();
+    savePreference('view', 'simple');
     renderSignedIn({ hash: '#/runs/run_1?step=2', routes });
     const summary = await screen.findByText('Trigger input', { selector: 'summary' });
-    summary.focus();
-    await user.keyboard('{Shift>}D{/Shift}');
-    expect(document.documentElement).toHaveAttribute('data-view', 'simple');
+    const outer = summary.parentElement?.parentElement?.closest('details');
+    if (outer == null) throw new Error('the trigger input sits outside Technical details');
+    await user.click(within(outer).getByText(/^Technical details/));
+    await user.click(summary);
+    expect(summary.closest('details')).toHaveAttribute('open');
     expect(summary).toHaveFocus();
+    await user.keyboard('{Shift>}D{/Shift}');
+    expect(document.documentElement).toHaveAttribute('data-view', 'developer');
+    // Same node, still focused and still open: switching didn't remount it.
+    expect(summary).toHaveFocus();
+    expect(summary.closest('details')).toHaveAttribute('open');
+    expect(summary).toBeVisible();
   });
 
   it('REQ-359: an open run page follows a view chosen in another tab', async () => {
@@ -170,15 +179,18 @@ describe('Shift+D (REQ-359)', () => {
     const step = await screen.findByRole('region', { name: /^Step 2: fulfil/ });
     expect(within(step).getByText('run_1:fulfil')).toBeVisible();
     const stop = followPreferencesFromOtherTabs(window);
-    window.localStorage.setItem('relay.appearance.view', 'simple');
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: 'relay.appearance.view', newValue: 'simple' }),
-      );
-    });
-    expect(within(step).getByText('run_1:fulfil')).not.toBeVisible();
-    expect(screen.getByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
-    stop();
+    try {
+      window.localStorage.setItem('relay.appearance.view', 'simple');
+      act(() => {
+        window.dispatchEvent(
+          new StorageEvent('storage', { key: 'relay.appearance.view', newValue: 'simple' }),
+        );
+      });
+      expect(within(step).getByText('run_1:fulfil')).not.toBeVisible();
+      expect(screen.getByRole('heading', { name: 'Run', level: 1 })).toBeVisible();
+    } finally {
+      stop();
+    }
   });
 
   it('REQ-359: typing a capital D in a field does not switch the view', async () => {
