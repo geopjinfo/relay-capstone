@@ -1,12 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Project, ProjectGrant, ProjectGrantRole, WorkspaceMembers } from '@relay/contract';
+import type { Project, ProjectGrant, ProjectGrantRole } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { useApi } from '../api/api-context.js';
-import { listProjectGrants, removeProjectGrant, setProjectGrant } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import { useMembers } from '../hooks/use-members.js';
+import { useProjectGrants } from '../hooks/use-projects.js';
 
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
 const NONE = '';
@@ -54,7 +52,6 @@ export function ProjectAccess({ project }: { project: Project }): JSX.Element {
 }
 
 function AccessList({ project }: { project: Project }): JSX.Element {
-  const { client } = useApi();
   // Its own status line, so feedback stays beside the section instead of the top of the page.
   // An object, so the same words twice still move focus and are announced again.
   const [notice, setNotice] = useState<{ text: string } | null>(null);
@@ -65,45 +62,13 @@ function AccessList({ project }: { project: Project }): JSX.Element {
   const onNotice = (text: string): void => {
     setNotice({ text });
   };
-  const cache = useQueryClient();
-  const queryKey = queryKeys.projectGrants(project.id);
-  const grants = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => listProjectGrants(client, project.id, signal),
-  });
-  const members = useQuery({
-    queryKey: queryKeys.members(),
-    queryFn: async ({ signal }) =>
-      (
-        await client.request<WorkspaceMembers>('/workspace/members', {
-          signal,
-          cookieOnly: true,
-        })
-      ).body,
-  });
-  // A refusal often means a member's role or the tree changed elsewhere, so reread both.
-  const reread = (): Promise<unknown> =>
-    Promise.all([
-      cache.invalidateQueries({ queryKey }),
-      cache.invalidateQueries({ queryKey: queryKeys.members() }),
-    ]);
-  const settled = async (text: string): Promise<void> => {
-    await Promise.all([
-      cache.invalidateQueries({ queryKey }),
-      cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-    ]);
-    onNotice(text);
-  };
-  const save = useMutation({
-    mutationFn: ({ userId, role }: { userId: string; role: ProjectGrantRole }) =>
-      setProjectGrant(client, project.id, userId, role),
-    onError: reread,
-    onSuccess: (grant) => settled(`${grant.email} is capped at ${grant.role} in ${project.name}.`),
-  });
-  const remove = useMutation({
-    mutationFn: (grant: ProjectGrant) => removeProjectGrant(client, project.id, grant.user_id),
-    onError: reread,
-    onSuccess: (_data, grant) => settled(`Removed the cap on ${grant.email} in ${project.name}.`),
+  const members = useMembers();
+  const { grants, save, remove } = useProjectGrants(project, ({ kind, grant }) => {
+    onNotice(
+      kind === 'capped'
+        ? `${grant.email} is capped at ${grant.role} in ${project.name}.`
+        : `Removed the cap on ${grant.email} in ${project.name}.`,
+    );
   });
 
   function start(): void {
