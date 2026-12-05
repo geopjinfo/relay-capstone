@@ -1089,6 +1089,17 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The workers refuse `RELAY_WEBHOOKS` with `RELAY_SSRF_GUARD` off. An endpoint whose every attempt has failed for 5 days is disabled as `failing` and gets no more sends; its pending deliveries wait, with no due time, until it is enabled again, which clears that. Disabling by hand records `manual`. If the workspace key can't be opened, nothing is sent and no attempt is counted.
 - Finished deliveries are deleted 30 days after they were derived. `relay_webhook_deliveries_total{outcome}` and `relay_webhook_endpoints_disabled_total` count attempts and auto-disables.
 
+### REQ-440 Notifications, part one: Slack, Teams and webhook channels (v2 Should, G9)
+
+Depends on REQ-237. Decision D-1140.
+
+- An outbound endpoint has a `kind`: `standard` (default, the signed Standard Webhooks body), `slack` or `teams`. Migration 0051 adds it with `standard` for every existing endpoint.
+- A `slack` endpoint is sent `{"text": ...}`; a `teams` endpoint a `message` with one Adaptive Card holding the same text. The text names the run, the workflow, the step and the error code, and keeps only letters, digits and `_:-` from each (anything else, dots included, becomes `_`), so nothing from a definition or run can add chat markup, a link or an auto-linked bare domain. Saving the masked read-back URL is refused (400), and the console leaves an unchanged URL out of an edit. Deliveries keep the webhook signature headers.
+- Routing rules are the endpoint's event types and workflow filter: `run.waiting_approval` for approvals waiting and `run.failed` for runs that failed, optionally for one workflow.
+- A `slack` or `teams` URL must be https on create and update (400 otherwise), and every read shows only its origin followed by `/…`. The audit row records the kind.
+- `POST /webhooks/{id}/test` (`webhooks:manage`, no API key) queues a `notification.test` delivery, answers 202 with it, and writes a `test_queued` audit row. A disabled endpoint is 400; an unknown one 404.
+- Email channels come with REQ-463. Budget and key-failing alerts wait for the events that raise them (REQ-417).
+
 ### REQ-269 Body limits, TLS at a proxy, security headers, `/docs` behind auth (v2 Must, G2)
 - Every route that takes a body has an explicit limit. The pack routes keep v1's 1 MiB in both profiles. The production-only routes are smaller: `POST /auth/login` and `POST /api-keys` 8 KiB, `POST /auth/logout` and `POST /api-keys/{keyId}/revoke` 1 KiB. A body over its route's limit gets 413 `payload_too_large` naming that limit, before it is parsed (D-301).
 - The v2 flag `RELAY_SECURITY_HEADERS` (refused under `graded`, on by default under `production`) adds to every response, errors and 404s included: `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on everything but the console and `/docs`, which keep their own policies (REQ-083).
