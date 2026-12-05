@@ -16,6 +16,7 @@ import {
   type NodeDef,
   type Port,
 } from './edits.js';
+import { missingFor, showIn } from './approval-context.js';
 import { addApprovalBefore, approvalEdge, type Issue } from './issues.js';
 import { formFields } from './param-form.js';
 import { stepRows } from './steps-order.js';
@@ -37,6 +38,7 @@ export interface Fix {
 
 const NODE_PATH = /^nodes\.(\d+)(?:\.|$)/;
 const EDGE_PATH = /^nodes\.\d+\.(next|on_true|on_false)$/;
+const PARAM_PATH = /^nodes\.(\d+)\.params\.([^.]+)$/;
 
 /** The node a finding's path names, only while it still has the id the finding gave. */
 function nodeAt(definition: WorkflowDefinition, issue: Issue): NodeDef | undefined {
@@ -122,6 +124,38 @@ export function fixesFor(
                   said: `Added ${result.id} before ${target}.`,
                 }
               : result;
+          },
+        },
+      ];
+    }
+    case 'approval_context_missing': {
+      const m = PARAM_PATH.exec(issue.path);
+      const param = m?.[2];
+      if (!single(definition, node) || m === null || param === undefined) return [];
+      const step = Number(m[1]);
+      const gates = missingFor(definition, step, param, catalog);
+      if (gates.length === 0) return [];
+      const where =
+        gates.length === 1
+          ? `${gates[0]?.gateId ?? ''}'s message`
+          : `the ${String(gates.length)} approvals before ${node.id}`;
+      return [
+        {
+          label: `Show it in ${where}`,
+          said: `Added it to ${where}.`,
+          apply: (d) => {
+            let result: EditResult = done(d);
+            for (const gate of missingFor(d, step, param, catalog)) {
+              if (!result.ok) break;
+              const message = result.definition.nodes[gate.gateIndex]?.params?.['message'];
+              result = setParam(
+                result.definition,
+                gate.gateId,
+                'message',
+                showIn(typeof message === 'string' ? message : '', gate.raws),
+              );
+            }
+            return result;
           },
         },
       ];

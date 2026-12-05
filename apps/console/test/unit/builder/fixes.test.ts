@@ -359,3 +359,58 @@ describe('nextProblem (REQ-516)', () => {
     expect(nextProblem(triage, [issue({ code: 'x', path: 'limits.max_steps' })], null)).toBeNull();
   });
 });
+
+describe('fixesFor approval_context_missing (REQ-322)', () => {
+  const SENSITIVE: CatalogNode = { ...ACT, templatable: ['action', 'order_id'] };
+  // The triage gate stops showing the order its refund acts on.
+  const hidden: WorkflowDefinition = {
+    ...triage,
+    nodes: triage.nodes.map((n) =>
+      n.id === 'refund_gate' ? { ...n, params: { message: 'Refund this?' } } : n,
+    ),
+  };
+  const finding = issue({
+    code: 'approval_context_missing',
+    severity: 'warning',
+    path: `nodes.${String(at('issue_refund', hidden))}.params.order_id`,
+    node_id: 'issue_refund',
+    field: 'order_id',
+  });
+
+  it('REQ-322: adds the missing value to the approval message as one edit', () => {
+    const fixes = fixesFor(hidden, finding, [SENSITIVE]);
+    expect(fixes.map((f) => f.label)).toEqual(["Show it in refund_gate's message"]);
+    const after = applied(fixes, hidden);
+    expect(after.nodes.find((n) => n.id === 'refund_gate')?.params?.['message']).toBe(
+      'Refund this?\norder_id: {{trigger.body.order_id}}',
+    );
+    expect(fixesFor(after, finding, [SENSITIVE])).toEqual([]);
+  });
+
+  it('REQ-322: no fix once the step behind the finding has another id, or nothing is missing', () => {
+    const renamed: WorkflowDefinition = {
+      ...hidden,
+      nodes: hidden.nodes.map((n) => (n.id === 'issue_refund' ? { ...n, id: 'refund_2' } : n)),
+    };
+    expect(fixesFor(renamed, finding, [SENSITIVE])).toEqual([]);
+    expect(fixesFor(triage, finding, [SENSITIVE])).toEqual([]);
+  });
+
+  it('REQ-322: every nearest approval that hides the value gets it', () => {
+    // A second way to the refund through its own approval, which also shows nothing.
+    const two: WorkflowDefinition = {
+      ...hidden,
+      nodes: [
+        ...hidden.nodes.map((n) => (n.id === 'route' ? { ...n, on_false: 'second_gate' } : n)),
+        { id: 'second_gate', type: 'approval', params: { message: 'Also?' }, next: 'issue_refund' },
+      ],
+    };
+    const fixes = fixesFor(two, finding, [SENSITIVE]);
+    expect(fixes.map((f) => f.label)).toEqual(['Show it in the 2 approvals before issue_refund']);
+    const after = applied(fixes, two);
+    for (const id of ['refund_gate', 'second_gate'])
+      expect(after.nodes.find((n) => n.id === id)?.params?.['message']).toMatch(
+        /\norder_id: \{\{trigger\.body\.order_id\}\}$/,
+      );
+  });
+});
