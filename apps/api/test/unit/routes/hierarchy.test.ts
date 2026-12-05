@@ -427,6 +427,14 @@ describe('REQ-451: nested projects', () => {
     ]);
   });
 
+  it('REQ-451: a move to where the project already is writes no audit row', async () => {
+    const api = build('admin');
+    moveProject.mockResolvedValueOnce({ kind: 'unchanged', project });
+    const res = await api.inject({ method: 'PATCH', url, headers, payload: { parent_id: null } });
+    expect([res.statusCode, res.json()]).toEqual([200, project]);
+    expect(append).not.toHaveBeenCalled();
+  });
+
   it('REQ-451: an empty update, a bad parent id and refused moves change nothing', async () => {
     const api = build('admin');
     const patch = (payload: object) => api.inject({ method: 'PATCH', url, headers, payload });

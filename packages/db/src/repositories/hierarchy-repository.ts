@@ -39,6 +39,7 @@ export type ProjectCreation =
 
 export type ProjectMove =
   | { readonly kind: 'moved'; readonly before: string | null; readonly after: ProjectRow }
+  | { readonly kind: 'unchanged'; readonly project: ProjectRow }
   | { readonly kind: 'missing' | 'default' | ParentRefusal };
 
 /** The active workspace's hierarchy; RLS holds the api role to the same workspace (REQ-448). */
@@ -188,11 +189,13 @@ export function createHierarchyRepository(
 
     async moveProject(id, parentId) {
       const current = await scopedProjects
-        .select(['parent_id', 'is_default'])
+        .select(projectColumns)
         .where('id', '=', id)
         .forNoKeyUpdate()
         .executeTakeFirst();
       if (current === undefined) return { kind: 'missing' };
+      // Already there: no write, so no audit row for a move that moved nothing.
+      if (current.parent_id === parentId) return { kind: 'unchanged', project: current };
       if (current.is_default && parentId !== null) return { kind: 'default' };
       if (parentId !== null) {
         const refusal = await checkParent(id, parentId);

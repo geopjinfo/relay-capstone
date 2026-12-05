@@ -161,6 +161,9 @@ export function createHierarchyService(deps: {
               return notFound();
             case 'default':
               return fail('project_move_invalid', 'The default project stays at the root');
+            case 'unchanged':
+              project = moved.project;
+              break;
             case 'moved':
               project = moved.after;
               await recordAudit(repos.audit, source, {

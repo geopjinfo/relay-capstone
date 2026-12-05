@@ -207,7 +207,8 @@ export function createWorkflowRepository(
   const ws = scope?.workspaceId;
   const inWorkspace = (eb: ExpressionBuilder<Database, 'workflows'>) =>
     ws === undefined ? eb.lit(true) : eb('workspace_id', '=', ws);
-  // The project and, when asked, every project under it; RLS keeps the walk in the workspace.
+  // The project and, when asked, every project under it. The parent key keeps descendants in the
+  // start project's workspace, and the outer workspace filter holds the workflows to it too.
   const inProject = (projectId: string, withSubprojects: boolean | undefined) =>
     withSubprojects === true
       ? (eb: ExpressionBuilder<Database, 'workflows'>) =>

@@ -76,6 +76,7 @@ describe('REQ-451: project nesting', () => {
       before: c,
       after: { parent_id: null },
     });
+    expect(await inDefault((h) => h.moveProject(b, null))).toMatchObject({ kind: 'unchanged' });
   });
 
   it('REQ-451: a project cannot go inside itself or its own projects', async () => {
@@ -116,7 +117,8 @@ describe('REQ-451: project nesting', () => {
     const defaultId = (await inDefault((h) => h.projects())).find((p) => p.is_default)?.id ?? '';
     expect(await inDefault((h) => h.moveProject(defaultId, parent))).toEqual({ kind: 'default' });
     expect(await inDefault((h) => h.moveProject(defaultId, null))).toMatchObject({
-      kind: 'moved',
+      kind: 'unchanged',
+      project: { id: defaultId, parent_id: null },
     });
   });
 
@@ -157,11 +159,58 @@ describe('REQ-451: project nesting', () => {
   it('REQ-451: two moves racing to close a loop end with one moved and one refused', async () => {
     const x = await create('Race x');
     const y = await create('Race y');
-    const [first, second] = await Promise.all([
-      inDefault((h) => h.moveProject(x, y)),
-      inDefault((h) => h.moveProject(y, x)),
-    ]);
-    expect([first.kind, second.kind].sort()).toEqual(['cycle', 'moved']);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let movedFirst = (): void => undefined;
+    const firstDone = new Promise<void>((resolve) => {
+      movedFirst = resolve;
+    });
+    // The first move stays uncommitted, holding the tree lock, while the second one starts.
+    const first = inDefault(async (h) => {
+      const result = await h.moveProject(x, y);
+      movedFirst();
+      await held;
+      return result;
+    });
+    let second: Promise<unknown> | undefined;
+    try {
+      await firstDone;
+      let settled = false;
+      second = inDefault((h) => h.moveProject(y, x)).finally(() => {
+        settled = true;
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(settled).toBe(false);
+      release();
+      expect(await first).toMatchObject({ kind: 'moved' });
+      expect(await second).toEqual({ kind: 'cycle' });
+    } finally {
+      release();
+      await Promise.allSettled([first, second]);
+    }
+  });
+
+  it('REQ-451: a parent change at REPEATABLE READ is refused, since its walk would read a stale tree', async () => {
+    const [a, b] = await chain('Isolation', 2);
+    const client = await db.pool.connect();
+    try {
+      await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+      await expect(
+        client.query('UPDATE projects SET parent_id = NULL WHERE id = $1', [b]),
+      ).resolves.toMatchObject({ rowCount: 1 });
+      await expect(
+        client.query('UPDATE projects SET parent_id = $1 WHERE id = $2', [a, b]),
+      ).rejects.toMatchObject({ code: '23514', constraint: 'projects_parent_isolation' });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+      await client.query('UPDATE projects SET parent_id = NULL WHERE id = $1', [b]);
+      await client.query('UPDATE projects SET parent_id = $1 WHERE id = $2', [a, b]);
+      await client.query('ROLLBACK');
+    } finally {
+      client.release();
+    }
   });
 
   it('REQ-451: the workflow list takes a project with or without its nested projects', async () => {
