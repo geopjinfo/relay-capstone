@@ -221,6 +221,9 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       maxResponseBytes: config.ai.maxResponseBytes,
       structuredOutput: config.ai.structuredOutput,
       stepHeaders: config.ai.stepHeaders,
+      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
+      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
+      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
     }),
   );
   const executors = workerExecutors(config, {

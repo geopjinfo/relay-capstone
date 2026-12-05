@@ -30,7 +30,35 @@ function isHostPort(entry: string): boolean {
   return m !== null && port >= 1 && port <= 65_535 && URL.canParse(`http://${entry}`);
 }
 
+// OpenRouter's provider routing fields Relay lets an operator set (REQ-288).
+const PROVIDER_ROUTING = z.strictObject({
+  only: z.array(z.string().min(1)).min(1).optional(),
+  order: z.array(z.string().min(1)).min(1).optional(),
+  ignore: z.array(z.string().min(1)).optional(),
+  allow_fallbacks: z.boolean().optional(),
+  require_parameters: z.boolean().optional(),
+  data_collection: z.enum(['allow', 'deny']).optional(),
+  zdr: z.boolean().optional(),
+});
+export type ProviderRouting = z.infer<typeof PROVIDER_ROUTING>;
+
+export const REASONING_EFFORTS = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
+// A blank optional variable means unset, as an uncommented `AI_SEED=` line in .env intends.
+const blankIsUnset = (v: unknown): unknown =>
+  typeof v === 'string' && v.trim() === '' ? undefined : v;
+
 // The worker's rows of the SAD section 13 env schema. Nothing else reads process.env.
+
 export const WORKER_ENV_SCHEMA = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -82,6 +110,43 @@ export const WORKER_ENV_SCHEMA = z
     AI_API_KEY: z.string().min(1),
     AI_TIMEOUT_MS: int().default(15_000),
     AI_MAX_TOKENS: int().default(1_024),
+    // REQ-288: OpenRouter's `provider` object, as JSON. Strict, so a misspelt key fails at start
+    // instead of silently routing to a host the operator meant to exclude.
+    AI_PROVIDER_ROUTING: z
+      .string()
+      .optional()
+      .transform((v, ctx) => {
+        if (v === undefined || v.trim() === '') return null;
+        let raw: unknown;
+        try {
+          raw = JSON.parse(v);
+        } catch {
+          ctx.addIssue({ code: 'custom', message: 'must be a JSON object' });
+          return z.NEVER;
+        }
+        const parsed = PROVIDER_ROUTING.safeParse(raw);
+        if (!parsed.success) {
+          ctx.addIssue({
+            code: 'custom',
+            // Key names aren't secret, so an unknown one is named; values never are.
+            message: `must be OpenRouter's provider object (${parsed.error.issues
+              .map((i) =>
+                i.code === 'unrecognized_keys'
+                  ? `unknown ${i.keys.join(', ')}`
+                  : i.path.join('.') || i.code,
+              )
+              .join('; ')})`,
+          });
+          return z.NEVER;
+        }
+        return parsed.data;
+      }),
+    // REQ-288, D-590: `none` keeps a reasoning model a plain completion.
+    AI_REASONING_EFFORT: z.preprocess(blankIsUnset, z.enum(REASONING_EFFORTS).optional()),
+    AI_SEED: z.preprocess(
+      blankIsUnset,
+      z.coerce.number().int().min(0).max(2_147_483_647).optional(),
+    ),
     OTEL_ENABLED: bool.default(false),
     OTEL_EXPORTER_OTLP_ENDPOINT: url.default('http://localhost:4318'),
     // OTLP export: headers, timeout, sampler and resource attributes (REQ-274, D-330).
@@ -134,8 +199,38 @@ export const WORKER_ENV_SCHEMA = z
       issue('RETRY_CAP_MS', 'must be at least RETRY_BASE_MS');
     if (env.AI_PROVIDER === 'direct' && env.AI_MODEL.endsWith('-latest')) {
       issue('AI_MODEL', 'must be a dated model id, not a -latest alias, with AI_PROVIDER=direct');
+    } else if (env.AI_PROVIDER === 'direct' && floatingOpenRouterModel(env.AI_MODEL)) {
+      issue(
+        'AI_MODEL',
+        'must name one model, not openrouter/auto, a ~ alias or a :free, :nitro or :floor variant',
+      );
+    }
+    // Prism-lite answers 400 to fields its hold doesn't cover, and the mock ignores them (REQ-288).
+    if (env.AI_PROVIDER !== 'direct') {
+      for (const [key, set] of [
+        ['AI_PROVIDER_ROUTING', env.AI_PROVIDER_ROUTING !== null],
+        ['AI_REASONING_EFFORT', env.AI_REASONING_EFFORT !== undefined],
+        ['AI_SEED', env.AI_SEED !== undefined],
+      ] as const) {
+        if (set) issue(key, 'needs AI_PROVIDER=direct');
+      }
+    } else if (
+      env.AI_PROVIDER_ROUTING !== null &&
+      // A bad URL is already reported against AI_BASE_URL; parsing it here would throw.
+      URL.canParse(env.AI_BASE_URL) &&
+      // A trailing dot is the same host, so it must not refuse a correct URL.
+      new URL(env.AI_BASE_URL).hostname.replace(/\.$/, '') !== 'openrouter.ai'
+    ) {
+      // `provider` is OpenRouter's own field; OpenAI and others answer 400 to it on every call.
+      issue('AI_PROVIDER_ROUTING', 'needs an openrouter.ai AI_BASE_URL');
     }
   });
+
+/** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
+function floatingOpenRouterModel(model: string): boolean {
+  const m = model.toLowerCase();
+  return m === 'openrouter/auto' || m.startsWith('~') || /:(free|nitro|floor)$/.test(m);
+}
 
 export type LogLevel = z.infer<typeof WORKER_ENV_SCHEMA>['LOG_LEVEL'];
 
@@ -184,6 +279,10 @@ export interface WorkerConfig {
     readonly timeoutMs: number;
     readonly maxTokens: number;
     readonly maxResponseBytes: number;
+    /** AI_PROVIDER_ROUTING, AI_REASONING_EFFORT, AI_SEED (REQ-288): null when unset. */
+    readonly routing: ProviderRouting | null;
+    readonly reasoningEffort: ReasoningEffort | null;
+    readonly seed: number | null;
     /** RELAY_AI_STRUCTURED_OUTPUT: send output_schema as response_format (REQ-428). */
     readonly structuredOutput: boolean;
     /** RELAY_AI_GATEWAY: send the step key and trace id with each call (REQ-419). */
@@ -350,6 +449,9 @@ export function loadWorkerConfig(
       timeoutMs: e.AI_TIMEOUT_MS,
       maxTokens: e.AI_MAX_TOKENS,
       maxResponseBytes: e.UPSTREAM_MAX_RESPONSE_BYTES,
+      routing: e.AI_PROVIDER_ROUTING,
+      reasoningEffort: e.AI_REASONING_EFFORT ?? null,
+      seed: e.AI_SEED ?? null,
       structuredOutput: flagOn(profile.flags, 'RELAY_AI_STRUCTURED_OUTPUT'),
       stepHeaders: flagOn(profile.flags, 'RELAY_AI_GATEWAY'),
     },
