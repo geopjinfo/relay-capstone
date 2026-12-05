@@ -85,6 +85,18 @@ describe('cancel', () => {
     await expectEnded(runId);
   });
 
+  it('REQ-284: a run waiting for an event ends cancelled and its waitpoint is closed', async () => {
+    const runId = await queuedRun();
+    await w().waitEvent(await w().claim(runId), 20_000);
+    await expectEnded(runId);
+    const wp = await h.db
+      .selectFrom('waitpoints')
+      .select(['status', 'payload'])
+      .where('run_id', '=', runId)
+      .execute();
+    expect(wp).toEqual([{ status: 'closed', payload: null }]);
+  });
+
   it('REQ-043: a run waiting to retry ends cancelled and the retry_wait step is cancelled', async () => {
     const runId = await queuedRun();
     await w().retryWait(await w().claim(runId), 20_000);

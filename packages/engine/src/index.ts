@@ -103,6 +103,8 @@ export {
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
   requiredFeatures,
+  EXTENSION_STEP_FEATURES,
+  extensionStepFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
 export {
@@ -174,6 +176,14 @@ export {
 export { urlEncodersFor } from './templates/url-encoding.js';
 export type { ValueEncoder } from './templates/resolve.js';
 export { approvalExecutor, resumeApproval, runApproval } from './executors/approval.js';
+export {
+  EVENT_NAME_PATTERN,
+  MAX_WAIT_KEY_LENGTH,
+  resumeWaitEvent,
+  runWaitEvent,
+  waitEventExecutor,
+  type WaitpointOutcome,
+} from './executors/wait-event.js';
 export { orderActionExecutor } from './executors/order-action.js';
 export {
   gateAllows,

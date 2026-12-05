@@ -7,6 +7,7 @@ import type {
   RunStatus,
   StepRepository,
   UnitOfWork,
+  WaitpointRepository,
 } from '@relay/db';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
@@ -62,6 +63,7 @@ export interface CancelRepositories {
   >;
   readonly steps: Pick<StepRepository, 'hasOpenDispatching' | 'cancelUnleasedWaits'>;
   readonly approvals: Pick<ApprovalRepository, 'closePending'>;
+  readonly waitpoints: Pick<WaitpointRepository, 'closePending'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -109,6 +111,8 @@ export function createCancelService(deps: {
       kind = 'requested';
     } else if (job.state === 'ready' || job.state === 'parked') {
       await repos.approvals.closePending(runId);
+      // Lock order jobs, approvals, waitpoints, runs: a delivery after this finds nothing pending.
+      await repos.waitpoints.closePending(runId);
       if (!(await repos.jobs.endUnleased(runId))) {
         throw new CancelInvariantError(`job of run ${runId} changed under its row lock`);
       }

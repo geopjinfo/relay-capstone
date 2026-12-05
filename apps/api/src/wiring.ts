@@ -42,6 +42,7 @@ import {
   AUDIT_EXPORT_MAX,
   AUDIT_VERIFY_MAX,
   flagOn,
+  MAX_WAIT_EVENT_DELIVERIES,
   resolveProfile,
   STATS_MAX_WINDOW_DAYS,
   type ApiKeyEnv,
@@ -142,8 +143,11 @@ import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
 import { createRecoveryController } from './controllers/recovery-controller.js';
+import { createWaitpointController } from './controllers/waitpoint-controller.js';
 import { recoveryRoutes } from './routes/recovery-routes.js';
+import { waitpointRoutes } from './routes/waitpoint-routes.js';
 import { createRecoveryService } from './services/recovery-service.js';
+import { createWaitpointService } from './services/waitpoint-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
@@ -996,6 +1000,7 @@ export function wireApi(w: Wiring): WiredApi {
                 (tx) => ({
                   hierarchy: createHierarchyRepository(tx, workspaceId),
                   audit: createAuditRepository(tx, { workspaceId }),
+                  access: createAccessRepository(tx, { workspaceId }),
                 }),
                 { ...hooks, workspaceId },
               ),
@@ -1047,6 +1052,16 @@ export function wireApi(w: Wiring): WiredApi {
                       }
                     : {}),
                 }),
+              ),
+            ),
+          ]
+        : []),
+      // Delivery is v2 (REQ-284): graded has no wait_event step, so it has nothing to deliver to.
+      ...(production && w.extension?.nodeTypes.includes('wait_event') === true
+        ? [
+            waitpointRoutes(
+              createWaitpointController(
+                createWaitpointService({ uow, maxDeliveries: MAX_WAIT_EVENT_DELIVERIES }),
               ),
             ),
           ]

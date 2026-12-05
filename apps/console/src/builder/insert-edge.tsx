@@ -61,6 +61,9 @@ export function InsertEdge(props: EdgeProps<GraphEdge>): JSX.Element {
             type="button"
             className="graph-insert-button nodrag nopan"
             aria-label={`Add a step: ${data?.name ?? id}`}
+            // Out of the Tab order: one per edge made 200 stops on a large flow. The selected
+            // step's actions and the Steps list add steps from the keyboard (REQ-326).
+            tabIndex={-1}
             title="Add a step here"
             onClick={(e) => {
               e.stopPropagation();

@@ -42,6 +42,8 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0050_org_settings',
       '0051_webhook_kinds',
       '0052_project_nesting',
+      '0053_project_grants',
+      '0054_waitpoints',
       '0091_connections',
       '0092_run_connection_pins',
     ]);

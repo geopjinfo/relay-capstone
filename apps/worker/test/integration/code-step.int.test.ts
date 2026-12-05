@@ -83,7 +83,11 @@ beforeAll(async () => {
       leaseMs: 30_000,
       heartbeatMs: 5_000,
       maxReclaims: 10,
-      features: declaredFeatures({ secrets: false, enforceLimits: false, codeSteps: true }),
+      features: declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: ['code'],
+      }),
     },
     { log },
   );

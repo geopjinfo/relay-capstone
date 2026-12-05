@@ -33,6 +33,7 @@ it.each([
       workspaceId: 'workspace',
       role: actorRole,
       grants: new Map(),
+      caps: new Map(),
     };
     const removeMember = vi.fn().mockResolvedValue(true);
     const inviteForEmail = vi.fn().mockResolvedValue({ role: inviteRole, active });

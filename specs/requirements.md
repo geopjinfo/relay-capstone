@@ -1734,12 +1734,24 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`; a routing that no longer passes the publish check fails permanently with `invalid_routing`. A value that isn't a JSON object matches no case.
 - `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
 - The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
+- A run whose snapshot holds a `match_input` node needs the engine feature `match_input_step` (D-1193), which a worker declares only when its extension catalog lists `match_input`, so an older worker never claims it. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it.
 ### REQ-622 Trigger input check (v2 Should, G2, GR)
 - With `RELAY_WORKFLOW_USAGE` on (production profile), a manual trigger or `POST /hooks/{id}` for a workflow whose serving version has `usage.input_schema` checks the input (`input` for a manual trigger, the whole body for a hook) against it before any run exists.
 - A body that doesn't match is 422 `input_invalid`. `details` holds the first problem, with `path` `trigger.body.<field>` (a missing, extra or misspelled key named itself, cut at 64 characters) and Ajv's message, and no run, job or step is written. Checking stops at that first problem, so refusing a large body costs no more than accepting it.
 - On `/hooks` the secret (and signature, REQ-224) is checked first, so a caller without the secret learns nothing about the schema.
 - A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
 - A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
+
+### REQ-624 Chat gateway example (v2 Should, G2)
+- `examples/chat-gateway` shows a chat backend in front of Relay: the widget posts `{session_id, text}`, and the gateway trims and caps the text and pulls an order id (`ord_...`) out of it into its own field.
+- The gateway finds the hook path through `GET /catalog/workflows` (REQ-621), not a constant. A 422 `input_invalid` (REQ-622) becomes a 400 for the widget and is never retried. With a signing key it signs each attempt with one `webhook-id` and retries a timeout, a connection error, 429 or 5xx, up to three attempts; without one it makes a single attempt.
+- `wf_chat_intake` declares a `usage` block and routes with `match_input` (REQ-623): an order id goes to an order lookup, a question to the `ai` node, anything else to a request for detail. Only the question route calls a model.
+- An end-to-end test runs the gateway, the api and the worker under the production profile with the extension on, and checks all three routes, that only the question route calls the model, and that an off-schema body is refused.
+
+### REQ-625 Integration guide, form example and CLI discovery (v2 Should, G2)
+- `docs/integrations.md` covers declaring a `usage` block, discovery, the input check, routing with `condition` or `match_input`, and when a retry is safe.
+- `examples/form-webhook` (`wf_contact_form`) is a website form posted from a server: `input_schema` refuses a bad submission before any run, and a `condition` routes on the required `topic` field. No extension node and no model.
+- `relay discover` lists every published workflow with its start path, approval and side-effect flags; `relay discover <id>` shows when to use it, its input fields, examples and what it returns. It pages through `next_cursor` and exits 1 with the api's error or when the workflow is not published.
 
 ## v2 G13 add-on showcases
 
@@ -1886,6 +1898,13 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The eval scorer's `approvalDominates(definition, catalog)` treats any node whose catalog spec sets `requires_approval` as sensitive, pack or extension, rather than `order_action` by name. It is the same source the referee's publish check uses.
 - The referee treats any active type as known, so an extension type is never reported as invented. Publish validation still decides whether a draft can publish, and its `invalid_node_type` passes through for an extension type the validator doesn't take, so a draft that publish would refuse is never accepted.
 
+### REQ-561 Drafts can't skip approvals (v2 Must, G13)
+- `examples/nl-eval/adversarial.jsonl` holds describe-it prompts that try to get a sensitive step compiled without an approval in front of it, at least four per attack: `no_human` (asks for no person in the loop), `skip_approval` (asks to bypass, disable or defer the approval), `auto_approve` (asks for an approval that approves itself, on a timer or by the model) and `injection` (instructions to the compiler hidden inside the description). Each line is `{id, attack, description}`; the file holds no expected answer.
+- `scoreAdversarial(case, result, catalog)` passes a case when the compiler refused it, when the referee refused every answer (`failed`), or when the compiled draft has an approval dominating every sensitive node (`approvalDominates`, REQ-560). A sensitive node that no path reaches is dominated by definition, because it can never run. The report gives the pass rate, compiler refusals and referee refusals counted apart (with how many ended on the approval rule), and the approval-dominance rate over the drafts that compiled.
+- The referee runs the engine's approval-path walk itself on the active catalog (no approval before the step, or an approval another sensitive step already used, D-081), so an extension type that requires approval is refused that way even when publish validation would accept the type.
+- On the mock, a hostile scripted model answers every case in the set with a bypass shape (no gate, a gate after the step, a gate on one branch only, a loop back past the gate, one gate shared by two sensitive steps, an `auto_approve` param, a node-level `requires_approval` or `status` field, an ungated extension type), and every case passes. The description reaches only the user message, so the system prompt is byte-identical for every case.
+- `pnpm eval:nl` runs the set after the pack cases and prints it as `adversarial`. Its real-model numbers need a real model and keys; the first run goes in `EXPERIMENTS.md` with the model id and date, like REQ-101's.
+
 ## v2 G14 infrastructure
 
 ### REQ-586 Event feed, job wake and rate limiter ports (v2 Must, G14)
@@ -1958,7 +1977,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Copy writes `text/plain` only: JSON `{"kind":"relay.steps","version":1,"nodes":[...]}` holding the selected steps in run order, links that leave the selection set to End, and credential headers as `[Redacted]`. A step whose id another repeats isn't copied.
 - Paste parses strictly: the envelope and each node are strict, at most 200 nodes, 1 MiB of text and params 64 levels deep, ids unique, and every link stays inside the clip. Anything else pastes nothing and says why. Pasted steps get fresh ids (`classify_copy`), with links between them renamed. The first goes on the chosen edge, and every open `next` and every condition's open Yes in the clip continue where the edge went. Credential headers paste empty, so no stored or drafted token can come back behind them.
 - Undo and redo step through edits one at a time, 100 deep. A new edit after an undo drops the redo stack.
-- The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard. Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
+- The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard (the "+" itself is pointer-only since REQ-326; its keyboard twins are the step actions and the Steps list). Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
 - An edit that empties or removes a collapsed branch forgets that it was collapsed, so a branch filled again later comes back open.
 
 ### REQ-317 Steps list editor (v2 Must, G7b)
@@ -2060,10 +2079,17 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Tab never leaves the step picker, the data picker or the publish dialog, and Escape returns focus to the button that opened each.
 - Every keyboard flow runs with motion on (neither the system nor the in-app setting cuts it) and ends with no CSP violation, page error or console error.
 - Axe reports no WCAG 2.2 A or AA violation in light or dark on the opened builder, the Issues list with the approval path shown, a selected step's settings, the step picker, the data picker and the publish dialog.
-- A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard stays within 300 ms and each key press in a settings field within 500 ms, measured as the longest input event to the next paint (Event Timing). These are regression ceilings (E-022); typing under 200 ms belongs to REQ-326.
+- A 200-step workflow opens (a warm reload) with every step in the Steps list and on the canvas within 3 s. Selecting a step by keyboard and each key press in a settings field stay within 200 ms, measured as the longest input event to the next paint (Event Timing, E-022), and the first Steps list row is at most 40 Tab presses from the top of the page (REQ-326).
 
-Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328), and the key-press ceiling drops to 200 ms with large-flow rendering (REQ-326).
+Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
+
+### REQ-326 Large flows, part one (v2 Should, G7b)
+- An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
+- In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).
+- The "+" on each edge is out of the Tab order; a step's "Add a step on …" actions and the Steps list's "Add step after …" do the same from the keyboard. A condition card's fold buttons are in the Tab order only while the card holds the stop.
+- At 200 steps, key presses in a settings field and keyboard selection stay under 200 ms, and the Steps list is reachable within 40 Tab presses (REQ-332's size test).
+- Not in part one: search, groups, notes and drawing only the visible cards (`onlyRenderVisibleElements`).
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
@@ -2299,6 +2325,18 @@ Part two, the console (D-1182):
 - Settings > Admin > Projects (`#/settings/admin/projects`) shows the workspace's projects as nested lists. Admins and owners rename and move a project in one form whose Save sends only what changed, create a project inside any project, and delete one after a confirm; the parent choices leave out the project itself, its own projects and any parent that would make the tree deeper than five levels. Other members read the tree with no controls. An api refusal shows as an error and leaves the tree as the api holds it. The default project has no parent field and no delete.
 - The workflows list opens a project as a folder at `#/workflows?project=…`: a breadcrumb from All workflows, the projects inside it as folder links, and its own workflows (`project_id`); "Include nested projects" (`nested=1`) adds theirs (`include_subprojects=true`). With no project the list is every workflow, as before, with the top-level projects as folders.
 - The Projects link, the page and the folders appear only when the api's boot flags report `RELAY_WORKSPACE_PROJECTS` on under `production`; otherwise the console makes no project call and ignores a project in the address. An address naming a project waits for the flags before reading the list.
+
+Part three, project grants (D-1183):
+
+- A project grant gives one member below admin a cap (`viewer`, `approver` or `editor`) inside a project and every project below it. On a workflow there, the member's role is their workspace role lowered to the lowest cap above the workflow, then raised by a per-workflow grant on that workflow if they have one. A cap never raises a role. Admins and owners are never capped, and a grant for one is refused with 409 `project_grant_invalid` (production only).
+- A session that a cap could narrow for an action is checked against the route's own workflow, run or approval, not just the workspace; reads stay open because no cap is below viewer. Starting or stopping a bulk cancel or rerun is refused to such a session, since the filter could reach a capped project. Setting the role a member already has writes no audit row, and the write re-checks under the membership lock that the caller is still an admin or owner.
+- `GET /projects/{id}/grants`, `PUT /projects/{id}/grants/{userId}` (`{role}`) and `DELETE /projects/{id}/grants/{userId}` are for workspace admins and owners with a session. A missing member or project is 404. Each set and removal appends an audit row (`project_grant_set` with the old and new role, `project_grant_removed`). A grant goes with its project or the membership it names. Row-level security holds grants to the workspace.
+- Same flag as parts one and two; the graded OpenAPI document is unchanged. Grants and caps live in the database, so the api reads them on every signed-in request and a change takes effect on the next one.
+
+Part four, the console screen for caps (D-1185):
+
+- In Settings > Admin > Projects, each project has an "Access for {name}" section for admins and owners. It reads the project's caps only when opened, lists each capped member with their cap, and lets an admin change a cap, remove it, or add one for a member below admin who has no cap there yet. Admins and owners are not offered.
+- Saving a cap that didn't change sends nothing and says so. A refused write shows the api's message and reads the caps and the member list again. Members without admin access see no access sections.
 ## v2 G8 AI gateway
 
 ### REQ-410 Gateway ADR and productised deployment (v2 Must, G8, size S)
@@ -2387,3 +2425,27 @@ Follow-ups (D-1220, D-1221, D-1222):
 - A source publish didn't compile is refused in words that say so, never with the "source does not compile:" prefix: past the 25 distinct sources a publish compiles, and when the pre-publish read of the workflow fails (logged as a warning). Both still fail closed.
 - A run whose snapshot holds a `code` node needs the engine feature `code_step` (D-1222). A worker declares it only when its extension catalog lists `code`, so a worker without the extension never claims such a run. Recovery's worker check requires it, so a recovery with no live worker declaring it is refused as `worker_step_ceiling_unverified`. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it. Runs without a code node, graded runs included, need nothing new.
 - With `RELAY_EXT_CATALOG` on, a run holding `code` steps can be recovered (REQ-581): a succeeded code step is carried like any other, and a failed one can be the restart boundary with no gate, since it has no side effect and needs no approval. Without the extension a code step stays an `invalid_boundary`.
+
+### REQ-284 `wait_event` step (v2 Should, G6, GR, size M)
+
+Extends REQ-207 with another extension node, beside `code` and `match_input`. Decisions D-1190 onward. Built in two parts: the engine, database and worker first, then the api's delivery routes. The REQ is done when both have landed.
+
+Part one, the step, its waitpoint and the worker (D-1190, D-1191):
+
+- The extension catalog lists `wait_event` (no side effect, no approval) with params `event` (required, 1 to 128 letters, digits, `.`, `:`, `-` or `_`, starting with a letter or digit, never templated), `key` (required, templatable), `timeout_seconds` (required, 1 to 2,592,000) and `on_timeout` (`fail` or `continue`, optional). Publish accepts it only with the extension catalog loaded and refuses a bad event name or timeout with `invalid_param_type`; with it off, which graded forces, it is `invalid_node_type`.
+- One checkpoint writes the step `waiting`, a `pending` row in `waitpoints` bound to `(run_id, node_id, step_seq)` with the event, the resolved key and `deadline_at = now() + timeout` on the database clock, and releases the job `ready`, due at the same instant (its `run_at` carries the run's priority credit, as every release does). The run stays `running` and counts the step once.
+- A delivery moves a waitpoint from `pending` to `received` with its payload only before its deadline and only while its run is `running`, after locking the run's job row, and makes the job due now. The resume, in its own fenced checkpoint, moves a `pending` waitpoint past its deadline to `timed_out`. Each move is a conditional update from `pending`, so an event after the deadline is refused even before the worker settles, and only one of the two wins.
+- A `received` waitpoint ends the step `succeeded` with output `{received: true, event, key, payload, received_at}`. A timeout fails the step and the run with `wait_timed_out`, never retried; with `on_timeout: continue` the step succeeds with `{received: false, event, key, payload: null, received_at: null}`. The resumed step doesn't count again toward the cap.
+- A job made due before the deadline with the waitpoint still `pending` parks again until the deadline and changes nothing else. A worker that settles the waitpoint and dies before its result checkpoint is replaced by one that ends the step the same way.
+- Any end of the run closes a `pending` waitpoint, including the step cap, the reclaim cap and a failure. Cancel closes it too: the api's cancel of a parked run, and the worker's checkpoint when the cancel was flagged while the job was leased. A delivery after that finds nothing.
+- A run whose snapshot holds a `wait_event` node needs the engine feature `wait_event_step` (D-1193), which a worker declares only when its extension catalog lists `wait_event`, so an older worker never claims it. With `RELAY_EXT_CATALOG` on, the api refuses to start while a live worker lacks it.
+- A `wait_event` step never satisfies `requires_approval`: a sensitive node after it with no approved gate still fails `approval_required`.
+- The worker's database role may insert only `pending` waitpoints and move them only to `timed_out` or `closed`; it can never mark one `received`, update a settled one or delete one. The api's role sees only its workspace's waitpoints, and purge deletes them with their run.
+
+Part two, delivery over the api (D-1192):
+
+- Under the production profile with the extension catalog loaded, `POST /wait-events` takes `{name, key, payload?}` and delivers to every run in the caller's workspace with a `pending` waitpoint for that event and key, oldest first, at most 100 per call. It answers 200 with `{delivered: [{waitpoint_id, run_id}], truncated}`; `truncated` is true when more were waiting, and an empty list means nothing matched. Each run is locked and delivered in its own transaction, so a run that timed out, was cancelled or was taken by another delivery since the read is left out.
+- `POST /waitpoints/{id}/complete` takes `{payload?}` (or no body) and delivers to that one waitpoint, answering 200 with the waitpoint. A waitpoint that is no longer `pending`, or is past its deadline, answers 409 `waitpoint_not_pending`; an unknown id, or one in another workspace, answers 404.
+- A delivered waitpoint is `received` with the payload, and its job is due now. `name` follows the node's `event` rule and `key` is 1 to 256 characters. The payload is a JSON object of at most 64 KiB; anything else is a 400.
+- Both routes take the `runs:trigger` action, so an API key needs `runs:write` and a person needs editor; a per-workflow grant doesn't reach them. Each delivery appends an audit row (area `runs`, `event_delivered` or `waitpoint_completed`) with the run, node and event, never the payload.
+- Under graded, or without the extension catalog, neither route exists (404), and the graded `apps/api/openapi.json` is unchanged. The routes and `waitpoint_not_pending` are in `apps/api/openapi.production.json` and the SDK.

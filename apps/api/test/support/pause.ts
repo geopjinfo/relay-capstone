@@ -94,6 +94,29 @@ export function worker(db: Kysely<Database>) {
         await r.jobs.release(lease, ms);
       }),
 
+    /** A wait_event park (REQ-284): `waiting`, a pending waitpoint, job ready at its deadline. */
+    waitEvent: (lease: Lease, ms: number, key = 'ord_1') =>
+      checkpoint(lease, async (r) => {
+        await r.steps.write(lease, {
+          stepSeq: 1,
+          nodeId: 'wait',
+          nodeType: 'wait_event',
+          status: 'waiting',
+          attempt: 1,
+          resumeAfterMs: ms,
+        });
+        await r.waitpoints.insertPending(lease, {
+          id: `wpt_${lease.runId}`,
+          nodeId: 'wait',
+          stepSeq: 1,
+          event: 'customer.reply',
+          key,
+          timeoutMs: ms,
+        });
+        await r.runs.advance(lease, { countStep: true, currentNodeId: 'wait' });
+        await r.jobs.release(lease, ms);
+      }),
+
     /** A persisted retry (9b): `retry_wait`, job ready at the next attempt, lease released. */
     retryWait: (lease: Lease, ms: number) =>
       checkpoint(lease, async (r) => {
