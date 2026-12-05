@@ -387,7 +387,12 @@ async function restore(ids) {
   await postgresReady();
   if (ids.length === 0) return;
   const open = rows(ids).filter((r) => !['succeeded', 'failed', 'cancelled'].includes(r.status));
-  for (const { run_id: id } of open) await api('POST', `/runs/${id}/cancel`, {}, {}, API);
+  for (const { run_id: id } of open) {
+    // A run can finish on its own between the read and the cancel; the api answers 409 then.
+    await api('POST', `/runs/${id}/cancel`, {}, {}, API).catch((error) => {
+      if (!errorText(error).includes(' -> 409 ')) throw error;
+    });
+  }
   if (open.length > 0)
     await settle(
       open.map((r) => r.run_id),
