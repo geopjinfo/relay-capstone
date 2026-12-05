@@ -1625,6 +1625,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `RELAY_EMAIL_FROM` | one address on one line, such as `Support <support@example.com>`: the only sender a step can use | none | with a transport | worker | unset |
 | `RELAY_RESEND_URL` | https URL (http only on `localhost`, `127.0.0.1` or `[::1]`): Resend's api, for a proxy or a test double | `https://api.resend.com` | no | worker | default |
 | `RELAY_EMAIL_ALLOWED_DOMAINS` | comma-separated domains a recipient must be in, exact match; empty allows any | empty | no | worker | unset |
+| `RELAY_EMAIL_CHANNEL_CREDENTIAL` | secret, 1 to 4096 characters: what email notification channels send with (the Resend api key, or the SMTP password); never logged (REQ-463, D-1340) | none | no | worker | unset |
 | `RELAY_SMTP_URL` | `smtp://[user@]host[:port]` or `smtps://…`, no password (the password is the node's `credential` secret) | none | with `smtp` | worker | unset |
 | `RELAY_SMTP_REQUIRE_TLS` | boolean: with `smtp://`, refuse to send unless STARTTLS succeeds; `false` with a user in `RELAY_SMTP_URL` stops the worker | `true` | no | worker | unset |
 | `RELAY_SMTP_TIMEOUT_MS` | int, 1000 to 120000: each SMTP wait (connect, greeting, idle socket); a whole send gets three times this | 10000 | no | worker | unset |

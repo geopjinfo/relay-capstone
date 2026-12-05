@@ -98533,11 +98533,16 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "description": "standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL",
+                    "description": "standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address",
                     "type": "string",
-                    "enum": ["standard", "slack", "teams"]
+                    "enum": ["standard", "slack", "teams", "email"]
                   },
-                  "url": { "type": "string", "maxLength": 2048, "format": "uri" },
+                  "url": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 2048, "format": "uri" },
+                      { "type": "string" }
+                    ]
+                  },
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
@@ -98579,10 +98584,10 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams"] },
+                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential"
+                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -99522,10 +99527,13 @@
                         "type": "object",
                         "properties": {
                           "id": { "type": "string" },
-                          "kind": { "type": "string", "enum": ["standard", "slack", "teams"] },
+                          "kind": {
+                            "type": "string",
+                            "enum": ["standard", "slack", "teams", "email"]
+                          },
                           "url": {
                             "type": "string",
-                            "description": "For slack and teams, only the origin and `/…`: the full URL is the credential"
+                            "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
                           },
                           "description": { "type": "string" },
                           "event_types": {
@@ -100049,10 +100057,10 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams"] },
+                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential"
+                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -100770,7 +100778,12 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "url": { "type": "string", "maxLength": 2048, "format": "uri" },
+                  "url": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 2048, "format": "uri" },
+                      { "type": "string" }
+                    ]
+                  },
                   "description": { "type": "string", "maxLength": 200 },
                   "event_types": {
                     "minItems": 1,
@@ -100819,10 +100832,10 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams"] },
+                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential"
+                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -102441,10 +102454,10 @@
                   "type": "object",
                   "properties": {
                     "id": { "type": "string" },
-                    "kind": { "type": "string", "enum": ["standard", "slack", "teams"] },
+                    "kind": { "type": "string", "enum": ["standard", "slack", "teams", "email"] },
                     "url": {
                       "type": "string",
-                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential"
+                      "description": "For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address"
                     },
                     "description": { "type": "string" },
                     "event_types": {
@@ -103453,7 +103466,7 @@
                               },
                               { "type": "null" }
                             ],
-                            "description": "The HTTP status of the last attempt, if one came back"
+                            "description": "The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP)"
                           },
                           "last_error": { "type": ["string", "null"] },
                           "delivered_at": {
@@ -104217,7 +104230,7 @@
                         },
                         { "type": "null" }
                       ],
-                      "description": "The HTTP status of the last attempt, if one came back"
+                      "description": "The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP)"
                     },
                     "last_error": { "type": ["string", "null"] },
                     "delivered_at": {
@@ -105183,7 +105196,7 @@
                         },
                         { "type": "null" }
                       ],
-                      "description": "The HTTP status of the last attempt, if one came back"
+                      "description": "The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP)"
                     },
                     "last_error": { "type": ["string", "null"] },
                     "delivered_at": {

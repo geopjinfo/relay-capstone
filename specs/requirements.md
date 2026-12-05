@@ -2437,6 +2437,17 @@ Depends on REQ-207, REQ-268 and REQ-460. Decision D-1277. Part two adds `query`,
 - The credential goes only to the connection's allowed origins: an editor who points an admin's connection at a host they control gets `destination_blocked` before the credential opens and the host receives nothing; a template in the path is URL-encoded, so it can't move the request to another host; a redirect is never followed, so the credential reaches no other origin.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 
+### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
+
+Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (REQ-626) already sends text with Resend or SMTP; part two adds an HTML body and attachments by reference with a size cap.
+
+- An outbound endpoint can have `kind: "email"` (migration 0062). Its `url` is `mailto:` and one plain address, by the rule `send_email` uses: no display name, no list, no whitespace. Create refuses, as 400, an email kind with any other URL, and any other kind with a `mailto:` URL. An edit keeps the kind, so `PATCH` refuses a URL that doesn't fit it.
+- Reads show the address in full. The audit rows for create and update record `mailto:@domain` as the origin, never the person's address.
+- The worker sends an email channel's deliveries through its own `RELAY_EMAIL_TRANSPORT` from `RELAY_EMAIL_FROM`, with `RELAY_EMAIL_CHANNEL_CREDENTIAL` as the Resend api key or the SMTP password. The subject is `Relay: ` and the line chat channels get; the text is that line. The delivery id is the idempotency key (the Message-ID over SMTP). `RELAY_EMAIL_ALLOWED_DOMAINS` applies.
+- No transport, a refused domain or a transport error is a failed attempt with the reason on the delivery (`email_unavailable`, `recipient_not_allowed`, or the transport's code). It retries on the webhook schedule, and an endpoint failing for the whole window is disabled, as for any endpoint. Nothing is posted over HTTP for an email channel.
+- The console's create form offers "Send as: Email", asks for an email address, refuses anything but one plain address before sending, and sends `mailto:` and the address. An edit shows the address without `mailto:`, and the list labels the row "Email channel".
+- Graded serves no webhook routes, so its OpenAPI document is unchanged.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
