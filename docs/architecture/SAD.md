@@ -1595,6 +1595,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_GATEWAY_TIMEOUT_MS` | int, 100 to 60000: each admin call to the gateway | 5000 | no | api | default |
 | `RELAY_SCHEDULES` | boolean, a v2 (`forced_off`) flag: published schedule triggers fire from every api replica (REQ-233, 9i) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_FAILURE_ROUTING` | boolean, a v2 (`forced_off`) flag that enables `on_failure`, the `failures` consumer and `GET /stats/failures` (REQ-238) | `false` | no | api | unset |
+| `RELAY_ADMIN_INTEGRATIONS` | boolean, a v2 (`forced_off`) flag the api only reports: Admin's API keys, Secrets, Outbound webhooks and Schedules sections name the disabled backing flag instead of calling its routes (REQ-437). Left out of the graded `/ops/flags` list | `false` | no | api | unset |
 | `RELAY_TRIGGER_IDEMPOTENCY` | boolean, a v2 (`forced_off`) flag: the manual trigger honours `Idempotency-Key` (REQ-229, 13.1.3) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SESSION_IDLE_MINUTES` | int, 5 to 1440, not above the absolute lifetime | 30 | no | api | default |
 | `RELAY_SESSION_ABSOLUTE_HOURS` | int, 1 to 720 | 12 | no | api | default |

@@ -24,6 +24,8 @@ export interface FlagDefinition {
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
+  /** Omit production-only presentation flags from the graded flag response after validation. */
+  readonly reportInGraded?: false;
 }
 
 /**
@@ -261,6 +263,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     defaults: { graded: false, production: false },
     readBy: ['api'],
   },
+  {
+    name: 'RELAY_ADMIN_INTEGRATIONS',
+    description:
+      'Explain disabled integration sections in Admin using the API boot flags (REQ-437)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -293,6 +304,7 @@ export const FLAG_NAMES = [
   'RELAY_WEBHOOKS',
   'RELAY_RECOVERY',
   'RELAY_FAILURE_ROUTING',
+  'RELAY_ADMIN_INTEGRATIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 
@@ -345,6 +357,7 @@ export function resolveProfile(
       issues.push({ path: def.name, message: 'can not be on under RELAY_PROFILE=graded' });
       continue;
     }
+    if (profile === 'graded' && def.reportInGraded === false) continue;
     flags.push({
       name: def.name,
       value: on,
