@@ -62,6 +62,11 @@ const ROW: AiRequestEntry = {
   otel_trace_id: null,
   run_id: 'run_abc',
   step_seq: 2,
+  cache: 'miss',
+  route_reason: null,
+  attempts: 1,
+  charged_micros: '9007199254740993',
+  charge_status: 'settled',
 };
 
 /** A stand-in for the gateway's admin API: records each call and answers with `reply`. */
@@ -246,6 +251,36 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     // Without a limit the api sends its default, so both sides agree on the page size.
     await get('/ai/requests');
     expect(new URL(gw.calls[1]?.url ?? '', 'http://x').search).toBe('?limit=50');
+  });
+
+  it('REQ-530: a gateway row from before the reconciliation columns is served with them as null', async () => {
+    const older = Object.fromEntries(
+      Object.entries(ROW).filter(
+        ([k]) =>
+          !['cache', 'route_reason', 'attempts', 'charged_micros', 'charge_status'].includes(k),
+      ),
+    );
+    gw.reply = (_req, res) => {
+      json(res, 200, { requests: [older], next_cursor: null });
+    };
+    const res = await get('/ai/requests');
+    expect(res.statusCode, res.body).toBe(200);
+    expect(AiRequestList.parse(JSON.parse(res.body)).requests).toEqual([
+      { ...ROW, cache: null, attempts: null, charged_micros: null, charge_status: null },
+    ]);
+  });
+
+  it.each([
+    ['a cache outcome it does not know', { cache: 'warm' }],
+    ['a negative charge', { charged_micros: '-1' }],
+    ['a charge status it does not know', { charge_status: 'refunded' }],
+  ])('REQ-530: a gateway row with %s is refused as an internal error', async (_name, change) => {
+    gw.reply = (_req, res) => {
+      json(res, 200, { requests: [{ ...ROW, ...change }], next_cursor: null });
+    };
+    const res = await get('/ai/requests');
+    expect(res.statusCode).toBe(500);
+    expect(errorOf(res.body).code).toBe('internal_error');
   });
 
   it.each([

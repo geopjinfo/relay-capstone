@@ -120,10 +120,42 @@ describe('GET /admin/requests', () => {
       otel_trace_id: null,
       run_id: 'run_a1',
       step_seq: 2,
+      // Logged before REQ-529's columns: not recorded.
+      cache: null,
+      route_reason: null,
+      attempts: null,
+      charged_micros: null,
+      charge_status: null,
     });
     // A key that isn't {run_id}:{step_seq} links to no step.
     const r5 = body.requests[1];
     expect(r5).toMatchObject({ run_id: null, step_seq: null });
+  });
+
+  it('REQ-530: a row shows how the cache treated it, its route reason, attempts and the charge', async () => {
+    await db.pool.query(
+      `INSERT INTO prism.requests (id, alias, status, cost_micros, latency_ms, created_at, cache,
+         route_reason, attempts, charged_micros, charge_status)
+       VALUES ('r7', 'auto', 200, 9007199254740993, 5, '2026-11-01T00:00:00Z', 'miss',
+         'reasoning words', 2, 9007199254740992, 'settled')`,
+    );
+    try {
+      const { body } = await search('?to=2026-11-02T00:00:00Z');
+      expect(body.requests).toEqual([
+        expect.objectContaining({
+          id: 'r7',
+          cost_micros: '9007199254740993',
+          cache: 'miss',
+          route_reason: 'reasoning words',
+          attempts: 2,
+          // A string, like cost_micros, so no JSON number rounds it.
+          charged_micros: '9007199254740992',
+          charge_status: 'settled',
+        }),
+      ]);
+    } finally {
+      await db.pool.query("DELETE FROM prism.requests WHERE id = 'r7'");
+    }
   });
 
   it("REQ-419: run_id finds every call of the run's steps, and step_seq narrows to one step", async () => {

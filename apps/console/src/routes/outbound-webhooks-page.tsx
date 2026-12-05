@@ -16,6 +16,7 @@ import {
   rotateWebhookSecret,
   updateWebhook,
 } from '../api/endpoints.js';
+import { useAnnounce } from '../app/announcer.js';
 import { confirmLeavingDuringWebhookIssuance, WEBHOOK_SECRET_ISSUANCE } from '../app/settings.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog, type ConfirmCopy } from '../components/confirm-dialog.js';
@@ -33,6 +34,9 @@ import {
 } from './settings-controls.js';
 import { WebhookDeliveries } from './webhook-deliveries.js';
 import { WebhookForm } from './webhook-form.js';
+
+const TEST_QUEUED = 'Test message queued. Check the deliveries in a few seconds.';
+let testSends = 0;
 
 const KIND_LABELS = {
   standard: 'Signed webhook',
@@ -87,6 +91,7 @@ function WebhookManagement({
   const [expanded, setExpanded] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
   const [tested, setTested] = useState<string | null>(null);
+  const announce = useAnnounce();
   const trigger = useRef<HTMLButtonElement>(null);
   const createButton = useRef<HTMLButtonElement>(null);
   const editButton = useRef<HTMLButtonElement>(null);
@@ -194,6 +199,8 @@ function WebhookManagement({
       }
       if (command.kind === 'delete' && expanded === command.id) setExpanded(null);
       setTested(command.kind === 'test' ? command.id : null);
+      // A fresh key per send, so a second test on the same row is said again at once.
+      if (command.kind === 'test') announce(`webhook-test-${String(++testSends)}`, TEST_QUEUED);
       if (
         command.kind === 'delete' &&
         (document.activeElement === trigger.current || document.activeElement === document.body)
@@ -461,11 +468,7 @@ function WebhookManagement({
                 {expanded === webhook.id ? 'Hide deliveries' : 'View deliveries'}
               </Button>
             </div>
-            {tested === webhook.id && (
-              <p role="status" className="m-0">
-                Test message queued. Check the deliveries in a few seconds.
-              </p>
-            )}
+            {tested === webhook.id && webhook.enabled && <p className="m-0">{TEST_QUEUED}</p>}
             {editing === webhook.id && (
               <WebhookForm
                 webhook={webhook}

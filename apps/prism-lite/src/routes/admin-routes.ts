@@ -19,9 +19,10 @@ const inputOf = (req: FastifyRequest, id?: string): AdminInput => ({
 const send = (reply: FastifyReply, out: AdminReply): FastifyReply =>
   reply.code(out.status).header('cache-control', 'no-store').send(out.body);
 
-/** Registered only with PRISM_ADMIN_TOKEN set (REQ-419, REQ-424); the Relay api is the one caller. */
+/** Registered only with PRISM_ADMIN_TOKEN set (REQ-419, REQ-424, REQ-530); the api is the caller. */
 export function adminRoutes(app: PrismFastify, admin: AdminController): void {
   app.get('/admin/requests', async (req, reply) => send(reply, await admin.requests(inputOf(req))));
+  app.get('/admin/usage', async (req, reply) => send(reply, await admin.usage(inputOf(req))));
   app.get('/admin/capture', async (req, reply) => send(reply, await admin.capture(inputOf(req))));
   app.put('/admin/capture', async (req, reply) =>
     send(reply, await admin.setCapture(inputOf(req))),

@@ -136,10 +136,22 @@ export type WebhookDeliveriesQuery = z.infer<typeof WebhookDeliveriesQuery>;
 export const WebhookDeliveryList = z.strictObject({ deliveries: z.array(WebhookDelivery) });
 export type WebhookDeliveryList = z.infer<typeof WebhookDeliveryList>;
 
-/** The body every delivery sends (Standard Webhooks shape: type, timestamp, data). */
+/** The body a run event delivery sends (Standard Webhooks shape: type, timestamp, data). */
 export const WebhookPayload = z.strictObject({
   type: WebhookEventType,
   timestamp: Timestamp,
   data: RunEventMessage.extend({ workspace_id: z.string(), event_id: z.string() }),
 });
 export type WebhookPayload = z.infer<typeof WebhookPayload>;
+
+/** The body a test send delivers to a `standard` endpoint; chat kinds get it rendered (REQ-440). */
+export const WebhookTestPayload = z.strictObject({
+  type: z.literal(TEST_EVENT_TYPE),
+  timestamp: Timestamp,
+  data: z.strictObject({ workspace_id: z.string(), webhook_id: z.string() }),
+});
+export type WebhookTestPayload = z.infer<typeof WebhookTestPayload>;
+
+/** Every body a `standard` endpoint can receive: a run event or a test send. */
+export const OutboundWebhookBody = z.union([WebhookPayload, WebhookTestPayload]);
+export type OutboundWebhookBody = z.infer<typeof OutboundWebhookBody>;

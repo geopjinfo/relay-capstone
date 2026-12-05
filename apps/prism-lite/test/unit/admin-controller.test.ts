@@ -47,7 +47,10 @@ function captureFake() {
       );
     },
   };
-  const log: RequestLogService = { search: () => Promise.reject(new Error('not called')) };
+  const log: RequestLogService = {
+    search: () => Promise.reject(new Error('not called')),
+    usage: () => Promise.reject(new Error('not called')),
+  };
   return { changes, asked, admin, controller: createAdminController(TOKEN, log, admin) };
 }
 
@@ -141,6 +144,7 @@ function recorder() {
       seen.push(q);
       return Promise.resolve({ requests: [], next_cursor: null });
     },
+    usage: () => Promise.reject(new Error('not called')),
   };
   return { seen, controller: createAdminController(TOKEN, service, captureFake().admin) };
 }

@@ -23,6 +23,7 @@ import {
   publishWorkflow,
   rollbackWorkflow,
   type VersionRef,
+  type WorkflowFolder,
 } from '../api/endpoints.js';
 import { POLLED, useLive } from '../app/live.js';
 import { COUNTS_POLL_MS, focusRefetch, pollInterval } from './polling.js';
@@ -48,11 +49,15 @@ export interface WorkflowPages {
  * change only when someone edits one, so the list isn't polled; it refetches on focus and after a
  * publish or rollback here.
  */
-export function useWorkflowPages(): WorkflowPages {
+export function useWorkflowPages(folder?: WorkflowFolder, enabled = true): WorkflowPages {
   const { client } = useApi();
   const pages = useInfiniteQuery({
-    queryKey: queryKeys.workflowPages(),
-    queryFn: ({ pageParam, signal }) => listWorkflowPage(client, pageParam, signal),
+    queryKey:
+      folder === undefined
+        ? queryKeys.workflowPages()
+        : queryKeys.folderPages(folder.projectId, folder.nested),
+    queryFn: ({ pageParam, signal }) => listWorkflowPage(client, pageParam, signal, folder),
+    enabled,
     initialPageParam: NO_CURSOR,
     getNextPageParam: (last) => last.next_cursor,
     refetchOnWindowFocus: true,

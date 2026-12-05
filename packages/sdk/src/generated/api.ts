@@ -1366,7 +1366,15 @@ export interface paths {
             'application/json': {
               next_cursor: string | null;
               requests: {
+                /** @description Upstream calls started, fallbacks included */
+                attempts: number | null;
+                /** @description hit: served from the cache; miss: looked up and not found; bypass: not looked up */
+                cache: ('hit' | 'miss' | 'bypass') | null;
                 cache_hit: boolean;
+                /** @description none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed */
+                charge_status: ('none' | 'settled' | 'expired' | 'failed') | null;
+                /** @description What the budget was charged, in integer micro-dollars as a string */
+                charged_micros: string | null;
                 completion_tokens: number | null;
                 /** @description The upstream that answered or failed last */
                 connection: string | null;
@@ -1384,6 +1392,8 @@ export interface paths {
                 otel_trace_id: string | null;
                 prompt_tokens: number | null;
                 route: string | null;
+                /** @description Why the gateway chose the route, when it chose it; null when the caller named it */
+                route_reason: string | null;
                 /** @description The run whose step made the call, if any */
                 run_id: string | null;
                 status: number;
@@ -28302,6 +28312,8 @@ export interface paths {
               /** @enum {string} */
               key: 'hook_ip' | 'hook_workflow' | 'api_key';
               levels: ('org' | 'workspace')[];
+              org_changed_at: string | null;
+              org_changed_by: string | null;
               org_value: number | null;
               org_version: number;
               readonly: boolean;
@@ -30218,6 +30230,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;
@@ -30676,6 +30690,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;
@@ -31128,6 +31144,8 @@ export interface paths {
                   /** @enum {string} */
                   key: 'hook_ip' | 'hook_workflow' | 'api_key';
                   levels: ('org' | 'workspace')[];
+                  org_changed_at: string | null;
+                  org_changed_by: string | null;
                   org_value: number | null;
                   org_version: number;
                   readonly: boolean;

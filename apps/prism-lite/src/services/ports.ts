@@ -157,10 +157,9 @@ export interface RequestSearch {
   readonly limit: number;
 }
 
-/** A log row as search reads it; never any prompt or response content. */
 /**
- * A row as the admin search reads it. The REQ-529 reconciliation columns stay out until the
- * admin plane serves them (REQ-530): Relay's api parses each search row strictly (D-814, D-1171).
+ * A log row as search reads it; never any prompt or response content. REQ-529's columns are null
+ * on rows logged before them.
  */
 export interface StoredRequest extends Omit<
   RequestRow,
@@ -169,11 +168,56 @@ export interface StoredRequest extends Omit<
   /** UTC with microseconds, so a cursor built from it keeps the row order. */
   readonly createdAt: string;
   readonly costMicros: string;
+  readonly cache: CacheOutcome | null;
+  readonly routeReason: string | null;
+  readonly attempts: number | null;
+  readonly chargedMicros: string | null;
+  readonly chargeStatus: ChargeStatus | null;
+}
+
+export type UsageGroupBy = 'key' | 'model' | 'provider';
+
+export interface UsageQuery {
+  /** Inclusive, RFC 3339. */
+  readonly from: string;
+  /** Exclusive, RFC 3339. */
+  readonly to: string;
+  readonly groupBy: UsageGroupBy;
+}
+
+/** Sums over a set of log rows. Money and token sums are strings, so no JSON number rounds them. */
+export interface UsageSums {
+  readonly requests: number;
+  readonly errors: number;
+  readonly fallbacks: number;
+  /** Every call served from the cache, older rows included (cache_hit). */
+  readonly cacheHits: number;
+  /** Calls that recorded a hit or a miss (REQ-529), and of those the hits: the rate's terms. */
+  readonly cacheLookups: number;
+  readonly cacheLookupHits: number;
+  readonly promptTokens: string;
+  readonly completionTokens: string;
+  readonly costMicros: string;
+  /** Settled charges only (REQ-529). */
+  readonly chargedMicros: string;
+}
+
+export interface UsageGroup extends UsageSums {
+  /** The key id, model or provider; null for calls that had none (refused before routing). */
+  readonly group: string | null;
+}
+
+export interface UsageReport {
+  /** Costliest first; at most USAGE_GROUP_LIMIT, with `truncated` set when there were more. */
+  readonly groups: readonly UsageGroup[];
+  readonly totals: UsageSums;
+  readonly truncated: boolean;
 }
 
 export interface RequestFinder {
   /** Newest first by time, then id; at most `limit` rows. */
   search(q: RequestSearch): Promise<readonly StoredRequest[]>;
+  usage(q: UsageQuery): Promise<UsageReport>;
 }
 
 export interface GatewayLog {

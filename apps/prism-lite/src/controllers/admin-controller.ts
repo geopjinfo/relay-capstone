@@ -27,6 +27,7 @@ export interface AdminController {
   capture(input: AdminInput): Promise<AdminReply>;
   setCapture(input: AdminInput): Promise<AdminReply>;
   content(input: AdminInput): Promise<AdminReply>;
+  usage(input: AdminInput): Promise<AdminReply>;
 }
 
 const DEFAULT_LIMIT = 50;
@@ -79,6 +80,25 @@ const settingsBody = (v: CaptureSettingsView) => ({
   retention_days: v.retentionDays,
   updated_at: v.updatedAt,
 });
+
+/** The widest usage window: a quarter, so one report never sums the whole retained log. */
+const USAGE_MAX_DAYS = 92;
+const DAY_MS = 86_400_000;
+
+const UsageParams = z
+  .strictObject({
+    from: Instant,
+    to: Instant,
+    group_by: z.enum(['key', 'model', 'provider']),
+  })
+  .refine((q) => Date.parse(q.from) < Date.parse(q.to), {
+    error: 'to must be after from',
+    path: ['to'],
+  })
+  .refine((q) => Date.parse(q.to) - Date.parse(q.from) <= USAGE_MAX_DAYS * DAY_MS, {
+    error: `the window is at most ${String(USAGE_MAX_DAYS)} days`,
+    path: ['to'],
+  });
 
 const fail = (status: number, code: string, message: string): AdminReply => ({
   status,
@@ -144,6 +164,26 @@ export function createAdminController(
         },
       };
     },
+
+    async usage(input) {
+      if (!authorized(input.header('authorization')))
+        return fail(401, 'unauthorized', 'missing or invalid admin token');
+      const parsed = UsageParams.safeParse(input.query ?? {});
+      if (!parsed.success)
+        return fail(400, 'invalid_request', parsed.error.issues[0]?.message ?? 'invalid query');
+      const q = parsed.data;
+      try {
+        return {
+          status: 200,
+          body: await log.usage({ from: q.from, to: q.to, groupBy: q.group_by }),
+        };
+      } catch (err) {
+        if (err instanceof PrismError && err.code === 'invalid_request')
+          return fail(400, 'invalid_request', err.message);
+        throw err;
+      }
+    },
+
     async requests(input) {
       const no = refused(input);
       if (no !== undefined) return no;
