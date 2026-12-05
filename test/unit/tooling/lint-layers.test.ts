@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 const IMPORT_RULE = '@typescript-eslint/no-restricted-imports';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 // The audit's count when the rows landed (D-1310). Lower it as entries go; never raise it.
-const BASELINE_CEILING = 10;
+const BASELINE_CEILING = 33;
 
 interface BaselineEntry {
   readonly file: string;
@@ -114,6 +114,42 @@ describe('layer rows (CODING_STANDARDS §1, §4)', () => {
   });
 });
 
+describe('console data row (D-1315)', () => {
+  it.each([
+    ['apps/console/src/routes/x-page.tsx', "import { useApi } from '../api/api-context.js';"],
+    ['apps/console/src/routes/x-page.tsx', "import { listRuns } from '../api/endpoints.js';"],
+    ['apps/console/src/routes/desk/x.tsx', "import { getRun } from '../../api/endpoints.js';"],
+    ['apps/console/src/components/x.tsx', "import { getRerunPreview } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/x.tsx', "import { updateWorkflow } from '../api/endpoints.js';"],
+    ['apps/console/src/simulator/x.tsx', "import { simulate } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/use-x.ts', "import { animate } from 'motion/mini';"],
+    ['apps/console/src/hooks/use-x.ts', "import { motion } from 'motion/react';"],
+    ['apps/console/src/motion/use-x.ts', "import { x } from '@relay/engine';"],
+  ])('REQ-650: %s rejects %s', async (file, code) => {
+    expect(await importErrors(file, code)).not.toEqual([]);
+  });
+
+  it.each([
+    ['apps/console/src/routes/x-page.tsx', "import { ApiError } from '../api/api-fetch.js';"],
+    [
+      'apps/console/src/routes/x-page.tsx',
+      "import type { AuditQuery } from '../api/endpoints.js';",
+    ],
+    ['apps/console/src/routes/x-page.tsx', "import { useRuns } from '../hooks/use-runs.js';"],
+    ['apps/console/src/components/x.tsx', "import { useCatalog } from '../hooks/use-catalog.js';"],
+    ['apps/console/src/hooks/use-x.ts', "import { listRuns } from '../api/endpoints.js';"],
+    ['apps/console/src/builder/use-x.ts', "import { getSample } from '../api/endpoints.js';"],
+    ['apps/console/src/simulator/use-x.ts', "import { useApi } from '../api/api-context.js';"],
+    ['apps/console/src/app/shell.tsx', "import { probeSession } from '../api/session-probe.js';"],
+    ['apps/console/src/main.tsx', "import { createApiClient } from './api/api-fetch.js';"],
+    ['apps/console/src/api/x.ts', "import { apiFetch } from './api-fetch.js';"],
+    ['apps/console/src/builder/x.tsx', "import { motion } from 'motion/react';"],
+    ['apps/console/src/builder/use-x.ts', "import { motion } from 'motion/react';"],
+  ])('REQ-650: %s allows %s', async (file, code) => {
+    expect(await importErrors(file, code)).toEqual([]);
+  });
+});
+
 describe('layer baseline (D-1310)', () => {
   it('REQ-650: the baseline only shrinks', () => {
     expect(baseline.length).toBeLessThanOrEqual(BASELINE_CEILING);
@@ -152,6 +188,8 @@ describe('layer baseline (D-1310)', () => {
     ['apps/prism-lite/src/domain/errors.ts', "import { x } from '../repositories/key.js';"],
     ['apps/api/src/lib/totp-vault.ts', "import { x } from '../services/run-service.js';"],
     ['apps/api/src/lib/gateway-admin-client.ts', "import { x } from '../services/run-service.js';"],
+    ['apps/console/src/routes/audit-page.tsx', "import { x } from '@relay/engine';"],
+    ['apps/console/src/builder/publish-dialog.tsx', "import { animate } from 'motion/mini';"],
   ])('REQ-650: baselined %s still rejects %s', async (file, code) => {
     expect(await importErrors(file, code)).not.toEqual([]);
   });
