@@ -101,7 +101,7 @@ export function TriageResult({ runId }: { runId: string }): JSX.Element {
   if (query.isError)
     return <ErrorBanner error={query.error} onRetry={() => void query.refetch()} />;
   const run = query.data;
-  const { draft, check, escalation, approvalId } = resultOf(run);
+  const { draft, check, escalation, approvalId, refundReview } = resultOf(run);
   return (
     <section aria-label="Triage result">
       <h3>Triage result</h3>
@@ -141,7 +141,12 @@ export function TriageResult({ runId }: { runId: string }): JSX.Element {
         </>
       )}
       {approvalId != null && check?.pass === true && draft !== undefined && (
-        <ReplyDecision key={approvalId} id={approvalId} runId={runId} />
+        <>
+          {refundReview && (
+            <p>Approving also starts a refund review for the ticket&apos;s order.</p>
+          )}
+          <ReplyDecision key={approvalId} id={approvalId} runId={runId} />
+        </>
       )}
     </section>
   );

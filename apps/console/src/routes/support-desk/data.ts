@@ -33,17 +33,21 @@ const Check = z.object({
 });
 const Escalation = z.object({ body: z.object({ reason: z.string() }) });
 
+const REPLY_GATES = new Set(['approve_reply', 'approve_review']);
+
 export function resultOf(run: Run) {
   const output = (node: string) => run.steps.findLast((step) => step.node_id === node)?.output;
   const draft = Draft.safeParse(output('draft')).data;
   const check = Check.safeParse(output('check')).data?.body;
   const escalation = run.steps.find((step) => step.node_id.startsWith('escalate_'));
-  const approvalId = run.steps.findLast((step) => step.node_id === 'approve_reply')?.approval_id;
+  // An eligible refund parks on approve_review (reply plus refund review, REQ-545), others on approve_reply.
+  const gate = run.steps.findLast((step) => REPLY_GATES.has(step.node_id));
   return {
     draft: check?.issues.some((issue) => issue.code === 'pii_leak') === false ? draft : undefined,
     check,
     escalation: Escalation.safeParse(escalation?.output).data?.body.reason,
-    approvalId,
+    approvalId: gate?.approval_id,
+    refundReview: gate?.node_id === 'approve_review',
   };
 }
 

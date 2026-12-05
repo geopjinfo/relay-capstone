@@ -167,7 +167,10 @@ describe('TrustDesk triage workflow', () => {
     expect(run.steps.find((step) => step.node_id === 'check')?.output).toMatchObject({
       body: { pass: true, issues: [] },
     });
-    const approvalId = run.steps.find((step) => step.node_id === 'approve_reply')?.approval_id;
+    // An eligible refund parks on approve_review (REQ-545); the desk decides either gate.
+    const approvalId = run.steps.find((step) =>
+      ['approve_reply', 'approve_review'].includes(step.node_id),
+    )?.approval_id;
     expect(approvalId).toBeTruthy();
     const approval = await relay(`/approvals/${String(approvalId)}`);
     expect(approval.status).toBe(200);
