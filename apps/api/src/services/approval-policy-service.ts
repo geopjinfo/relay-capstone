@@ -99,6 +99,7 @@ export function createApprovalPolicyService(deps: {
             required_approvals: saved.requiredApprovals,
             approver_user_ids: [...saved.approverUserIds],
             has_form: saved.formSchema !== null,
+            expires_after_seconds: saved.expiresAfterSeconds,
           },
         });
         return ok(saved);

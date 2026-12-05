@@ -2369,7 +2369,7 @@ Follow-ups (D-1220, D-1221, D-1222):
 
 ### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
 
-Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Expiry is part three.
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Part three: expiry (D-1284, D-1285).
 
 - The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
 - A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0053_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
@@ -2380,4 +2380,5 @@ Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part 
 - Part two: a policy version can carry `form_schema`, in the `usage.input_schema` grammar (REQ-620) with the same 8 KB cap; anything else is 422 `invalid_input_schema` and stores nothing. Migration `0054_approval_forms.sql` adds the column and `approval_answers`.
 - Under a version with a form, approve and reject need `form`. A missing form, or one that doesn't match, is 422 `input_invalid` with the first failing field as `form.<field>`, and stores no vote, answer or decision. A `form` sent to a gate whose version has none is 400. With the flag off the decision body has no `form` at all.
 - Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
-- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+- Part three: a policy version can set `expires_after_seconds` (60 to 2,592,000; anything else is 400). Migration `0055_approval_expiry.sql` adds the column. The api sweeps every 15 s: a pending gate whose pinned version sets a wait, and which opened longer ago than that, is rejected as the system (`decided_by` `approval-expiry`, no `decided_via`) through the same transaction as a reject, rechecked under the job lock. Its run ends `cancelled` with error code `approval_expired`, audited as `expired` with a system actor. A gate decided first is left alone, and an expiry and a decision at once settle the gate once.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged, and the sweep never runs.

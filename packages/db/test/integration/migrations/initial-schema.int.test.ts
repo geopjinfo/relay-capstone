@@ -93,6 +93,7 @@ describe('initial migration', () => {
       '0052_project_nesting',
       '0053_approval_policies',
       '0054_approval_forms',
+      '0055_approval_expiry',
     ]);
   });
 

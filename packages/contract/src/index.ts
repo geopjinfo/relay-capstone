@@ -212,7 +212,9 @@ export {
   ApprovalPolicyParams,
   ApprovalVote,
   ApprovalVotes,
+  MAX_APPROVAL_EXPIRY_SECONDS,
   MAX_POLICY_APPROVERS,
+  MIN_APPROVAL_EXPIRY_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';

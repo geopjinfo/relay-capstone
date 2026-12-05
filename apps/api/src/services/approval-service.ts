@@ -68,6 +68,11 @@ export interface ApprovalService {
     log: Logger,
     source: AuditSource,
   ): Promise<Result<DecidedApproval>>;
+  /**
+   * Rejects a gate past its policy's wait as the system (REQ-287 part three): the same
+   * transaction as a reject, rechecked under the job lock, ending the run as approval_expired.
+   */
+  expire(id: string, log: Logger, source: AuditSource): Promise<Result<DecidedApproval>>;
 }
 
 /** Who is deciding and what they add (REQ-214). */
@@ -113,7 +118,7 @@ export interface ApprovalRepositories {
   /** Present only with RELAY_APPROVAL_POLICIES (REQ-287); absent, every gate is v1's. */
   readonly policies?: Pick<
     ApprovalPolicyRepository,
-    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer'
+    'pinnedFor' | 'castVote' | 'listVotes' | 'saveAnswer' | 'isExpired'
   >;
 }
 
@@ -181,6 +186,9 @@ function formProblem(
       );
 }
 
+/** Who an expiry names as its decider: no token, key or person (REQ-287 part three). */
+export const EXPIRY_DECIDER: Decider = { by: 'approval-expiry', via: null };
+
 const CURSOR_LIST = 'approvals';
 // The cursor names the status it was issued for; '*' is the unfiltered list.
 const ALL = '*';
@@ -239,160 +247,178 @@ export function createApprovalService(deps: {
       });
     },
 
-    decide: async (id, decision, request, log, source) => {
-      const result = await uow.transaction(async (repos) => {
-        // A plain read first, so the job row can be locked before approvals (D-067, SAD 9d).
-        const runId = await repos.approvals.findRunId(id);
-        if (runId === null) return fail('not_found', `Approval ${id} not found`);
-        const job = await repos.jobs.lockForUpdate(runId);
-        // A plain read, so the lock order stays jobs, approvals, runs (D-067).
-        const before = await repos.runs.load(runId);
-        if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
-        const decider = deciderFor(request, before.workflowId);
-        if (repos.policies !== undefined) {
-          // A plain read: every writer of this gate holds the job lock taken above, so the
-          // status and the vote count below can't move until this transaction ends.
-          const gate = await repos.approvals.getListed(id);
-          if (gate === null) return fail('not_found', `Approval ${id} not found`);
-          if (gate.status !== 'pending')
-            return fail('approval_already_decided', `Approval ${id} is no longer pending`);
-          const policy = await repos.policies.pinnedFor(runId, before.workflowId, gate.nodeId);
-          const formSchema = policy?.formSchema ?? null;
-          const unasked = () => fail('invalid_request', `Approval ${id} has no form to fill in`);
-          if (policy === null && request.form !== undefined) return unasked();
-          if (policy !== null) {
-            const refused = policyRefusal(policy, decider, decision);
-            if (refused !== null) return fail('forbidden', refused);
-            if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
-            // Votes rely on the job lock to count, so the same invariant as a decision holds first.
-            if (job?.state !== 'parked')
-              throw new ApprovalInvariantError(
-                `approval ${id} was pending but its job is not parked`,
-              );
-            // After the refusals, so someone who may not decide hears that, not a form problem.
-            if (formSchema === null && request.form !== undefined) return unasked();
-            if (formSchema !== null) {
-              const refusedForm = formProblem(
-                deps.formCheck,
-                `${before.workflowId}\u0000${gate.nodeId}`,
-                policy.version,
-                formSchema,
-                request.form,
-              );
-              if (refusedForm !== null) return refusedForm;
-              // Stored before the vote or decision: if either then fails, the rollback takes it too.
-              await repos.policies.saveAnswer(id, {
-                author: decider.by,
-                decision,
-                policyVersion: policy.version,
-                answers: request.form ?? {},
+    decide: (id, decision, request, log, source) =>
+      decideOrExpire(id, decision, request, log, source, false),
+    expire: (id, log, source) => decideOrExpire(id, 'rejected', {}, log, source, true),
+  };
+
+  async function decideOrExpire(
+    id: string,
+    decision: Decision,
+    request: DecisionInput,
+    log: Logger,
+    source: AuditSource,
+    expiry: boolean,
+  ): Promise<Result<DecidedApproval>> {
+    const result = await uow.transaction(async (repos): Promise<Result<DecidedApproval>> => {
+      // A plain read first, so the job row can be locked before approvals (D-067, SAD 9d).
+      const runId = await repos.approvals.findRunId(id);
+      if (runId === null) return fail('not_found', `Approval ${id} not found`);
+      const job = await repos.jobs.lockForUpdate(runId);
+      // A plain read, so the lock order stays jobs, approvals, runs (D-067).
+      const before = await repos.runs.load(runId);
+      if (before === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
+      const decider = expiry ? EXPIRY_DECIDER : deciderFor(request, before.workflowId);
+      // Only the policy sweep expires a gate, and only with policies on.
+      if (expiry && repos.policies === undefined)
+        throw new ApprovalInvariantError('an expiry ran without approval policies');
+      if (repos.policies !== undefined) {
+        // A plain read: every writer of this gate holds the job lock taken above, so the
+        // status and the vote count below can't move until this transaction ends.
+        const gate = await repos.approvals.getListed(id);
+        if (gate === null) return fail('not_found', `Approval ${id} not found`);
+        if (gate.status !== 'pending')
+          return fail('approval_already_decided', `Approval ${id} is no longer pending`);
+        const policy = await repos.policies.pinnedFor(runId, before.workflowId, gate.nodeId);
+        // Rechecked here, under the job lock: a decision or a newer reading may have won the race.
+        if (expiry && (policy === null || !(await repos.policies.isExpired(id))))
+          return fail('invalid_request', `Approval ${id} is not past its wait`);
+        const formSchema = policy?.formSchema ?? null;
+        const unasked = () => fail('invalid_request', `Approval ${id} has no form to fill in`);
+        if (policy === null && request.form !== undefined) return unasked();
+        if (policy !== null && !expiry) {
+          const refused = policyRefusal(policy, decider, decision);
+          if (refused !== null) return fail('forbidden', refused);
+          if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
+          // Votes rely on the job lock to count, so the same invariant as a decision holds first.
+          if (job?.state !== 'parked')
+            throw new ApprovalInvariantError(
+              `approval ${id} was pending but its job is not parked`,
+            );
+          // After the refusals, so someone who may not decide hears that, not a form problem.
+          if (formSchema === null && request.form !== undefined) return unasked();
+          if (formSchema !== null) {
+            const refusedForm = formProblem(
+              deps.formCheck,
+              `${before.workflowId}\u0000${gate.nodeId}`,
+              policy.version,
+              formSchema,
+              request.form,
+            );
+            if (refusedForm !== null) return refusedForm;
+            // Stored before the vote or decision: if either then fails, the rollback takes it too.
+            await repos.policies.saveAnswer(id, {
+              author: decider.by,
+              decision,
+              policyVersion: policy.version,
+              answers: request.form ?? {},
+            });
+          }
+          if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
+            const counted = await repos.policies.castVote(id, {
+              userId: decider.userId,
+              role: decider.role ?? 'viewer',
+              comment: request.comment ?? null,
+            });
+            if (!counted)
+              return fail('approval_already_decided', `You have already approved ${id}`);
+            const votes = (await repos.policies.listVotes(id)).length;
+            if (votes < policy.requiredApprovals) {
+              await recordAudit(repos.audit, source, {
+                area: 'approvals',
+                action: 'vote_recorded',
+                targetType: 'approval',
+                targetId: id,
+                summary: {
+                  run_id: runId,
+                  workflow_id: before.workflowId,
+                  node_id: gate.nodeId,
+                  policy_version: policy.version,
+                  votes,
+                  required: policy.requiredApprovals,
+                  ...(request.comment === undefined ? {} : { comment: request.comment }),
+                },
               });
-            }
-            if (decision === 'approved' && policy.requiredApprovals > 1 && decider.userId) {
-              const counted = await repos.policies.castVote(id, {
-                userId: decider.userId,
-                role: decider.role ?? 'viewer',
-                comment: request.comment ?? null,
-              });
-              if (!counted)
-                return fail('approval_already_decided', `You have already approved ${id}`);
-              const votes = (await repos.policies.listVotes(id)).length;
-              if (votes < policy.requiredApprovals) {
-                await recordAudit(repos.audit, source, {
-                  area: 'approvals',
-                  action: 'vote_recorded',
-                  targetType: 'approval',
-                  targetId: id,
-                  summary: {
-                    run_id: runId,
-                    workflow_id: before.workflowId,
-                    node_id: gate.nodeId,
-                    policy_version: policy.version,
-                    votes,
-                    required: policy.requiredApprovals,
-                    ...(request.comment === undefined ? {} : { comment: request.comment }),
-                  },
-                });
-                log.info(
-                  { approval_id: id, run_id: runId, votes, required: policy.requiredApprovals },
-                  'approval vote recorded',
-                );
-                return ok({ approval: gate, runStatus: before.status });
-              }
+              log.info(
+                { approval_id: id, run_id: runId, votes, required: policy.requiredApprovals },
+                'approval vote recorded',
+              );
+              return ok({ approval: gate, runStatus: before.status });
             }
           }
         }
-        const decided = await repos.approvals.decidePending(id, decision, decider);
-        if (decided.kind === 'not_pending') {
-          return decided.exists
-            ? fail('approval_already_decided', `Approval ${id} is no longer pending`)
-            : fail('not_found', `Approval ${id} not found`);
-        }
-        // After the pending check, so a decided gate still answers 409; failing rolls back. It
-        // returns before the job invariant below, which the rollback leaves untouched anyway.
-        if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
-        // Checked after the decide, so a second click on an approved (ready) job is still a 409.
-        // Reject must not end a ready job: one with an open dispatching row needs its re-send.
-        if (job?.state !== 'parked') {
+      }
+      const decided = await repos.approvals.decidePending(id, decision, decider);
+      if (decided.kind === 'not_pending') {
+        return decided.exists
+          ? fail('approval_already_decided', `Approval ${id} is no longer pending`)
+          : fail('not_found', `Approval ${id} not found`);
+      }
+      // After the pending check, so a decided gate still answers 409; failing rolls back. It
+      // returns before the job invariant below, which the rollback leaves untouched anyway.
+      if (selfApproval(decider, before.triggeredByUserId)) return selfRefused();
+      // Checked after the decide, so a second click on an approved (ready) job is still a 409.
+      // Reject must not end a ready job: one with an open dispatching row needs its re-send.
+      if (job?.state !== 'parked') {
+        throw new ApprovalInvariantError(`approval ${id} was pending but its job is not parked`);
+      }
+      if (decision === 'approved') {
+        if (!(await repos.jobs.markReady(runId))) {
           throw new ApprovalInvariantError(`approval ${id} was pending but its job is not parked`);
         }
-        if (decision === 'approved') {
-          if (!(await repos.jobs.markReady(runId))) {
-            throw new ApprovalInvariantError(
-              `approval ${id} was pending but its job is not parked`,
-            );
-          }
-        } else {
-          // No worker holds a parked job, so the api ends the run itself (SAD 9d).
-          if (!(await repos.jobs.endUnleased(runId))) {
-            throw new ApprovalInvariantError(
-              `approval ${id} was pending but its job is not parked`,
-            );
-          }
-          const message = `Rejected at ${decided.approval.nodeId} by ${decider.by}`;
-          await repos.steps.cancelUnleasedWaits(runId, { code: 'approval_rejected', message });
-          const ended = await repos.runs.cancelUnleased(runId, {
-            code: 'approval_rejected',
-            message,
-            node_id: decided.approval.nodeId,
-          });
-          if (!ended) throw new ApprovalInvariantError(`run ${runId} was already terminal`);
+      } else {
+        // No worker holds a parked job, so the api ends the run itself (SAD 9d).
+        if (!(await repos.jobs.endUnleased(runId))) {
+          throw new ApprovalInvariantError(`approval ${id} was pending but its job is not parked`);
         }
-        const run = await repos.runs.load(runId);
-        if (run === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
-        // Last, after the jobs, approvals, runs locks (D-067). The comment is the decider's own
-        // words, already bounded by the contract; it is what a reviewer reads in the log.
-        await recordAudit(repos.audit, source, {
-          area: 'approvals',
-          action: decision,
-          targetType: 'approval',
-          targetId: id,
-          summary: {
-            run_id: runId,
-            workflow_id: run.workflowId,
-            node_id: decided.approval.nodeId,
-            ...(request.comment === undefined ? {} : { comment: request.comment }),
-            after: { run_status: run.status },
-          },
+        const code = expiry ? 'approval_expired' : 'approval_rejected';
+        const message = expiry
+          ? `No decision at ${decided.approval.nodeId} before its wait ran out`
+          : `Rejected at ${decided.approval.nodeId} by ${decider.by}`;
+        await repos.steps.cancelUnleasedWaits(runId, { code, message });
+        const ended = await repos.runs.cancelUnleased(runId, {
+          code,
+          message,
+          node_id: decided.approval.nodeId,
         });
-        log.info(
-          {
-            approval_id: id,
-            run_id: runId,
-            workflow_id: run.workflowId,
-            decision,
-            decided_via: decider.via,
-            decided_by: decider.by,
-          },
-          'approval decided',
-        );
-        return ok({
-          approval: { ...decided.approval, workflowId: run.workflowId },
-          runStatus: run.status,
-        });
+        if (!ended) throw new ApprovalInvariantError(`run ${runId} was already terminal`);
+      }
+      const run = await repos.runs.load(runId);
+      if (run === null) throw new ApprovalInvariantError(`run ${runId} vanished`);
+      // Last, after the jobs, approvals, runs locks (D-067). The comment is the decider's own
+      // words, already bounded by the contract; it is what a reviewer reads in the log.
+      await recordAudit(repos.audit, source, {
+        area: 'approvals',
+        action: expiry ? 'expired' : decision,
+        targetType: 'approval',
+        targetId: id,
+        summary: {
+          run_id: runId,
+          workflow_id: run.workflowId,
+          node_id: decided.approval.nodeId,
+          ...(request.comment === undefined ? {} : { comment: request.comment }),
+          after: { run_status: run.status },
+        },
       });
-      if (result.ok && decision === 'rejected') deps.metrics?.runCancelled('reject');
-      return result;
-    },
-  };
+      log.info(
+        {
+          approval_id: id,
+          run_id: runId,
+          workflow_id: run.workflowId,
+          decision,
+          decided_via: decider.via,
+          decided_by: decider.by,
+        },
+        'approval decided',
+      );
+      return ok({
+        approval: { ...decided.approval, workflowId: run.workflowId },
+        runStatus: run.status,
+      });
+    });
+    // An expiry is a time limit ending the run, like the limits sweeper's cancels.
+    if (result.ok && decision === 'rejected')
+      deps.metrics?.runCancelled(expiry ? 'limit' : 'reject');
+    return result;
+  }
 }

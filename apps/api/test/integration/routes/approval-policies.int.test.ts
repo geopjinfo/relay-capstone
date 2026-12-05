@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from 'kysely';
 import {
   ApprovalPolicy,
   ApprovalPolicyList,
@@ -130,6 +131,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     required: number,
     approvers: readonly string[] = [],
     formSchema: Record<string, unknown> | null = null,
+    expiresAfter: number | null = null,
   ) => {
     const res = await h.app.inject({
       method: 'PUT',
@@ -140,6 +142,7 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
         required_approvals: required,
         approver_user_ids: approvers,
         form_schema: formSchema,
+        expires_after_seconds: expiresAfter,
       }),
     });
     expect(res.statusCode, res.body).toBe(200);
@@ -499,6 +502,121 @@ describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
     const approved = await decide(AUTH, plain.approvalId, 'approve');
     expect(DecisionResponse.parse(JSON.parse(approved.body)).status).toBe('approved');
     expect((await votesOf(plain.approvalId)).answers).toEqual([]);
+  });
+
+  /** Moves a gate's opening back, so its wait has run out without the test waiting. */
+  const openedAgo = (approvalId: string, seconds: number) =>
+    h.db
+      .updateTable('approvals')
+      .set({ created_at: sql<Date>`now() - make_interval(secs => ${seconds})` })
+      .where('id', '=', approvalId)
+      .execute();
+  const runRow = (runId: string) =>
+    h.db
+      .selectFrom('runs')
+      .select(['status', 'error'])
+      .where('id', '=', runId)
+      .executeTakeFirstOrThrow();
+  const sweeper = () => {
+    if (h.approvalExpiry === undefined) throw new Error('the expiry sweep is not wired');
+    return h.approvalExpiry;
+  };
+
+  it('REQ-287: the sweep rejects a gate past its wait as the system, and the run ends approval_expired', async () => {
+    await putPolicy(1);
+    // Started before the wait was set, so it follows the version without one.
+    const older = await pendingApproval(h);
+    const policy = await putPolicy(1, [], null, 60);
+    expect(policy.expires_after_seconds).toBe(60);
+    const due = await pendingApproval(h);
+    const fresh = await pendingApproval(h);
+    await openedAgo(older.approvalId, 3600);
+    await openedAgo(due.approvalId, 120);
+    await openedAgo(fresh.approvalId, 30);
+
+    expect(await sweeper().sweep()).toBe(1);
+    const stored = await h.db
+      .selectFrom('approvals')
+      .select(['id', 'status', 'decided_by', 'decided_via'])
+      .where('id', 'in', [older.approvalId, due.approvalId, fresh.approvalId])
+      .orderBy('id')
+      .execute();
+    expect(stored.find((r) => r.id === due.approvalId)).toMatchObject({
+      status: 'rejected',
+      decided_by: 'approval-expiry',
+      decided_via: null,
+    });
+    expect(
+      stored
+        .filter((r) => r.status === 'pending')
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual([older.approvalId, fresh.approvalId].sort());
+    expect(await runRow(due.runId)).toMatchObject({
+      status: 'cancelled',
+      error: { code: 'approval_expired', node_id: GATE },
+    });
+    const audit = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'actor_type', 'channel'])
+      .where('target_id', '=', due.approvalId)
+      .execute();
+    expect(audit).toEqual([{ action: 'expired', actor_type: 'system', channel: 'system' }]);
+    const shown = await h.app.inject({
+      method: 'GET',
+      url: `/approvals/${due.approvalId}`,
+      headers: AUTH,
+    });
+    expect(JSON.parse(shown.body)).toMatchObject({
+      status: 'rejected',
+      decided_by: 'approval-expiry',
+    });
+    expect(JSON.parse(shown.body)).not.toHaveProperty('decided_via');
+    // Nothing left past its wait: a second pass does nothing.
+    expect(await sweeper().sweep()).toBe(0);
+
+    for (const bad of [59, 2_592_001]) {
+      const res = await h.app.inject({
+        method: 'PUT',
+        url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+        headers: { ...AUTH, ...JSON_TYPE },
+        payload: JSON.stringify({
+          version: await current(),
+          required_approvals: 1,
+          expires_after_seconds: bad,
+        }),
+      });
+      expect(res.statusCode, String(bad)).toBe(400);
+    }
+  });
+
+  it('REQ-287: an expiry and a decision at once settle the gate once', async () => {
+    await putPolicy(1, [], null, 60);
+    for (let i = 0; i < 5; i += 1) {
+      const { approvalId, runId } = await pendingApproval(h);
+      await openedAgo(approvalId, 120);
+      const [expired, approve] = await Promise.all([
+        sweeper().sweep(),
+        decide(AUTH, approvalId, 'approve'),
+      ]);
+      const status = (
+        await h.db
+          .selectFrom('approvals')
+          .select('status')
+          .where('id', '=', approvalId)
+          .executeTakeFirstOrThrow()
+      ).status;
+      if (approve.statusCode === 200) {
+        expect(expired).toBe(0);
+        expect(status).toBe('approved');
+        expect((await runRow(runId)).status).not.toBe('cancelled');
+      } else {
+        expect(approve.statusCode).toBe(409);
+        expect(expired).toBe(1);
+        expect(status).toBe('rejected');
+        expect((await runRow(runId)).status).toBe('cancelled');
+      }
+    }
   });
 
   it('REQ-287: two last votes at once decide the gate once', async () => {

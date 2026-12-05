@@ -267,6 +267,8 @@ const shutdown = createShutdown({
     // A bulk item in flight commits or rolls back on a live connection; the rest wait for a restart.
     async () => {
       await wired.bulkProcessor?.stop();
+      // Before the pool: an expiry in flight commits or rolls back on a live connection.
+      await wired.approvalExpiry?.stop();
     },
     // A purge batch in flight commits or rolls back before its pool goes.
     async () => {
@@ -300,5 +302,7 @@ if (wired.scheduler !== undefined) {
 limitsSweeper?.start();
 // Bulk actions (REQ-232): every replica works them; SKIP LOCKED keeps items apart.
 wired.bulkProcessor?.start();
+// Approval expiry (REQ-287 part three): production with RELAY_APPROVAL_POLICIES only.
+wired.approvalExpiry?.start();
 // Run retention (REQ-267): every replica may pass; SKIP LOCKED keeps their batches apart.
 retentionJob?.start();

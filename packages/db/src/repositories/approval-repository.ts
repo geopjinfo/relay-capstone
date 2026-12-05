@@ -41,7 +41,8 @@ export type DecidedVia = DecidedViaColumn;
  */
 export interface Decider {
   readonly by: string;
-  readonly via: DecidedVia;
+  /** Null for the system itself, such as an expiry (REQ-287): no token, key or person decided. */
+  readonly via: DecidedVia | null;
   readonly userId?: string;
   readonly role?: WorkspaceRoleColumn;
   readonly comment?: string;

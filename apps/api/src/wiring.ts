@@ -120,6 +120,10 @@ import { createApprovalPolicyController } from './controllers/approval-policy-co
 import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
+import {
+  createApprovalExpirySweeper,
+  type ApprovalExpirySweeper,
+} from './services/approval-expiry-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
 import { createRerunPreviewService } from './services/rerun-preview.js';
@@ -185,6 +189,9 @@ import { createAiRequestService } from './services/ai-request-service.js';
 import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
+
+/** How often the api looks for expired gates; expiry is minutes at the least, so 15 s is close. */
+const APPROVAL_EXPIRY_SWEEP_MS = 15_000;
 
 // exactOptionalPropertyTypes: pass the key only when there's a value.
 function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
@@ -424,6 +431,8 @@ export type WiredApi = ApiDeps & {
   readonly failureRouter?: ReturnType<typeof createFailureRouter>;
   /** Present under production (REQ-232); main.ts starts it after listen. */
   readonly bulkProcessor?: BulkProcessor;
+  /** RELAY_APPROVAL_POLICIES (REQ-287 part three): rejects gates past their policy's wait. */
+  readonly approvalExpiry?: ApprovalExpirySweeper;
 };
 
 /**
@@ -890,11 +899,30 @@ export function wireApi(w: Wiring): WiredApi {
             : []),
         ]
       : [];
+  const approvalService = createApprovalService({
+    uow: approvalUow ?? uow,
+    pageKey: toApprovalPageKey,
+    ...metricsDep(w.metrics),
+    noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+    ...(approvalUow === undefined ? {} : { formCheck: createInputChecker({ root: ['form'] }) }),
+  });
+  // Expiry rejects through the same service as POST /approvals/{id}/reject (REQ-287 part three).
+  const approvalExpiry =
+    approvalUow === undefined
+      ? undefined
+      : createApprovalExpirySweeper({
+          uow: approvalUow,
+          approvals: approvalService,
+          everyMs: APPROVAL_EXPIRY_SWEEP_MS,
+          batch: 100,
+          log: w.logger,
+        });
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
     ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
+    ...(approvalExpiry === undefined ? {} : { approvalExpiry }),
     apiKeys,
     sessions,
     access,
@@ -989,17 +1017,7 @@ export function wireApi(w: Wiring): WiredApi {
             ),
           ]),
       approvalRoutes(
-        createApprovalController(
-          createApprovalService({
-            uow: approvalUow ?? uow,
-            pageKey: toApprovalPageKey,
-            ...metricsDep(w.metrics),
-            noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
-            ...(approvalUow === undefined
-              ? {}
-              : { formCheck: createInputChecker({ root: ['form'] }) }),
-          }),
-        ),
+        createApprovalController(approvalService),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
         { comments: flags.profile === 'production', forms: approvalUow !== undefined },
       ),

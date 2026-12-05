@@ -58469,6 +58469,13 @@
                               { "type": "null" }
                             ],
                             "description": "The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form."
+                          },
+                          "expires_after_seconds": {
+                            "anyOf": [
+                              { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                              { "type": "null" }
+                            ],
+                            "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
                           }
                         },
                         "required": [
@@ -58479,7 +58486,8 @@
                           "approver_user_ids",
                           "created_by",
                           "created_at",
-                          "form_schema"
+                          "form_schema",
+                          "expires_after_seconds"
                         ],
                         "additionalProperties": false
                       },
@@ -59113,6 +59121,14 @@
                       },
                       { "type": "null" }
                     ]
+                  },
+                  "expires_after_seconds": {
+                    "default": null,
+                    "anyOf": [
+                      { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                      { "type": "null" }
+                    ],
+                    "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
                   }
                 },
                 "required": ["version", "required_approvals"],
@@ -59173,6 +59189,13 @@
                         { "type": "null" }
                       ],
                       "description": "The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form."
+                    },
+                    "expires_after_seconds": {
+                      "anyOf": [
+                        { "type": "integer", "minimum": 60, "maximum": 2592000 },
+                        { "type": "null" }
+                      ],
+                      "description": "Seconds a gate waits after it opens; past that the system rejects it and the run ends cancelled with reason approval_expired. Null waits for good."
                     }
                   },
                   "required": [
@@ -59183,7 +59206,8 @@
                     "approver_user_ids",
                     "created_by",
                     "created_at",
-                    "form_schema"
+                    "form_schema",
+                    "expires_after_seconds"
                   ],
                   "additionalProperties": false
                 }

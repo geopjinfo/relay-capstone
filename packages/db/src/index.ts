@@ -60,6 +60,7 @@ export {
   type ApprovalPolicy as StoredApprovalPolicy,
   type ApprovalPolicyRepository,
   type ApprovalVote as StoredApprovalVote,
+  type DueExpiry,
   type NewApprovalPolicy,
 } from './repositories/approval-policy-repository.js';
 export {

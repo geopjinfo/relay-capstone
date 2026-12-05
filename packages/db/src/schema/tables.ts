@@ -529,6 +529,7 @@ export interface ApprovalPoliciesTable {
   created_by: string;
   created_at: Generated<Date>;
   form_schema: ColumnType<unknown, string | null | undefined, never>;
+  expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
 /** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */
