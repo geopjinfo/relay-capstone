@@ -32382,6 +32382,55 @@ export interface paths {
                     node_id: string;
                     step_seq: number;
                   } | null;
+                  impact?: {
+                    /** @description Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009) */
+                    blocked: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      /** @enum {string} */
+                      reason: 'unknown_dispatch_outcome';
+                      step_seq: number;
+                    }[];
+                    /** @description Sends the source already made. The new run carries them and never sends them again */
+                    carried: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    gates_asked_again: {
+                      /** @enum {string} */
+                      action: 'reask' | 'restart';
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    /** @description The failed step, which runs again in the new run under a new key */
+                    runs_again: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                  };
                   /** @enum {string} */
                   outcome: 'eligible';
                   remaining_steps: number;
@@ -32395,6 +32444,56 @@ export interface paths {
                   }[];
                 }
               | {
+                  /** @description Sent only when the refusal comes from a blocked step (REQ-582) */
+                  impact?: {
+                    /** @description Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009) */
+                    blocked: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      /** @enum {string} */
+                      reason: 'unknown_dispatch_outcome';
+                      step_seq: number;
+                    }[];
+                    /** @description Sends the source already made. The new run carries them and never sends them again */
+                    carried: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    gates_asked_again: {
+                      /** @enum {string} */
+                      action: 'reask' | 'restart';
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    /** @description The failed step, which runs again in the new run under a new key */
+                    runs_again: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                  };
                   /** @enum {string} */
                   outcome: 'ineligible';
                   reason: string;

@@ -2385,6 +2385,16 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
 
+### REQ-582 Recovery preview (v2 Must, G14, size S)
+
+Decision D-1267. Builds on REQ-581's plan and REQ-480's badge, and follows REQ-482's re-run preview.
+
+- `GET /runs/{runId}/recover` adds an optional `impact` object to an eligible plan with four lists, each step with its REQ-480 badge (`support`, `source`, `by`, or null for a step with no side effect) from the source snapshot and the connections' current declarations: `carried` (every prefix step that holds a dispatch key or a carried send; the child never sends it again), `runs_again` (the restart occurrence, under a new key), `gates_asked_again` (the plan's gate) and `blocked` (empty).
+- A plan refused with `unknown_dispatch_outcome` adds `impact` with the failed occurrence under `blocked` (`reason: "unknown_dispatch_outcome"`), whatever its badge, because the child's keys are new. Recovery stays refused: `POST` still answers 409 with no child, and no acknowledgement clears it (D-1267). Other refusals carry no `impact`, and the `POST` bodies are unchanged.
+- In a signed-in console, a failed run shows Recover when the boot flags report production with `RELAY_RECOVERY` on, so no other profile asks for a plan. The dialog reads the plan when it opens and shows the four lists with each badge. Recover is enabled only for an eligible plan with nothing blocked. A blocked step names the step, says the send may have landed, and says how to resolve it (check the target; finish by hand if it landed, otherwise start a new run) with a link to the check-before-send pattern. An already recovered run links to its child.
+- `impact` is optional, so a newer console reads an older api. Graded serves no recovery routes, so its OpenAPI document is unchanged.
+- Out of scope, a follow-up for the project owner: clearing a blocked step through an audited acknowledgement or a reconciliation step. That would let a send that may have landed repeat, which weakens ADR-0009's effectively-once guarantee.
+
 ## v2 G10 integrations
 
 ### REQ-467 Outbound run-event webhooks (v2 Must, G10, size S)
