@@ -1749,6 +1749,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - A 429, a 5xx, a timeout or Resend's 409 `concurrent_idempotent_requests` is transient and retried with the same key; any other 4xx is permanent. `RELAY_RESEND_URL` must be https unless its host is loopback. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
 - The worker registers the `send_email` executor only when its extension catalog lists it. The builder's simulator runs the step's checks for real and records the email it would send as an outbound request, sending nothing.
 
+### REQ-627 SMTP transport and Mailpit (v2 Should, G2)
+- `RELAY_EMAIL_TRANSPORT=smtp` sends `send_email` steps through an SMTP server named by `RELAY_SMTP_URL` (`smtp://[user@]host[:port]` or `smtps://…`, never a password). With a user in the URL, the password is the node's `credential` secret, and a step without one fails permanently with `invalid_request` before connecting.
+- `smtp://` requires STARTTLS unless `RELAY_SMTP_REQUIRE_TLS=false`; `smtps://` uses TLS from the start (port 465 by default, 587 for `smtp://`). A user in an `smtp://` URL with `RELAY_SMTP_REQUIRE_TLS=false` stops the worker at startup, so a password never crosses an unencrypted connection.
+- Each wait gives up after `RELAY_SMTP_TIMEOUT_MS`, and the whole send after three times that. The step's abort (a drain or a lost lease) ends the send at once and records nothing; the run is picked up again. The deadline is a transient `upstream_timeout`.
+- The Message-ID is `<{run_id}.{step_seq}@{sender domain}>`, with an internationalized domain in its punycode form. A 4yz or 503 reply, a timeout or a lost connection is transient; any other 5yz reply, and a TLS certificate the worker can't verify, is permanent. A reply's error names the server's own text, stripped of control characters and capped at 200 characters.
+- SMTP can't promise one delivery: a worker killed, or a timeout or dropped connection after DATA, can leave a message the server accepted but the step never recorded, and the next attempt sends it again with the same Message-ID. A worker integration test runs that drill against Mailpit and records the duplicate.
+- Mailpit (pinned by digest) runs in the `email` compose profile, outside the core stack, with its inbox on `127.0.0.1:8025` and SMTP on `127.0.0.1:1025`. The core api and worker services stay as pinned (REQ-520), so a local try runs them from source (D-1201).
+
 ## v2 G13 add-on showcases
 
 The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
