@@ -62,6 +62,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
+  'connection_secrets_required',
   'input_invalid',
   'webhook_signature_missing',
   'webhook_signature_invalid',
@@ -78,6 +79,7 @@ export const API_ERROR_CODES = [
 export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
   'project_move_invalid',
+  'connection_secrets_required',
   'project_grant_invalid',
   'waitpoint_not_pending',
   // A guards block is production-only (REQ-499), so graded publish never sends this.

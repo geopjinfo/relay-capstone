@@ -112,6 +112,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -194,6 +195,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -276,6 +278,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -358,6 +361,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -538,6 +542,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -620,6 +625,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -702,6 +708,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -784,6 +791,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -866,6 +874,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1003,6 +1012,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1085,6 +1095,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1167,6 +1178,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1249,6 +1261,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1387,6 +1400,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1469,6 +1483,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1551,6 +1566,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1633,6 +1649,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1715,6 +1732,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1797,6 +1815,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1879,6 +1898,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -1961,6 +1981,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2096,6 +2117,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2178,6 +2200,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2260,6 +2283,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2342,6 +2366,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2424,6 +2449,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2506,6 +2532,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2649,6 +2676,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2731,6 +2759,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2813,6 +2842,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2895,6 +2925,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -2977,6 +3008,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3059,6 +3091,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3141,6 +3174,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3223,6 +3257,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3389,6 +3424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3471,6 +3507,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3553,6 +3590,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3635,6 +3673,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3773,6 +3812,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3855,6 +3895,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -3937,6 +3978,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4019,6 +4061,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4101,6 +4144,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4137,6 +4181,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`. */
     post: {
       parameters: {
         query?: never;
@@ -4150,6 +4195,10 @@ export interface paths {
         content: {
           'application/json': {
             comment?: string;
+            /** @description Answers to the gate's form; required when its policy has a form_schema */
+            form?: {
+              [key: string]: unknown;
+            };
           } | null;
         };
       };
@@ -4250,6 +4299,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4332,6 +4382,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4414,6 +4465,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4496,6 +4548,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4578,6 +4631,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4660,6 +4714,90 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4742,6 +4880,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4824,6 +4963,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -4858,6 +4998,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
+    /** @description A gate whose policy has a form_schema needs `form`; answers that don't match it are a 422 `input_invalid` naming the first field that fails as `form.<field>`. */
     post: {
       parameters: {
         query?: never;
@@ -4871,6 +5012,10 @@ export interface paths {
         content: {
           'application/json': {
             comment?: string;
+            /** @description Answers to the gate's form; required when its policy has a form_schema */
+            form?: {
+              [key: string]: unknown;
+            };
           } | null;
         };
       };
@@ -4971,6 +5116,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5053,6 +5199,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5135,6 +5282,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5217,6 +5365,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5299,6 +5448,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5381,6 +5531,90 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5463,6 +5697,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5545,6 +5780,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5564,6 +5800,569 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/approvals/{approvalId}/votes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description The gate's approve votes, form answers, and the policy version its run follows. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          approvalId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Form answers, oldest first (REQ-287 part two) */
+              answers: {
+                /** Format: date-time */
+                answered_at: string;
+                answers: {
+                  [key: string]: unknown;
+                };
+                /** @description The user id, key id or demo approver that answered */
+                author: string;
+                /** @enum {string} */
+                decision: 'approved' | 'rejected';
+                policy_version: number;
+              }[];
+              form_schema: {
+                [key: string]: unknown;
+              } | null;
+              policy_version: number | null;
+              required_approvals: number;
+              votes: {
+                comment?: string;
+                /** @enum {string} */
+                role: 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
+                user_id: string;
+                /** Format: date-time */
+                voted_at: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5741,6 +6540,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5823,6 +6623,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5905,6 +6706,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -5987,6 +6789,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6069,6 +6872,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6222,6 +7026,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6304,6 +7109,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6386,6 +7192,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6468,6 +7275,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6550,6 +7358,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6632,6 +7441,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6780,6 +7590,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6862,6 +7673,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -6944,6 +7756,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7026,6 +7839,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7108,6 +7922,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7190,6 +8005,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7348,6 +8164,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7430,6 +8247,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7512,6 +8330,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7594,6 +8413,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7676,6 +8496,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7758,6 +8579,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7840,6 +8662,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -7922,6 +8745,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8004,6 +8828,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8086,6 +8911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8168,6 +8994,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8328,6 +9155,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8410,6 +9238,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8492,6 +9321,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8574,6 +9404,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8656,6 +9487,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8738,6 +9570,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8820,6 +9653,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8902,6 +9736,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -8984,6 +9819,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9066,6 +9902,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9148,6 +9985,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9303,6 +10141,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9385,6 +10224,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9467,6 +10307,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9549,6 +10390,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9631,6 +10473,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9713,6 +10556,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9795,6 +10639,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9877,6 +10722,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -9959,6 +10805,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10041,6 +10888,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10123,6 +10971,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10283,6 +11132,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10365,6 +11215,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10447,6 +11298,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10529,6 +11381,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10611,6 +11464,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10693,6 +11547,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10775,6 +11630,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10857,6 +11713,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -10939,6 +11796,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11021,6 +11879,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11103,6 +11962,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11313,6 +12173,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11395,6 +12256,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11477,6 +12339,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11559,6 +12422,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11721,6 +12585,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11803,6 +12668,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11885,6 +12751,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -11967,6 +12834,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12049,6 +12917,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12070,6 +12939,3258 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              connections: {
+                allowed_origins: string[];
+                current_version: number;
+                last_checked_at: string | null;
+                last_error: string | null;
+                name: string;
+                /** @enum {string} */
+                status: 'unchecked' | 'ok' | 'failing' | 'disabled';
+                /** @enum {string} */
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                /** Format: date-time */
+                updated_at: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{name}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          name: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              allowed_origins: string[];
+              current_version: number;
+              last_checked_at: string | null;
+              last_error: string | null;
+              name: string;
+              /** @enum {string} */
+              status: 'unchecked' | 'ok' | 'failing' | 'disabled';
+              /** @enum {string} */
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              /** Format: date-time */
+              updated_at: string;
+              versions: {
+                allowed_origins: string[];
+                config: {
+                  [key: string]: string;
+                };
+                /** Format: date-time */
+                created_at: string;
+                /** @description The version whose credentials this one uses; its own number when it set them */
+                secrets_from_version: number;
+                /** @enum {string} */
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                version: number;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          name: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json':
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: Record<string, never>;
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  token: string;
+                };
+                /** @enum {string} */
+                type: 'bearer';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  header: string;
+                };
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  key: string;
+                };
+                /** @enum {string} */
+                type: 'api_key';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  username: string;
+                };
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  password: string;
+                };
+                /** @enum {string} */
+                type: 'basic';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  /** @enum {string} */
+                  algorithm: 'sha256' | 'sha512';
+                  /** @enum {string} */
+                  encoding: 'hex' | 'base64';
+                  header: string;
+                };
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  secret: string;
+                };
+                /** @enum {string} */
+                type: 'hmac';
+              };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              allowed_origins: string[];
+              current_version: number;
+              last_checked_at: string | null;
+              last_error: string | null;
+              name: string;
+              /** @enum {string} */
+              status: 'unchecked' | 'ok' | 'failing' | 'disabled';
+              /** @enum {string} */
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              /** Format: date-time */
+              updated_at: string;
+              versions: {
+                allowed_origins: string[];
+                config: {
+                  [key: string]: string;
+                };
+                /** Format: date-time */
+                created_at: string;
+                /** @description The version whose credentials this one uses; its own number when it set them */
+                secrets_from_version: number;
+                /** @enum {string} */
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                version: number;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{name}/disable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          name: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': Record<string, never> | null;
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              allowed_origins: string[];
+              current_version: number;
+              last_checked_at: string | null;
+              last_error: string | null;
+              name: string;
+              /** @enum {string} */
+              status: 'unchecked' | 'ok' | 'failing' | 'disabled';
+              /** @enum {string} */
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              /** Format: date-time */
+              updated_at: string;
+              versions: {
+                allowed_origins: string[];
+                config: {
+                  [key: string]: string;
+                };
+                /** Format: date-time */
+                created_at: string;
+                /** @description The version whose credentials this one uses; its own number when it set them */
+                secrets_from_version: number;
+                /** @enum {string} */
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                version: number;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{name}/enable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          name: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': Record<string, never> | null;
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              allowed_origins: string[];
+              current_version: number;
+              last_checked_at: string | null;
+              last_error: string | null;
+              name: string;
+              /** @enum {string} */
+              status: 'unchecked' | 'ok' | 'failing' | 'disabled';
+              /** @enum {string} */
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              /** Format: date-time */
+              updated_at: string;
+              versions: {
+                allowed_origins: string[];
+                config: {
+                  [key: string]: string;
+                };
+                /** Format: date-time */
+                created_at: string;
+                /** @description The version whose credentials this one uses; its own number when it set them */
+                secrets_from_version: number;
+                /** @enum {string} */
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                version: number;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -12190,6 +16311,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12272,6 +16394,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12354,6 +16477,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12436,6 +16560,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12518,6 +16643,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12600,6 +16726,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12682,6 +16809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12764,6 +16892,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12846,6 +16975,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -12928,6 +17058,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13051,6 +17182,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13133,6 +17265,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13215,6 +17348,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13297,6 +17431,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13379,6 +17514,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13461,6 +17597,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13638,6 +17775,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13720,6 +17858,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13802,6 +17941,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13884,6 +18024,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -13966,6 +18107,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14048,6 +18190,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14130,6 +18273,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14212,6 +18356,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14294,6 +18439,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14376,6 +18522,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14504,6 +18651,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14586,6 +18734,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14668,6 +18817,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14788,6 +18938,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14870,6 +19021,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -14952,6 +19104,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15034,6 +19187,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15116,6 +19270,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15198,6 +19353,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15316,6 +19472,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15398,6 +19555,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15480,6 +19638,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15562,6 +19721,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15644,6 +19804,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15726,6 +19887,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15808,6 +19970,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -15890,6 +20053,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16010,6 +20174,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16092,6 +20257,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16174,6 +20340,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16256,6 +20423,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16338,6 +20506,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16420,6 +20589,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16540,6 +20710,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16622,6 +20793,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16704,6 +20876,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16786,6 +20959,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16868,6 +21042,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -16950,6 +21125,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17032,6 +21208,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17114,6 +21291,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17196,6 +21374,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17318,6 +21497,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17400,6 +21580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17482,6 +21663,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17564,6 +21746,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17646,6 +21829,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17728,6 +21912,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17810,6 +21995,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -17932,6 +22118,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18014,6 +22201,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18096,6 +22284,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18178,6 +22367,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18260,6 +22450,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18342,6 +22533,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18424,6 +22616,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18506,6 +22699,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18588,6 +22782,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18709,6 +22904,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18791,6 +22987,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18873,6 +23070,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -18955,6 +23153,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19037,6 +23236,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19119,6 +23319,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19255,6 +23456,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19337,6 +23539,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19419,6 +23622,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19501,6 +23705,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19583,6 +23788,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19665,6 +23871,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19747,6 +23954,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19829,6 +24037,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -19911,6 +24120,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20019,6 +24229,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20101,6 +24312,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20183,6 +24395,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20265,6 +24478,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20347,6 +24561,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20429,6 +24644,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20546,6 +24762,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20707,6 +24924,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20789,6 +25007,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20871,6 +25090,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -20953,6 +25173,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21405,6 +25626,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21487,6 +25709,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21569,6 +25792,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21651,6 +25875,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21733,6 +25958,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21879,6 +26105,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -21961,6 +26188,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22043,6 +26271,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22125,6 +26354,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22207,6 +26437,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22289,6 +26520,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22371,6 +26603,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22505,6 +26738,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22587,6 +26821,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22669,6 +26904,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22751,6 +26987,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22833,6 +27070,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22915,6 +27153,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -22997,6 +27236,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23079,6 +27319,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23161,6 +27402,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23243,6 +27485,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23400,6 +27643,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23482,6 +27726,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23564,6 +27809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23646,6 +27892,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23728,6 +27975,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23810,6 +28058,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -23892,6 +28141,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24024,6 +28274,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24106,6 +28357,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24188,6 +28440,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24270,6 +28523,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24366,6 +28620,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24448,6 +28703,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24530,6 +28786,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24671,6 +28928,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24753,6 +29011,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24835,6 +29094,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24917,6 +29177,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -24999,6 +29260,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25081,6 +29343,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25163,6 +29426,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25245,6 +29509,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25327,6 +29592,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25409,6 +29675,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25491,6 +29758,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25629,6 +29897,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25711,6 +29980,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25793,6 +30063,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25875,6 +30146,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -25957,6 +30229,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26039,6 +30312,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26121,6 +30395,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26203,6 +30478,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26398,6 +30674,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26480,6 +30757,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26562,6 +30840,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26644,6 +30923,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26726,6 +31006,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -26945,6 +31226,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27027,6 +31309,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27109,6 +31392,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27191,6 +31475,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27273,6 +31558,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27355,6 +31641,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27437,6 +31724,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27519,6 +31807,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27601,6 +31890,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27724,6 +32014,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27806,6 +32097,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27888,6 +32180,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -27970,6 +32263,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28102,6 +32396,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28184,6 +32479,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28266,6 +32562,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28348,6 +32645,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28430,6 +32728,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28512,6 +32811,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28630,6 +32930,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28712,6 +33013,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28794,6 +33096,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28876,6 +33179,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -28958,6 +33262,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29040,6 +33345,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29122,6 +33428,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29204,6 +33511,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29337,6 +33645,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29419,6 +33728,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29501,6 +33811,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29583,6 +33894,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29665,6 +33977,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29747,6 +34060,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29829,6 +34143,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29911,6 +34226,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -29953,7 +34269,13 @@ export interface paths {
           'x-relay-csrf'?: string;
         };
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins';
         };
         cookie?: never;
       };
@@ -29976,7 +34298,13 @@ export interface paths {
               changed_at: string | null;
               changed_by: string | null;
               /** @enum {string} */
-              key: 'hook_ip' | 'hook_workflow' | 'api_key';
+              key:
+                | 'hook_ip'
+                | 'hook_workflow'
+                | 'api_key'
+                | 'session_idle_minutes'
+                | 'session_absolute_hours'
+                | 'require_totp_for_admins';
               levels: ('org' | 'workspace')[];
               org_changed_at: string | null;
               org_changed_by: string | null;
@@ -30059,6 +34387,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30141,6 +34470,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30223,6 +34553,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30305,6 +34636,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30387,6 +34719,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30469,6 +34802,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30551,6 +34885,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30671,6 +35006,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30753,6 +35089,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30835,6 +35172,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30917,6 +35255,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -30999,6 +35338,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31081,6 +35421,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31163,6 +35504,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31245,6 +35587,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31358,6 +35701,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31440,6 +35784,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31522,6 +35867,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31604,6 +35950,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31686,6 +36033,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31768,6 +36116,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31850,6 +36199,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31932,6 +36282,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -31986,7 +36337,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;
@@ -32081,6 +36438,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32163,6 +36521,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32245,6 +36604,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32327,6 +36687,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32409,6 +36770,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32449,7 +36811,15 @@ export interface paths {
         query?: never;
         header?: never;
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -32466,7 +36836,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;
@@ -32560,6 +36936,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32642,6 +37019,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32724,6 +37102,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32806,6 +37185,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32888,6 +37268,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -32907,7 +37288,7 @@ export interface paths {
         };
       };
     };
-    /** @description Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Requires an admin session or an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
+    /** @description Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Security policy writes require an admin session. Other writes also accept an API key with settings:manage. Cookie sessions require x-relay-csrf: 1. */
     put: {
       parameters: {
         query?: never;
@@ -32916,7 +37297,15 @@ export interface paths {
           'x-relay-csrf'?: string;
         };
         path: {
-          key: 'hook_ip' | 'hook_workflow' | 'api_key' | 'profile' | 'rate_window_seconds';
+          key:
+            | 'hook_ip'
+            | 'hook_workflow'
+            | 'api_key'
+            | 'session_idle_minutes'
+            | 'session_absolute_hours'
+            | 'require_totp_for_admins'
+            | 'profile'
+            | 'rate_window_seconds';
         };
         cookie?: never;
       };
@@ -32940,7 +37329,13 @@ export interface paths {
                   changed_at: string | null;
                   changed_by: string | null;
                   /** @enum {string} */
-                  key: 'hook_ip' | 'hook_workflow' | 'api_key';
+                  key:
+                    | 'hook_ip'
+                    | 'hook_workflow'
+                    | 'api_key'
+                    | 'session_idle_minutes'
+                    | 'session_absolute_hours'
+                    | 'require_totp_for_admins';
                   levels: ('org' | 'workspace')[];
                   org_changed_at: string | null;
                   org_changed_by: string | null;
@@ -33034,6 +37429,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33116,6 +37512,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33198,6 +37595,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33280,6 +37678,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33362,6 +37761,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33444,6 +37844,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33526,6 +37927,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33692,6 +38094,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33774,6 +38177,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33856,6 +38260,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -33938,6 +38343,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34084,6 +38490,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34166,6 +38573,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34248,6 +38656,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34330,6 +38739,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34481,6 +38891,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34563,6 +38974,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34645,6 +39057,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34727,6 +39140,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34865,6 +39279,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -34947,6 +39362,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35029,6 +39445,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35111,6 +39528,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35193,6 +39611,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35275,6 +39694,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35357,6 +39777,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35439,6 +39860,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35581,6 +40003,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35663,6 +40086,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35745,6 +40169,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35827,6 +40252,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35909,6 +40335,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -35991,6 +40418,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36073,6 +40501,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36155,6 +40584,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36237,6 +40667,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36319,6 +40750,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36461,6 +40893,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36543,6 +40976,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36625,6 +41059,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36707,6 +41142,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36859,6 +41295,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -36941,6 +41378,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37023,6 +41461,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37105,6 +41544,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37187,6 +41627,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37269,6 +41710,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37351,6 +41793,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37433,6 +41876,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37575,6 +42019,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37657,6 +42102,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37739,6 +42185,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37821,6 +42268,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37903,6 +42351,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -37985,6 +42434,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38091,6 +42541,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38173,6 +42624,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38255,6 +42707,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38337,6 +42790,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38419,6 +42873,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38501,6 +42956,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38650,6 +43106,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38732,6 +43189,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38814,6 +43272,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38896,6 +43355,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -38978,6 +43438,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39060,6 +43521,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39142,6 +43604,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39224,6 +43687,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39361,6 +43825,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39443,6 +43908,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39525,6 +43991,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39607,6 +44074,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39689,6 +44157,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39771,6 +44240,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39916,6 +44386,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -39998,6 +44469,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40080,6 +44552,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40162,6 +44635,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40244,6 +44718,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40326,6 +44801,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40408,6 +44884,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40490,6 +44967,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40639,6 +45117,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40721,6 +45200,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40803,6 +45283,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40885,6 +45366,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -40967,6 +45449,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41049,6 +45532,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41131,6 +45615,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41213,6 +45698,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41356,6 +45842,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41438,6 +45925,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41520,6 +46008,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41602,6 +46091,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41684,6 +46174,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41766,6 +46257,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41848,6 +46340,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -41930,6 +46423,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42085,6 +46579,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42167,6 +46662,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42249,6 +46745,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42331,6 +46828,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42413,6 +46911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42673,6 +47172,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42755,6 +47255,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42837,6 +47338,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -42919,6 +47421,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43001,6 +47504,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43083,6 +47587,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43165,6 +47670,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43247,6 +47753,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43329,6 +47836,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43532,6 +48040,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43614,6 +48123,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43696,6 +48206,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43778,6 +48289,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -43860,6 +48372,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44121,6 +48634,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44203,6 +48717,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44285,6 +48800,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44367,6 +48883,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44449,6 +48966,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44531,6 +49049,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44613,6 +49132,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44695,6 +49215,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -44777,6 +49298,1459 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/approval-policies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Each gate's newest approval policy version on the workflow. */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Each gate's newest version, by node id */
+              policies: {
+                /** @description Empty: anyone who may decide on the workflow */
+                approver_user_ids: string[];
+                /** Format: date-time */
+                created_at: string;
+                created_by: string;
+                /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
+                form_schema: {
+                  [key: string]: unknown;
+                } | null;
+                node_id: string;
+                required_approvals: number;
+                version: number;
+                workflow_id: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workflows/{workflowId}/approval-policies/{nodeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** @description Appends the next version of a gate's policy. A run follows the newest version created before it started, so runs already going keep theirs. A form_schema outside the input_schema grammar is a 422 `invalid_input_schema`. */
+    put: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          nodeId: string;
+          workflowId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @default [] */
+            approver_user_ids?: string[];
+            /**
+             * @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form.
+             * @default null
+             */
+            form_schema?: {
+              [key: string]: unknown;
+            } | null;
+            required_approvals: number;
+            version: number;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Empty: anyone who may decide on the workflow */
+              approver_user_ids: string[];
+              /** Format: date-time */
+              created_at: string;
+              created_by: string;
+              /** @description The form each approve or reject must fill in, in the same grammar as usage.input_schema (root type object, at most 8 KB). Omit or null for no form. */
+              form_schema: {
+                [key: string]: unknown;
+              } | null;
+              node_id: string;
+              required_approvals: number;
+              version: number;
+              workflow_id: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45035,6 +51009,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45117,6 +51092,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45199,6 +51175,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45281,6 +51258,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45363,6 +51341,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45445,6 +51424,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45624,6 +51604,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45706,6 +51687,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45788,6 +51770,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45870,6 +51853,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -45952,6 +51936,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46034,6 +52019,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46258,6 +52244,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46340,6 +52327,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46422,6 +52410,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46504,6 +52493,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46586,6 +52576,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46668,6 +52659,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46750,6 +52742,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46832,6 +52825,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -46914,6 +52908,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47023,6 +53018,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47105,6 +53101,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47187,6 +53184,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47269,6 +53267,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47351,6 +53350,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47433,6 +53433,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47515,6 +53516,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47780,6 +53782,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47862,6 +53865,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -47944,6 +53948,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48026,6 +54031,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48108,6 +54114,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48190,6 +54197,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48272,6 +54280,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48354,6 +54363,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48436,6 +54446,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48664,6 +54675,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48746,6 +54758,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48828,6 +54841,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48910,6 +54924,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -48992,6 +55007,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49074,6 +55090,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49156,6 +55173,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49238,6 +55256,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49320,6 +55339,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49457,6 +55477,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49539,6 +55560,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49621,6 +55643,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49703,6 +55726,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49785,6 +55809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -49867,6 +55892,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50012,6 +56038,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50094,6 +56121,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50176,6 +56204,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50258,6 +56287,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50340,6 +56370,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50422,6 +56453,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50504,6 +56536,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50586,6 +56619,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50668,6 +56702,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50774,6 +56809,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50856,6 +56892,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -50938,6 +56975,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51020,6 +57058,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51102,6 +57141,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51184,6 +57224,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51310,6 +57351,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51392,6 +57434,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51474,6 +57517,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51556,6 +57600,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51638,6 +57683,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51720,6 +57766,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51802,6 +57849,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -51884,6 +57932,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52094,6 +58143,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52176,6 +58226,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52258,6 +58309,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52340,6 +58392,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52422,6 +58475,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52504,6 +58558,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52586,6 +58641,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52668,6 +58724,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52750,6 +58807,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52882,6 +58940,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -52964,6 +59023,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53046,6 +59106,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53128,6 +59189,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53210,6 +59272,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53292,6 +59355,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53424,6 +59488,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53506,6 +59571,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53588,6 +59654,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53670,6 +59737,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53752,6 +59820,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53834,6 +59903,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53916,6 +59986,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -53998,6 +60069,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54080,6 +60152,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54214,6 +60287,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54296,6 +60370,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54378,6 +60453,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54460,6 +60536,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54542,6 +60619,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54624,6 +60702,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54755,6 +60834,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54837,6 +60917,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -54919,6 +61000,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55001,6 +61083,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55083,6 +61166,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55165,6 +61249,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55247,6 +61332,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55329,6 +61415,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55411,6 +61498,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55517,6 +61605,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55599,6 +61688,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55681,6 +61771,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55763,6 +61854,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55845,6 +61937,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -55927,6 +62020,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56058,6 +62152,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56140,6 +62235,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56222,6 +62318,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56304,6 +62401,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56386,6 +62484,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56468,6 +62567,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56608,6 +62708,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56690,6 +62791,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56772,6 +62874,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56854,6 +62957,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -56936,6 +63040,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57018,6 +63123,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57100,6 +63206,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57182,6 +63289,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57320,6 +63428,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57402,6 +63511,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57484,6 +63594,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57566,6 +63677,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57648,6 +63760,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57730,6 +63843,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57812,6 +63926,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -57894,6 +64009,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58029,6 +64145,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58111,6 +64228,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58193,6 +64311,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58275,6 +64394,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58357,6 +64477,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58439,6 +64560,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58521,6 +64643,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58603,6 +64726,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58737,6 +64861,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58819,6 +64944,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58901,6 +65027,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -58983,6 +65110,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59065,6 +65193,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59147,6 +65276,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59343,6 +65473,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59425,6 +65556,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59507,6 +65639,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59589,6 +65722,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59671,6 +65805,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59753,6 +65888,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -59967,6 +66103,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60049,6 +66186,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60131,6 +66269,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60213,6 +66352,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60295,6 +66435,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60377,6 +66518,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60459,6 +66601,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60541,6 +66684,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60623,6 +66767,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60705,6 +66850,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -60933,6 +67079,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61015,6 +67162,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61097,6 +67245,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61179,6 +67328,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61261,6 +67411,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61343,6 +67494,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61425,6 +67577,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61507,6 +67660,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61589,6 +67743,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61671,6 +67826,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61892,6 +68048,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -61974,6 +68131,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62056,6 +68214,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62138,6 +68297,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62220,6 +68380,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62302,6 +68463,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62384,6 +68546,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62503,6 +68666,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62585,6 +68749,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62667,6 +68832,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62749,6 +68915,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62831,6 +68998,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -62913,6 +69081,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63032,6 +69201,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63114,6 +69284,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63196,6 +69367,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63278,6 +69450,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63360,6 +69533,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63442,6 +69616,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63524,6 +69699,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63606,6 +69782,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63734,6 +69911,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63816,6 +69994,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63898,6 +70077,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -63980,6 +70160,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64062,6 +70243,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64144,6 +70326,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64226,6 +70409,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64308,6 +70492,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64390,6 +70575,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64521,6 +70707,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64603,6 +70790,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64685,6 +70873,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64767,6 +70956,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64849,6 +71039,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -64931,6 +71122,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65013,6 +71205,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65095,6 +71288,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65177,6 +71371,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65302,6 +71497,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65384,6 +71580,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65466,6 +71663,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65548,6 +71746,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65630,6 +71829,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65712,6 +71912,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65794,6 +71995,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -65918,6 +72120,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66000,6 +72203,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66082,6 +72286,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66164,6 +72369,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66246,6 +72452,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66328,6 +72535,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66410,6 +72618,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66531,6 +72740,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66613,6 +72823,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66695,6 +72906,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66777,6 +72989,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66859,6 +73072,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -66941,6 +73155,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67023,6 +73238,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67105,6 +73321,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67187,6 +73404,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67308,6 +73526,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67390,6 +73609,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67472,6 +73692,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67554,6 +73775,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67703,6 +73925,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67785,6 +74008,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67867,6 +74091,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -67949,6 +74174,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -68031,6 +74257,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -68113,6 +74340,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -68195,6 +74423,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'
@@ -68277,6 +74506,7 @@ export interface paths {
                   | 'compile_upstream_failed'
                   | 'secrets_unavailable'
                   | 'secret_missing'
+                  | 'connection_secrets_required'
                   | 'input_invalid'
                   | 'webhook_signature_missing'
                   | 'webhook_signature_invalid'

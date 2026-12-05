@@ -7,7 +7,9 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createApprovalPolicyRepository,
   createSecretRepository,
+  createConnectionRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -30,6 +32,7 @@ import {
   toWorkflowPageKey,
   type Database,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   createUserRepository,
   createLoginThrottleRepository,
   createRateLimitRepository,
@@ -56,6 +59,7 @@ import {
 } from '@relay/engine';
 import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
+import { validateSessionLimits } from './config.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
@@ -93,8 +97,11 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
+import { createConnectionService } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
+import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
+import { connectionRoutes } from './routes/connection-routes.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -113,9 +120,13 @@ import {
   DEFAULT_SESSION_LIFETIMES,
   type SessionLifetimes,
 } from './services/login-service.js';
+import { roleAllows } from './lib/permissions.js';
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
+import { createApprovalPolicyService } from './services/approval-policy-service.js';
+import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
+import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -232,6 +243,8 @@ export interface Wiring {
   readonly apiKeyEnv?: ApiKeyEnv;
   /** Session idle and absolute lifetimes (REQ-211); the config's defaults when absent. */
   readonly sessionLifetimes?: SessionLifetimes;
+  /** The startup check of the stored session limits (REQ-436); reads them from the database when absent. */
+  readonly validateSessionPolicy?: () => Promise<void>;
   /** Local login's per-account lockout and rate limit (REQ-216); the config's defaults when absent. */
   readonly loginThrottle?: LoginThrottlePolicy;
   /**
@@ -498,6 +511,10 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        sessions: {
+          deleteExpiredForPolicy: (orgId, idle, absolute) =>
+            deleteExpiredSessionsForPolicy(ex, orgId, idle, absolute),
+        },
       }),
       hooks,
     ),
@@ -643,6 +660,33 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // Connections (REQ-460) seal under the secrets store's workspace key; config refuses the flag
+  // without RELAY_SECRETS, so the cipher is there whenever this is on.
+  if (flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher === undefined) {
+    throw new Error('RELAY_CONNECTIONS is on but the api was wired without a secret cipher');
+  }
+  const connectionsRoutes =
+    flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
+      ? [
+          connectionRoutes(
+            createConnectionController(
+              createConnectionService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                cipher: w.secretCipher,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+              }),
+            ),
+          ),
+        ]
+      : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -674,13 +718,29 @@ export function wireApi(w: Wiring): WiredApi {
     throw new Error('RELAY_OIDC_LOGIN is on but the api was wired without an OIDC provider');
   }
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
+  const production = flags.profile === 'production';
+  const requireTotpForAdmins = async () =>
+    (await settings.runtime('require_totp_for_admins')).value === 1;
+  const lifetimesFor = settings.sessionLimits;
+  const sessionPolicy = production ? { lifetimesFor } : {};
+  const loginUow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      users: createUserRepository(ex),
+      access: createAccessRepository(ex, DEFAULT_SCOPE),
+      sessions: createSessionRepository(ex),
+      throttle: createLoginThrottleRepository(ex),
+      audit: createAuditRepository(ex),
+    }),
+    hooks,
+  );
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
     lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
-      findActive: async (hash, idle) => {
+      findActive: async (hash, idle, absolute) => {
         try {
-          return await sessionStore.findActive(hash, idle);
+          return await sessionStore.findActive(hash, idle, absolute);
         } catch (err) {
           if (isDatabaseFailure(err)) {
             throw new DatabaseFailureError('session lookup failed', { cause: err });
@@ -691,6 +751,21 @@ export function wireApi(w: Wiring): WiredApi {
       touch: (id, secs) => sessionStore.touch(id, secs),
     },
     idleSeconds: lifetimes.idleSeconds,
+    ...sessionPolicy,
+    ...(production
+      ? {
+          async requiresTotpEnrolment(userId, role) {
+            if (!roleAllows(role, 'settings:manage') || !(await requireTotpForAdmins())) {
+              return false;
+            }
+            const { enrolled } = await loginUow.transaction(async ({ users }) => ({
+              ok: true,
+              enrolled: await users.hasTotp(userId),
+            }));
+            return !enrolled;
+          },
+        }
+      : {}),
     logger: w.logger,
   });
   // Roles and grants for every signed-in request (REQ-213), read in the served workspace.
@@ -702,16 +777,6 @@ export function wireApi(w: Wiring): WiredApi {
     ),
     workspaceId: DEFAULT_SCOPE.workspaceId,
   });
-  const loginUow = createUnitOfWork(
-    w.db,
-    (ex) => ({
-      users: createUserRepository(ex),
-      sessions: createSessionRepository(ex),
-      throttle: createLoginThrottleRepository(ex),
-      audit: createAuditRepository(ex),
-    }),
-    hooks,
-  );
   // Refusal rows land after their answer (D-303); app.close waits for them before main closes
   // the pool.
   const refusals = createInFlight();
@@ -719,6 +784,7 @@ export function wireApi(w: Wiring): WiredApi {
     uow: loginUow,
     hasher: w.passwords ?? createArgon2Hasher(),
     lifetimes,
+    ...sessionPolicy,
     throttlePolicy: w.loginThrottle ?? DEFAULT_LOGIN_THROTTLE,
     log: w.logger,
     inFlight: refusals,
@@ -731,6 +797,12 @@ export function wireApi(w: Wiring): WiredApi {
             createAuthController(loginService, { local: localOn, oidc: oidcOn }, eventsDep),
             {
               ...eventsDep,
+              validateSessionPolicy:
+                w.validateSessionPolicy ??
+                (async () => {
+                  const { idleSeconds, absoluteSeconds } = await lifetimesFor();
+                  validateSessionLimits(idleSeconds, absoluteSeconds);
+                }),
               onClose: () => refusals.drain(),
               local: localOn,
               oidc:
@@ -741,6 +813,8 @@ export function wireApi(w: Wiring): WiredApi {
                         requireMfa: w.oidcRequireMfa ?? true,
                         uow: loginUow,
                         lifetimes,
+                        ...sessionPolicy,
+                        requireTotpForAdmins,
                         log: w.logger,
                         inFlight: refusals,
                       }),
@@ -755,11 +829,10 @@ export function wireApi(w: Wiring): WiredApi {
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
   const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
-  const production = flags.profile === 'production';
   const members = production
     ? createMembersService({
         workspaceId: DEFAULT_SCOPE.workspaceId,
-        idleSeconds: lifetimes.idleSeconds,
+        lifetimesFor,
         uow: createUnitOfWork(
           w.db,
           (ex) => ({
@@ -808,6 +881,19 @@ export function wireApi(w: Wiring): WiredApi {
         hooks,
       )
     : undefined;
+  // Approval policies (REQ-287): the decision gets the policy repository in its own
+  // transaction, so votes and the decision commit together; without the flag every gate is v1's.
+  const approvalUow =
+    production && flagOn(flags.flags, 'RELAY_APPROVAL_POLICIES')
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({
+            ...createRepositories(ex, DEFAULT_SCOPE),
+            policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+          }),
+          hooks,
+        )
+      : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -975,17 +1061,27 @@ export function wireApi(w: Wiring): WiredApi {
         inputCheck: usageOn,
         admission: admissionOn,
       }),
+      ...(approvalUow === undefined
+        ? []
+        : [
+            approvalPolicyRoutes(
+              createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
+            ),
+          ]),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
-            uow,
+            uow: approvalUow ?? uow,
             pageKey: toApprovalPageKey,
             ...metricsDep(w.metrics),
             noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
+            ...(approvalUow === undefined
+              ? {}
+              : { formCheck: createInputChecker({ root: ['form'] }) }),
           }),
         ),
         // Decision comments are v2 (REQ-214); graded keeps the v1 empty body.
-        { comments: flags.profile === 'production' },
+        { comments: flags.profile === 'production', forms: approvalUow !== undefined },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
       runRoutes(
@@ -1030,6 +1126,7 @@ export function wireApi(w: Wiring): WiredApi {
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...connectionsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),

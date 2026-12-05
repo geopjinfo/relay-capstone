@@ -207,10 +207,22 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionFormRequest,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
 } from './approvals.js';
+export {
+  ApprovalAnswer,
+  ApprovalPolicy,
+  ApprovalPolicyList,
+  ApprovalPolicyParams,
+  ApprovalVote,
+  ApprovalVotes,
+  MAX_POLICY_APPROVERS,
+  MAX_REQUIRED_APPROVALS,
+  PutApprovalPolicyRequest,
+} from './approval-policies.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -342,6 +354,24 @@ export {
   WorkflowProjectWrite,
   Workspace,
 } from './hierarchy.js';
+export {
+  CONNECTION_ORIGINS_MAX,
+  CONNECTION_SECRET_MAX,
+  CONNECTION_SHAPES,
+  CONNECTION_STATUSES,
+  CONNECTION_TYPES,
+  Connection,
+  ConnectionList,
+  ConnectionName,
+  ConnectionOrigin,
+  ConnectionParams,
+  ConnectionStatus,
+  ConnectionSummary,
+  ConnectionType,
+  ConnectionVersion,
+  normalizeOrigin,
+  PutConnectionRequest,
+} from './connections.js';
 export {
   CompleteWaitpointRequest,
   DeliveredWaitpoint,

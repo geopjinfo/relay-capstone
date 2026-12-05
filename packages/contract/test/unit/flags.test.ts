@@ -174,6 +174,26 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-287: approval policies are opt-in in production and refused under graded', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_APPROVAL_POLICIES')).toBe(
+      false,
+    );
+    expect(issuesOf({ RELAY_APPROVAL_POLICIES: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_APPROVAL_POLICIES' }),
+    ]);
+
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_APPROVAL_POLICIES: 'true' }, 'api');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');

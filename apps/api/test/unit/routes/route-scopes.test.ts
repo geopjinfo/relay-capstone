@@ -67,6 +67,8 @@ async function platformRoutesFor(
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    // The pool never connects, so skip the startup read of the stored session limits.
+    validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
     catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
@@ -327,11 +329,13 @@ describe('route scopes', () => {
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
+      RELAY_CONNECTIONS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
       RELAY_RECOVERY: 'true',
       RELAY_SETUP_WIZARD: 'true',
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
+      RELAY_APPROVAL_POLICIES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -409,6 +413,9 @@ describe('route scopes', () => {
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
+      'GET /approvals/:approvalId/votes': 'approvals:read',
+      'GET /workflows/:workflowId/approval-policies': 'workflows:read',
+      'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
@@ -417,6 +424,11 @@ describe('route scopes', () => {
       'GET /secrets': 'no_key',
       'GET /secrets/:name': 'no_key',
       'POST /secrets/:name/versions/:version/revoke': 'no_key',
+      'PUT /connections/:name': 'no_key',
+      'GET /connections': 'no_key',
+      'GET /connections/:name': 'no_key',
+      'POST /connections/:name/disable': 'no_key',
+      'POST /connections/:name/enable': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -533,7 +545,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419: no key can call a key management, secrets, audit, webhook, retention or AI request log route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460: no key can call a key management, secrets, connection, audit, webhook, retention or AI request log route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -562,6 +574,11 @@ describe('route scopes', () => {
         'GET /secrets/:name',
         'POST /secrets/:name/versions/:version/revoke',
         'PUT /secrets/:name',
+        'GET /connections',
+        'GET /connections/:name',
+        'PUT /connections/:name',
+        'POST /connections/:name/disable',
+        'POST /connections/:name/enable',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

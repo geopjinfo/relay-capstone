@@ -93,6 +93,9 @@ describe('initial migration', () => {
       '0052_project_nesting',
       '0053_project_grants',
       '0054_waitpoints',
+      '0055_connections',
+      '0056_approval_policies',
+      '0057_approval_forms',
     ]);
   });
 

@@ -2,7 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import openapiTS, { astToString } from 'openapi-typescript';
 import { format, resolveConfig } from 'prettier';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
+import type { paths } from '../../src/generated/api.js';
 
 const DOC = new URL('../../../../apps/api/openapi.production.json', import.meta.url);
 const OUT = new URL('../../src/generated/api.ts', import.meta.url);
@@ -37,4 +38,24 @@ describe('generated client types', () => {
       );
     },
   );
+
+  it('REQ-436: the production OpenAPI document and SDK expose the sign-in settings keys', () => {
+    const keys = [
+      'session_idle_minutes',
+      'session_absolute_hours',
+      'require_totp_for_admins',
+    ] as const;
+    type Setting = paths['/settings/runtime/{key}'];
+    type Listed =
+      paths['/settings/runtime']['get']['responses'][200]['content']['application/json'][number];
+    expectTypeOf<(typeof keys)[number]>().toExtend<Setting['get']['parameters']['path']['key']>();
+    expectTypeOf<(typeof keys)[number]>().toExtend<Setting['put']['parameters']['path']['key']>();
+    expectTypeOf<(typeof keys)[number]>().toExtend<Listed['key']>();
+    const document = readFileSync(DOC, 'utf8');
+    const sdk = readFileSync(OUT, 'utf8');
+    for (const key of keys) {
+      expect(document.includes(`"${key}"`), `${key} in production OpenAPI`).toBe(true);
+      expect(sdk.includes(`'${key}'`), `${key} in generated SDK types`).toBe(true);
+    }
+  });
 });

@@ -11,6 +11,7 @@ import {
 } from '@relay/contract';
 import type { AuditRepository, SettingsRepository, StoredSetting, UnitOfWork } from '@relay/db';
 import type { Cache } from '@relay/platform';
+import { sessionLimitIssue } from '../config.js';
 import { auditSourceOf, type AuthTrail } from '../lib/audit-source.js';
 import { can, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
@@ -29,6 +30,8 @@ export interface SettingRows {
   readonly org: readonly StoredSetting[];
 }
 
+type ProposedSetting = { level: SettingLevel; key: RuntimeSettingKey; value: number | null };
+
 type Writer = Exclude<Actor, { kind: 'demo_token' }>;
 
 export function createSettingsService(deps: {
@@ -40,6 +43,13 @@ export function createSettingsService(deps: {
   readonly uow: UnitOfWork<{
     settings: SettingsRepository;
     audit: Pick<AuditRepository, 'append'>;
+    sessions: {
+      deleteExpiredForPolicy(
+        orgId: string,
+        idleSeconds: number,
+        absoluteSeconds: number,
+      ): Promise<void>;
+    };
   }>;
 }) {
   const { profile, workspaceId, cache, env, uow } = deps;
@@ -63,7 +73,7 @@ export function createSettingsService(deps: {
   async function readRows(): Promise<SettingRows> {
     const { value } = await uow.transaction(async ({ settings }) => ({
       ok: true,
-      value: { workspace: await settings.list(), org: await settings.listOrg() },
+      value: await settings.listLevels(),
     }));
     return value;
   }
@@ -80,15 +90,21 @@ export function createSettingsService(deps: {
     return read;
   }
 
-  function effective(key: RuntimeSettingKey, rows: SettingRows): WorkspaceSetting {
+  function effective(
+    key: RuntimeSettingKey,
+    rows: SettingRows,
+    proposed?: ProposedSetting,
+  ): WorkspaceSetting {
     const def = RUNTIME_SETTINGS[key];
     const own = rows.workspace.find((row) => row.key === key);
     const org = rows.org.find((row) => row.key === key);
     // An invalid or cleared value reads as unset, so the next level applies.
-    const valid = (row: StoredSetting | undefined) =>
-      row === undefined ? undefined : def.schema.safeParse(row.value).data;
-    const orgValue = valid(org);
-    const workspaceValue = valid(own);
+    const valid = (level: SettingLevel, row: StoredSetting | undefined) =>
+      def.schema.safeParse(
+        proposed?.key === key && proposed.level === level ? proposed.value : row?.value,
+      ).data;
+    const orgValue = valid('org', org);
+    const workspaceValue = valid('workspace', own);
     const { value, source } = resolveSetting(def, {
       ...(env.overrides[key] === undefined ? {} : { env: env.overrides[key] }),
       ...(orgValue === undefined ? {} : { org: orgValue }),
@@ -110,6 +126,13 @@ export function createSettingsService(deps: {
       org_version: org?.version ?? 0,
       org_changed_by: org?.changed_by ?? null,
       org_changed_at: org?.changed_at.toISOString() ?? null,
+    };
+  }
+
+  function sessionLimits(rows: SettingRows, proposed?: ProposedSetting) {
+    return {
+      idleSeconds: effective('session_idle_minutes', rows, proposed).value * 60,
+      absoluteSeconds: effective('session_absolute_hours', rows, proposed).value * 3_600,
     };
   }
 
@@ -138,7 +161,12 @@ export function createSettingsService(deps: {
     trail: AuthTrail,
   ) {
     const def = RUNTIME_SETTINGS[key];
-    if (profile === 'graded' || !def.levels.includes(level)) return denied();
+    if (
+      profile === 'graded' ||
+      !def.levels.includes(level) ||
+      (def.section === 'security' && actor.kind !== 'session')
+    )
+      return denied();
     const parsed = SettingWrite.safeParse(body);
     if (!parsed.success) {
       return fail('invalid_request', 'A numeric or null value and a version are required');
@@ -151,21 +179,43 @@ export function createSettingsService(deps: {
     const after = value?.data ?? null;
     const source = auditSourceOf(actor, trail.requestId, trail.traceId);
     const changedBy = actor.kind === 'session' ? actor.userId : actor.keyId;
-    const result = await uow.transaction(async ({ settings, audit }) => {
+    const result = await uow.transaction(async ({ settings, audit, sessions }) => {
       let orgId: string | undefined;
       if (level === 'org') {
         orgId = actor.kind === 'session' ? await settings.orgAdminOf(actor.userId) : undefined;
         if (orgId === undefined)
           return fail('forbidden', 'An organization owner or admin is required');
-      } else {
-        // Resolution prefers a binding org value anyway, so an org write racing this check
-        // can't change what applies; the check only tells the caller why.
-        const org = (await settings.listOrg()).find((row) => row.key === key);
+      }
+      const changesLimits = key === 'session_idle_minutes' || key === 'session_absolute_hours';
+      const policyOrgId =
+        def.section === 'security' ? await settings.lockSessionPolicy() : undefined;
+      const rows = await settings.listLevels();
+      if (level === 'workspace') {
+        const org = rows.org.find((row) => row.key === key);
         if (workspaceLocked(key, def.schema.safeParse(org?.value).data)) {
           return fail(
             'forbidden',
             'The organization sets this value and workspaces cannot override it',
           );
+        }
+      }
+      let expiryPolicy: ReturnType<typeof sessionLimits> | undefined;
+      if (changesLimits) {
+        if ((rows[level].find((row) => row.key === key)?.version ?? 0) !== version) {
+          return fail('revision_conflict', 'Setting changed. Read its latest version and retry.');
+        }
+        const next = sessionLimits(rows, { level, key, value: after });
+        const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
+        if (issue !== undefined) return fail('invalid_request', issue.message);
+        const previous = sessionLimits(rows);
+        if (
+          previous.idleSeconds !== next.idleSeconds ||
+          previous.absoluteSeconds !== next.absoluteSeconds
+        ) {
+          expiryPolicy = {
+            idleSeconds: Math.min(previous.idleSeconds, next.idleSeconds),
+            absoluteSeconds: Math.min(previous.absoluteSeconds, next.absoluteSeconds),
+          };
         }
       }
       const changed =
@@ -185,7 +235,16 @@ export function createSettingsService(deps: {
           version: changed.after.version,
         },
       });
-      return ok({ workspace: await settings.list(), org: await settings.listOrg() });
+      const updated = await settings.listLevels();
+      if (expiryPolicy !== undefined && policyOrgId !== undefined) {
+        // Use the database clock late in the transaction so a looser policy cannot revive sessions.
+        await sessions.deleteExpiredForPolicy(
+          policyOrgId,
+          expiryPolicy.idleSeconds,
+          expiryPolicy.absoluteSeconds,
+        );
+      }
+      return ok(updated);
     });
     if (!result.ok) return result;
     cache.invalidate(workspaceId);
@@ -199,6 +258,7 @@ export function createSettingsService(deps: {
 
   return {
     allows,
+    sessionLimits: async () => sessionLimits(await cachedRows()),
     async runtime(key: RuntimeSettingKey) {
       return effective(key, await cachedRows());
     },
@@ -224,7 +284,7 @@ export function createSettingsService(deps: {
       trail: AuthTrail,
     ) {
       // Keys belong to one workspace, so only a person can set what the whole org inherits.
-      if (actor?.kind !== 'session') return Promise.resolve(denied());
+      if (!allows(actor) || actor.kind !== 'session') return Promise.resolve(denied());
       return write('org', key, body, actor, log, trail);
     },
   };
