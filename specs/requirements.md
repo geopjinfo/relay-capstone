@@ -2303,6 +2303,19 @@ Part four, the api route (D-814):
 
 Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it lands. The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
+### REQ-424 Audit and permissions (v2 Must, G8, size S)
+
+Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change under the `ai` area and checking `ai:manage`. Decisions D-1261 onward.
+
+Part one, capture and call content (D-1261):
+
+- The gateway serves `GET /admin/capture` (`{enabled, retention_days, updated_at}`), `PUT /admin/capture` and `GET /admin/requests/{id}/content` beside `GET /admin/requests`, under the same admin token. `PUT` takes `{enabled?, retention_days?}` (at least one; retention 1 to 90; anything else 400 `invalid_request`) and answers `{before, after}` from one statement that locks the row, so two writers can't both report the same `before`. Content is `{request_id, created_at, messages, answer}` with secret references already masked; an id that isn't a UUID is 400, and a call with no stored content is 404 `not_found`.
+- A new action, `ai:manage`, needs owner or admin, and no API key can hold it whatever its scopes (`NO_KEY`); the demo token keeps its v1 reach, as for every action (REQ-213). A per-workflow grant never raises it, since the resource is the workspace. With `RELAY_AI_GATEWAY` on, the api serves `GET /ai/capture`, `PUT /ai/capture` and `GET /ai/requests/{id}/content` behind it; an editor or viewer is 403, no credential 401. With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged.
+- `PUT /ai/capture` writes one `audit_events` row, area `ai`, action `capture_changed`, target `ai_capture` / `default`, with the gateway's `before` and `after`, after the gateway answers. If the row can't be written, the api puts the gateway's `before` back and answers 500, so a change is never left in place without its record; a failed put-back is logged as `ai capture change unaudited`.
+- `GET /ai/requests/{id}/content` writes one row, action `content_read`, target `ai_request` / the id, before it answers. If the row can't be written, the content is not returned (500). The row carries no prompt or answer text, and the reply is `cache-control: no-store`.
+- The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, a 404 the caller's 404, and anything else 500 `internal_error` with the api's generic message, as in REQ-419 part four.
+- Migration adds `ai` to the `audit_events.area` CHECK; the audit filter in the api and console lists it.
+
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
 Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. With `RELAY_EXT_CATALOG` on, a `code` node is publishable, runnable and testable in the simulator.

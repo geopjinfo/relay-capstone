@@ -4,10 +4,131 @@ import { buildApp } from '../../src/app.js';
 import { createAdminController } from '../../src/controllers/admin-controller.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
 import type { GatewayService } from '../../src/services/gateway-service.js';
+import type { CaptureAdmin, CaptureChange, CaptureSettingsView } from '../../src/services/ports.js';
 import type { RequestLogService, RequestSearch } from '../../src/services/request-log-service.js';
 
 const TOKEN = 't'.repeat(32);
 const unused: GatewayService = { chat: () => Promise.reject(new Error('not called')) };
+
+const VIEW: CaptureSettingsView = {
+  enabled: false,
+  retentionDays: 7,
+  updatedAt: '2026-12-05T10:00:00.000000Z',
+};
+const REQ_ID = '0b9e4a52-1c3f-4d6e-9a2b-3c4d5e6f7a8b';
+
+function captureFake() {
+  const changes: CaptureChange[] = [];
+  const asked: string[] = [];
+  let current = VIEW;
+  const admin: CaptureAdmin = {
+    view: () => Promise.resolve(current),
+    update(change) {
+      changes.push(change);
+      const before = current;
+      current = {
+        enabled: change.enabled ?? before.enabled,
+        retentionDays: change.retentionDays ?? before.retentionDays,
+        updatedAt: '2026-12-05T11:00:00.000000Z',
+      };
+      return Promise.resolve({ before, after: current });
+    },
+    content(id) {
+      asked.push(id);
+      return Promise.resolve(
+        id === REQ_ID
+          ? {
+              requestId: id,
+              createdAt: '2026-12-05T09:00:00.000001Z',
+              messages: [{ role: 'user', content: 'refund {"$secret":"[Redacted]"}' }],
+              answer: 'ok',
+            }
+          : undefined,
+      );
+    },
+  };
+  const log: RequestLogService = { search: () => Promise.reject(new Error('not called')) };
+  return { changes, asked, admin, controller: createAdminController(TOKEN, log, admin) };
+}
+
+const BEARER = `Bearer ${TOKEN}`;
+const input = (opts: { auth?: string | undefined; body?: unknown; id?: string } = {}) => ({
+  query: {},
+  header: (n: string) => (n === 'authorization' ? opts.auth : undefined),
+  ...(opts.body === undefined ? {} : { body: opts.body }),
+  ...(opts.id === undefined ? {} : { id: opts.id }),
+});
+
+describe('admin capture and content (REQ-424)', () => {
+  it('REQ-424: every capture and content route needs the admin token and touches nothing without it', async () => {
+    const f = captureFake();
+    for (const auth of [undefined, TOKEN, `Bearer ${'u'.repeat(32)}`]) {
+      expect((await f.controller.capture(input({ auth }))).status).toBe(401);
+      expect((await f.controller.setCapture(input({ auth, body: { enabled: true } }))).status).toBe(
+        401,
+      );
+      expect((await f.controller.content(input({ auth, id: REQ_ID }))).status).toBe(401);
+    }
+    expect(f.changes).toEqual([]);
+    expect(f.asked).toEqual([]);
+  });
+
+  it('REQ-424: reads the capture setting and answers a change with before and after', async () => {
+    const f = captureFake();
+    expect(await f.controller.capture(input({ auth: BEARER }))).toEqual({
+      status: 200,
+      body: { enabled: false, retention_days: 7, updated_at: VIEW.updatedAt },
+    });
+    const out = await f.controller.setCapture(input({ auth: BEARER, body: { enabled: true } }));
+    expect(out).toEqual({
+      status: 200,
+      body: {
+        before: { enabled: false, retention_days: 7, updated_at: VIEW.updatedAt },
+        after: { enabled: true, retention_days: 7, updated_at: '2026-12-05T11:00:00.000000Z' },
+      },
+    });
+    expect(f.changes).toEqual([{ enabled: true }]);
+  });
+
+  it('REQ-424: refuses an empty, unknown or out-of-range change with 400 and changes nothing', async () => {
+    const f = captureFake();
+    for (const body of [
+      undefined,
+      {},
+      { enabled: 'yes' },
+      { retention_days: 0 },
+      { retention_days: 91 },
+      { retention_days: 7.5 },
+      { enabled: true, extra: 1 },
+      [],
+    ]) {
+      const out = await f.controller.setCapture(input({ auth: BEARER, body }));
+      expect(out.status).toBe(400);
+    }
+    expect(f.changes).toEqual([]);
+  });
+
+  it("REQ-424: returns one call's stored text, 404 when none was kept, 400 for an id that is not a UUID", async () => {
+    const f = captureFake();
+    expect(await f.controller.content(input({ auth: BEARER, id: REQ_ID }))).toEqual({
+      status: 200,
+      body: {
+        request_id: REQ_ID,
+        created_at: '2026-12-05T09:00:00.000001Z',
+        messages: [{ role: 'user', content: 'refund {"$secret":"[Redacted]"}' }],
+        answer: 'ok',
+      },
+    });
+    const missing = await f.controller.content(
+      input({ auth: BEARER, id: 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f' }),
+    );
+    expect(missing.status).toBe(404);
+    expect((await f.controller.content(input({ auth: BEARER, id: "1' OR '1'='1" }))).status).toBe(
+      400,
+    );
+    expect(f.asked).toEqual([REQ_ID, 'f0e1d2c3-b4a5-4697-8879-6a5b4c3d2e1f']);
+  });
+});
 
 function recorder() {
   const seen: RequestSearch[] = [];
@@ -17,7 +138,7 @@ function recorder() {
       return Promise.resolve({ requests: [], next_cursor: null });
     },
   };
-  return { seen, controller: createAdminController(TOKEN, service) };
+  return { seen, controller: createAdminController(TOKEN, service, captureFake().admin) };
 }
 
 const call = (c: ReturnType<typeof recorder>['controller'], query: unknown, auth?: string) =>
