@@ -61,6 +61,9 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
+    // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
+    approval_policies: ['INSERT', 'SELECT'],
+    approval_votes: ['INSERT', 'SELECT'],
     approvals: ['SELECT', 'UPDATE'],
     // Append-only (REQ-215): INSERT is a column grant (checked below); nothing changes a row.
     audit_events: ['SELECT'],

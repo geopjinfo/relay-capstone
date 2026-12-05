@@ -1,0 +1,382 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  ApprovalPolicy,
+  ApprovalPolicyList,
+  ApprovalVotes,
+  CreatedApiKey,
+  DecisionResponse,
+  ErrorBody,
+  TriggerResponse,
+  type WorkspaceRole,
+} from '@relay/contract';
+import {
+  createAuditRepository,
+  createSessionRepository,
+  createUnitOfWork,
+  createUserRepository,
+  DEFAULT_ORG_ID,
+  DEFAULT_WORKSPACE_ID,
+} from '@relay/db';
+import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
+import { createUserAdminService } from '../../../src/services/user-admin-service.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+import { pauseAtApproval } from '../../support/pause.js';
+
+const JSON_TYPE = { 'content-type': 'application/json' };
+const EXPENSE = 'wf_expense_approval';
+const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
+
+interface Member {
+  readonly id: string;
+  readonly email: string;
+  readonly headers: Record<string, string>;
+}
+
+let seq = 0;
+
+/** A signed-in user with `role`, given a session row directly (login is REQ-211's test). */
+async function member(h: ApiHarness, role: WorkspaceRole): Promise<Member> {
+  seq += 1;
+  const email = `policy${String(seq)}@example.com`;
+  const made = await createUserAdminService({
+    uow: createUnitOfWork(h.db, (ex) => ({
+      users: createUserRepository(ex),
+      audit: createAuditRepository(ex),
+    })),
+    hasher: {
+      hash: () => Promise.reject(new Error('unused')),
+      verify: () => Promise.resolve(false),
+    },
+  }).createSsoOnly({
+    email,
+    displayName: null,
+    orgId: DEFAULT_ORG_ID,
+    orgRole: 'member',
+    workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: role,
+  });
+  if (!made.ok) throw new Error(made.error.message);
+  const minted = mintSessionToken();
+  await createSessionRepository(h.db).create({
+    id: `ses_${randomUUID()}`,
+    tokenSha256: hashSessionToken(minted.token),
+    userId: made.value.userId,
+    method: 'oidc',
+    expiresAt: new Date(Date.now() + 3_600_000),
+    userAgent: null,
+  });
+  return {
+    id: made.value.userId,
+    email,
+    headers: { cookie: `__Host-relay_session=${minted.token}`, 'x-relay-csrf': '1' },
+  };
+}
+
+/** An expense run paused at its gate, with a pending approval. */
+async function pendingApproval(h: ApiHarness): Promise<{ approvalId: string; runId: string }> {
+  const res = await h.app.inject({
+    method: 'POST',
+    url: `/hooks/${EXPENSE}`,
+    headers: { ...JSON_TYPE, 'x-relay-secret': 'whsec_expense_774' },
+    payload: JSON.stringify({ employee_email: 'dev1@example.com', amount_usd: 250 }),
+  });
+  const { run_id } = TriggerResponse.parse(JSON.parse(res.body));
+  const approvalId = `apr_pol_${String((seq += 1))}`;
+  await pauseAtApproval(h.db, run_id, { approvalId });
+  return { approvalId, runId: run_id };
+}
+
+const GATE = 'finance_gate';
+
+describe('approval policies (production, RELAY_APPROVAL_POLICIES)', () => {
+  let h: ApiHarness;
+  beforeAll(async () => {
+    h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_API_KEYS: 'true',
+        RELAY_APPROVAL_POLICIES: 'true',
+        RELAY_NO_SELF_APPROVAL: 'true',
+      },
+    });
+    await h.seed();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  const decide = (who: Record<string, string>, id: string, verb: string, body?: unknown) =>
+    h.app.inject({
+      method: 'POST',
+      url: `/approvals/${id}/${verb}`,
+      headers: { ...who, ...JSON_TYPE },
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    });
+  const current = async (): Promise<number> => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: `/workflows/${EXPENSE}/approval-policies`,
+      headers: AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return (
+      ApprovalPolicyList.parse(JSON.parse(res.body)).policies.find((p) => p.node_id === GATE)
+        ?.version ?? 0
+    );
+  };
+  const putPolicy = async (required: number, approvers: readonly string[] = []) => {
+    const res = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        version: await current(),
+        required_approvals: required,
+        approver_user_ids: approvers,
+      }),
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return ApprovalPolicy.parse(JSON.parse(res.body));
+  };
+  const votesOf = async (id: string) =>
+    ApprovalVotes.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: `/approvals/${id}/votes`, headers: AUTH })).body,
+      ),
+    );
+  const statusOf = async (id: string) =>
+    (
+      await h.db
+        .selectFrom('approvals')
+        .select('status')
+        .where('id', '=', id)
+        .executeTakeFirstOrThrow()
+    ).status;
+
+  it('REQ-287: a 2-of-M gate records the first approve as a vote and decides on the second', async () => {
+    const [a, b] = [await member(h, 'approver'), await member(h, 'approver')];
+    const policy = await putPolicy(2);
+    const { approvalId } = await pendingApproval(h);
+
+    const first = await decide(a.headers, approvalId, 'approve', { comment: 'looks fine' });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(DecisionResponse.parse(JSON.parse(first.body))).toMatchObject({
+      status: 'pending',
+      decided_by: null,
+      run_status: 'waiting_approval',
+    });
+    expect(await statusOf(approvalId)).toBe('pending');
+    // One person counts once.
+    const again = await decide(a.headers, approvalId, 'approve');
+    expect(again.statusCode).toBe(409);
+    expect(errorOf(again.body).code).toBe('approval_already_decided');
+
+    const second = await decide(b.headers, approvalId, 'approve');
+    expect(second.statusCode, second.body).toBe(200);
+    expect(DecisionResponse.parse(JSON.parse(second.body))).toMatchObject({
+      status: 'approved',
+      decided_by: b.id,
+    });
+    const votes = await votesOf(approvalId);
+    expect(votes).toMatchObject({ policy_version: policy.version, required_approvals: 2 });
+    expect(votes.votes.map((v) => [v.user_id, v.comment])).toEqual([
+      [a.id, 'looks fine'],
+      [b.id, undefined],
+    ]);
+    const audit = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'actor_id'])
+      .where('target_id', '=', approvalId)
+      .orderBy('occurred_at')
+      .execute();
+    expect(audit).toEqual([
+      { action: 'vote_recorded', actor_id: a.id },
+      { action: 'approved', actor_id: b.id },
+    ]);
+  });
+
+  it('REQ-287: only named approvers decide, a key cannot vote, and one named reject ends the run', async () => {
+    const [named, other] = [await member(h, 'approver'), await member(h, 'approver')];
+    await putPolicy(1, [named.id]);
+    const { approvalId, runId } = await pendingApproval(h);
+    const outsider = await decide(other.headers, approvalId, 'approve');
+    expect(outsider.statusCode).toBe(403);
+    expect(errorOf(outsider.body).message).toBe("Only this gate's named approvers can decide it");
+    const demo = await decide(AUTH, approvalId, 'approve');
+    expect(demo.statusCode).toBe(403);
+    expect(errorOf(demo.body).message).toBe("Only this gate's named approvers can decide it");
+    const rejected = await decide(named.headers, approvalId, 'reject', { comment: 'no budget' });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(DecisionResponse.parse(JSON.parse(rejected.body))).toMatchObject({
+      status: 'rejected',
+      run_status: 'cancelled',
+    });
+    const run = await h.db
+      .selectFrom('runs')
+      .select('status')
+      .where('id', '=', runId)
+      .executeTakeFirstOrThrow();
+    expect(run.status).toBe('cancelled');
+
+    // N-of-M counts people, so an API key gets a clear refusal rather than a vote.
+    await putPolicy(2);
+    const pair = await pendingApproval(h);
+    const made = await h.app.inject({
+      method: 'POST',
+      url: '/api-keys',
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ name: 'policy-decider', scopes: ['approvals:decide'] }),
+    });
+    const key = CreatedApiKey.parse(JSON.parse(made.body));
+    const byKey = await decide({ authorization: `Bearer ${key.key}` }, pair.approvalId, 'approve');
+    expect(byKey.statusCode).toBe(403);
+    expect(errorOf(byKey.body).message).toBe('This gate needs 2 approvals from signed-in people');
+  });
+
+  it('REQ-287: a run keeps the policy version it started under, and a stale write is a 409', async () => {
+    const [a] = [await member(h, 'approver')];
+    await putPolicy(1);
+    const { approvalId } = await pendingApproval(h);
+    // A stricter version written after the run started doesn't reach it.
+    const stricter = await putPolicy(3);
+    expect((await votesOf(approvalId)).required_approvals).toBe(1);
+    const res = await decide(a.headers, approvalId, 'approve');
+    expect(DecisionResponse.parse(JSON.parse(res.body)).status).toBe('approved');
+
+    const stale = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({ version: stricter.version - 1, required_approvals: 1 }),
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(errorOf(stale.body).code).toBe('revision_conflict');
+    const tooFew = await h.app.inject({
+      method: 'PUT',
+      url: `/workflows/${EXPENSE}/approval-policies/${GATE}`,
+      headers: { ...AUTH, ...JSON_TYPE },
+      payload: JSON.stringify({
+        version: stricter.version,
+        required_approvals: 2,
+        approver_user_ids: [a.id],
+      }),
+    });
+    expect(tooFew.statusCode).toBe(400);
+    // Only an approval step of the workflow takes a policy, so a typo can't look set.
+    for (const node of ['finace_gate', 'approved_notice']) {
+      const wrong = await h.app.inject({
+        method: 'PUT',
+        url: `/workflows/${EXPENSE}/approval-policies/${node}`,
+        headers: { ...AUTH, ...JSON_TYPE },
+        payload: JSON.stringify({ version: 0, required_approvals: 1 }),
+      });
+      expect(wrong.statusCode).toBe(404);
+      expect(errorOf(wrong.body).message).toBe(`Workflow ${EXPENSE} has no approval step ${node}`);
+    }
+    expect(
+      (
+        await h.app.inject({
+          method: 'PUT',
+          url: '/workflows/wf_missing/approval-policies/gate',
+          headers: { ...AUTH, ...JSON_TYPE },
+          payload: JSON.stringify({ version: 0, required_approvals: 1 }),
+        })
+      ).statusCode,
+    ).toBe(404);
+  });
+
+  it('REQ-287: the run starter cannot vote, and a cancel leaves votes that no later vote can add to', async () => {
+    const starter = await member(h, 'editor');
+    const voter = await member(h, 'approver');
+    await putPolicy(2);
+    const started = await h.app.inject({
+      method: 'POST',
+      url: `/workflows/${EXPENSE}/trigger`,
+      headers: { ...starter.headers, ...JSON_TYPE },
+      payload: JSON.stringify({ input: { employee_email: 'dev1@example.com', amount_usd: 250 } }),
+    });
+    expect(started.statusCode, started.body).toBe(202);
+    const { run_id } = TriggerResponse.parse(JSON.parse(started.body));
+    const approvalId = `apr_pol_self_${String((seq += 1))}`;
+    await pauseAtApproval(h.db, run_id, { approvalId });
+    // No-self-approval is checked before a vote is stored, so nothing counts.
+    const self = await decide(starter.headers, approvalId, 'approve');
+    expect(self.statusCode).toBe(403);
+    expect(errorOf(self.body).message).toBe(
+      'You started this run, so someone else must decide its approval',
+    );
+    expect((await votesOf(approvalId)).votes).toEqual([]);
+
+    expect((await decide(voter.headers, approvalId, 'approve')).statusCode).toBe(200);
+    const cancelled = await h.app.inject({
+      method: 'POST',
+      url: `/runs/${run_id}/cancel`,
+      headers: { ...AUTH, ...JSON_TYPE },
+    });
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(await statusOf(approvalId)).toBe('closed');
+    const late = await decide((await member(h, 'approver')).headers, approvalId, 'approve');
+    expect(late.statusCode).toBe(409);
+    expect(errorOf(late.body).code).toBe('approval_already_decided');
+    expect((await votesOf(approvalId)).votes.map((v) => v.user_id)).toEqual([voter.id]);
+  });
+
+  it('REQ-287: two last votes at once decide the gate once', async () => {
+    const people = [
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+      await member(h, 'approver'),
+    ];
+    await putPolicy(2);
+    const { approvalId } = await pendingApproval(h);
+    const [first, ...rest] = people;
+    if (first === undefined) throw new Error('no members');
+    expect((await decide(first.headers, approvalId, 'approve')).statusCode).toBe(200);
+    const raced = await Promise.all(rest.map((m) => decide(m.headers, approvalId, 'approve')));
+    expect(raced.map((r) => r.statusCode).sort()).toEqual([200, 409]);
+    expect(await statusOf(approvalId)).toBe('approved');
+    // The loser's vote rolled back with its refusal.
+    expect((await votesOf(approvalId)).votes).toHaveLength(2);
+  });
+});
+
+describe('approval policies off (production without RELAY_APPROVAL_POLICIES)', () => {
+  let h: ApiHarness;
+  beforeAll(async () => {
+    h = await startApi({ env: { RELAY_PROFILE: 'production', RELAY_LOCAL_LOGIN: 'true' } });
+    await h.seed();
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('REQ-287: with the flag off a stored policy is ignored and its routes do not exist', async () => {
+    await h.db
+      .insertInto('approval_policies')
+      .values({
+        workspace_id: DEFAULT_WORKSPACE_ID,
+        workflow_id: EXPENSE,
+        node_id: 'finance_gate',
+        version: 1,
+        required_approvals: 3,
+        created_by: 'usr_x',
+      })
+      .execute();
+    const a = await member(h, 'approver');
+    const { approvalId } = await pendingApproval(h);
+    const res = await h.app.inject({
+      method: 'POST',
+      url: `/approvals/${approvalId}/approve`,
+      headers: { ...a.headers, ...JSON_TYPE },
+    });
+    expect(DecisionResponse.parse(JSON.parse(res.body)).status).toBe('approved');
+    const routes = await h.app.inject({
+      method: 'GET',
+      url: `/workflows/${EXPENSE}/approval-policies`,
+      headers: AUTH,
+    });
+    expect(routes.statusCode).toBe(404);
+  });
+});

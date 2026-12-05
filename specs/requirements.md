@@ -2465,3 +2465,17 @@ Part two, delivery over the api (D-1192):
 - A delivered waitpoint is `received` with the payload, and its job is due now. `name` follows the node's `event` rule and `key` is 1 to 256 characters. The payload is a JSON object of at most 64 KiB; anything else is a 400.
 - Both routes take the `runs:trigger` action, so an API key needs `runs:write` and a person needs editor; a per-workflow grant doesn't reach them. Each delivery appends an audit row (area `runs`, `event_delivered` or `waitpoint_completed`) with the run, node and event, never the payload.
 - Under graded, or without the extension catalog, neither route exists (404), and the graded `apps/api/openapi.json` is unchanged. The routes and `waitpoint_not_pending` are in `apps/api/openapi.production.json` and the SDK.
+
+## v2 G6 approval extensions
+
+### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
+
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Form schema and expiry are parts two and three.
+
+- The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
+- A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0056_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
+- A run follows the newest version created no later than the run, compared in the database, so a policy changed while a run waits doesn't reach that run. With no such version the gate is v1's.
+- With named approvers, anyone else, an API key and the demo token get 403 `forbidden` ("Only this gate's named approvers can decide it").
+- With `required_approvals` above 1, approve needs a signed-in person (403 otherwise). Each approve stores one vote per person (`approval_votes`); until the count reaches the requirement the answer is 200 with the approval still `pending` and the run `waiting_approval`, audited as `vote_recorded`. The approve that reaches it decides the gate as before. A person voting twice gets 409 `approval_already_decided`. A reject by an allowed decider decides the gate at once.
+- Every vote and decision takes the run's job lock first (lock order jobs → approvals → runs, D-067), so two last votes at once decide the gate once and the loser's vote rolls back. No-self-approval (REQ-214) is checked before a vote is stored.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged.

@@ -58,6 +58,13 @@ export {
   type RevokeOutcome,
 } from './repositories/api-key-repository.js';
 export {
+  createApprovalPolicyRepository,
+  type ApprovalPolicy as StoredApprovalPolicy,
+  type ApprovalPolicyRepository,
+  type ApprovalVote as StoredApprovalVote,
+  type NewApprovalPolicy,
+} from './repositories/approval-policy-repository.js';
+export {
   createApprovalRepository,
   type Approval,
   type ApprovalRepository,

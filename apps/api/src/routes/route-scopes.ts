@@ -122,6 +122,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
+  'GET /approvals/:approvalId/votes': on('approvals:read', 'approval'),
+  // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
+  'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),

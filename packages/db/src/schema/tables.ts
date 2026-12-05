@@ -578,6 +578,28 @@ export interface WorkspaceRetentionTable {
   updated_at: Defaulted<Date>;
 }
 
+/** A versioned approval policy for one gate node (REQ-287); rows are append-only. */
+export interface ApprovalPoliciesTable {
+  workspace_id: string;
+  workflow_id: string;
+  node_id: string;
+  version: number;
+  required_approvals: number;
+  approver_user_ids: Defaulted<string[]>;
+  created_by: string;
+  created_at: Generated<Date>;
+}
+
+/** One person's approve vote on a gate that needs more than one (REQ-287). */
+export interface ApprovalVotesTable {
+  approval_id: string;
+  workspace_id: string;
+  user_id: string;
+  role: WorkspaceRoleColumn;
+  comment: string | null;
+  voted_at: Generated<Date>;
+}
+
 interface WorkspaceSettingsTable {
   workspace_id: string;
   key: string;
@@ -599,6 +621,8 @@ interface OrgSettingsTable {
 
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
+  approval_policies: ApprovalPoliciesTable;
+  approval_votes: ApprovalVotesTable;
   org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;

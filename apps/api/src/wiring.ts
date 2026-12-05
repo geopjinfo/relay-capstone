@@ -7,6 +7,7 @@ import {
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
+  createApprovalPolicyRepository,
   createSecretRepository,
   createConnectionRepository,
   createHierarchyRepository,
@@ -120,6 +121,9 @@ import {
 import { createSessionAuth } from './services/session-auth-service.js';
 import { createAccessService } from './services/access-service.js';
 import { createApprovalService } from './services/approval-service.js';
+import { createApprovalPolicyService } from './services/approval-policy-service.js';
+import { createApprovalPolicyController } from './controllers/approval-policy-controller.js';
+import { approvalPolicyRoutes } from './routes/approval-policy-routes.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
@@ -837,6 +841,19 @@ export function wireApi(w: Wiring): WiredApi {
         hooks,
       )
     : undefined;
+  // Approval policies (REQ-287): the decision gets the policy repository in its own
+  // transaction, so votes and the decision commit together; without the flag every gate is v1's.
+  const approvalUow =
+    production && flagOn(flags.flags, 'RELAY_APPROVAL_POLICIES')
+      ? createUnitOfWork(
+          w.db,
+          (ex) => ({
+            ...createRepositories(ex, DEFAULT_SCOPE),
+            policies: createApprovalPolicyRepository(ex, DEFAULT_SCOPE),
+          }),
+          hooks,
+        )
+      : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
@@ -1004,10 +1021,17 @@ export function wireApi(w: Wiring): WiredApi {
         inputCheck: usageOn,
         admission: admissionOn,
       }),
+      ...(approvalUow === undefined
+        ? []
+        : [
+            approvalPolicyRoutes(
+              createApprovalPolicyController(createApprovalPolicyService({ uow: approvalUow })),
+            ),
+          ]),
       approvalRoutes(
         createApprovalController(
           createApprovalService({
-            uow,
+            uow: approvalUow ?? uow,
             pageKey: toApprovalPageKey,
             ...metricsDep(w.metrics),
             noSelfApproval: flagOn(flags.flags, 'RELAY_NO_SELF_APPROVAL'),
