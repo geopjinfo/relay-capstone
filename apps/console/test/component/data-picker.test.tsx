@@ -40,6 +40,23 @@ function entry(
 
 const NODES: CatalogNode[] = [
   entry(
+    'http_request',
+    {
+      method: { type: 'string', enum: ['GET', 'POST'] },
+      url: { type: 'string' },
+      body: { type: 'object' },
+    },
+    {
+      templatable: ['url', 'body'],
+      output: { status: { type: 'number' } },
+      labels: {
+        method: { label: 'Method', widget: 'select' },
+        url: { label: 'URL' },
+        body: { label: 'Body', widget: 'json' },
+      },
+    },
+  ),
+  entry(
     'ai',
     { prompt: { type: 'string' }, output_schema: { type: 'object' } },
     {
@@ -421,5 +438,32 @@ describe('builder data picker and chips', () => {
       ),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole('radio', { name: /^Category/ })).toBeInTheDocument();
+  });
+
+  it('REQ-319: a JSON param shows its data as chips but offers no Insert data at the caret', async () => {
+    const wf = workflowFor(WF);
+    const def = {
+      ...wf.definition,
+      nodes: wf.definition.nodes.map((n) =>
+        n.id === 'notify_support'
+          ? {
+              id: n.id,
+              type: 'http_request',
+              params: {
+                method: 'POST',
+                url: 'https://hooks.example.test/support',
+                body: { note: '{{nodes.classify.output.summary}}' },
+              },
+              next: null,
+            }
+          : n,
+      ),
+    };
+    const { select } = await openBuilder({ ...wf, definition: def });
+    const form = await select('notify_support');
+    expect(within(form).getByRole('button', { name: 'Insert data into URL…' })).toBeInTheDocument();
+    expect(within(form).queryByRole('button', { name: 'Insert data into Body…' })).toBeNull();
+    const chips = within(form).getByRole('group', { name: 'Data in Body' });
+    expect(within(chips).getAllByRole('listitem').map(chipWords)).toEqual(['classify › Summary']);
   });
 });

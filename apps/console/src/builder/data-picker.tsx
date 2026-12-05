@@ -99,8 +99,9 @@ export function DataPicker(props: {
                   <span className="block text-xs font-normal text-warning-text">{SOME_PATHS}</span>
                 )}
               </legend>
-              {/* Arrow keys move across groups, so each radio names its source itself. */}
-              <span id={`${groupId}-from`} className="sr-only">
+              {/* Arrow keys move across groups, so each radio names its source itself; hidden, since
+                  the legend already says it to anyone browsing. */}
+              <span id={`${groupId}-from`} hidden>
                 {`from ${from}${source.availability === 'some_paths' ? ', only on some paths' : ''}`}
               </span>
               {fields.map((f, i) => {
