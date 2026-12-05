@@ -68,8 +68,9 @@ export function PublishDialog(props: {
 
   const send = async (): Promise<void> => {
     setState({ kind: 'sending' });
-    let saved = false;
-    let offline = false;
+    // A retry after a refused publish does no PUT, but the workflow is still the draft it left.
+    let saved = state.kind === 'failed' && state.saved;
+    let offline = state.kind === 'failed' && state.offline;
     try {
       if (changes.length > 0) {
         const workflow = await updateWorkflow(client, workflowId, definition);

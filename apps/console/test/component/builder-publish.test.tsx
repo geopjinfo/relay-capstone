@@ -274,13 +274,17 @@ describe('builder checks and publish', () => {
   });
 
   it('REQ-323: publish waits while the latest edit is still being checked', async () => {
-    const { canvas, user, validations } = await openBuilder(() => json(200, ACTION_ERROR));
+    let answered = false;
+    const { canvas, user } = await openBuilder(() => {
+      if (answered) return new Promise<Response>(() => undefined);
+      answered = true;
+      return json(200, ACTION_ERROR);
+    });
     await within(issues()).findByText('1 to fix before publishing.');
     await deleteStep(user, canvas);
-    // Opened inside the 400 ms: the answer on screen is about the previous definition.
+    // The edit's check never answers, so the answer on screen stays the previous definition's.
     await user.click(screen.getByRole('button', { name: 'Publish…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
-    expect(validations()).toHaveLength(1);
     expect(within(dialog).getByText('Checking the latest edit…')).toBeVisible();
     expect(within(dialog).queryByRole('region', { name: 'Blocks publish' })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
@@ -345,7 +349,7 @@ describe('builder checks and publish', () => {
   });
 
   it('REQ-323: a refused publish after the save says the edits are kept as the draft', async () => {
-    const { canvas, user, validations } = await openBuilder(() => json(200, CLEAN), {
+    const { canvas, user, validations, calls } = await openBuilder(() => json(200, CLEAN), {
       [`PUT /workflows/${WF}`]: () => json(200, { ...workflow, status: 'draft' }),
       [`POST /workflows/${WF}/publish`]: () =>
         apiError(409, 'conflict', 'The workflow changed while publishing.'),
@@ -355,6 +359,7 @@ describe('builder checks and publish', () => {
       expect(validations()).toHaveLength(2);
     });
     await within(issues()).findByText('No issues found.');
+    const publishes = () => calls.filter((c) => c.path === `/workflows/${WF}/publish`).length;
     await user.click(screen.getByRole('button', { name: 'Publish…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
     await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
@@ -363,7 +368,14 @@ describe('builder checks and publish', () => {
         /Your edits are saved as the draft, but they aren't published\. Until a publish succeeds, this workflow is a draft and refuses triggers and hooks\./,
       ),
     ).toBeVisible();
-    // The save now is the baseline, so trying again only publishes.
+    // The save now is the baseline, so trying again only publishes, and still says it's a draft.
     expect(within(dialog).getByText('No changes since the saved definition.')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(publishes()).toBe(2);
+    });
+    expect(
+      await within(dialog).findByText(/this workflow is a draft and refuses triggers and hooks/),
+    ).toBeVisible();
   });
 });
