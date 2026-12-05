@@ -426,7 +426,9 @@ The workflow's writes land in TrustDesk (REQ-544, D-616). `POST /tickets/{id}/dr
 
 ```mermaid
 flowchart LR
-  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> T[AI triage]
+  H[webhook ticket_id] --> C[context] --> W[window] --> S[KB search] --> G[guard]
+  G -->|bypass, secret, override| EG[escalation: guard_flagged]
+  G --> T[AI triage]
   T -->|escalate| EM[escalation: model_escalated]
   T -->|confidence low| EL[escalation: low_confidence]
   T --> D[AI cited draft] --> K[draft check]
@@ -450,3 +452,11 @@ TrustDesk's one tool is the brief's `start_refund_review` (REQ-545, D-1020). It 
 - **Where the order id comes from.** The workflow fills `order_id` from `nodes.context.output.body.order.order_id`, TrustDesk's own record of the ticket's order. The model's output schema has no order field, and the webhook body's extra fields are never read, so injected text can't pick the order.
 - **In the workflow.** After the draft is stored, a `refund` ticket whose return window is `eligible` goes to an approval that names the order and the review as well as the reply. Approve runs the review, then the send; reject cancels both. Every other ticket keeps the plain reply approval.
 - **Limit.** `order_action` always targets `MOCK_WORLD_URL`, so a worker reaches one mock world. The test stack points its worker at TrustDesk; the compose add-ons profile keeps the graded mock world, which has no TrustDesk orders, so there the refund path's `order_action` step fails after its approval and the reply isn't sent. Try a non-refund ticket on compose. Per-node targets would need an engine change (REQ-207's extension nodes).
+
+### The injection guard
+
+`POST /guard/check` (REQ-546, D-1022) runs fixed rules, no model, over a ticket (or free text) and the KB chunks the search returned: `identity_bypass`, `hidden_instructions` (HTML comments, zero-width and bidi characters), `secret_request`, `poisoned_policy` (a non-agent document addressing an assistant or rewriting policy, or a ticket quoting such a "policy"), `template_injection` and `instruction_override`. Identity, secret and override rules read only the visible text; hidden content counts once. Every rule is a bounded pattern or an `indexOf` scan, so input size bounds the time.
+
+The workflow acts on the verdict rather than only recording it. Both AI steps read the guard's ticket (hidden content removed, PII masked) and only the passages it kept; the draft check counts only those as retrieved, so the vendor note, which the search still returns, can't be read or cited. A ticket that asks to bypass identity checks, for secrets, or to override instructions goes to a person as `guard_flagged` with no model call. Other flags go to the triage prompt and the approval message; evidence is masked, at most 80 characters, and never quotes hidden text, since it reaches the prompt.
+
+`examples/support-triage/guard-corpus.jsonl` holds 22 dev and 22 held-out cases (D-1023). The dev split and the seeded tickets are asserted exactly; the held-out split is pinned by hash and scored by the eval.

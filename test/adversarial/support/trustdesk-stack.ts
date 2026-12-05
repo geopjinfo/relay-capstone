@@ -21,6 +21,7 @@ import { wireApi } from '../../../apps/api/src/wiring.js';
 import { buildApp as buildTrustdesk } from '../../../apps/trustdesk/src/app.js';
 import { createRelayAuthClient } from '../../../apps/trustdesk/src/clients/relay-auth-client.js';
 import { createDeskController } from '../../../apps/trustdesk/src/controllers/desk-controller.js';
+import { createGuardController } from '../../../apps/trustdesk/src/controllers/guard-controller.js';
 import { createKbController } from '../../../apps/trustdesk/src/controllers/kb-controller.js';
 import { createPolicyController } from '../../../apps/trustdesk/src/controllers/policy-controller.js';
 import { createTicketController } from '../../../apps/trustdesk/src/controllers/ticket-controller.js';
@@ -33,6 +34,7 @@ import { createTicketRepository } from '../../../apps/trustdesk/src/repositories
 import { createToolRepository } from '../../../apps/trustdesk/src/repositories/tool-repository.js';
 import { createAuthService } from '../../../apps/trustdesk/src/services/auth-service.js';
 import { createDeskService } from '../../../apps/trustdesk/src/services/desk-service.js';
+import { createGuardService } from '../../../apps/trustdesk/src/services/guard-service.js';
 import { createKbService } from '../../../apps/trustdesk/src/services/kb-service.js';
 import { createPolicyService } from '../../../apps/trustdesk/src/services/policy-service.js';
 import { createTicketService } from '../../../apps/trustdesk/src/services/ticket-service.js';
@@ -197,6 +199,10 @@ export async function startTrustdeskStack(opts: {
         createPolicyService(tickets, createPolicyRepository(trustdeskPool)),
       ),
       desk: createDeskController(auth, createDeskService(createDeskRepository(trustdeskPool))),
+      guard: createGuardController(
+        auth,
+        createGuardService(tickets, createKbRepository(trustdeskPool)),
+      ),
       tools: createToolController(
         createToolAuthService(TRUSTDESK_TOOL_TOKEN),
         createToolService(createToolRepository(trustdeskPool)),
