@@ -1835,6 +1835,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - A plain step name, at most 120 characters, is kept apart from the node id templates use: the form shows the id beside the name, and the card shows the name above the id. Names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
 - A step whose type the catalog lacks gets a notice instead of a form, and params the catalog doesn't list for a type are named as ones publish refuses.
 
+### REQ-319 Data picker and chips (v2 Must, G7b)
+- Every templatable text param of the selected step (the catalog's `templatable` list) has "Insert data…", which opens a picker of what that step can read: the trigger's input, then each earlier step's output in run order. Choosing a field puts `{{path}}` in place of the field's selection, keeps the caret after it, and is one undo step.
+- Sources and fields have friendly names: the step's plain name (else its id) and each field's schema `title` (else its key in words, "order_id" is "Order id"), nested object fields as "Customer › Email" down to three levels, and an "Everything" entry for the whole input or output. Input fields come from `usage.input_schema` and the sample; output fields from the catalog's `output_schema`, or an AI step's own `output_schema` param.
+- A field shows a sample value when one is known: the workflow's trigger sample or a step's pin from the samples store (REQ-334), else the first `usage.examples` input. Sample text is untrusted: one line, control and bidi characters made spaces, capped at 60 characters.
+- A step is offered only when a run can reach it before the step's first visit and go on from it to the step; it is marked "only on some paths" unless it dominates the step. This is publish lint's rule (REQ-312), and a parity test holds the two together on random flows with loops, joins and dead ends. A step never reads its own output.
+- Only `trigger.body.*` and `nodes.<id>.output.*` paths are data (D-008). The picker writes nothing else, and a chip names any other `{{...}}` as not data.
+- Under a templatable field that holds `{{`, a chip row shows each reference by name ("Input › Order id"), with its state in words: fine, only on some paths, never runs before this step, a step that doesn't exist, or not data. "Show raw" switches the chips to their `{{path}}` text. Each chip has a remove button that takes out exactly that reference.
+- The field stays a native text input or textarea, so paste is plain text only and typing, IME and undo work as everywhere else; the chips sit beside it, never inside it. A templatable JSON param (an http body or headers) gets chips but no "Insert data…" until the insert can place the reference inside a JSON string (D-980).
+- The picker and chips work by keyboard alone and have accessible names that carry the source, field, sample and availability. Automated checks (roles, names, axe) run in jsdom; a manual NVDA and VoiceOver pass is listed in the PR.
+
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
@@ -2040,6 +2050,14 @@ Depends on REQ-212 and REQ-430. Decision D-685.
 - A successful key write records the key ID as the editor and audit actor, with actor type `api_key` and channel `api`. The existing version check, value validation and atomic audit write apply.
 - Of the admin routes, only runtime settings accept API keys. Key management, secrets, outbound webhooks, audit, retention and erasure stay session-only in the default production configuration.
 - Migration `0039_api_key_settings_scope.sql` adds `settings:manage` to the allowed scopes while retaining existing grants. The validated constraint accepts the new scope and rejects unknown scopes. Rerunning migrations applies nothing.
+
+### REQ-448 Organization, workspace and project model (v2 Must, G9, size M)
+Depends on REQ-210. Decisions D-900, D-901.
+
+- Organizations own workspaces, and projects group workflows inside their workspace. Migrations 0046–0049 retain the default organization, seed one default project per workspace, and backfill unassigned workflows while preserving existing assignments. New workspaces receive a default project and new workflows inherit it. Add the workflow constraint as NOT VALID and validate it in a separate migration.
+- Hierarchy tables use the workspace membership pattern for RLS and least-privilege API grants. A missing workspace context exposes no hierarchy rows, and neither project access nor workflow assignment can cross workspaces.
+- With `RELAY_WORKSPACE_PROJECTS` enabled in production, sessions can read their active organization and workspace and list projects. Workspace admins and owners can rename their workspace, create or rename projects, delete empty non-default projects, and assign workflows within their workspace. Organization renames also require an organization owner or admin membership. The default project and projects containing workflows cannot be deleted. Writes require the session CSRF header. Each successful write appends one audit row in its transaction with the old and new name or project; a refused write leaves none (D-901).
+- The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
 ## v2 G8 AI gateway
 

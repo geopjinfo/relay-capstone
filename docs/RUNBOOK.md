@@ -605,6 +605,21 @@ curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/verify"
 curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=jsonl"
 ```
 
+### Projects
+
+Apply migrations 0046 to 0049 first, then set `RELAY_WORKSPACE_PROJECTS=true` on the production api. 0046 gives every workspace a default project and 0047 moves unassigned workflows into it. 0048 adds the required-project check as `NOT VALID` and 0049 validates it, so the scan that checks existing rows doesn't block writes. Keys and the demo token get 403 on these routes; use a session.
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/projects"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' --json '{"name":"Ops"}' "$API_URL/projects"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json "{\"project_id\":\"$PROJECT_ID\"}" "$API_URL/workflows/$WORKFLOW_ID/project"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/projects/$PROJECT_ID"
+```
+
+Deleting returns 409 `project_not_deletable` while the project holds workflows or is the workspace default. Move the workflows out first. Turning the flag off hides the routes and the filter; assignments stay.
+
 ### Retention and erasure
 
 ```sh

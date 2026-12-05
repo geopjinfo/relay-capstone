@@ -734,7 +734,7 @@ Not built in v1: `workflow_versions` (REQ-102, Good To Have; the snapshot gives 
 
 **`workflow_samples` (v2, REQ-334, D-535).** The builder's test data: primary key (`workspace_id`, `workflow_id`, `id`), FK to the workflow `ON DELETE CASCADE`; `kind` (`trigger` for a named trigger body, `pin` for a step's pinned output, with `node_id` set exactly for pins and a partial unique index for one pin per step), `name`, `data` jsonb, `contains_personal_data`, `source_run_id` (a plain id, so erasing a run never waits on it), `created_by`, `created_at`, `updated_at`, `expires_at` (30 days after the last save). Reads skip expired rows and writes purge them. The api role may select, insert, update and delete; the worker has no grant, so no run can read a pin. RLS on `workspace_id`.
 
-### Tenancy (v2, REQ-210)
+### Tenancy (v2, REQ-210 and REQ-448)
 
 Migration `0003_tenancy.sql` adds the hierarchy George chose (D1): organization, then workspace, then project (a folder), then workflow ([D-282](../../DECISIONS.md)). It is expand only. v2 ships with one organization (`org_default`) and one workspace (`ws_default`), and every existing row lands in that workspace.
 
@@ -745,7 +745,7 @@ erDiagram
   users ||--o{ org_memberships : "joins"
   workspaces ||--o{ projects : "folders"
   workspaces ||--o{ workflows : "isolates"
-  projects |o--o{ workflows : "groups"
+  projects ||--o{ workflows : "groups"
   workflows ||--o{ runs : "same workspace"
 ```
 
@@ -753,7 +753,7 @@ erDiagram
 |---|---|
 | `organizations` | `org_` id and a name. Billing, SSO, org admins and the default AI gateway policy attach here in later gates |
 | `workspaces` | `ws_` id, `org_id`. The isolation boundary: members, roles, secrets and keys attach to a workspace |
-| `projects` | `prj_` id, `workspace_id`. A folder with no secrets of its own. UNIQUE `(id, workspace_id)` |
+| `projects` | `prj_` id, `workspace_id` and `is_default`. A folder with no secrets of its own. UNIQUE `(id, workspace_id)` and one default per workspace |
 | `api_keys` (REQ-212, migration 0004) | `key_` id, `workspace_id`, name, display `prefix`, `secret_sha256` (32 bytes, UNIQUE), `scopes` (at least one, all from the contract's `API_KEY_SCOPES`), optional `created_by_user_id`, `expires_at` (after `created_at`), `revoked_at`, `last_used_at`. The secret itself is never stored. The lookup by hash is cross-workspace, because the key says which workspace its caller acts in; list, read and revoke are scoped (section 11, [D-283](../../DECISIONS.md)) |
 | `users` | `usr_` id, email unique ignoring case, `disabled_at`. No `org_id`, so one person can join several organizations later |
 | `user_credentials` | One row per local user (REQ-211): argon2id hash, TOTP secret, last accepted TOTP step. Deleted with the user |
@@ -761,7 +761,7 @@ erDiagram
 | `sessions` | `ses_` id, SHA-256 of the cookie token (unique), user, method, `last_seen_at`, absolute `expires_at`, user agent (at most 256 characters). Deleted with the user; deleting the row is a logout |
 | `org_memberships` | `(user_id, org_id)` key, `role` in (`owner`, `admin`, `member`) |
 | `workspace_id` on `workflows`, `runs`, `steps`, `approvals`, `jobs` | NOT NULL, default `ws_default`. A constant default is stored in the catalog, so adding it didn't rewrite the tables |
-| `workflows.project_id` | Null, or a project in the workflow's own workspace (FK on `(project_id, workspace_id)`) |
+| `workflows.project_id` | A project in the workflow's own workspace (FK on `(project_id, workspace_id)`). The default project is assigned when a writer omits the project |
 | `workflow_versions` (REQ-220, migration 0015) | `(workspace_id, workflow_id, version)` key, the frozen `definition`, `created_at`. Publish inserts the next number, or serves the latest again when the draft equals it; a trigger refuses any UPDATE, so a version never changes. The migration made every workflow published before it version 1 ([D-318](../../DECISIONS.md)). Read back by the version routes (REQ-221): history, one version, a structural diff, and rollback, which publishes an old definition as the next version |
 | `workflows.published_version` | The version that serves triggers and hooks. Null exactly when the workflow is a draft (CHECK), and a deferred FK to `workflow_versions`. With `RELAY_LIVE_EDIT`, `definition` can be a newer draft than this version |
 | `runs.workflow_version` | The version a run started from (FK); null for runs from before versions. The run still executes only its own snapshot (REQ-004) |
@@ -770,6 +770,8 @@ erDiagram
 | `run_event_cursors` (REQ-235) | One stored position `(xact_id, event_id)` per named feed consumer. Holds retention back until it passes an event |
 | `webhook_endpoints` (REQ-237, migration 0031) | An outbound webhook: `url`, `event_types`, an optional `workflow_id`, the signing secret sealed under the workspace data key with its `secret_version`, and `disabled_at`/`disabled_reason` (`manual` or `failing`) with `failing_since` for auto-disable |
 | `webhook_deliveries` (REQ-237) | One row per endpoint and run event (`UNIQUE (endpoint_id, event_id)`): the stored body, `state` (`pending`, `succeeded`, `dead`), `attempts`, `next_attempt_at`, the worker's lease, and the last status and error. Cascades with its endpoint |
+
+**Hierarchy management (REQ-448, D-900).** Migrations 0046–0049 seed a default project in every workspace and place existing unassigned workflows there. The API role sees only the active workspace, its organization and its projects under RLS. In production, `RELAY_WORKSPACE_PROJECTS=true` enables session-only reads of `/organization`, `/workspace` and `/projects`. Workspace admins and owners can rename the active workspace, assign workflows, and create, rename or delete projects. Deletion requires an empty, non-default project. An organization rename also requires an organization owner or admin membership. A session can pass `project_id` on `GET /workflows` with or without pagination. Routes call a controller and `HierarchyService`, which appends one audit row per successful write in the same transaction (D-901).
 
 **Composite keys keep a run's rows in one workspace.** `runs (workflow_id, workspace_id)` references `workflows (id, workspace_id)`, and `steps`, `approvals` and `jobs` reference `runs (id, workspace_id)`. There is no `ON UPDATE CASCADE`, so a workflow that has runs can't change workspace: a cascaded move would lock `runs` before `jobs`, against the D-067 order, and strand in-flight runs. The worker still writes steps, approvals and jobs without naming a workspace, so they take the default. If a run were in another workspace, that write would fail rather than file a row under the wrong tenant. Before a second workspace is turned on, those writes must carry the run's workspace.
 

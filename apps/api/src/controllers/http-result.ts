@@ -91,6 +91,11 @@ export const SUCCESS_STATUS = {
   authMethods: 200,
   oidcStart: 302,
   oidcCallback: 302,
+  getHierarchy: 200,
+  renameHierarchy: 200,
+  createProject: 201,
+  deleteProject: 204,
+  assignProject: 204,
 } as const;
 
 export function errorBody(failure: ServiceFailure): ErrorBody {

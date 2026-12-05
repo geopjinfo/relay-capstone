@@ -8,6 +8,7 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createSecretRepository,
+  createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
   createRecoveryRepository,
@@ -139,6 +140,9 @@ import { createSettingsController } from './controllers/settings-controller.js';
 import { createMembersController } from './controllers/members-controller.js';
 import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
 import { createMembersService } from './services/members-service.js';
+import { createHierarchyController } from './controllers/hierarchy-controller.js';
+import { hierarchyRoutes } from './routes/hierarchy-routes.js';
+import { createHierarchyService } from './services/hierarchy-service.js';
 import { featuresRoutes } from './routes/features-routes.js';
 import { settingsRoutes } from './routes/settings-routes.js';
 import { setupRoutes } from './routes/setup-routes.js';
@@ -718,6 +722,7 @@ export function wireApi(w: Wiring): WiredApi {
       : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
+  const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
   const production = flags.profile === 'production';
   const members = production
     ? createMembersService({
@@ -913,7 +918,23 @@ export function wireApi(w: Wiring): WiredApi {
           }),
         ),
       ),
-      workflowRoutes(workflowController),
+      hierarchyRoutes(
+        createHierarchyController(
+          createHierarchyService({
+            uow: (workspaceId) =>
+              createUnitOfWork(
+                w.db,
+                (tx) => ({
+                  hierarchy: createHierarchyRepository(tx, workspaceId),
+                  audit: createAuditRepository(tx, { workspaceId }),
+                }),
+                { ...hooks, workspaceId },
+              ),
+          }),
+        ),
+        flags,
+      ),
+      workflowRoutes(workflowController, production && workflowProjects),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(
         createApprovalController(
