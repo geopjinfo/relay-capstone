@@ -68,4 +68,21 @@ describe('trustdesk config', () => {
       }).relay.baseUrl,
     ).toBe('https://r.example');
   });
+
+  it('REQ-545: the tool token is off unless set, and must be at least 32 characters', () => {
+    expect(loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK }).toolToken).toBeNull();
+    expect(
+      loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK, TRUSTDESK_TOOL_TOKEN: '' }).toolToken,
+    ).toBeNull();
+    const token = 't'.repeat(32);
+    expect(
+      loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK, TRUSTDESK_TOOL_TOKEN: token })
+        .toolToken,
+    ).toBe(token);
+    for (const bad of ['short', `${'t'.repeat(32)} x`]) {
+      expect(() =>
+        loadTrustdeskConfig({ TRUSTDESK_DATABASE_URL: URL_OK, TRUSTDESK_TOOL_TOKEN: bad }),
+      ).toThrow(ConfigError);
+    }
+  });
 });

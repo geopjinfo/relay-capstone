@@ -459,7 +459,7 @@ declare global {
 }
 
 // Ceilings, not targets: measured at 150 to 300 ms a key press and 70 to 130 ms a selection
-// (EXPERIMENTS E-020). Bringing typing under 200 ms is REQ-326's job (D-1161).
+// (EXPERIMENTS E-022). Bringing typing under 200 ms is REQ-326's job (D-1161).
 const OPEN_MS = 3_000;
 const SELECT_MS = 300;
 const KEY_MS = 500;
