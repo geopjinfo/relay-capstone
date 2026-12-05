@@ -2533,3 +2533,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-256 adds a Playwright and axe pass over the console route inventory, including sign-in, the token prompt, the settings sections and the fallback page. Check reflow at 320 CSS px and at 400% browser zoom from 1280 CSS px. A test-only Chromium extension sets tab zoom and the test verifies the effective viewport. Wide tables get a named keyboard-scrollable viewport and detail text wraps on narrow screens. The step inspector's and Fields view's tabs and the builder's Steps list rows drop the base button fill, which had put muted tab text on the primary colour, and the builder's branch fold buttons start their names with their visible text (WCAG 2.5.3).
 - **Why:** The browser measures rendered contrast and layout, including text and controls in loaded pages. Tables and graph canvases can keep their own two-dimensional viewports inside the reflowing page.
 - **Trade-off:** axe covers automated checks. Reading order, keyboard workflows and assistive technology behaviour also need manual testing for a conformance review.
+
+## D-980 Data chips sit beside a native field, never inside it
+- **Date:** 2026-12-05
+- **Decision:** REQ-319's chips render in a row under a templatable field, one per `{{...}}` reference, with a "Show raw" toggle and a remove button each. The field itself stays a plain `<input>` or `<textarea>`, and "Insert data…" writes `{{path}}` at its selection. The picker is a dialog of native radios grouped by source, the same pattern as the step picker (REQ-513).
+- **Why:** chips inside a `contenteditable` break the things the field already gets right: screen readers announce mixed inline widgets badly, IME composition and the browser's own undo fight the chip nodes, and paste has to be scrubbed of HTML by hand. A native field pastes text only by design and keeps one undo step per field (D-750).
+- **Trade-off:** the reference shows twice, as raw text in the field and as a chip under it, and a person can't drag a chip into place. Typing `{{` doesn't open the picker yet.
+
+## D-981 The console works out which steps a step can read, by publish lint's rule
+- **Date:** 2026-12-05
+- **Decision:** `availableSteps` in `apps/console/src/builder/data-sources.ts` computes, in the browser, which steps a step can read and whether each one is "always" (it dominates the step) or "only on some paths", using the same reach and dominator rule as publish lint's `template_unresolvable` and `template_some_paths` (REQ-312). A root unit test compares the two on 1,500 random flows with loops, joins and dead ends.
+- **Why:** the picker has to answer before anything is typed and while a check is in flight, so it can't wait on `POST /workflows/validate`. The console may not import `@relay/engine` (its import boundary in `eslint.config.js`: it talks to the api over HTTP), and the rule is 60 lines.
+- **Trade-off:** the rule now lives in two places. The parity test fails the build if they drift, but a change to lint's rule has to be made in both.
