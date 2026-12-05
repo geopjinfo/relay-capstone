@@ -344,6 +344,14 @@ export {
   type SettingSource,
   WorkspaceSetting,
 } from './settings.js';
+export {
+  RuntimeSettingParams,
+  SettingHistory,
+  SettingHistoryEntry,
+  SettingRollback,
+  SettingsRollback,
+  WorkspaceSettingsList,
+} from './settings-history.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   InputGuard,
