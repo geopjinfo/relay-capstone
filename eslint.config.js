@@ -268,9 +268,6 @@ export const LAYER_BASELINE = [
   ...[
     'apps/console/src/builder/idempotency-badge.tsx',
     'apps/console/src/builder/publish-dialog.tsx',
-    'apps/console/src/components/rerun-button.tsx',
-    'apps/console/src/components/workflow-operations.tsx',
-    'apps/console/src/simulator/test-panel.tsx',
   ].map((file) => ({
     file,
     layer: file.split('/')[3],
