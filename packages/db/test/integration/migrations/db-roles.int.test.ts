@@ -69,6 +69,10 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // stopped; never deleted.
     bulk_action_runs: ['INSERT', 'SELECT', 'UPDATE'],
     bulk_actions: ['INSERT', 'SELECT', 'UPDATE'],
+    // Connections (REQ-460): versions are added, never rewritten; the connection row moves only
+    // through column grants (checked below).
+    connection_versions: ['INSERT', 'SELECT'],
+    connections: ['INSERT', 'SELECT'],
     jobs: ['INSERT', 'SELECT', 'UPDATE'],
     // Login attempts per account (REQ-216); the sweep deletes rows whose window is long over.
     login_throttle: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
@@ -189,10 +193,16 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('connections', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'status', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'type', privilege_type: 'UPDATE' },
+      { table_name: 'connections', column_name: 'updated_at', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'created_by', privilege_type: 'UPDATE' },
       { table_name: 'project_grants', column_name: 'role', privilege_type: 'UPDATE' },
       { table_name: 'secrets', column_name: 'revoked_at', privilege_type: 'UPDATE' },
@@ -332,11 +342,14 @@ describe('database roles', () => {
       'user_identities',
       'secrets',
       'workspace_keys',
+      'connections',
+      'connection_versions',
     ]) {
       await denied('relay_api', `DELETE FROM ${table}`);
     }
     await denied('relay_api', `UPDATE user_identities SET subject = 'other'`);
     await denied('relay_api', `UPDATE secrets SET ciphertext = '\\x00'`);
+    await denied('relay_api', `UPDATE connection_versions SET ciphertext = '\\x00'`);
     await denied('relay_api', 'TRUNCATE runs CASCADE');
     // Gates are the worker's to open; the api only decides them.
     await denied('relay_api', INSERT_APPROVAL, ['apr_a1', runId, 'pending', null, null]);

@@ -297,6 +297,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_CONNECTIONS',
+    description:
+      'Connections: typed credentials managed at /connections, each bound to the origins an admin allowed; needs RELAY_SECRETS for the sealed credentials (REQ-460)',
+    graded: 'forced_off',
+    // Off by default: it needs RELAY_SECRETS, which needs an operator's KEK.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -333,6 +343,7 @@ export const FLAG_NAMES = [
   'RELAY_WORKSPACE_PROJECTS',
   'RELAY_ADMIN_INTEGRATIONS',
   'RELAY_SUPPORT_DESK',
+  'RELAY_CONNECTIONS',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

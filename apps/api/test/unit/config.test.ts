@@ -612,6 +612,31 @@ describe('api config', () => {
     });
     expect(c.flags.find((f) => f.name === 'RELAY_WEBHOOKS')).toMatchObject({ value: true });
   });
+
+  it('REQ-460: connections need the secrets store for their sealed credentials and are refused under graded', () => {
+    const kek = Buffer.alloc(32, 8).toString('base64');
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_CONNECTIONS: 'true' }).variables).toEqual([
+      'RELAY_CONNECTIONS',
+    ]);
+    // Under graded the flag is refused even with the secrets store's settings present.
+    expect(
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: kek,
+        RELAY_CONNECTIONS: 'true',
+      }).variables,
+    ).toContain('RELAY_CONNECTIONS');
+    const c = loadApiConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: kek,
+      RELAY_CONNECTIONS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_CONNECTIONS')).toMatchObject({ value: true });
+  });
 });
 
 describe('api secrets from files (REQ-276)', () => {

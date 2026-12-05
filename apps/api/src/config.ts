@@ -400,6 +400,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // Connection credentials are sealed under the same workspace key (REQ-460).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
       ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
