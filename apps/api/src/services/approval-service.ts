@@ -13,7 +13,7 @@ import type {
   StepRepository,
   UnitOfWork,
 } from '@relay/db';
-import { higherRole, type Actor } from '../lib/permissions.js';
+import { roleOnWorkflow, type Actor } from '../lib/permissions.js';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import { recordAudit } from './audit.js';
@@ -72,7 +72,8 @@ export interface DecisionInput {
 /**
  * The decider to record. The demo token is the v1 `demo-approver` with nothing else, so its rows
  * read as v1 did. A key is named by its id. A person is named by their user id, with the role
- * they hold on this workflow: their workspace role, raised by a grant there.
+ * they hold on this workflow: their workspace role, narrowed by a project grant or raised by a
+ * workflow grant there (`roleOnWorkflow`).
  */
 export function deciderFor(input: DecisionInput, workflowId: string): Decider {
   const { actor } = input;
@@ -85,7 +86,7 @@ export function deciderFor(input: DecisionInput, workflowId: string): Decider {
     by: actor.userId,
     via: 'session',
     userId: actor.userId,
-    role: higherRole(actor.role, actor.grants.get(workflowId)),
+    role: roleOnWorkflow(actor, workflowId),
     ...comment,
   };
 }

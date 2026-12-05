@@ -133,6 +133,24 @@ export interface ApprovalsTable {
 
 export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
 
+export type WaitpointStatusColumn = 'pending' | 'received' | 'timed_out' | 'closed';
+
+/** A wait_event step's waitpoint (REQ-284); settled once, by a conditional UPDATE from pending. */
+export interface WaitpointsTable {
+  id: string;
+  run_id: string;
+  workspace_id: string;
+  node_id: string;
+  step_seq: number;
+  event_name: string;
+  match_key: string;
+  status: Defaulted<WaitpointStatusColumn>;
+  payload: ColumnType<unknown, string | null | undefined, string | null>;
+  deadline_at: Timestamp;
+  settled_at: Defaulted<Date | null>;
+  created_at: CreatedAt;
+}
+
 export interface JobsTable {
   run_id: string;
   state: JobStateColumn;
@@ -236,6 +254,8 @@ export interface UserIdentitiesTable {
 
 export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
 export type GrantRoleColumn = 'editor' | 'approver';
+/** The most a project grant lets a member do inside the project (REQ-451, D-1183). */
+export type ProjectCapColumn = 'editor' | 'approver' | 'viewer';
 
 /** A user's one role in a workspace (REQ-213). */
 export interface WorkspaceMembershipsTable {
@@ -261,6 +281,15 @@ export interface WorkflowGrantsTable {
   workflow_id: string;
   user_id: string;
   role: GrantRoleColumn;
+  created_at: CreatedAt;
+}
+
+export interface ProjectGrantsTable {
+  workspace_id: string;
+  project_id: string;
+  user_id: string;
+  role: ProjectCapColumn;
+  created_by: string;
   created_at: CreatedAt;
 }
 
@@ -575,6 +604,7 @@ export interface Database {
   runs: RunsTable;
   steps: StepsTable;
   approvals: ApprovalsTable;
+  waitpoints: WaitpointsTable;
   jobs: JobsTable;
   organizations: OrganizationsTable;
   workspaces: WorkspacesTable;
@@ -592,6 +622,7 @@ export interface Database {
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
   workflow_grants: WorkflowGrantsTable;
+  project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
   audit_events: AuditEventsTable;
   audit_seals: AuditSealsTable;

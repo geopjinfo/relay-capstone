@@ -10,6 +10,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { queryKeys } from '../hooks/query-keys.js';
 import { useProjects } from '../hooks/use-projects.js';
+import { ProjectAccess } from './project-access.js';
 
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
 const ROOT = '';
@@ -81,7 +82,8 @@ function ProjectBranch(props: {
 
 /**
  * Settings > Projects (REQ-451): the workspace's projects as a tree, five levels at most. Admins
- * and owners create, rename, move and delete; everyone else reads. The api checks every write.
+ * and owners create, rename, move and delete, and cap members per project; everyone else reads.
+ * The api checks every write.
  */
 export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
   const { client } = useApi();
@@ -187,48 +189,51 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
         </span>
       );
     return (
-      <form
-        // A new key after a save resets the fields to what the api now holds.
-        key={`${project.name}:${project.parent_id ?? ''}`}
-        aria-label={project.name}
-        onSubmit={(event) => {
-          submitUpdate(event, project);
-        }}
-        className="flex flex-wrap items-center gap-2"
-      >
-        <input
-          name="name"
-          aria-label={`Name of ${project.name}`}
-          defaultValue={project.name}
-          required
-          maxLength={120}
-          className={CONTROL}
-        />
-        {project.is_default ? (
-          <span className="text-sm text-fg-muted">Default project, stays at the top level</span>
-        ) : (
-          <ParentField
-            label={`Parent of ${project.name}`}
-            projects={all}
-            moving={project}
-            value={project.parent_id ?? ROOT}
+      <>
+        <form
+          // A new key after a save resets the fields to what the api now holds.
+          key={`${project.name}:${project.parent_id ?? ''}`}
+          aria-label={project.name}
+          onSubmit={(event) => {
+            submitUpdate(event, project);
+          }}
+          className="flex flex-wrap items-center gap-2"
+        >
+          <input
+            name="name"
+            aria-label={`Name of ${project.name}`}
+            defaultValue={project.name}
+            required
+            maxLength={120}
+            className={CONTROL}
           />
-        )}
-        <Button type="submit" variant="secondary" disabled={pending}>
-          Save
-        </Button>
-        {!project.is_default && (
-          <Button
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              setConfirm(project);
-            }}
-          >
-            Delete
+          {project.is_default ? (
+            <span className="text-sm text-fg-muted">Default project, stays at the top level</span>
+          ) : (
+            <ParentField
+              label={`Parent of ${project.name}`}
+              projects={all}
+              moving={project}
+              value={project.parent_id ?? ROOT}
+            />
+          )}
+          <Button type="submit" variant="secondary" disabled={pending}>
+            Save
           </Button>
-        )}
-      </form>
+          {!project.is_default && (
+            <Button
+              variant="secondary"
+              disabled={pending}
+              onClick={() => {
+                setConfirm(project);
+              }}
+            >
+              Delete
+            </Button>
+          )}
+        </form>
+        <ProjectAccess project={project} />
+      </>
     );
   }
 
