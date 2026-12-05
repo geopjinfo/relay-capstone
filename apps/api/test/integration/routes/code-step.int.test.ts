@@ -159,13 +159,28 @@ describe('code step in the simulator', () => {
       .map((l) => SimulationEvent.parse(JSON.parse(l)));
 
   it('REQ-497: runs TypeScript in the real sandbox and reports a throw as code_error', async () => {
+    const counted = codeWorkflow('return { total: (input.items as number[]).length };');
+    const [count] = counted.nodes;
+    if (count === undefined) throw new Error('no node');
     const ok = await simulate(withCode, {
-      definition: codeWorkflow('return { total: (input.items as number[]).length };'),
+      definition: {
+        ...counted,
+        nodes: [
+          { ...count, next: 'say' },
+          {
+            id: 'say',
+            type: 'notify',
+            params: { channel: 'chat', to: '#ops', message: 'total {{nodes.count.output.total}}' },
+            next: null,
+          },
+        ],
+      },
       trigger: { body: { items: [1, 2] } },
     });
     expect(ok.statusCode).toBe(200);
     const okEvents = events(ok.body);
     expect(okEvents[0]).toMatchObject({ type: 'step', status: 'succeeded', output: { total: 2 } });
+    expect(okEvents[1]).toMatchObject({ node_id: 'say', input: { message: 'total 2' } });
     expect(okEvents.at(-1)).toMatchObject({ type: 'end', status: 'succeeded' });
 
     const thrown = events(
@@ -182,6 +197,33 @@ describe('code step in the simulator', () => {
       error: { code: 'code_error' },
     });
   });
+
+  it(
+    'REQ-497: a step that loops or hoards memory fails inside its limits and the api keeps serving',
+    { timeout: 30_000 },
+    async () => {
+      for (const source of [
+        'while (true) {}',
+        'const keep = []; for (;;) keep.push(new ArrayBuffer(1 << 20));',
+      ]) {
+        const end = events(
+          (
+            await simulate(withCode, {
+              definition: codeWorkflow(source, 'javascript'),
+              trigger: { body: { items: [] } },
+            })
+          ).body,
+        ).at(-1);
+        expect(end, source).toMatchObject({
+          type: 'end',
+          status: 'failed',
+          error: { code: 'code_error' },
+        });
+      }
+      const after = await validate(withCode, codeWorkflow('return { total: 1 };'));
+      expect(after.valid).toBe(true);
+    },
+  );
 
   it('REQ-497: without the extension the simulator refuses a code step', async () => {
     const res = await simulate(packOnly, {

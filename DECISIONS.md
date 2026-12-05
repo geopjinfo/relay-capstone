@@ -2499,3 +2499,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** a code step is pure and has no side effect, so running it for real is what makes a test run trustworthy, and it costs one thread start per step against the 5 s simulation budget. A fake would let a step pass in the builder and fail in the worker.
 - **Trade-off:** a simulation with several slow code steps can hit the 5 s budget and end `budget_exceeded` where a real run would finish; the builder shows why.
 
+## D-959 The guest's WebAssembly heap has a hard ceiling
+- **Date:** 2026-12-05
+- **Decision:** each guest thread gives QuickJS its own `WebAssembly.Memory` with a maximum of twice the step's memory limit plus 32 MB (160 MB at the defaults), through `newVariant(..., { wasmMemory })`. `setMemoryLimit` stays as the first line of defence.
+- **Why:** QuickJS's own counter didn't stop ArrayBuffer storage: a loop pushing 1 MB buffers grew the heap to about 2 GB before failing, and 180 MB of typed arrays were accepted. With four simulations at once that would take down an api pod. A capped heap makes allocation fail inside QuickJS as out of memory, which the step reports as `memory_limit`.
+- **Trade-off:** the cap is twice the limit because a growing string or buffer briefly holds both copies; a tighter cap failed legitimate steps near the output limit. Worst case per process is about 160 MB per running code step plus the thread's own heap.
+

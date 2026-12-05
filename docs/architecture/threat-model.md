@@ -64,7 +64,7 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | B9 | Gateway to model providers, and admins managing BYOK keys | The provider key, which only the gateway holds; admin calls go through the Relay api's `can()` check (REQ-411, REQ-424) |
 | B10 | Worker to vendor APIs and MCP servers through connections, and to outbound webhook receivers (v2) | Connection credentials are bound to admin-set origins (REQ-460, REQ-465). Each webhook receiver has its own sealed signing secret (REQ-237, REQ-467) |
 | B11 | Vendor callbacks into the api: chat approvals, email links, inbound email, vendor-signed webhooks (v2) | The vendor's request signature, then the clicker's linked Relay identity and role (REQ-461, REQ-464, REQ-468, REQ-469) |
-| B12 | A step's user code to the worker (v2) | Nothing: the code is untrusted and runs in a QuickJS WebAssembly sandbox with no host access (D-CODE, REQ-497) |
+| B12 | A step's user code to the worker, and to the api when publish compiles it or the simulator runs it (v2) | Nothing: the code is untrusted and runs in a QuickJS WebAssembly sandbox with no host access (D-CODE, REQ-497) |
 | B13 | An OpenAPI spec into the importer (v2) | Nothing: the spec is untrusted, fetched through the SSRF guard and parsed within limits (REQ-493) |
 | B14 | Demo visitor to the chaos controller (v2, demo deployment only) | The `demo` session; the controller reaches Docker only through a kill-only filtered proxy (REQ-486, REQ-491) |
 | B15 | A Git repo and its CI to the publish path (v2) | A scoped API key per repo; everything goes through the same validate and publish API as the console (REQ-502, REQ-506) |
@@ -224,11 +224,11 @@ Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker 
 
 | STRIDE | Threat | Control | Status |
 |---|---|---|---|
-| S | Code poses as the worker to reach Postgres or the secrets store | No host functions by default: no network, filesystem or process access, so there is nothing to call | Built (REQ-497, D-CODE) |
-| T | Code escapes the sandbox and changes the worker or other runs | QuickJS compiled to WebAssembly in a worker thread; `node:vm` is rejected as not a security boundary | Built (REQ-497, D-CODE). Accepted risk past that: a bug in QuickJS or the WebAssembly runtime is a host compromise, so the image tracks their releases; fuzzing the sandbox has no REQ yet |
+| S | Code poses as the worker or api to reach Postgres or the secrets store | No host functions by default: no network, filesystem or process access, so there is nothing to call | Built (REQ-497, D-CODE) |
+| T | Code escapes the sandbox and changes the worker, the api or other runs | QuickJS compiled to WebAssembly in a worker thread of its own, also when the api compiles or simulates it, and Node's type stripper runs only inside that thread (D-957); `node:vm` is rejected as not a security boundary | Built (REQ-497, D-CODE). Accepted risk past that: a bug in QuickJS or the WebAssembly runtime is a host compromise, so the image tracks their releases; fuzzing the sandbox has no REQ yet |
 | R | A re-run after a crash gives a different answer than the first run | No clock or randomness unless the step opts into a seeded clock and random, so the step is a pure function of its inputs and a replay matches | Built (REQ-497) |
 | I | Code reads values it wasn't given, such as other steps' secrets | Input is only the `trigger` and `nodes` values the step declares; secret references resolve only in `http_request` headers and body (REQ-223, D-311), so a code step never sees a value | Built (REQ-497, REQ-223) |
-| D | An infinite loop or a 1 GB allocation stalls the worker | 64 MB memory, 1 s CPU and 256 KB output limits; the step fails with a non-retryable `code_error`, and the worker keeps serving other runs | Built (REQ-497) |
+| D | An infinite loop or a 1 GB allocation stalls the worker or the api | 64 MB memory, 1 s CPU and 256 KB output limits, with the WebAssembly heap itself capped at twice the memory limit plus 32 MB (D-959); the step fails with a non-retryable `code_error`, and the process keeps serving. On the api, publish compiles at most 25 sources one at a time without running them, and at most 4 simulations run at once within a 5 s budget | Built (REQ-497) |
 | E | An editor uses code to send data out | No network at all; side effects stay in HTTP and integration steps, where the SSRF guard and connections apply | Built (REQ-497) |
 
 ### B13 OpenAPI import (v2)

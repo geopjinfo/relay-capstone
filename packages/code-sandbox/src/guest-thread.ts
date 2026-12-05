@@ -3,8 +3,10 @@ import * as releaseSync from '@jitl/quickjs-wasmfile-release-sync';
 import {
   DefaultIntrinsics,
   newQuickJSWASMModuleFromVariant,
+  newVariant,
   type QuickJSContext,
   type QuickJSHandle,
+  type QuickJSSyncVariant,
 } from 'quickjs-emscripten-core';
 import {
   codeError,
@@ -17,6 +19,10 @@ import { prepareSource } from './prepare-source.js';
 
 // QuickJS needs some native stack of its own; deep recursion fails as a thrown RangeError.
 const STACK_BYTES = 512 * 1024;
+// Room past the step's own limit for QuickJS's runtime and stack, plus allocator slack: the heap
+// may reach twice the limit, since a growing string or buffer briefly holds its old and new copy.
+const WASM_HEADROOM_BYTES = 32 * 1024 * 1024;
+const WASM_PAGE_BYTES = 64 * 1024;
 
 const port = parentPort;
 if (port === null) throw new Error('The code sandbox guest must run in a worker thread');
@@ -30,6 +36,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/**
+ * The package's types describe its CJS build, where `default` is the whole module; at run time the
+ * ESM namespace's `default` is the variant itself. Checked, so a packaging change fails loudly.
+ */
+function isSyncVariant(value: unknown): value is QuickJSSyncVariant {
+  return (
+    isRecord(value) &&
+    value.type === 'sync' &&
+    typeof value.importFFI === 'function' &&
+    typeof value.importModuleLoader === 'function'
+  );
 }
 
 /** The host builds the job, but the thread boundary is still a boundary: check it once. */
@@ -139,9 +158,15 @@ async function run(job: GuestJob): Promise<GuestReply> {
     const clock = job.seed.clock;
     Date.now = () => clock;
   }
-  // The package's types describe its CJS build, so the variant is typed as the namespace's
-  // default; the loader accepts that shape, and at run time the ESM namespace has it too.
-  const quickjs = await newQuickJSWASMModuleFromVariant(Promise.resolve(releaseSync));
+  // setMemoryLimit alone let ArrayBuffer storage grow the WASM heap to 2 GB (D-959), so the heap
+  // itself gets a ceiling: past it, allocation fails inside QuickJS as out of memory.
+  const wasmMemory = new WebAssembly.Memory({
+    initial: 256,
+    maximum: Math.ceil((2 * job.limits.memoryBytes + WASM_HEADROOM_BYTES) / WASM_PAGE_BYTES),
+  });
+  const base: unknown = releaseSync.default;
+  if (!isSyncVariant(base)) throw new Error('the QuickJS release-sync build is not where expected');
+  const quickjs = await newQuickJSWASMModuleFromVariant(newVariant(base, { wasmMemory }));
   const runtime = quickjs.newRuntime();
   runtime.setMemoryLimit(job.limits.memoryBytes);
   runtime.setMaxStackSize(STACK_BYTES);
