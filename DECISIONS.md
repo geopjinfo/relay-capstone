@@ -2774,3 +2774,16 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** "Name for Yes" and "Name for No" are kept per condition step in the builder page and shown as the edge label; the definition doesn't change. They move into the layout sidecar when REQ-314 lands, like the composer parts (REQ-321).
 - **Why:** the pack contract fixes the definition shape, and a name has no run-time meaning. Keeping it out of the definition means publish, narration and run traces are untouched.
 - **Trade-off:** names are lost on reload until the sidecar keeps them.
+
+## D-1220 Lint and recovery read a code step through the extension catalog
+- **Date:** 2026-12-05
+- **Decision:** `lintDefinition` takes the extension catalog and finds each step's spec with `stepSpec`, as publish and the planner do, so a `code` step's templates are read from `input` only. `planRecovery` takes it too: with `code` listed, a code step is a known step both in the carried prefix and as the failed boundary, and since the step has no side effect and needs no approval, restarting it needs no gate. Without the extension a code step is still `invalid_boundary`.
+- **Why:** lint scanned every param of a type it didn't know, so a program holding the text `{{nodes.x.output.y}}` got findings for a reference nothing resolves (#301). Recovery refused any run holding a code step, so one that failed later, or at a `code_error`, could never be recovered (REQ-581). A code step's input and seed are rebuilt from the run, so a restart is like any read-only step.
+- **Trade-off:** a code step that failed on its own logic fails again when restarted, costing one step; that is the operator's call to make from the preview. The api and the worker must agree on `RELAY_EXT_CATALOG`, as they already must for publish.
+
+## D-1221 A code source publish didn't compile is refused as unchecked, not as broken
+- **Date:** 2026-12-05
+- **Decision:** `ValidateOptions.codeSyntax` returns `{ kind: 'syntax' | 'unchecked', message }`. Only `syntax` gets the "source does not compile:" prefix. The api reports a source past the 25-source cap, a draft that changed between the check and publish, and a pre-publish read that failed as `unchecked`, each with its own message. A failed read is logged as a warning and no longer looks like a draft that changed.
+- **Why:** the cap and the read failure said "source does not compile" about code that may be fine (#306), which sends an author hunting for a syntax error that isn't there.
+- **Trade-off:** the result type is wider than a string, so a future caller of `codeSyntax` has to choose a kind; the engine's own tests cover both.
+

@@ -255,6 +255,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Fixed
 - Two console tests no longer race the first fetch of a run: the REQ-359 Simple view test waits for the step inspector, and the REQ-352 summary chip test waits until "running" is shown before the poll changes the status. Both pages render their heading before the run arrives, so under load the tests read too early.
+- Code steps (REQ-497, D-1220, D-1221): lint no longer reports templates written inside a code step's source or output schema, a run holding code steps can be recovered when the extension catalog is on (REQ-581), and publish no longer calls a source it never compiled (over the 25-source cap, or after a failed read) a compile error.
+- A production Prism-lite gateway is now proven to exit before listening while showcase keys exist (REQ-521).
 - TrustDesk integration tests no longer fail the run with an uncaught `57P01` when the test database is force-dropped while a pool socket is still closing.
 - A checkpoint that fails on a database error no longer leaves its run waiting out the whole lease (REQ-646, D-1003): once the database answers, the worker hands the lease back with a fenced release that counts a reclaim, and the run resumes within the reclaim backoff instead of about 20 s. A checkpoint is still never repeated.
 - The workflow simulator (REQ-333, D-636) keeps the API responsive and terminates at five seconds, enforces synthesis and NDJSON byte budgets, and honors mock-world statuses, pins, explicit null fixtures, and numeric bounds.

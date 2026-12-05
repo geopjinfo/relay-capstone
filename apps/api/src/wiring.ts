@@ -980,6 +980,7 @@ export function wireApi(w: Wiring): WiredApi {
                 createRecoveryService({
                   uow: recoveryUow,
                   catalog: w.catalog,
+                  extension: w.extension ?? null,
                   stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
                   ...(priorityOn
                     ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
