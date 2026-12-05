@@ -36,7 +36,7 @@ function configOrExit(): PrismConfig {
 
 const config = configOrExit();
 const logger = createLogger(config.logLevel);
-const pool = await createPrismPool(config.databaseUrl);
+const pool = await createPrismPool(config.databaseUrl, config.providerConnections !== undefined);
 pool.on('error', (err) => {
   logger.warn({ err }, 'idle database client lost');
 });

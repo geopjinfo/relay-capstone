@@ -47,6 +47,57 @@ describe('provider connection permission', () => {
     ).toBe(false);
   });
 
+  it('REQ-411: keeps both secrets off untrusted HTTP transports', async () => {
+    const adminUrl = 'http://prism-lite:8090';
+    const settings = { adminUrl, adminToken: randomUUID(), timeoutMs: 300 };
+    const workspace = 'ws_default';
+    const input = {
+      provider: 'example',
+      baseUrl: 'https://provider.example.com',
+      models: ['chat'],
+      apiKey: randomUUID(),
+    };
+    const exchange = vi.spyOn(clients, 'exchange').mockResolvedValue({
+      headers: {},
+      tooLarge: false,
+      unparsedJson: false,
+      status: 200,
+      body: {},
+    });
+    try {
+      const gateway = createGatewayAdmin(settings);
+      await expect(
+        gateway.connection(workspace, { operation: 'register', input }),
+      ).resolves.toEqual({
+        kind: 'unavailable',
+      });
+      await expect(gateway.listRequests({})).resolves.toMatchObject({ kind: 'unavailable' });
+      expect(exchange).not.toHaveBeenCalled();
+
+      const trusted = createGatewayAdmin({ ...settings, trustedLocalOrigin: adminUrl });
+      await expect(
+        trusted.connection(workspace, { operation: 'register', input }),
+      ).resolves.toMatchObject({
+        kind: 'ok',
+      });
+      expect(exchange).toHaveBeenCalledOnce();
+      exchange.mockResolvedValueOnce({
+        headers: {},
+        tooLarge: false,
+        unparsedJson: false,
+        status: 400,
+        body: { error: { code: 'connection_limit', message: input.apiKey } },
+      });
+      await expect(
+        trusted.connection(workspace, { operation: 'register', input }),
+      ).resolves.toEqual({
+        kind: 'connection_limit',
+      });
+    } finally {
+      exchange.mockRestore();
+    }
+  });
+
   it('REQ-411: proxies probes and toggles to the selected workspace without forwarding upstream errors', async () => {
     const workspaceId = randomUUID();
     const id = randomUUID();

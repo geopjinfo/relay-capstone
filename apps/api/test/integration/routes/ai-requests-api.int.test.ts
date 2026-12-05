@@ -206,6 +206,7 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     const sent = new URL(call?.url ?? '', 'http://x');
     expect(sent.pathname).toBe('/admin/requests');
     expect(Object.fromEntries(sent.searchParams)).toEqual({
+      workspace_id: 'ws_default',
       from: '2026-12-01T00:00:00Z',
       to: '2026-12-05T00:00:00Z',
       route: 'triage',

@@ -332,6 +332,7 @@ describe('route scopes', () => {
       RELAY_WORKSPACE_PROJECTS: 'true',
       RELAY_AI_GATEWAY: 'true',
       RELAY_PROVIDER_CONNECTIONS: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
     });
@@ -351,13 +352,13 @@ describe('route scopes', () => {
     const workspaceId = 'ws_provider_test';
     const auth = {
       sessions: {
-        find: async () => ({ sessionId: 'session', userId: 'user' }),
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
         touch: () => undefined,
       },
       access: {
         workspaceId,
-        accessOf: async () => ({ role: 'admin' as const, grants: new Map() }),
-        workflowOf: async () => null,
+        accessOf: () => Promise.resolve({ role: 'admin' as const, grants: new Map() }),
+        workflowOf: () => Promise.resolve(null),
       },
     };
     const fields = {
@@ -415,6 +416,94 @@ describe('route scopes', () => {
       expect(unsafe.body).not.toContain(key);
     } finally {
       await Promise.all([enabled.close(), disabled.close()]);
+    }
+  });
+
+  it('REQ-411: synchronously sends sanitized registration errors for oversized and unsupported bodies', async () => {
+    const connection = vi.fn<GatewayAdmin['connection']>();
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        RELAY_PROVIDER_CONNECTIONS: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId: 'ws_default',
+          accessOf: () => Promise.resolve({ role: 'admin', grants: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection, listRequests: vi.fn() },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    const key = randomUUID();
+    const send = (type: string, payload: string) =>
+      api.inject({
+        method: 'POST',
+        url: '/ai/connections',
+        headers: { ...headers, 'content-type': type },
+        payload,
+      });
+    try {
+      const oversized = await send(
+        'application/json',
+        JSON.stringify({ apiKey: key.repeat(1_000) }),
+      );
+      expect(oversized.statusCode).toBe(413);
+      expect(oversized.body).not.toContain(key);
+      const unsupported = await send('application/octet-stream', key);
+      expect(unsupported.statusCode).toBe(400);
+      expect(unsupported.body).not.toContain(key);
+      expect(connection).not.toHaveBeenCalled();
+    } finally {
+      await api.close();
+    }
+  });
+
+  it('REQ-411: forwards the session workspace for request searches and rejects caller-supplied scope', async () => {
+    const workspaceId = 'ws_provider_viewer';
+    const listRequests = vi
+      .fn<GatewayAdmin['listRequests']>()
+      .mockResolvedValue({ kind: 'ok', body: { requests: [], next_cursor: null } });
+    const api = await platformRoutesFor(
+      {
+        RELAY_PROFILE: 'production',
+        RELAY_LOCAL_LOGIN: 'true',
+        RELAY_AI_GATEWAY: 'true',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:9',
+        AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+      },
+      {
+        sessions: {
+          find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+          touch: () => undefined,
+        },
+        access: {
+          workspaceId,
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          workflowOf: () => Promise.resolve(null),
+        },
+      },
+      { connection: vi.fn(), listRequests },
+    );
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}` };
+    try {
+      expect(
+        (await api.inject({ url: '/ai/requests?workspace_id=ws_other', headers })).statusCode,
+      ).toBe(400);
+      expect(listRequests).not.toHaveBeenCalled();
+      expect((await api.inject({ url: '/ai/requests?limit=1', headers })).statusCode).toBe(200);
+      expect(listRequests).toHaveBeenCalledWith({ workspace_id: workspaceId, limit: '1' });
+    } finally {
+      await api.close();
     }
   });
 

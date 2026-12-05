@@ -13,7 +13,7 @@ interface ConnectionAdmin {
   register(
     workspaceId: string,
     input: ProviderConnectionInput,
-  ): Promise<ProviderConnection | undefined>;
+  ): Promise<ProviderConnection | null | undefined>;
   setEnabled(
     workspaceId: string,
     id: string,
@@ -72,6 +72,10 @@ export function providerConnectionRoutes(
         if (!body.success || !scope.success)
           return reply.code(400).send(error('invalid_request', 'invalid connection request'));
         const out = await service.register(scope.data, body.data);
+        if (out === null)
+          return reply
+            .code(400)
+            .send(error('connection_limit', 'workspace provider connection limit reached'));
         if (out === undefined)
           return reply
             .code(400)

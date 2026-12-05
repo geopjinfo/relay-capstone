@@ -57,3 +57,50 @@ it('REQ-411: Prism 0010 persists sealed credentials and resolves only within the
     await db.drop();
   }
 }, 60_000);
+
+it('REQ-411: concurrent registrations at the cap leave no orphan credentials and keep the list under 1 MiB', async () => {
+  const db = await createPrismDb();
+  try {
+    const workspace = randomUUID();
+    const provider = 'p'.repeat(63);
+    const baseUrl = 'https://models.example.com/' + 'a'.repeat(223);
+    const models = Array.from({ length: 100 }, (_, index) => String(index).padStart(63, 'm'));
+    const repo = createConnectionRepository(db.wide);
+    const service = createProviderConnections({
+      repo,
+      cipher: createLocalSecretCipher(Buffer.alloc(32, 9)),
+      allowlist: [
+        {
+          provider,
+          baseUrl,
+          prices: Object.fromEntries(
+            models.map((model) => [model, { inputPerMillion: 1, outputPerMillion: 1 }]),
+          ),
+        },
+      ],
+      probe: vi.fn(),
+      complete: vi.fn(),
+      newId: randomUUID,
+    });
+    const input = { provider, baseUrl, models, apiKey: randomUUID() };
+    for (let index = 0; index < 99; index += 1) {
+      expect(await service.register(workspace, input)).toMatchObject({ enabled: false });
+    }
+    const final = await Promise.all([
+      service.register(workspace, input),
+      service.register(workspace, input),
+    ]);
+    expect(final.filter((result) => result === null)).toHaveLength(1);
+    const list = await service.list(workspace);
+    expect(list).toHaveLength(100);
+    expect(Buffer.byteLength(JSON.stringify(list))).toBeLessThan(1024 * 1024);
+    const credentials = await db.pool.query(
+      'SELECT id FROM prism.provider_credentials WHERE workspace_id = $1',
+      [workspace],
+    );
+    expect(credentials.rowCount).toBe(100);
+    expect(await service.register(randomUUID(), input)).toMatchObject({ enabled: false });
+  } finally {
+    await db.drop();
+  }
+}, 60_000);

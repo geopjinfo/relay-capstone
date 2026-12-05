@@ -3,7 +3,10 @@ import type { AiRequestService } from '../services/ai-request-service.js';
 import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
 
 export interface AiRequestController {
-  list(query: AiRequestListQuery): Promise<HttpResult<AiRequestList | ErrorBody>>;
+  list(
+    workspaceId: string,
+    query: AiRequestListQuery,
+  ): Promise<HttpResult<AiRequestList | ErrorBody>>;
 }
 
 /** The query back as the gateway's parameters; the names match, so only the values change. */
@@ -17,8 +20,8 @@ function paramsOf(q: AiRequestListQuery): Record<string, string> {
 
 export function createAiRequestController(service: AiRequestService): AiRequestController {
   return {
-    async list(query) {
-      const res = await service.list(paramsOf(query));
+    async list(workspaceId, query) {
+      const res = await service.list({ ...paramsOf(query), workspace_id: workspaceId });
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.listAiRequests,

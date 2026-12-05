@@ -96,6 +96,7 @@ export interface Meter {
 
 export interface RequestRow {
   readonly id: string;
+  readonly workspaceId: string | null;
   readonly keyId: string | null;
   readonly alias: string | null;
   readonly provider: string | null;
@@ -142,6 +143,7 @@ export interface RequestCursor {
 
 /** The admin search's filters, combined with AND (REQ-419). */
 export interface RequestSearch {
+  readonly workspaceId?: string;
   readonly from?: string;
   readonly to?: string;
   readonly route?: string;
@@ -163,7 +165,13 @@ export interface RequestSearch {
  */
 export interface StoredRequest extends Omit<
   RequestRow,
-  'costMicros' | 'cache' | 'routeReason' | 'attempts' | 'chargedMicros' | 'chargeStatus'
+  | 'workspaceId'
+  | 'costMicros'
+  | 'cache'
+  | 'routeReason'
+  | 'attempts'
+  | 'chargedMicros'
+  | 'chargeStatus'
 > {
   /** UTC with microseconds, so a cursor built from it keeps the row order. */
   readonly createdAt: string;

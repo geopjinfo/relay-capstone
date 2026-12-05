@@ -248,6 +248,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       const row: MutableRow = {
         id,
         keyId: null,
+        workspaceId: null,
         alias: req.model,
         provider: null,
         model: null,
@@ -436,6 +437,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       throw new PrismError('invalid_request', 'streaming is not enabled for this key');
     }
     const workspaceId = key.workspaceId;
+    row.workspaceId = workspaceId ?? null;
     const alias = workspaceId === undefined ? resolveAlias(req, key, row.id, routed) : req.model;
     row.routeReason = routed.reason ?? null;
     const allowed = key.allowedModels.includes(alias);

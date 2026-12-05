@@ -1,5 +1,7 @@
 import { exchange, type ProviderConnectionInput } from '@relay/clients';
+import { isIP } from 'node:net';
 import { UpstreamError } from '@relay/engine';
+import { z } from 'zod';
 
 export {
   ProviderConnection,
@@ -14,6 +16,7 @@ export interface GatewayAdminSettings {
   readonly adminUrl: string;
   readonly adminToken: string;
   readonly timeoutMs: number;
+  readonly trustedLocalOrigin?: string;
 }
 
 /** What the gateway said, without its status codes leaking past this file. */
@@ -32,7 +35,7 @@ export type ConnectionRequest =
 
 export type ConnectionAnswer =
   | { readonly kind: 'ok'; readonly body: unknown }
-  | { readonly kind: 'refused' | 'not_found' | 'unavailable' };
+  | { readonly kind: 'refused' | 'not_found' | 'unavailable' | 'connection_limit' };
 
 export interface GatewayAdmin {
   connection(workspaceId: string, request: ConnectionRequest): Promise<ConnectionAnswer>;
@@ -43,11 +46,23 @@ export interface GatewayAdmin {
 // 200 rows of about 700 bytes each, with room; a bigger answer is a broken gateway.
 const MAX_RESPONSE_BYTES = 1024 * 1024;
 
+const ConnectionLimitError = z.object({ error: z.object({ code: z.literal('connection_limit') }) });
+
 function messageOf(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null || !('error' in body)) return undefined;
   const err = body.error;
   if (typeof err !== 'object' || err === null || !('message' in err)) return undefined;
   return typeof err.message === 'string' ? err.message.slice(0, 200) : undefined;
+}
+
+export function secureGatewayAdminUrl(url: URL, trustedLocalOrigin?: string): boolean {
+  const host = url.hostname;
+  const local =
+    host === 'localhost' || host === '[::1]' || (isIP(host) === 4 && host.startsWith('127.'));
+  return (
+    url.protocol === 'https:' ||
+    (url.protocol === 'http:' && (local || url.origin === trustedLocalOrigin))
+  );
 }
 
 /** The api's one client for the gateway's admin API (ADR-0006). The token never leaves the header. */
@@ -56,6 +71,7 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
   return {
     async connection(workspaceId, request) {
       const url = new URL(`admin/workspaces/${encodeURIComponent(workspaceId)}/connections`, base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) return { kind: 'unavailable' };
       let method: 'GET' | 'POST' | 'PUT';
       let json: unknown;
       switch (request.operation) {
@@ -90,7 +106,15 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
             signal: new AbortController().signal,
           },
         );
-        if (response.status === 400) return { kind: 'refused' };
+        if (response.status === 400) {
+          if (
+            request.operation === 'register' &&
+            ConnectionLimitError.safeParse(response.body).success
+          ) {
+            return { kind: 'connection_limit' };
+          }
+          return { kind: 'refused' };
+        }
         if (
           response.status === 404 &&
           (request.operation === 'test' || request.operation === 'setEnabled')
@@ -107,6 +131,9 @@ export function createGatewayAdmin(s: GatewayAdminSettings): GatewayAdmin {
     },
     async listRequests(params) {
       const url = new URL('admin/requests', base);
+      if (!secureGatewayAdminUrl(url, s.trustedLocalOrigin)) {
+        return { kind: 'unavailable', reason: 'insecure_admin_transport' };
+      }
       for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
       let res;
       try {

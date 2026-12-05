@@ -90,6 +90,29 @@ type Page = z.infer<typeof Page>;
 const ids = (body: Page): string[] => body.requests.map((r) => r.id);
 
 describe('GET /admin/requests', () => {
+  it('REQ-411: filters the workspace before constructing pages and keeps legacy rows in the default view', async () => {
+    try {
+      await db.pool.query(`
+        INSERT INTO prism.requests (id, workspace_id, status, latency_ms, created_at)
+        VALUES ('ws-a-old', 'ws_a', 200, 1, '2026-12-04T08:00:00Z'),
+               ('ws-a-new', 'ws_a', 200, 1, '2026-12-04T09:00:00Z'),
+               ('ws-b-newer', 'ws_b', 200, 1, '2026-12-04T10:00:00Z')
+      `);
+      const page = await search('?workspace_id=ws_a&limit=1');
+      expect(ids(page.body)).toEqual(['ws-a-new']);
+      expect(page.body.next_cursor).not.toBeNull();
+      const next = await search(`?workspace_id=ws_a&limit=1&cursor=${page.body.next_cursor ?? ''}`);
+      expect(ids(next.body)).toEqual(['ws-a-old']);
+      expect(next.body.next_cursor).toBeNull();
+      expect(ids((await search('?workspace_id=ws_default&limit=1')).body)).toEqual(['r6']);
+      expect(ids((await search('?limit=1')).body)).toEqual(['ws-b-newer']);
+    } finally {
+      await db.pool.query(
+        "DELETE FROM prism.requests WHERE id IN ('ws-a-old', 'ws-a-new', 'ws-b-newer')",
+      );
+    }
+  });
+
   it('REQ-419: lists newest first with the route, connection, usage and step link, and no content', async () => {
     const { status, body } = await search('');
     expect(status).toBe(200);

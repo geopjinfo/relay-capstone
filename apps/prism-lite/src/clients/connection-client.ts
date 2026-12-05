@@ -3,7 +3,9 @@ import { createSsrfGuardedAgent, exchange } from '../provider-connection-depende
 import type { UpstreamCall, UpstreamResult } from '../services/ports.js';
 import { interpretCompletion } from './upstream-client.js';
 
-const ModelList = z.object({ data: z.array(z.object({ id: z.string() })) });
+const ProbeCompletion = z.object({
+  choices: z.array(z.object({ message: z.object({}) })).min(1),
+});
 const modelEndpoint = (baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, '')}/${path}`;
 // The API admin proxy times out after five seconds by default.
 const MAX_PROBE_TIMEOUT_MS = 3_000;
@@ -23,20 +25,25 @@ export function createConnectionClient(options: {
 
   return {
     async probe(baseUrl: string, apiKey: string, models: readonly string[]): Promise<boolean> {
+      const model = models[0];
+      if (model === undefined) return false;
       try {
         const response = await request(
           {
-            method: 'GET',
-            url: modelEndpoint(baseUrl, 'models'),
+            method: 'POST',
+            url: modelEndpoint(baseUrl, 'chat/completions'),
+            json: {
+              model,
+              messages: [{ role: 'user', content: 'ping' }],
+              max_tokens: 1,
+              stream: false,
+            },
             headers: { authorization: `Bearer ${apiKey}` },
           },
           Math.min(options.timeoutMs, MAX_PROBE_TIMEOUT_MS),
         );
         if (response.status !== 200 || response.tooLarge || response.unparsedJson) return false;
-        const list = ModelList.safeParse(response.body);
-        if (!list.success) return false;
-        const served = new Set(list.data.data.map((model) => model.id));
-        return models.every((model) => served.has(model));
+        return ProbeCompletion.safeParse(response.body).success;
       } catch {
         return false;
       }

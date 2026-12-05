@@ -41,7 +41,7 @@ function fixture() {
   const rows: StoredConnection[] = [];
   const insert = vi.fn((row: StoredConnection) => {
     rows.push(row);
-    return Promise.resolve();
+    return Promise.resolve(true);
   });
   const repo: ConnectionRepository = {
     insert,
@@ -124,6 +124,30 @@ describe('provider connections', () => {
     expect(JSON.stringify(rows)).not.toContain(apiKey);
     expect(JSON.stringify(await service.list(workspace))).not.toContain(apiKey);
     expect(await service.list(randomUUID())).toEqual([]);
+  });
+
+  it('REQ-411: reports a full workspace using a safe registration error', async () => {
+    const { service, insert } = fixture();
+    insert.mockResolvedValueOnce(false);
+    const adminToken = randomUUID();
+    const app = buildApp({
+      logger: pino({ level: 'silent' }),
+      chat: { completions: vi.fn() },
+      connections: { adminToken, service },
+    });
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/admin/workspaces/${workspace}/connections`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: input,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ error: { code: 'connection_limit' } });
+      expect(response.body).not.toContain(apiKey);
+    } finally {
+      await app.close();
+    }
   });
 
   it('REQ-411: accepts provider-specific base paths and rejects query, fragment, and userinfo', () => {
@@ -243,6 +267,26 @@ describe('provider connections', () => {
     }
   });
 
+  it('REQ-411: a public model catalog cannot make a rejected credential pass the probe', async () => {
+    const exchange = vi.spyOn(clients, 'exchange').mockImplementation((req) =>
+      Promise.resolve({
+        status: req.method === 'GET' ? 200 : 401,
+        headers: {},
+        tooLarge: false,
+        unparsedJson: false,
+        body: req.method === 'GET' ? { data: [{ id: 'vendor/chat' }] } : { error: 'invalid key' },
+      }),
+    );
+    const client = createConnectionClient({ timeoutMs: 30_000, maxResponseBytes: 1_024 });
+    try {
+      expect(await client.probe(origin.baseUrl, apiKey, input.models)).toBe(false);
+      expect(exchange).toHaveBeenCalledOnce();
+    } finally {
+      exchange.mockRestore();
+      await client.close();
+    }
+  });
+
   it('REQ-411: sends credentials only to the guarded upstream and rejects a completion that echoes them', async () => {
     const key = 'test-"' + randomUUID();
     const exchange = vi.spyOn(clients, 'exchange');
@@ -255,12 +299,21 @@ describe('provider connections', () => {
     };
     const dispatcher: unknown = expect.anything();
     try {
-      exchange.mockResolvedValueOnce({ ...response, body: { data: [{ id: 'vendor/chat' }] } });
+      exchange.mockResolvedValueOnce({
+        ...response,
+        body: { choices: [{ message: { content: 'ok' } }] },
+      });
       expect(await client.probe(`${origin.baseUrl}/`, key, ['vendor/chat'])).toBe(true);
       expect(exchange).toHaveBeenLastCalledWith(
         {
-          method: 'GET',
-          url: `${origin.baseUrl}/models`,
+          method: 'POST',
+          url: `${origin.baseUrl}/chat/completions`,
+          json: {
+            model: 'vendor/chat',
+            messages: [{ role: 'user', content: 'ping' }],
+            max_tokens: 1,
+            stream: false,
+          },
           headers: { authorization: `Bearer ${key}` },
         },
         expect.objectContaining({
@@ -379,7 +432,11 @@ describe('provider connections', () => {
       expect(complete).toHaveBeenCalledOnce();
       expect(meter.admits[0]?.holdMicros).toBe(1n);
       expect(meter.settles[0]?.actualMicros).toBe(1n);
-      expect(requests.rows.at(-1)).toMatchObject({ provider: id, model: 'vendor/chat' });
+      expect(requests.rows.at(-1)).toMatchObject({
+        workspaceId: workspace,
+        provider: id,
+        model: 'vendor/chat',
+      });
       await service.setEnabled(workspace, id, false);
       expect((await chat(KEY, selector)).statusCode).toBe(403);
       expect((await chat('legacy', 'fast')).statusCode).toBe(200);

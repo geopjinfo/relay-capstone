@@ -609,6 +609,7 @@ export function wireApi(w: Wiring): WiredApi {
             createAiRequestController(
               createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
             ),
+            DEFAULT_SCOPE.workspaceId,
           ),
         ]
       : [];

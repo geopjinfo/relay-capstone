@@ -46,6 +46,15 @@ export function providerConnectionRoutes(
         }),
       );
     }
+    if (response.kind === 'connection_limit') {
+      return sendResult(
+        reply,
+        toErrorResult({
+          code: 'invalid_request',
+          message: 'Workspace provider connection limit reached',
+        }),
+      );
+    }
     if (response.kind === 'not_found') {
       return sendResult(
         reply,
@@ -79,19 +88,21 @@ export function providerConnectionRoutes(
         bodyLimit: 16_384,
         errorHandler(error, req, reply) {
           if (error.code === 'FST_ERR_CTP_BODY_TOO_LARGE') {
-            return reply
+            void reply
               .code(413)
               .send(
                 errorBody({ code: 'payload_too_large', message: 'Body is over the 16 KiB limit' }),
               );
+            return;
           }
           if (error.statusCode === 400 || error.statusCode === 415) {
-            return reply
+            void reply
               .code(400)
               .send(errorBody({ code: 'invalid_request', message: 'Invalid provider connection' }));
+            return;
           }
           req.log.error('provider connection registration failed');
-          return reply
+          void reply
             .code(500)
             .send(errorBody({ code: 'internal_error', message: 'Internal error' }));
         },

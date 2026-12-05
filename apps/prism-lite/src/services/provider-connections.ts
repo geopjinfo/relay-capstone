@@ -100,8 +100,7 @@ export function createProviderConnections({
         keyLastFour: apiKey.slice(-4),
         keyFingerprint: hashKey(apiKey),
       };
-      await repo.insert(row);
-      return summary(row);
+      return (await repo.insert(row)) ? summary(row) : null;
     },
     async list(workspaceId: string) {
       return (await repo.list(workspaceId)).map(summary);

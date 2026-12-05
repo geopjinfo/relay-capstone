@@ -1,13 +1,17 @@
 import { AiRequestList, AiRequestListQuery, ErrorBody } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { AiRequestController } from '../controllers/ai-request-controller.js';
+import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 /**
  * The AI gateway's request log through the api (REQ-419, ADR-0006): production with
  * RELAY_AI_GATEWAY on only, so the graded route set and OpenAPI stay v1's.
  */
-export function aiRequestRoutes(controller: AiRequestController): RouteRegistrar {
+export function aiRequestRoutes(
+  controller: AiRequestController,
+  defaultWorkspaceId: string,
+): RouteRegistrar {
   return (app) => {
     app.get(
       '/ai/requests',
@@ -27,7 +31,11 @@ export function aiRequestRoutes(controller: AiRequestController): RouteRegistrar
           },
         },
       },
-      async (req, reply) => sendResult(reply, await controller.list(req.query)),
+      async (req, reply) => {
+        const actor = actorOf(req);
+        const workspaceId = actor?.kind === 'session' ? actor.workspaceId : defaultWorkspaceId;
+        return sendResult(reply, await controller.list(workspaceId, req.query));
+      },
     );
   };
 }
