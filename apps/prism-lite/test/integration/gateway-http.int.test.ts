@@ -228,4 +228,14 @@ describe('gateway over HTTP with the pack mocks', () => {
     expect(res.statusCode).toBe(400);
     expect(warnings).toEqual([]);
   });
+
+  it('REQ-520: a relay key asking to stream gets a 400 with no upstream call, hold or log row', async () => {
+    const { key, vk } = await newKey();
+    expect(vk.policy).toMatchObject({ origin: 'relay', stream: false });
+    const res = await call(key, { stream: true });
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ error: { code: 'invalid_request' } });
+    expect(await rowsFor(vk.id)).toEqual([]);
+    expect(await usage(db.pool, vk.id)).toBeUndefined();
+  });
 });
