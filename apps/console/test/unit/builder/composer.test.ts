@@ -155,6 +155,14 @@ describe('Ask AI answers (REQ-321)', () => {
     expect(parseSchema({ type: 'object', properties: { Bad: { type: 'string' } } })).toBeNull();
     expect(parseSchema({ type: 'object', properties: {} })).toBeNull();
     expect(parseSchema('nope')).toBeNull();
+    const badLine = (line: string) => ({
+      type: 'object',
+      properties: { a: { type: 'string', enum: ['a'], description: `Choices:\n${line}` } },
+      required: ['a'],
+      additionalProperties: false,
+    });
+    expect(parseSchema(badLine('- "\\x": m'))).toBeNull();
+    expect(parseSchema(badLine('- "\t": m'))).toBeNull();
   });
 
   it('REQ-321: names what stops answers becoming a schema', () => {

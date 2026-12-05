@@ -128,6 +128,18 @@ export const meaningOf = (answer: Pick<Answer, 'meanings'>, option: string): str
 // The choice is written as a JSON string, so where it ends is never in doubt ("a: b" and "a").
 const CHOICE_LINE = /^- ("(?:[^"\\]|\\.)*"): (.*)$/;
 
+/** A JSON string literal's value, or undefined for text that isn't one (the schema is untrusted). */
+function jsonString(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    // Not valid JSON: the line isn't one the composer wrote, so the schema falls back to raw JSON.
+    return undefined;
+  }
+}
+
 function describe(answer: Answer): string {
   const lines = answer.options
     .filter((o) => oneLine(meaningOf(answer, o)) !== '')
@@ -255,7 +267,7 @@ function answerOf(key: string, prop: Record<string, unknown>, required: boolean)
     if (split !== -1) {
       for (const line of text.slice(split + CHOICES.length + 1).split('\n')) {
         const m = CHOICE_LINE.exec(line);
-        const option: unknown = m?.[1] === undefined ? undefined : JSON.parse(m[1]);
+        const option = jsonString(m?.[1]);
         if (typeof option === 'string' && options.includes(option))
           read.push([option, m?.[2] ?? '']);
       }
