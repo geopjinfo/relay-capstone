@@ -235,6 +235,8 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 | `controllers/` | `services/` (interfaces), contract types, `packages/engine` types | fastify runtime beyond types, `packages/db`, `packages/clients` |
 | `services/` | repository interfaces from `packages/db` (`import type`), `packages/engine`, engine ports, `lib/`, `packages/contract` (types, and shared constants such as `CREDENTIAL_HEADER`, D-201) | fastify, pg, kysely, undici, `packages/clients` concrete classes |
 | `runner/` (the worker's controller role; any app's `runner/`) | `services/` interfaces (`import type`), `packages/engine`, `observability/` | `packages/db` (values and types), `packages/clients`, pg, kysely, undici, fastify; services by value; the composition root (`compose.ts`, `worker.ts`, `main.ts`) (D-191) |
+| `lib/` (any layered app) | `packages/contract`, `packages/engine`, other `lib/` files, `observability/`, types from `packages/db` and fastify | any layer folder (routes, controllers, runner, services, repositories, clients, data), `packages/db`, `packages/clients`, fastify, pg, kysely, undici by value (REQ-650) |
+| Any layer of a layered app | layers below it and the domain | a layer above it, types included; a port lives in the domain (`ports/`) with the layer that owns it (REQ-650) |
 | `packages/db` repositories | kysely, zod (JSON column parsing), `packages/engine` types | services, clients, fastify |
 | `packages/clients` | undici, zod (upstream responses), `packages/engine` ports and types | `packages/db`, services |
 | `packages/engine` | ajv, ajv-formats, zod, node built-ins without I/O | `packages/db`, `packages/clients`, `packages/nl-compiler`, `apps/*`, `examples/**`, `test/**`, fastify, pg, kysely, undici, `node:fs`, `process.env` |
@@ -253,6 +255,7 @@ Patterns we avoid: active record (rows with `.save()`), service locator (fetchin
 Enforcement, in `eslint.config.js` (items 1 to 4 are live; `test/unit/tooling/lint-boundaries.test.ts` checks a row of the table per case):
 
 1. ESLint flat config with `@typescript-eslint/no-restricted-imports` (from typescript-eslint, already requested), one `files` block per folder (`apps/*/src/routes/**`, `apps/*/src/services/**`, `packages/engine/src/**`, ...), each listing the forbidden paths and packages from the table. Use `allowTypeImports: true` where the table allows types only (services on `packages/db`, controllers on engine types, the console on `packages/contract`). No new dependency.
+   Files that broke a row when it was added sit in `LAYER_BASELINE` in the same file, with their audit finding; `test/unit/tooling/lint-layers.test.ts` fails when an entry is no longer needed and caps the list, so it only shrinks (D-1310).
 2. Core `no-restricted-syntax` bans `process.env` outside `config.ts` and `dangerouslySetInnerHTML` in the console.
 3. `typescript-eslint` (requested) gives `no-explicit-any`, `no-floating-promises`, `consistent-type-imports` and `switch-exhaustiveness-check`; the type-aware ones need `parserOptions.projectService`.
 4. Type-safety rules, in the same lint config, from typescript-eslint, so no new dependency. Start from the `strict-type-checked` config, which turns on most of these, and make sure each one is on as an error:
