@@ -28,7 +28,11 @@ function boot(
 /** GitHub's heading anchors: lower case, punctuation dropped, spaces to hyphens. */
 function anchors(markdown: string): Set<string> {
   const seen = new Set<string>();
+  let fenced = false;
   for (const line of markdown.split('\n')) {
+    // A `#` line inside a code block is a comment, not a heading.
+    if (line.startsWith('```')) fenced = !fenced;
+    if (fenced) continue;
     const heading = /^#{1,6} (.+)$/.exec(line)?.[1];
     if (heading === undefined) continue;
     const slug = heading

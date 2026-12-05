@@ -93,6 +93,9 @@ function IntegrationList({ boot }: { boot: FlagsResponse }): JSX.Element {
                   </dl>
                 </TechnicalDetails>
               ) : null}
+              {status.state === 'ready' && integration.adminsOnly ? (
+                <p className="m-0 text-sm text-fg-muted">Admins and owners manage it.</p>
+              ) : null}
               <div className="flex flex-wrap gap-3">
                 {status.state === 'ready' && integration.admin !== null ? (
                   <a href={hrefFor({ name: 'settings', page: integration.admin })}>
@@ -101,7 +104,8 @@ function IntegrationList({ boot }: { boot: FlagsResponse }): JSX.Element {
                   </a>
                 ) : null}
                 <a href={integration.docs} target="_blank" rel="noreferrer">
-                  How it works<span className="visually-hidden">: {integration.name}</span>
+                  How it works<span className="visually-hidden">: {integration.name}</span>{' '}
+                  <span className="visually-hidden">(opens in a new tab)</span>
                 </a>
               </div>
             </article>

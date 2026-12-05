@@ -14,6 +14,8 @@ export interface Integration {
   readonly flags: readonly FlagName[];
   /** The Admin page that manages it, when the console has one. */
   readonly admin: AdminSectionId | null;
+  /** Only admins and owners can use its Admin page; others see why instead (REQ-437). */
+  readonly adminsOnly: boolean;
   /** The runbook section that explains it. */
   readonly docs: string;
 }
@@ -30,6 +32,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'Nothing to turn on. Each webhook workflow has its own URL and shared secret.',
     flags: [],
     admin: 'inbound-webhooks',
+    adminsOnly: false,
     docs: `${RUNBOOK}#signed-webhooks`,
   },
   {
@@ -39,6 +42,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator turns on schedules for the api.',
     flags: ['RELAY_SCHEDULES'],
     admin: 'schedules',
+    adminsOnly: false,
     docs: `${RUNBOOK}#schedules`,
   },
   {
@@ -48,6 +52,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator turns on outbound webhooks and the secrets store.',
     flags: ['RELAY_WEBHOOKS', 'RELAY_SECRETS'],
     admin: 'outbound-webhooks',
+    adminsOnly: true,
     docs: `${RUNBOOK}#outbound-webhooks`,
   },
   {
@@ -57,6 +62,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator turns on the secrets store and gives it a key.',
     flags: ['RELAY_SECRETS'],
     admin: 'secrets',
+    adminsOnly: true,
     docs: `${RUNBOOK}#secrets-store`,
   },
   {
@@ -68,6 +74,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       'An operator turns on connections and the secrets store. Admins add them through the API.',
     flags: ['RELAY_CONNECTIONS', 'RELAY_SECRETS'],
     admin: null,
+    adminsOnly: false,
     docs: `${RUNBOOK}#connections`,
   },
   {
@@ -77,6 +84,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator turns on API keys.',
     flags: ['RELAY_API_KEYS'],
     admin: 'api-keys',
+    adminsOnly: true,
     docs: `${RUNBOOK}#api-keys`,
   },
   {
@@ -86,6 +94,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator turns on the event stream.',
     flags: ['RELAY_EVENT_STREAM'],
     admin: null,
+    adminsOnly: false,
     docs: `${RUNBOOK}#event-streams-sse`,
   },
   {
@@ -95,6 +104,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator registers Relay with the provider and turns on SSO.',
     flags: ['RELAY_OIDC_LOGIN'],
     admin: null,
+    adminsOnly: false,
     docs: `${RUNBOOK}#oidc-sign-in`,
   },
   {
@@ -104,6 +114,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     needs: 'An operator runs the gateway and points the workers at it.',
     flags: ['RELAY_AI_GATEWAY'],
     admin: null,
+    adminsOnly: false,
     docs: `${RUNBOOK}#ai-gateway-production`,
   },
 ];

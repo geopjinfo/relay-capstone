@@ -72,25 +72,56 @@ it('REQ-476: a signed-in session finds Integrations in the main nav and the page
   expect(await axeViolations(document.body)).toEqual([]);
 });
 
-it('REQ-476: a ready integration with an Admin page links to it, and every card links to its docs', async () => {
+const ADMIN_LINKS = [
+  ['Inbound webhooks', 'Inbound webhooks', 'inbound-webhooks', false],
+  ['Schedules', 'Schedules', 'schedules', false],
+  ['Outbound webhooks', 'Outbound webhooks', 'outbound-webhooks', true],
+  ['Secrets', 'Secrets', 'secrets', true],
+  ['API keys', 'API keys', 'api-keys', true],
+] as const;
+
+it.each(ADMIN_LINKS)(
+  'REQ-476: ready %s links to its Admin page',
+  async (name, page, path, adminsOnly) => {
+    renderSignedIn({ hash: '#/integrations', routes: { 'GET /ops/flags': flags(ALL) } });
+    const article = within(await card(name));
+    expect(article.getByRole('link', { name: `Open ${page} in Admin` })).toHaveAttribute(
+      'href',
+      `#/settings/admin/${path}`,
+    );
+    // A viewer sees why on the Admin page itself (REQ-437); the card says so up front.
+    expect(article.queryByText('Admins and owners manage it.') !== null).toBe(adminsOnly);
+  },
+);
+
+it.each(['Connections', 'Live run updates', 'Single sign-on', 'AI gateway'])(
+  'REQ-476: %s has no console page, so its card carries only the docs link',
+  async (name) => {
+    renderSignedIn({ hash: '#/integrations', routes: { 'GET /ops/flags': flags(ALL) } });
+    const article = within(await card(name));
+    expect(article.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
+      expect.stringMatching(
+        /^https:\/\/github\.com\/geopjinfo\/relay-capstone\/blob\/main\/docs\/RUNBOOK\.md#/,
+      ),
+    ]);
+  },
+);
+
+it('REQ-476: every card links to its runbook section in a new tab and says so', async () => {
   renderSignedIn({ hash: '#/integrations', routes: { 'GET /ops/flags': flags(ALL) } });
-  const schedules = within(await card('Schedules'));
-  expect(schedules.getByRole('link', { name: 'Open Schedules in Admin' })).toHaveAttribute(
-    'href',
-    '#/settings/admin/schedules',
-  );
-  const docs = schedules.getByRole('link', { name: 'How it works: Schedules' });
+  const docs = within(await card('Schedules')).getByRole('link', {
+    name: 'How it works: Schedules (opens in a new tab)',
+  });
   expect(docs).toHaveAttribute(
     'href',
     'https://github.com/geopjinfo/relay-capstone/blob/main/docs/RUNBOOK.md#schedules',
   );
   expect(docs).toHaveAttribute('target', '_blank');
   expect(docs).toHaveAttribute('rel', 'noreferrer');
-  // Connections are managed through the API for now, so the card has only its docs link.
-  const connections = within(await card('Connections'));
-  expect(connections.getAllByRole('link').map((link) => link.textContent)).toEqual([
-    'How it works: Connections',
-  ]);
+  for (const article of screen.getAllByRole('article'))
+    expect(
+      within(article).getByRole('link', { name: /^How it works: .+ \(opens in a new tab\)$/ }),
+    ).toBeVisible();
 });
 
 it('REQ-476: an integration that is off says what it needs and names the flags still off', async () => {
