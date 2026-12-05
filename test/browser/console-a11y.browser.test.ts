@@ -317,10 +317,27 @@ async function reflowProblems(page: Page): Promise<string[]> {
           `${region.tagName}#${region.id}: ${String(region.scrollWidth)} > ${String(region.clientWidth)}`,
         );
     }
+    // Checked whether or not the table overflows here, since a longer row can make it scroll.
     for (const table of document.querySelectorAll<HTMLElement>('.table-scroll')) {
-      if (table.scrollWidth <= table.clientWidth || !table.checkVisibility()) continue;
-      if (table.tabIndex < 0 || !table.getAttribute('aria-label')?.trim()) {
-        problems.push('A horizontally scrolling table has no named keyboard-scrollable region');
+      if (!table.checkVisibility()) continue;
+      if (
+        table.tabIndex < 0 ||
+        table.getAttribute('role') !== 'region' ||
+        !table.getAttribute('aria-label')?.trim()
+      ) {
+        problems.push('A table scroll region has no name, region role or keyboard focus');
+      }
+    }
+    for (const table of document.querySelectorAll('table')) {
+      if (!table.checkVisibility()) continue;
+      if (table.closest('.table-scroll') !== null) continue;
+      if (
+        table.scrollWidth > table.clientWidth ||
+        table.getBoundingClientRect().right > width + 1
+      ) {
+        problems.push(
+          `A table outside a scroll region overflows: ${table.getAttribute('aria-label') ?? ''}`,
+        );
       }
     }
     for (const element of document.querySelectorAll(
