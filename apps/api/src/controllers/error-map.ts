@@ -56,6 +56,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
+  connection_secrets_required: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -142,6 +143,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off',
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
+  connection_secrets_required:
+    'Put of a connection without `secrets` where it has no earlier version of the same type to keep them from (REQ-460, production profile)',
   secrets_unavailable:
     "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',

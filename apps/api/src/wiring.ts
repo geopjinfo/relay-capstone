@@ -8,6 +8,7 @@ import {
   createAuditReadRepository,
   createAuditRepository,
   createSecretRepository,
+  createConnectionRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -90,8 +91,11 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
+import { createConnectionService } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
+import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
+import { connectionRoutes } from './routes/connection-routes.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -630,6 +634,33 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // Connections (REQ-460) seal under the secrets store's workspace key; config refuses the flag
+  // without RELAY_SECRETS, so the cipher is there whenever this is on.
+  if (flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher === undefined) {
+    throw new Error('RELAY_CONNECTIONS is on but the api was wired without a secret cipher');
+  }
+  const connectionsRoutes =
+    flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
+      ? [
+          connectionRoutes(
+            createConnectionController(
+              createConnectionService({
+                uow: createUnitOfWork(
+                  w.db,
+                  (ex) => ({
+                    connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                  }),
+                  hooks,
+                ),
+                cipher: w.secretCipher,
+                workspaceId: DEFAULT_SCOPE.workspaceId,
+              }),
+            ),
+          ),
+        ]
+      : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -1000,6 +1031,7 @@ export function wireApi(w: Wiring): WiredApi {
       statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...connectionsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),

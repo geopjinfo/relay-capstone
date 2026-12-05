@@ -279,6 +279,15 @@ export {
   type WorkspaceKeyRepository,
 } from './repositories/secret-repository.js';
 export {
+  createConnectionRepository,
+  type ConnectionRepository,
+  type ConnectionStatus,
+  type ConnectionSummary,
+  type ConnectionType,
+  type ConnectionVersion,
+  type NewConnectionVersion,
+} from './repositories/connection-repository.js';
+export {
   createStepRepository,
   type FinalStepStatus,
   type OpenStep,

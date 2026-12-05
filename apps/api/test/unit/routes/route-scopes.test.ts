@@ -322,6 +322,7 @@ describe('route scopes', () => {
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
+      RELAY_CONNECTIONS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
       RELAY_RECOVERY: 'true',
       RELAY_SETUP_WIZARD: 'true',
@@ -406,6 +407,11 @@ describe('route scopes', () => {
       'GET /secrets': 'no_key',
       'GET /secrets/:name': 'no_key',
       'POST /secrets/:name/versions/:version/revoke': 'no_key',
+      'PUT /connections/:name': 'no_key',
+      'GET /connections': 'no_key',
+      'GET /connections/:name': 'no_key',
+      'POST /connections/:name/disable': 'no_key',
+      'POST /connections/:name/enable': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -521,7 +527,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419: no key can call a key management, secrets, audit, webhook, retention or AI request log route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460: no key can call a key management, secrets, connection, audit, webhook, retention or AI request log route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -547,6 +553,11 @@ describe('route scopes', () => {
         'GET /secrets/:name',
         'POST /secrets/:name/versions/:version/revoke',
         'PUT /secrets/:name',
+        'GET /connections',
+        'GET /connections/:name',
+        'PUT /connections/:name',
+        'POST /connections/:name/disable',
+        'POST /connections/:name/enable',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

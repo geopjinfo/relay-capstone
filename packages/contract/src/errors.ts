@@ -58,6 +58,7 @@ export const API_ERROR_CODES = [
   'compile_upstream_failed',
   'secrets_unavailable',
   'secret_missing',
+  'connection_secrets_required',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -73,6 +74,7 @@ export const API_ERROR_CODES = [
 export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
   'project_move_invalid',
+  'connection_secrets_required',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

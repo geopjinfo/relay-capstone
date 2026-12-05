@@ -286,6 +286,35 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
+export type ConnectionTypeColumn = 'bearer' | 'api_key' | 'basic' | 'hmac';
+export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
+
+/** A connection's current state (REQ-460); its versions hold settings and credentials. */
+export interface ConnectionsTable {
+  workspace_id: string;
+  name: string;
+  type: ConnectionTypeColumn;
+  status: Defaulted<ConnectionStatusColumn>;
+  current_version: number;
+  last_checked_at: Timestamp | null;
+  last_error: string | null;
+  created_at: CreatedAt;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One version of a connection; `ciphertext` is set only where `secrets_from = version`. */
+export interface ConnectionVersionsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  type: ConnectionTypeColumn;
+  config: ColumnType<Record<string, string>, string, never>;
+  allowed_origins: ColumnType<string[], string[], never>;
+  secrets_from: number;
+  ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  created_at: CreatedAt;
+}
+
 /** A manual trigger's Idempotency-Key and the run it started (REQ-229). */
 export interface TriggerIdempotencyKeysTable {
   workspace_id: string;
@@ -558,6 +587,8 @@ export interface Database {
   workspace_invites: WorkspaceInvitesTable;
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
+  connections: ConnectionsTable;
+  connection_versions: ConnectionVersionsTable;
   workflow_grants: WorkflowGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
   audit_events: AuditEventsTable;

@@ -326,3 +326,21 @@ export {
   WorkflowProjectWrite,
   Workspace,
 } from './hierarchy.js';
+export {
+  CONNECTION_ORIGINS_MAX,
+  CONNECTION_SECRET_MAX,
+  CONNECTION_SHAPES,
+  CONNECTION_STATUSES,
+  CONNECTION_TYPES,
+  Connection,
+  ConnectionList,
+  ConnectionName,
+  ConnectionOrigin,
+  ConnectionParams,
+  ConnectionStatus,
+  ConnectionSummary,
+  ConnectionType,
+  ConnectionVersion,
+  normalizeOrigin,
+  PutConnectionRequest,
+} from './connections.js';

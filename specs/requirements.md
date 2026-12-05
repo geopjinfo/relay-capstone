@@ -2177,6 +2177,20 @@ Depends on REQ-237. Decision D-690.
 - Each delivery uses a stable `webhook-id` for its endpoint and feed event. The existing worker signs and retries deliveries and uses the same ID and stored body on each attempt and on manual redelivery. Receivers can deduplicate repeated sends by that ID.
 - The API initializes the webhook cursor before serving requests when outbound webhooks are enabled. Graded OpenAPI and demo-token behaviour are unchanged.
 
+### REQ-460 Connections framework (v2 Must, G10, size M, GR)
+
+Depends on REQ-223, REQ-430 and REQ-450. Decision D-1270. Built in three parts; part one, the model and admin API, is below. Part two (references in definitions, pinning on the run and step-time resolution) and part three (the test button, `last_checked_at` and the org scope) follow.
+
+- The v2 flag `RELAY_CONNECTIONS` (production only, refused under `graded`, off by default) registers `PUT /connections/{name}`, `GET /connections`, `GET /connections/{name}` and `POST /connections/{name}/disable` and `/enable`. It needs `RELAY_SECRETS`: the api refuses to start without it, naming the variable. The routes take `secrets:manage` (admins and owners); no API key can call them. With the flag off the routes aren't there, and the graded route set and `openapi.json` don't change.
+- A connection has a name (the secret name pattern), a type, a status (`unchecked`, `ok`, `failing`, `disabled`) and versions. The types are `bearer` (token), `api_key` (header name; key), `basic` (user name without a colon; password) and `hmac` (header name, `sha256` or `sha512`, `hex` or `base64`; secret). Each type's `config` and `secrets` are checked by a strict schema, and a header the transport or the idempotency contract owns (`Host`, `Content-Length`, `Transfer-Encoding`, `Idempotency-Key`) is refused with 400.
+- Each version lists 1 to 20 `allowed_origins`, stored as `scheme://host:port` with the host in lowercase and the scheme's port filled in. Anything that isn't a bare http or https origin (a path, a query or fragment, even an empty one, user info, another scheme) is a 400.
+- `PUT` adds the next version. `secrets` are sealed with AES-256-GCM under the workspace data key (REQ-223), bound to the workspace, `connection:{name}` and the version, so they never open as a secret, at another name or at another version. A `PUT` without `secrets` keeps the current version's credentials by pointing at the version that sealed them; that needs an earlier version of the same type, else 422 `connection_secrets_required`, with nothing stored. The database refuses a version that borrows credentials from a version of another type.
+- Credentials are write-only: no answer, log line or audit row carries one. Answers show type, config, origins, status and each version's `secrets_from_version`.
+- A new version resets the status to `unchecked` (a disabled connection stays disabled). Disable sets `disabled`, enable sets `unchecked`; a repeat changes and records nothing. An unknown name is 404.
+- Concurrent puts to one name get distinct versions: a write locks the workspace key row, then the connection row.
+- Every change is one audit row in the same transaction (area `secrets`, target type `connection`): `connection_version_added` with the version, type, origins and whether the credentials changed, `connection_disabled` and `connection_enabled` with the status before and after.
+- Versions are never rewritten or deleted: the api role holds INSERT and SELECT on both tables and only column UPDATEs on the connection row, under the workspace RLS every tenant table has.
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)

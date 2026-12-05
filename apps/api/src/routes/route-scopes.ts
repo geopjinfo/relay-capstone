@@ -120,6 +120,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /secrets': on('secrets:manage'),
   'GET /secrets/:name': on('secrets:manage'),
   'POST /secrets/:name/versions/:version/revoke': on('secrets:manage'),
+  'PUT /connections/:name': on('secrets:manage'),
+  'GET /connections': on('secrets:manage'),
+  'GET /connections/:name': on('secrets:manage'),
+  'POST /connections/:name/disable': on('secrets:manage'),
+  'POST /connections/:name/enable': on('secrets:manage'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),

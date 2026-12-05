@@ -456,6 +456,16 @@ With `RELAY_SECRETS=true` (production profile only, on the api and the worker) t
 - **Trigger 422 `secret_missing`.** The workflow references a name with no active version. `PUT /secrets/{name}` it, then trigger again.
 - **A leaked value.** `PUT` a new value, then revoke the old version with `POST /secrets/{name}/versions/{n}/revoke`. Versions are kept, so the leaked one stays listed as `revoked`.
 
+## Connections
+
+With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) admins keep typed credentials at `/connections` (REQ-460, D-1270). They are sealed under the same workspace key as secrets, so the KEK escrow and rotation steps above cover them too: a rewrap moves the workspace key and every connection version still opens.
+
+- **Add one.** `PUT /connections/{name}` with `type`, `config`, `secrets` and `allowed_origins`, for example `{"type":"bearer","config":{},"secrets":{"token":"..."},"allowed_origins":["https://api.vendor.com"]}`. Origins are stored as `scheme://host:port`; list each host the credential may reach, no paths.
+- **Narrow or widen origins.** `PUT` again without `secrets`: the new version keeps the credentials of the current one (`secrets_from_version` shows which). Changing the type needs new `secrets` (422 `connection_secrets_required` otherwise).
+- **A leaked credential.** `PUT` a new version with new `secrets`, then check `GET /connections/{name}` shows the new version's `secrets_from_version` equal to its own number. Older versions stay stored, because a run may have pinned them.
+- **Stop all use at once.** `POST /connections/{name}/disable`. Enable sets the status back to `unchecked`.
+- **503 `secrets_unavailable`.** As for secrets: the workspace key can't be unwrapped. See the secrets store section.
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: today, secret references (`secret_refs`, turned on by `RELAY_SECRETS`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.

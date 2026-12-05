@@ -52,6 +52,9 @@ const TENANT_TABLES = [
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
+  // Connections (REQ-460).
+  'connections',
+  'connection_versions',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -234,6 +237,16 @@ beforeAll(async () => {
       `INSERT INTO secrets (workspace_id, name, version, ciphertext) VALUES ($1, 'TOKEN', 1, '\\x00')`,
       [ws],
     );
+    // One connection with one sealed version in each workspace (REQ-460).
+    await db.pool.query(
+      `INSERT INTO connections (workspace_id, name, type, current_version) VALUES ($1, 'CRM', 'bearer', 1)`,
+      [ws],
+    );
+    await db.pool.query(
+      `INSERT INTO connection_versions (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
+       VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
+      [ws],
+    );
     // A webhook endpoint and one delivery in each workspace (REQ-237).
     const n = ws === 'ws_default' ? '1' : '2';
     await db.pool.query(
@@ -354,6 +367,25 @@ describe('workspace row-level security', () => {
         c.query(
           `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
          VALUES ('ws_other', 'api_key', '3', 1, 'admin')`,
+        ),
+      );
+    });
+  });
+
+  it("REQ-460: in one workspace, the api sees only its own connections and can't add a version to another's", async () => {
+    await asApi('ws_default', async (c) => {
+      const own = await c.query<{ workspace_id: string }>(
+        'SELECT workspace_id FROM connection_versions',
+      );
+      expect(own.rows).toEqual([{ workspace_id: 'ws_default' }]);
+      const moved = await c.query(
+        "UPDATE connections SET status = 'disabled' WHERE workspace_id = 'ws_other'",
+      );
+      expect(moved.rowCount).toBe(0);
+      await expectRlsDenied(
+        c.query(
+          `INSERT INTO connection_versions (workspace_id, name, version, type, config, allowed_origins, secrets_from)
+           VALUES ('ws_other', 'CRM', 2, 'bearer', '{}', ARRAY['https://evil.example:443'], 1)`,
         ),
       );
     });
