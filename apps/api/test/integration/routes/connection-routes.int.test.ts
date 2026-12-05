@@ -659,8 +659,15 @@ describe('connection checks and usage (REQ-460 part three)', () => {
         `SELECT action, summary FROM audit_events WHERE action = 'connection_checked' ORDER BY id`,
       );
       expect(audit.rows.map((r) => r.summary)).toEqual([
-        { version: 1, origin: base, status: 'ok', http_status: 200, recorded: true },
-        { version: 1, origin: base, status: 'failing', http_status: 401, recorded: true },
+        { version: 1, origin: base, status: 'ok', http_status: 200, error: null, recorded: true },
+        {
+          version: 1,
+          origin: base,
+          status: 'failing',
+          http_status: 401,
+          error: 'HTTP 401',
+          recorded: true,
+        },
       ]);
       expect(JSON.stringify(audit.rows)).not.toContain(TOKEN);
     } finally {
@@ -770,6 +777,181 @@ describe('connection checks and usage (REQ-460 part three)', () => {
     }
   });
 
+  it('REQ-460: api_key and basic checks send their own header, a large 2xx body still counts as ok, and no log line carries the credential or the body', async () => {
+    const lines: string[] = [];
+    const h = await startApi({
+      env: ENV,
+      connectionProbe: reachable,
+      logger: createLogger({ level: 'trace' }, { write: (line: string) => lines.push(line) }),
+    });
+    try {
+      await put(h, 'KEYED', {
+        type: 'api_key',
+        config: { header: 'X-Api-Key' },
+        secrets: { key: 'key_live_secret' },
+        allowed_origins: [base],
+      });
+      await put(h, 'BASIC', {
+        type: 'basic',
+        config: { username: 'svc' },
+        secrets: { password: 'pw_secret' },
+        allowed_origins: [base],
+      });
+      answer = (res) => {
+        res.setHeader('content-type', 'text/plain');
+        res.end(`body_marker${'x'.repeat(100_000)}`);
+      };
+      seen.length = 0;
+      for (const name of ['KEYED', 'BASIC']) {
+        const res = await check(h, name, `${base}/me`);
+        expect(ConnectionCheck.parse(JSON.parse(res.body)), name).toMatchObject({
+          status: 'ok',
+          http_status: 200,
+        });
+      }
+      expect(seen.map((s) => [s.headers['x-api-key'], s.headers.authorization])).toEqual([
+        ['key_live_secret', undefined],
+        [undefined, `Basic ${Buffer.from('svc:pw_secret').toString('base64')}`],
+      ]);
+      const log = lines.join('\n');
+      expect(log).toContain('connection checked');
+      for (const leak of ['key_live_secret', 'pw_secret', 'body_marker', '/me'])
+        expect(log).not.toContain(leak);
+    } finally {
+      answer = (res) => res.end('{}');
+      await h.close();
+    }
+  });
+
+  it('REQ-460: a vendor that does not answer in time records upstream_timeout', async () => {
+    const h = await startApi({
+      env: ENV,
+      connectionProbe: createConnectionProbe(
+        createSsrfGuardedAgent({ allow: [], blocked: () => false }),
+        200,
+      ),
+    });
+    try {
+      await put(h, 'SLOW', bearer({ allowed_origins: [base] }));
+      answer = () => undefined;
+      const res = await check(h, 'SLOW', `${base}/x`);
+      expect(ConnectionCheck.parse(JSON.parse(res.body))).toMatchObject({
+        status: 'failing',
+        http_status: null,
+        error: 'upstream_timeout',
+      });
+      expect((await get(h, 'SLOW')).body).toMatchObject({
+        status: 'failing',
+        last_error: 'upstream_timeout',
+      });
+    } finally {
+      answer = (res) => res.end('{}');
+      await h.close();
+    }
+  });
+
+  it('REQ-460: a check that finishes after a disable records nothing, and the connection stays disabled', async () => {
+    const h = await startApi({ env: ENV, connectionProbe: reachable });
+    try {
+      await put(h, 'PAUSING', bearer({ allowed_origins: [base] }));
+      answer = (res) => {
+        void h.app
+          .inject({ method: 'POST', url: '/connections/PAUSING/disable', headers: AUTH })
+          .then(() => {
+            res.end('{}');
+          });
+      };
+      const res = await check(h, 'PAUSING', `${base}/x`);
+      expect(ConnectionCheck.parse(JSON.parse(res.body))).toMatchObject({ recorded: false });
+      expect((await get(h, 'PAUSING')).body).toMatchObject({
+        status: 'disabled',
+        last_checked_at: null,
+      });
+    } finally {
+      answer = (res) => res.end('{}');
+      await h.close();
+    }
+  });
+
+  it('REQ-460: stored credentials that do not open record credentials_unreadable and send nothing', async () => {
+    const h = await startApi({ env: ENV, connectionProbe: reachable });
+    try {
+      await put(h, 'DONOR', bearer({ allowed_origins: [base] }));
+      await put(h, 'BROKEN', bearer({ allowed_origins: [base] }));
+      await h.tdb.pool.query(
+        `UPDATE connection_versions SET ciphertext =
+           (SELECT ciphertext FROM connection_versions WHERE name = 'DONOR' AND version = 1)
+          WHERE name = 'BROKEN' AND version = 1`,
+      );
+      seen.length = 0;
+      const res = await check(h, 'BROKEN', `${base}/x`);
+      expect(ConnectionCheck.parse(JSON.parse(res.body))).toMatchObject({
+        status: 'failing',
+        error: 'credentials_unreadable',
+      });
+      expect(seen).toEqual([]);
+      const userinfo = await check(h, 'DONOR', base.replace('http://', 'http://u:p@') + '/x');
+      expect(userinfo.statusCode).toBe(400);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-460: usage lists at most 200 workflows and says when there are more', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      await put(h, 'BUSY', bearer());
+      const ids = Array.from({ length: 201 }, (_, i) => `wf_busy_${String(i).padStart(3, '0')}`);
+      for (let i = 0; i < ids.length; i += 20) {
+        await Promise.all(
+          ids.slice(i, i + 20).map(async (id) => {
+            const created = await h.app.inject({
+              method: 'POST',
+              url: '/workflows',
+              headers: JSON_AUTH,
+              payload: JSON.stringify({
+                id,
+                name: id,
+                trigger: { type: 'manual' },
+                entry: 'call',
+                limits: { max_steps: 5 },
+                nodes: [
+                  {
+                    id: 'call',
+                    type: 'http_request',
+                    params: {
+                      method: 'GET',
+                      url: 'https://api.example.com/x',
+                      headers: { Authorization: { $connection: 'BUSY' } },
+                    },
+                    next: null,
+                  },
+                ],
+              }),
+            });
+            expect(created.statusCode).toBe(201);
+            const published = await h.app.inject({
+              method: 'POST',
+              url: `/workflows/${id}/publish`,
+              headers: AUTH,
+            });
+            expect(published.statusCode).toBe(200);
+          }),
+        );
+      }
+      const res = await h.app.inject({
+        method: 'GET',
+        url: '/connections/BUSY/usage',
+        headers: AUTH,
+      });
+      const usage = ConnectionUsage.parse(JSON.parse(res.body));
+      expect(usage.truncated).toBe(true);
+      expect(usage.workflows.map((w) => w.id)).toEqual(ids.slice(0, 200));
+    } finally {
+      await h.close();
+    }
+  });
+
   it('REQ-460: usage lists the published workflows whose serving version names the connection in a header', async () => {
     const h = await startApi({ env: ENV });
     try {
@@ -811,6 +993,43 @@ describe('connection checks and usage (REQ-460 part three)', () => {
       await create(wf('wf_other', { Authorization: { $connection: 'OTHER' } }), true);
       await create(wf('wf_draft_crm', { Authorization: { $connection: 'CRM' } }), false);
       await create(wf('wf_plain', {}), true);
+      // Version 1 named it; version 2, now serving, doesn't.
+      await create(wf('wf_dropped', { Authorization: { $connection: 'CRM' } }), true);
+      expect(
+        (
+          await h.app.inject({
+            method: 'PUT',
+            url: '/workflows/wf_dropped',
+            headers: JSON_AUTH,
+            payload: JSON.stringify(wf('wf_dropped', {})),
+          })
+        ).statusCode,
+      ).toBe(200);
+      expect(
+        (
+          await h.app.inject({
+            method: 'POST',
+            url: '/workflows/wf_dropped/publish',
+            headers: AUTH,
+          })
+        ).statusCode,
+      ).toBe(200);
+      // Shapes publish refuses (a flag-off definition could hold them) are not references.
+      await create(wf('wf_shapes', { Authorization: 'x' }), true);
+      // The versions table refuses updates; a replica-role session stands in for an old row.
+      const client = await h.tdb.pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query("SET LOCAL session_replication_role = 'replica'");
+        await client.query(
+          `UPDATE workflow_versions SET definition = jsonb_set(definition, '{nodes,0,params,headers}',
+           '{"A": [{"$connection": "CRM"}], "B": {"$connection": ["CRM"]}, "C": {"$connection": "CRM", "x": 1}}')
+          WHERE workflow_id = 'wf_shapes'`,
+        );
+        await client.query('COMMIT');
+      } finally {
+        client.release();
+      }
       const res = await h.app.inject({
         method: 'GET',
         url: '/connections/CRM/usage',

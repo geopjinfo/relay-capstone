@@ -460,13 +460,16 @@ const CONNECTION_CHECK_MAX_BYTES = 65_536;
  * A connection check's GET (REQ-460, D-1274): through `dispatcher` (the SSRF guard), no
  * redirects, a 5 s budget, and the body read only to be dropped.
  */
-export function createConnectionProbe(dispatcher: ExchangeOptions['dispatcher']): ConnectionProbe {
+export function createConnectionProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionProbe {
   return async ({ url, headers }) => {
     try {
       const res = await exchange(
         { method: 'GET', url, headers },
         {
-          timeoutMs: CONNECTION_CHECK_TIMEOUT_MS,
+          timeoutMs,
           maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
           signal: new AbortController().signal,
           dispatcher,

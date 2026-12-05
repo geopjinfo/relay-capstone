@@ -240,20 +240,26 @@ export function createConnectionRepository(
     },
 
     async usedBy(name, limit) {
-      // The serving definition is the published version's, or the row's own where a profile
-      // keeps no versions. Only an http_request header value is a reference (D-1272).
+      // A published workflow always has its serving version row. Only what publish accepts as a
+      // reference counts: an http_request header value that is exactly {"$connection": name}.
       const rows = await sql<{ id: string; name: string; version: number | null }>`
         SELECT w.id, w.name, w.published_version AS version
           FROM workflows w
-          LEFT JOIN workflow_versions v
+          JOIN workflow_versions v
             ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
            AND v.version = w.published_version
          WHERE w.workspace_id = ${ws}
            AND w.status = 'published'
-           AND jsonb_path_exists(
-                 coalesce(v.definition, w.definition),
-                 '$.nodes[*] ? (@.type == "http_request").params.headers.* ? (@."$connection" == $name)',
-                 jsonb_build_object('name', ${name}::text))
+           AND EXISTS (
+                 SELECT 1
+                   FROM jsonb_array_elements(
+                          CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
+                               THEN v.definition -> 'nodes' ELSE '[]'::jsonb END) AS n(node)
+                  CROSS JOIN LATERAL jsonb_each(
+                          CASE WHEN jsonb_typeof(n.node #> '{params,headers}') = 'object'
+                               THEN n.node #> '{params,headers}' ELSE '{}'::jsonb END) AS h(key, value)
+                  WHERE n.node ->> 'type' = 'http_request'
+                    AND h.value = jsonb_build_object('$connection', ${name}::text))
          ORDER BY w.id
          LIMIT ${limit}`.execute(db);
       return rows.rows;

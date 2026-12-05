@@ -184,6 +184,11 @@ export const CheckConnectionRequest = z.strictObject({
   url: z
     .url({ protocol: /^https?$/ })
     .max(2048)
+    // Allowed origins refuse user info, so a check url does too.
+    .refine((u) => {
+      const parsed = URL.parse(u);
+      return parsed !== null && parsed.username === '' && parsed.password === '';
+    }, 'must not contain user info')
     .describe('An http(s) URL on one of the current version’s allowed origins, fetched with GET'),
 });
 export type CheckConnectionRequest = z.infer<typeof CheckConnectionRequest>;

@@ -292,6 +292,7 @@ export function createConnectionService(deps: {
             origin,
             status: error === null ? 'ok' : 'failing',
             http_status: httpStatus,
+            error,
             recorded: at !== null,
           },
         });
