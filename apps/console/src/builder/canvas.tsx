@@ -25,7 +25,13 @@ import { CategoryContext, categoryLabel, type CategoryLookup } from './categorie
 import { CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
-import { TRIGGER_ID, type Graph, type GraphEdge, type StepNode } from './graph-model.js';
+import {
+  countLabel,
+  TRIGGER_ID,
+  type Graph,
+  type GraphEdge,
+  type StepNode,
+} from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
 import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
@@ -83,7 +89,9 @@ function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string 
   const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
   const kind = category === null ? '' : `, ${categoryLabel(category)}`;
   const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
-  return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
+  const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
+  const onPath = data.onPath === true ? ', on the shown path' : '';
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${issues}${onPath}`;
 }
 
 export interface CanvasProps {

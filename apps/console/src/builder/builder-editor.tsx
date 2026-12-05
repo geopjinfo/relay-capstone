@@ -32,9 +32,13 @@ import {
 import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
+import { addApprovalBefore, countsByNode, decorate, stepIssues } from './issues.js';
+import { IssuesPanel } from './issues-panel.js';
+import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
+import { useValidation } from './use-validation.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -111,7 +115,10 @@ function WayOut(props: {
  * and copy and paste as plain text. Edits are page state until the builder saves drafts
  * (REQ-314).
  */
-export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.Element {
+export function BuilderEditor(props: {
+  workflowId: string;
+  definition: WorkflowDefinition;
+}): JSX.Element {
   const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
     startHistory(props.definition),
   );
@@ -162,7 +169,18 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
   const endTyping = useCallback(() => {
     setTypingRound((n) => n + 1);
   }, []);
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
+  const [saved, setSaved] = useState(props.definition);
+  const [publishing, setPublishing] = useState(false);
+  const checks = useValidation(definition);
+  const [shownPath, setShownPath] = useState<string | null>(null);
+  const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
   const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
+  const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
+  const drawn = useMemo(
+    () => decorate(graph, counts, new Set(pathIds ?? [])),
+    [graph, counts, pathIds],
+  );
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -298,6 +316,14 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         >
           Redo
         </Button>
+        <Button
+          className={SMALL}
+          onClick={() => {
+            setPublishing(true);
+          }}
+        >
+          Publish…
+        </Button>
       </div>
       <Button
         variant="secondary"
@@ -328,7 +354,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         >
           <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
             <Canvas
-              graph={graph}
+              graph={drawn}
               label="Builder canvas"
               mode="edit"
               developer
@@ -396,6 +422,7 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
                 setNames((prev) => ({ ...prev, [only.id]: name }));
               }}
               onLeave={endTyping}
+              issues={stepIssues(checks.issues, only.id)}
               onParam={(key, value) => {
                 setParamOf(only.id, key, value);
               }}
@@ -453,7 +480,45 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           </div>
         )}
       </section>
+      <IssuesPanel
+        checks={checks}
+        definition={definition}
+        shownPath={pathIds === undefined ? null : shownPath}
+        onShowStep={(id) => {
+          setSelected(new Set([id]));
+          setStatus(selectionSaid([id]));
+          toHeading();
+        }}
+        onShowPath={setShownPath}
+        onAddApproval={(issue) => {
+          const result = addApprovalBefore(definition, issue);
+          if (result.id !== undefined) forget([result.id]);
+          apply(
+            result,
+            `Added ${result.id ?? 'an approval'} before ${issue.node_id ?? ''}.`,
+            result.id === undefined ? undefined : [result.id],
+          );
+          // The fix's button goes once the approval is in.
+          toHeading();
+        }}
+      />
       <Narration definition={definition} names={typeNames} />
+      <PublishDialog
+        open={publishing}
+        workflowId={props.workflowId}
+        saved={saved}
+        definition={definition}
+        checks={checks}
+        names={typeNames}
+        onCancel={() => {
+          setPublishing(false);
+        }}
+        onSaved={setSaved}
+        onPublished={() => {
+          setPublishing(false);
+          setStatus('Published. Triggers and hooks now run this definition.');
+        }}
+      />
       <StepPalette
         open={palette !== null}
         where={palette === null ? '' : whereOf(palette)}
