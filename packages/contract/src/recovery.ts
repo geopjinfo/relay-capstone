@@ -63,6 +63,10 @@ export const RecoveryPreview = z.discriminatedUnion('outcome', [
   RecoveryChild.extend({ outcome: z.literal('existing_child') }),
 ]);
 
+export type RecoveryPreview = z.infer<typeof RecoveryPreview>;
+export type RecoveryImpact = z.infer<typeof RecoveryImpact>;
+export type RecoveryChild = z.infer<typeof RecoveryChild>;
+
 export const RecoveryConflict = ErrorBody.extend({
   error: z.strictObject({
     code: z.string(),
