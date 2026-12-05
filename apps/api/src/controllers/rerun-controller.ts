@@ -30,7 +30,11 @@ export function createRerunController(
     async rerun(runId, body, log, source) {
       const res = await service.rerun(
         runId,
-        { version: body.version, ...(body.input === undefined ? {} : { input: body.input }) },
+        {
+          version: body.version,
+          ...(body.input === undefined ? {} : { input: body.input }),
+          ...(body.acknowledge_repeats === true ? { acknowledgedRepeats: true } : {}),
+        },
         log,
         source,
       );

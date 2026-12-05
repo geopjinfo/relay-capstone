@@ -33713,6 +33713,11 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
+            /**
+             * @description The caller saw that side effects may repeat under the new run's keys; recorded in the audit row (REQ-482)
+             * @enum {boolean}
+             */
+            acknowledge_repeats?: true;
             /** @enum {boolean} */
             confirm: true;
             input?: {
@@ -34722,12 +34727,23 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description True when any list has an entry: the console asks for an acknowledgement first. Always sent since REQ-482 */
+              acknowledgement_required?: boolean;
               already_happened: {
                 node_id: string;
                 step_seq: number;
               }[];
               could_happen: {
                 node_id: string;
+              }[];
+              /** @description Each listed side-effect node's idempotency badge within one run (REQ-480); a re-run's keys are new, so any of them may repeat (REQ-482). Always sent since REQ-482; optional so a console reads an older api */
+              effects?: {
+                by: string | null;
+                node_id: string;
+                /** @enum {string} */
+                source: 'node_type' | 'vendor' | 'connection' | 'default';
+                /** @enum {string} */
+                support: 'honoured' | 'not_honoured' | 'unknown';
               }[];
               gates: {
                 /** @enum {string} */

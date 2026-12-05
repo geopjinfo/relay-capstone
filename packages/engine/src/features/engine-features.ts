@@ -1,3 +1,4 @@
+import { usesHttpRequestParams } from '../executors/http-request-params.js';
 import {
   FAILURE_TRIGGER,
   isExtensionNodeType,
@@ -28,6 +29,8 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * RELAY_AI_INPUT_GUARD: an older worker would run its ai steps unchecked (REQ-499, D-1195).
  * `ai_input_guard_approval` is also needed under `require_approval`: a part-one worker would
  * send a flagged input to the model (D-1197).
+ * `http_request_params` is needed by a run whose snapshot has an `http_request` with `query`,
+ * `response`, `timeout_ms` or `max_response_bytes` (REQ-465): an older worker would drop them.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -42,6 +45,7 @@ export const ENGINE_FEATURES = [
   'connection_refs',
   'ai_input_guard',
   'ai_input_guard_approval',
+  'http_request_params',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */
@@ -87,7 +91,10 @@ export function requiredFeatures(run: {
   readonly connectionPins?: Readonly<Record<string, number>>;
   readonly priorityCredit?: boolean;
   readonly snapshot?: Pick<WorkflowDefinition, 'on_failure' | 'trigger' | 'guards'> & {
-    readonly nodes?: readonly { readonly type: string }[];
+    readonly nodes?: readonly {
+      readonly type: string;
+      readonly params?: Readonly<Record<string, unknown>> | undefined;
+    }[];
   };
   readonly triggerType?: string;
   readonly recovery?: boolean;
@@ -111,5 +118,6 @@ export function requiredFeatures(run: {
   if (run.connectionPins !== undefined && Object.keys(run.connectionPins).length > 0) {
     needs.push('connection_refs');
   }
+  if (run.snapshot?.nodes?.some(usesHttpRequestParams) === true) needs.push('http_request_params');
   return needs.sort();
 }

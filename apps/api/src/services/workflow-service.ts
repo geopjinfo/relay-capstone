@@ -313,6 +313,7 @@ export function createWorkflowService(deps: {
   const options: ValidateOptions = {
     secrets: deps.secrets === true,
     connections: deps.connections === true,
+    httpRequestParams: deps.connections === true,
     webhookDedupe: deps.webhookDedupe === true,
     schedules: deps.schedules === true,
     workflowUsage: deps.workflowUsage === true,
