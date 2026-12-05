@@ -1,0 +1,381 @@
+// @vitest-environment jsdom
+import '../support/dom.js';
+import '../support/react-flow.js';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+import { WorkflowDefinition, type CatalogNode, type ValidateResponse } from '@relay/contract';
+import { axeViolations } from '../support/axe.js';
+import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
+import { workflowFor } from '../support/fixtures.js';
+import { renderSignedIn } from '../support/render.js';
+
+const WF = 'wf_support_triage';
+const workflow = workflowFor(WF);
+const REFUND = workflow.definition.nodes.findIndex((n) => n.id === 'issue_refund');
+
+function entry(type: string, properties: Record<string, unknown>, name: string): CatalogNode {
+  return {
+    type,
+    source: 'pack',
+    description: null,
+    side_effect: false,
+    requires_approval: false,
+    branches: [],
+    params_schema: { type: 'object', properties, required: [], additionalProperties: false },
+    templatable: [],
+    output_schema: null,
+    output_schema_param: null,
+    ui: { name, description: `${name}.`, icon: 'box', category: 'app', fields: {} },
+  };
+}
+const CATALOG = {
+  nodes: [
+    entry('order_action', { action: { type: 'string' }, order_id: { type: 'string' } }, 'Act'),
+    entry('approval', { message: { type: 'string' } }, 'Ask for approval'),
+    entry('notify', { message: { type: 'string' } }, 'Send a message'),
+  ],
+  triggers: [],
+};
+
+const CLEAN: ValidateResponse = { valid: true, errors: [], warnings: [], lint: [] };
+const ACTION_ERROR: ValidateResponse = {
+  ...CLEAN,
+  valid: false,
+  errors: [
+    {
+      code: 'invalid_param',
+      path: `nodes.${String(REFUND)}.params.action`,
+      node_id: 'issue_refund',
+      field: 'action',
+      message: 'action must be refund or replacement',
+    },
+  ],
+};
+const PATH_WARNING: ValidateResponse = {
+  ...CLEAN,
+  warnings: [
+    {
+      code: 'approval_path_missing',
+      path: `nodes.${String(REFUND)}`,
+      node_id: 'issue_refund',
+      field: null,
+      message: '"issue_refund" can be reached with no approval node before it',
+      path_node_ids: ['classify', 'route', 'refund_gate', 'issue_refund'],
+    },
+  ],
+  lint: [
+    {
+      code: 'unreachable_node',
+      path: 'nodes.5',
+      node_id: null,
+      field: null,
+      message: 'never runs',
+    },
+  ],
+};
+
+const bodyOf = (call: Recorded | undefined): WorkflowDefinition => {
+  if (call?.body == null) throw new Error('no body');
+  return WorkflowDefinition.parse(JSON.parse(call.body));
+};
+const ids = (call: Recorded | undefined) => bodyOf(call).nodes.map((n) => n.id);
+
+async function openBuilder(validate: Responder, extra: Record<string, Responder> = {}) {
+  const view = renderSignedIn({
+    hash: `#/workflows/${WF}/builder`,
+    routes: {
+      [`GET /workflows/${WF}`]: () => json(200, workflow),
+      'GET /catalog': () => json(200, CATALOG),
+      'POST /workflows/validate': validate,
+      ...extra,
+    },
+  });
+  const canvas = await screen.findByRole('group', { name: 'Builder canvas' });
+  await within(canvas).findByText('refund_gate');
+  const validations = () => view.calls.filter((c) => c.path === '/workflows/validate');
+  return { ...view, canvas, validations, user: userEvent.setup() };
+}
+
+function card(canvas: HTMLElement, id: string): HTMLElement {
+  const found = canvas.querySelector(`[data-id="${id}"]`);
+  if (!(found instanceof HTMLElement)) throw new Error(`no card ${id}`);
+  return found;
+}
+
+const issues = () => screen.getByRole('region', { name: 'Issues' });
+
+async function deleteStep(user: ReturnType<typeof userEvent.setup>, canvas: HTMLElement) {
+  card(canvas, 'notify_support').focus();
+  await user.keyboard('{Enter}');
+  await user.click(screen.getByRole('button', { name: 'Delete step' }));
+}
+
+describe('builder checks and publish', () => {
+  it('REQ-323: checks the definition 400 ms after the last edit and drops a check in flight', async () => {
+    let first = true;
+    const { canvas, user, validations } = await openBuilder(() => {
+      if (!first) return json(200, CLEAN);
+      first = false;
+      // The first check never answers on its own; only the next edit's abort ends it.
+      return new Promise<Response>(() => undefined);
+    });
+    await waitFor(() => {
+      expect(validations()).toHaveLength(1);
+    });
+    expect(ids(validations()[0])).toContain('notify_support');
+    const started = Date.now();
+    await deleteStep(user, canvas);
+    await waitFor(() => {
+      expect(validations()).toHaveLength(2);
+    });
+    expect(Date.now() - started).toBeGreaterThanOrEqual(350);
+    expect(validations()[0]?.signal?.aborted).toBe(true);
+    expect(ids(validations()[1])).not.toContain('notify_support');
+    expect(await within(issues()).findByText('No issues found.')).toBeInTheDocument();
+  });
+
+  it('REQ-323: undo back to a checked definition reads the cached answer, no new request', async () => {
+    const { canvas, user, validations } = await openBuilder(() => json(200, CLEAN));
+    await within(issues()).findByText('No issues found.');
+    await deleteStep(user, canvas);
+    await waitFor(() => {
+      expect(validations()).toHaveLength(2);
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(validations()).toHaveLength(2);
+    expect(within(issues()).getByText('No issues found.')).toBeInTheDocument();
+  });
+
+  it('REQ-323: a check that fails holds publish and offers to check again', async () => {
+    let fail = true;
+    const { user, validations } = await openBuilder(() =>
+      fail ? apiError(500, 'internal', 'boom') : json(200, CLEAN),
+    );
+    expect(await within(issues()).findByText("The last check didn't run.")).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    fail = false;
+    await user.click(within(issues()).getByRole('button', { name: 'Check again' }));
+    expect(await within(issues()).findByText('No issues found.')).toBeInTheDocument();
+    expect(validations()).toHaveLength(2);
+  });
+
+  it('REQ-323: errors pin to the card, its accessible name and the field they name', async () => {
+    const { canvas, user } = await openBuilder(() => json(200, ACTION_ERROR));
+    await waitFor(() => {
+      expect(card(canvas, 'issue_refund')).toHaveTextContent('1 to fix');
+    });
+    expect(
+      within(canvas).getByRole('group', { name: /^issue_refund, .*1 to fix$/ }),
+    ).toBeInTheDocument();
+    card(canvas, 'issue_refund').focus();
+    await user.keyboard('{Enter}');
+    const field = await screen.findByRole('textbox', { name: 'action' });
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(/To fix: action must be refund or replacement/);
+    expect(within(issues()).getByText('1 to fix before publishing.')).toBeInTheDocument();
+  });
+
+  it('REQ-323: findings off the drawn fields are listed under the form', async () => {
+    const { canvas, user } = await openBuilder(() =>
+      json(200, {
+        ...CLEAN,
+        valid: false,
+        errors: [
+          {
+            code: 'unknown_param',
+            path: `nodes.${String(REFUND)}.params.amount_usd`,
+            node_id: 'issue_refund',
+            field: 'amount_usd',
+            message: 'amount_usd is not a param of this step',
+          },
+          {
+            code: 'unknown_node',
+            path: `nodes.${String(REFUND)}.next`,
+            node_id: 'issue_refund',
+            field: 'next',
+            message: 'next names no step',
+          },
+        ],
+      }),
+    );
+    await waitFor(() => {
+      expect(card(canvas, 'issue_refund')).toHaveTextContent('2 to fix');
+    });
+    card(canvas, 'issue_refund').focus();
+    await user.keyboard('{Enter}');
+    const list = await screen.findByRole('region', { name: 'Issues on this step' });
+    expect(list).toHaveTextContent('To fix: amount_usd is not a param of this step (amount_usd)');
+    expect(list).toHaveTextContent('To fix: next names no step (next)');
+  });
+
+  it('REQ-323: the Issues drawer groups findings and takes you to a step', async () => {
+    const { user } = await openBuilder(() =>
+      json(200, { ...PATH_WARNING, errors: ACTION_ERROR.errors, valid: false }),
+    );
+    const show = await within(issues()).findByRole('button', { name: 'Show issues (3)' });
+    await user.click(show);
+    expect(within(issues()).getByRole('heading', { name: 'Blocks publish (1)' })).toBeVisible();
+    expect(
+      within(issues()).getByRole('heading', { name: 'Publish allows these, but check them (1)' }),
+    ).toBeVisible();
+    expect(within(issues()).getByRole('heading', { name: 'Suggestions (1)' })).toBeVisible();
+    const [toStep] = within(issues()).getAllByRole('button', { name: 'Show step issue_refund' });
+    if (toStep === undefined) throw new Error('no Show step button');
+    await user.click(toStep);
+    expect(screen.getByRole('heading', { name: 'Step issue_refund' })).toHaveFocus();
+    expect(await axeViolations(issues())).toEqual([]);
+  });
+
+  it('REQ-323: an approval-path warning shows its run and adds an approval as one undo step', async () => {
+    const { canvas, user } = await openBuilder(() => json(200, PATH_WARNING));
+    await user.click(await within(issues()).findByRole('button', { name: 'Show issues (2)' }));
+    const showPath = within(issues()).getByRole('button', { name: 'Show the path' });
+    await user.click(showPath);
+    expect(showPath).toHaveAttribute('aria-pressed', 'true');
+    for (const id of ['classify', 'route', 'refund_gate', 'issue_refund'])
+      expect(card(canvas, id).querySelector('.graph-card')).toHaveAttribute('data-on-path', 'true');
+    expect(card(canvas, 'notify_support').querySelector('.graph-card')).not.toHaveAttribute(
+      'data-on-path',
+    );
+    await user.click(
+      within(issues()).getByRole('button', { name: 'Add an approval before issue_refund' }),
+    );
+    await waitFor(() => {
+      expect(card(canvas, 'approval')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Added approval before issue_refund.');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Step approval' })).toHaveFocus();
+    });
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => {
+      expect(canvas.querySelector('[data-id="approval"]')).toBeNull();
+    });
+  });
+
+  it('REQ-323: the publish dialog refuses while errors stand and lists them', async () => {
+    const { user, calls } = await openBuilder(() => json(200, ACTION_ERROR));
+    await within(issues()).findByText('1 to fix before publishing.');
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(dialog).getByText('Fix the issues that block publish first.')).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        /action must be refund or replacement \(Step issue_refund · action\)/,
+      ),
+    ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
+    expect(calls.some((c) => c.method !== 'GET' && c.path !== '/workflows/validate')).toBe(false);
+  });
+
+  it('REQ-323: publish waits while the latest edit is still being checked', async () => {
+    let answered = false;
+    const { canvas, user } = await openBuilder(() => {
+      if (answered) return new Promise<Response>(() => undefined);
+      answered = true;
+      return json(200, ACTION_ERROR);
+    });
+    await within(issues()).findByText('1 to fix before publishing.');
+    await deleteStep(user, canvas);
+    // The edit's check never answers, so the answer on screen stays the previous definition's.
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(dialog).getByText('Checking the latest edit…')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: 'Blocks publish' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toBeDisabled();
+  });
+
+  it('REQ-323: publishing an edit shows warnings, the diff and the narration, then saves and publishes', async () => {
+    const published = { ...workflow, status: 'published' };
+    const { canvas, user, calls, validations } = await openBuilder(() => json(200, PATH_WARNING), {
+      [`PUT /workflows/${WF}`]: (call) =>
+        json(200, { ...workflow, status: 'draft', definition: bodyOf(call) }),
+      [`POST /workflows/${WF}/publish`]: () => json(200, published),
+    });
+    await deleteStep(user, canvas);
+    await waitFor(() => {
+      expect(validations()).toHaveLength(2);
+    });
+    await within(issues()).findByText('2 to check.');
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(dialog).getByRole('region', { name: 'Warnings' })).toHaveTextContent(
+      'can be reached with no approval node before it',
+    );
+    expect(within(dialog).getByText(/1 suggestion in the Issues list/)).toBeVisible();
+    const diff = within(dialog).getByRole('table', { name: /Changes since the saved definition/ });
+    expect(within(diff).getByRole('rowheader', { name: /^nodes\.route\.on_false/ })).toBeVisible();
+    expect(
+      within(diff).getAllByRole('rowheader', { name: /^nodes\.notify_support\./ }),
+    ).not.toHaveLength(0);
+    expect(
+      within(dialog).getByRole('heading', { name: 'What the published workflow will do' }),
+    ).toBeVisible();
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Published.');
+    const writes = calls.filter((c) => c.method !== 'GET' && c.path !== '/workflows/validate');
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `PUT /workflows/${WF}`,
+      `POST /workflows/${WF}/publish`,
+    ]);
+    expect(ids(writes[0])).not.toContain('notify_support');
+  });
+
+  it('REQ-323: without server checks publish still goes ahead, and an unchanged draft only publishes', async () => {
+    const { user, calls } = await openBuilder(() => apiError(404, 'not_found', 'no route'), {
+      [`POST /workflows/${WF}/publish`]: () => json(200, workflow),
+    });
+    expect(
+      await within(issues()).findByText(/This server doesn't offer checks while you edit/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    expect(within(dialog).getByText('No changes since the saved definition.')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+    });
+    const writes = calls.filter((c) => c.method !== 'GET' && c.path !== '/workflows/validate');
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([`POST /workflows/${WF}/publish`]);
+  });
+
+  it('REQ-323: a refused publish after the save says the edits are kept as the draft', async () => {
+    const { canvas, user, validations, calls } = await openBuilder(() => json(200, CLEAN), {
+      [`PUT /workflows/${WF}`]: () => json(200, { ...workflow, status: 'draft' }),
+      [`POST /workflows/${WF}/publish`]: () =>
+        apiError(409, 'conflict', 'The workflow changed while publishing.'),
+    });
+    await deleteStep(user, canvas);
+    await waitFor(() => {
+      expect(validations()).toHaveLength(2);
+    });
+    await within(issues()).findByText('No issues found.');
+    const publishes = () => calls.filter((c) => c.path === `/workflows/${WF}/publish`).length;
+    await user.click(screen.getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Publish workflow' });
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    expect(
+      await within(dialog).findByText(
+        /Your edits are saved as the draft, but they aren't published\. Until a publish succeeds, this workflow is a draft and refuses triggers and hooks\./,
+      ),
+    ).toBeVisible();
+    // The save now is the baseline, so trying again only publishes, and still says it's a draft.
+    expect(within(dialog).getByText('No changes since the saved definition.')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+    await waitFor(() => {
+      expect(publishes()).toBe(2);
+    });
+    expect(
+      await within(dialog).findByText(/this workflow is a draft and refuses triggers and hooks/),
+    ).toBeVisible();
+  });
+});

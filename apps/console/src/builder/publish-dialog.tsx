@@ -1,0 +1,171 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState, type JSX } from 'react';
+import type { Workflow, WorkflowDefinition } from '@relay/contract';
+import { useApi } from '../api/api-context.js';
+import { updateWorkflow } from '../api/endpoints.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { FormDialog } from '../components/form-dialog.js';
+import { JsonDiff, jsonDiff } from '../components/json-diff.js';
+import { queryKeys } from '../hooks/query-keys.js';
+import { useVersionAction } from '../hooks/use-workflow-console.js';
+import { Narration } from '../narrator/narration.js';
+import type { StepNames } from '../narrator/narrate.js';
+import { whereOf } from './issues-panel.js';
+import type { Checks } from './use-validation.js';
+
+// Steps keyed by id, so a diff row names the step rather than its place in the list.
+const byStep = (d: WorkflowDefinition): Record<string, unknown> => ({
+  ...d,
+  nodes: Object.fromEntries(d.nodes.map((n) => [n.id, n])),
+});
+
+/** Whether publish may go ahead, and if not, why: only errors on this very definition block. */
+export function publishBlock(checks: Checks, definition: WorkflowDefinition): string | null {
+  if (checks.status === 'unavailable') return null;
+  if (checks.status === 'failed') return "The check didn't run, so there's nothing to go on yet.";
+  if (checks.status === 'checking' || checks.checked !== definition)
+    return 'Checking the latest edit…';
+  return checks.issues.some((i) => i.severity === 'error')
+    ? 'Fix the issues that block publish first.'
+    : null;
+}
+
+/**
+ * The publish dialog (REQ-323): what publish would refuse or warn about, what changed since the
+ * saved definition, and what the workflow will do. Publishing an edit saves it first (D-024 turns
+ * a published workflow back to draft for that moment), then publishes. Only a clean check of the
+ * definition on screen lets it through, so publish refusing what was just saved is the rare case.
+ */
+export function PublishDialog(props: {
+  open: boolean;
+  workflowId: string;
+  saved: WorkflowDefinition;
+  definition: WorkflowDefinition;
+  checks: Checks;
+  names: StepNames;
+  onCancel: () => void;
+  onSaved: (definition: WorkflowDefinition) => void;
+  onPublished: (workflow: Workflow) => void;
+}): JSX.Element {
+  const { checks, definition, workflowId } = props;
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  const publish = useVersionAction(workflowId);
+  const [state, setState] = useState<
+    | { kind: 'idle' | 'sending' }
+    | { kind: 'failed'; error: unknown; saved: boolean; offline: boolean }
+  >({ kind: 'idle' });
+  const changes = useMemo(
+    () => jsonDiff(byStep(props.saved), byStep(definition)).filter((r) => r.changed),
+    [props.saved, definition],
+  );
+  const block = publishBlock(checks, definition);
+  // Findings about an earlier edit would mislead here, so only the check of this one is listed.
+  const current = checks.checked === definition ? checks.issues : [];
+  const errors = current.filter((i) => i.severity === 'error');
+  const warnings = current.filter((i) => i.severity === 'warning');
+  const lint = current.length - errors.length - warnings.length;
+
+  const send = async (): Promise<void> => {
+    setState({ kind: 'sending' });
+    // A retry after a refused publish does no PUT, but the workflow is still the draft it left.
+    let saved = state.kind === 'failed' && state.saved;
+    let offline = state.kind === 'failed' && state.offline;
+    try {
+      if (changes.length > 0) {
+        const workflow = await updateWorkflow(client, workflowId, definition);
+        queryClient.setQueryData(queryKeys.workflow(workflowId), workflow);
+        saved = true;
+        offline = workflow.status === 'draft';
+        props.onSaved(definition);
+      }
+      const workflow = await publish.mutateAsync({ kind: 'publish' });
+      setState({ kind: 'idle' });
+      props.onPublished(workflow);
+    } catch (error) {
+      setState({ kind: 'failed', error, saved, offline });
+    }
+  };
+
+  return (
+    <FormDialog
+      open={props.open}
+      title="Publish workflow"
+      description="Publishing makes this definition the version that triggers and hooks run. Runs already started keep the definition they started with."
+      submit={state.kind === 'sending' ? 'Publishing…' : 'Publish'}
+      submitDisabled={block !== null || state.kind === 'sending'}
+      returnFocus
+      onCancel={() => {
+        // The save and publish can't be called back once sent; the dialog stays to say how they end.
+        if (state.kind === 'sending') return;
+        setState({ kind: 'idle' });
+        props.onCancel();
+      }}
+      onSubmit={() => {
+        if (block === null && state.kind !== 'sending') void send();
+      }}
+    >
+      {block !== null && <p className="m-0 text-sm font-medium">{block}</p>}
+      {checks.status === 'unavailable' && (
+        <p className="m-0 text-sm">
+          This server doesn&apos;t offer checks before publishing. If publish refuses the
+          definition, your edits stay saved as the draft.
+        </p>
+      )}
+      {errors.length > 0 && (
+        <section aria-label="Blocks publish" className="grid gap-1 text-sm">
+          <h3 className="m-0 text-sm">{`Blocks publish (${String(errors.length)})`}</h3>
+          <ul className="m-0 pl-5">
+            {errors.map((i) => (
+              <li key={i.key}>{`${i.message} (${whereOf(i)})`}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {warnings.length > 0 && (
+        <section aria-label="Warnings" className="grid gap-1 text-sm">
+          <h3 className="m-0 text-sm">{`Publish allows these, but check them (${String(warnings.length)})`}</h3>
+          <ul className="m-0 pl-5">
+            {warnings.map((i) => (
+              <li key={i.key}>{`${i.message} (${whereOf(i)})`}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {lint > 0 && (
+        <p className="m-0 text-sm text-fg-muted">
+          {`${String(lint)} ${lint === 1 ? 'suggestion' : 'suggestions'} in the Issues list. Publish doesn't check these.`}
+        </p>
+      )}
+      {changes.length === 0 ? (
+        <p className="m-0 text-sm">No changes since the saved definition.</p>
+      ) : (
+        <div className="max-h-48 overflow-auto">
+          <JsonDiff
+            rows={changes}
+            caption={`Changes since the saved definition (${String(changes.length)})`}
+            beforeLabel="Saved"
+            afterLabel="This edit"
+          />
+        </div>
+      )}
+      <Narration
+        definition={definition}
+        names={props.names}
+        heading="What the published workflow will do"
+      />
+      {state.kind === 'failed' && (
+        <>
+          {state.saved && (
+            <p className="m-0 text-sm font-medium">
+              Your edits are saved as the draft, but they aren&apos;t published.
+              {state.offline &&
+                ' Until a publish succeeds, this workflow is a draft and refuses triggers and hooks.'}
+            </p>
+          )}
+          <ErrorBanner error={state.error} />
+        </>
+      )}
+    </FormDialog>
+  );
+}
