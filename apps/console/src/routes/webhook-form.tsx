@@ -1,6 +1,6 @@
 import type { CreateWebhookRequest, Webhook, WebhookKind } from '@relay/contract';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The webhook event enum uses Zod Mini under the console CSP.
-import { WebhookEventType } from '@relay/contract/webhook-events';
+import { isMailtoUrl, WebhookEventType } from '@relay/contract/webhook-events';
 import { useId, useState, type JSX, type Ref, type SubmitEvent } from 'react';
 import { Button } from '../components/button.js';
 import { SETTINGS_CARD, SETTINGS_INPUT, SETTINGS_LABEL } from './settings-controls.js';
@@ -15,9 +15,8 @@ const KIND_OPTIONS = [
 const isKind = (value: unknown): value is WebhookKind =>
   KIND_OPTIONS.some(([kind]) => kind === value);
 
-// One plain address, as the api checks it: no name, list or spaces (REQ-463).
-const isEmailAddress = (value: string): boolean =>
-  value.length <= 254 && /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/.test(value);
+// One plain address, by the api's own rule (REQ-463).
+const isEmailAddress = (value: string): boolean => isMailtoUrl(`mailto:${value}`);
 
 const isChat = (kind: WebhookKind): boolean => kind === 'slack' || kind === 'teams';
 

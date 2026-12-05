@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
 import type { RunStatus } from './runs.js';
-import { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+import { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
 // Outbound webhooks (REQ-237, REQ-467): production profile routes.
 
-export { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+export { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
 /** The event type a run status change is delivered as. */
 export const eventTypeOf = (status: RunStatus): WebhookEventType => `run.${status}`;
@@ -22,14 +22,6 @@ export const WebhookUrl = z
     const u = URL.parse(v);
     return u !== null && u.username === '' && u.password === '';
   }, 'must not carry a user name or password');
-
-// One plain address, the rule send_email applies (REQ-626): no display name, list or whitespace.
-const EMAIL_ADDRESS =
-  /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
-
-/** An email channel's destination (REQ-463): `mailto:` and one plain address, nothing else. */
-export const isMailtoUrl = (v: string): boolean =>
-  v.startsWith('mailto:') && v.length <= 7 + 254 && EMAIL_ADDRESS.test(v.slice(7));
 
 /** An http(s) URL, or for an email channel a `mailto:` address. The kind decides which. */
 const EndpointUrl = z.union([

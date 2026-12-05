@@ -33,6 +33,7 @@ import {
   createWebhookSender,
   type WebhookEmail,
   WEBHOOK_BATCH,
+  WEBHOOK_LEASE_SECONDS,
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
@@ -340,6 +341,11 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     from: config.email.from,
     credential: config.email.channelCredential,
     allowedDomains: config.email.allowedDomains,
+    // SMTP's whole-send deadline is three waits; both stay inside the 60 s delivery lease.
+    timeoutMs: Math.min(
+      config.email.transport === 'smtp' ? config.email.smtp.timeoutMs * 3 : WEBHOOK_TIMEOUT_MS,
+      (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
+    ),
   });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
@@ -406,7 +412,7 @@ function startWebhooks(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
-    email,
+    email: { ...email, shutdown: abort.signal },
     owner: config.lease.owner,
     log: logger.child({ component: 'webhook-sender' }),
     metrics,

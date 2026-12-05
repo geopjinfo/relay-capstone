@@ -531,6 +531,8 @@ export interface WebhookDeliveriesTable {
   payload: ColumnType<unknown, string, string>;
   state: Defaulted<string>;
   attempts: Defaulted<number>;
+  /** Times redelivered by hand (REQ-463); part of an email channel's idempotency key. */
+  redeliveries: Defaulted<number>;
   next_attempt_at: Defaulted<Date>;
   lease_owner: ColumnType<string | null, string | null | undefined, string | null>;
   lease_expires_at: ColumnType<Date | null, Date | string | null | undefined, Date | string | null>;

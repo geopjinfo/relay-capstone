@@ -733,6 +733,26 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       ['endpoint_updated', 'mailto:@example.org'],
     ]);
     expect(JSON.stringify(audit.rows)).not.toContain('ops@');
+    // A redelivery is counted, so the worker sends it under a new key.
+    const msg = `msg_${'e'.repeat(24)}`;
+    await h.tdb.pool.query(
+      `INSERT INTO webhook_deliveries (id, workspace_id, endpoint_id, event_id, event_type, payload, state)
+       VALUES ($1, 'ws_default', $2, '1-1', 'run.failed', '{}', 'succeeded')`,
+      [msg, email.id],
+    );
+    for (let i = 0; i < 2; i += 1) {
+      const again = await h.app.inject({
+        method: 'POST',
+        url: `/webhooks/${email.id}/deliveries/${msg}/redeliver`,
+        headers: AUTH,
+      });
+      expect(again.statusCode, again.body).toBeLessThan(300);
+    }
+    const counted = await h.tdb.pool.query(
+      'SELECT redeliveries FROM webhook_deliveries WHERE id = $1',
+      [msg],
+    );
+    expect(counted.rows).toEqual([{ redeliveries: 2 }]);
     for (const id of [email.id, standard.id]) {
       await h.app.inject({ method: 'DELETE', url: `/webhooks/${id}`, headers: AUTH });
     }

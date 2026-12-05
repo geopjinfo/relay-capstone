@@ -12,6 +12,8 @@ export interface ClaimedDelivery {
   readonly payload: unknown;
   /** Attempts before this one. */
   readonly attempts: number;
+  /** Times redelivered by hand (REQ-463). */
+  readonly redeliveries: number;
   readonly secretVersion: number;
   readonly secretCiphertext: Buffer;
 }
@@ -64,6 +66,7 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
         endpoint_id: string;
         payload: unknown;
         attempts: number;
+        redeliveries: number;
         kind: string;
         url: string;
         secret_version: number;
@@ -83,7 +86,7 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
                lease_expires_at = now() + make_interval(secs => ${leaseSeconds})
           FROM due, webhook_endpoints e
          WHERE d.id = due.id AND e.id = d.endpoint_id AND e.workspace_id = d.workspace_id
-        RETURNING d.id, d.workspace_id, d.endpoint_id, d.payload, d.attempts, e.kind, e.url,
+        RETURNING d.id, d.workspace_id, d.endpoint_id, d.payload, d.attempts, d.redeliveries, e.kind, e.url,
                   e.secret_version, e.secret_ciphertext`.execute(db);
       return res.rows.map((r) => ({
         id: r.id,
@@ -93,6 +96,7 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
         url: r.url,
         payload: r.payload,
         attempts: r.attempts,
+        redeliveries: r.redeliveries,
         secretVersion: r.secret_version,
         secretCiphertext: r.secret_ciphertext,
       }));

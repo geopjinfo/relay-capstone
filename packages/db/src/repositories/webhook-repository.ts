@@ -294,6 +294,7 @@ export function createWebhookRepository(
         .set({
           state: 'pending',
           attempts: 0,
+          redeliveries: sql<number>`redeliveries + 1`,
           next_attempt_at: sql<Date>`now()`,
           lease_owner: null,
           lease_expires_at: null,

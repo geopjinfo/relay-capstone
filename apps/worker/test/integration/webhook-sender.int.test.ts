@@ -30,6 +30,7 @@ import {
   createWebhookSender,
   DISABLE_AFTER_SECONDS,
   RETRY_DELAYS_SECONDS,
+  emailKey,
   type WebhookEmail,
   type WebhookPost,
   type WebhookSender,
@@ -312,6 +313,7 @@ describe('webhook sender', () => {
       from: 'relay@example.com',
       credential: 're_test_only',
       allowedDomains: [],
+      timeoutMs: 2_000,
     };
     const id = await delivery({}, 'run.failed');
     await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
@@ -342,11 +344,83 @@ describe('webhook sender', () => {
           subject: `Relay: ${line}`,
           text: line,
         },
-        options: { idempotencyKey: id, credential: 're_test_only' },
+        options: {
+          idempotencyKey: emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+          credential: 're_test_only',
+        },
       },
     ]);
     expect(received).toHaveLength(0);
     expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 1, last_status: 200 });
+  });
+
+  it('REQ-463: a redelivered or readdressed email gets a new key, and a retry keeps it', async () => {
+    const keys: string[] = [];
+    let fail = true;
+    const email: WebhookEmail = {
+      transport: {
+        name: 'resend',
+        send: (_message, options) => {
+          keys.push(options.idempotencyKey);
+          return fail
+            ? Promise.reject(new UpstreamError('upstream_timeout', 'transient', 'lost answer'))
+            : Promise.resolve({ messageId: 'em_2', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      const id = await delivery();
+      // Resend with no channel credential says which setting is missing, and sends nothing.
+      expect(await sender({ email }).pass()).toBe(1);
+      expect((await row(id)).last_error).toMatch(/RELAY_EMAIL_CHANNEL_CREDENTIAL/);
+      expect(keys).toEqual([]);
+      const keyed = { ...email, credential: 're_test_only' };
+      const due = () =>
+        db.pool.query(`UPDATE webhook_deliveries SET next_attempt_at = now() WHERE id = $1`, [id]);
+      await due();
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await due();
+      fail = false;
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', attempts = 0, next_attempt_at = now(),
+           redeliveries = redeliveries + 1 WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET url = 'mailto:oncall@example.com' WHERE id = $1`,
+        [ENDPOINT],
+      );
+      await db.pool.query(
+        `UPDATE webhook_deliveries SET state = 'pending', next_attempt_at = now() WHERE id = $1`,
+        [id],
+      );
+      expect(await sender({ email: keyed }).pass()).toBe(1);
+      const [first, retry, redelivered, readdressed] = keys;
+      expect(retry).toBe(first);
+      expect(new Set([first, redelivered, readdressed]).size).toBe(3);
+      expect(keys).toEqual([
+        emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 0 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 1 }, 'ops@example.com'),
+        emailKey({ id, redeliveries: 1 }, 'oncall@example.com'),
+      ]);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(received).toHaveLength(0);
   });
 
   it('REQ-463: an email delivery with no transport, a refused domain or a transport error fails and is retried', async () => {
@@ -358,6 +432,7 @@ describe('webhook sender', () => {
       from: 'relay@example.com',
       credential: null,
       allowedDomains: [],
+      timeoutMs: 2_000,
     });
     const cases: [WebhookEmail | undefined, RegExp][] = [
       [undefined, /^email_unavailable/],
