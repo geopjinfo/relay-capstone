@@ -369,3 +369,51 @@ it('REQ-548: a decision answer arriving after the credential ends is not kept', 
   await new Promise((done) => setTimeout(done, 20));
   expect(view.queryClient.getQueryCache().findAll({ queryKey: ['support-desk'] })).toEqual([]);
 });
+
+it('REQ-548: an eligible refund parks on the review gate, and the desk decides it with a note', async () => {
+  const view = renderConsole({
+    hash,
+    routes: {
+      ...routes,
+      ...waiting,
+      'GET /runs/run_desk': () =>
+        json(200, {
+          status: 'waiting_approval',
+          steps: [
+            { node_id: 'draft', output: { reply: 'Please send a photo.', citations: [] } },
+            { node_id: 'check', output: { body: { pass: true, issues: [] } } },
+            { node_id: 'approve_review', approval_id: 'apr_review' },
+          ],
+        }),
+      'GET /approvals/apr_review': () => json(200, { status: 'pending', run_id: 'run_desk' }),
+      'POST /approvals/apr_review/approve': () => json(200, { status: 'approved' }),
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'tkt_9001' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Triage' }));
+  expect(
+    await screen.findByText("Approving also starts a refund review for the ticket's order."),
+  ).toBeVisible();
+  fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+  expect(await screen.findByText('Reply approved.')).toBeVisible();
+  expect(view.calls.some(({ path }) => path === '/approvals/apr_review/approve')).toBe(true);
+});
+
+it('REQ-548: the view tabs are one Tab stop and the arrow keys switch them', async () => {
+  renderConsole({
+    hash,
+    routes: { ...routes, [`GET ${desk}/eval`]: () => json(200, { report: null }) },
+  });
+  const tickets = await screen.findByRole('tab', { name: 'Tickets' });
+  const evalTab = screen.getByRole('tab', { name: 'Eval' });
+  expect(tickets).toHaveAttribute('aria-selected', 'true');
+  expect(evalTab).toHaveAttribute('tabindex', '-1');
+  fireEvent.keyDown(tickets, { key: 'ArrowRight' });
+  expect(evalTab).toHaveFocus();
+  expect(evalTab).toHaveAttribute('aria-selected', 'true');
+  expect(await screen.findByText('No evaluation report is available yet.')).toBeVisible();
+  expect(screen.getByRole('tabpanel', { name: 'Eval' })).toBeVisible();
+  fireEvent.keyDown(evalTab, { key: 'Home' });
+  expect(tickets).toHaveFocus();
+  expect(screen.getByRole('tabpanel', { name: 'Tickets' })).toBeVisible();
+});

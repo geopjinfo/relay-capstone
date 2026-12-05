@@ -1,6 +1,5 @@
-import { Tabs } from '@base-ui/react/tabs';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type JSX } from 'react';
+import { useId, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { useApi } from '../../api/api-context.js';
 import { triggerWorkflow } from '../../api/endpoints.js';
 import { Button } from '../../components/button.js';
@@ -19,7 +18,7 @@ import {
 import { TriageResult } from './triage-result.js';
 
 const TAB =
-  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted data-[active]:border-accent data-[active]:text-fg';
+  'cursor-pointer border-b-2 border-transparent bg-transparent px-2 py-1 text-sm text-fg-muted aria-selected:border-accent aria-selected:text-fg';
 const key = (part: string, id?: string | null) => ['support-desk', part, id];
 const TRIGGER = ['support-desk', 'trigger'];
 
@@ -225,25 +224,81 @@ function Tickets(): JSX.Element {
   );
 }
 
+const VIEWS = [
+  { id: 'tickets', label: 'Tickets' },
+  { id: 'eval', label: 'Eval' },
+] as const;
+type View = (typeof VIEWS)[number]['id'];
+
+// A two-tab list of its own: Base UI Tabs here split its shared code out of the first-load chunk.
 export default function SupportDeskPage(): JSX.Element {
-  const [tab, setTab] = useState('tickets');
+  const [tab, setTab] = useState<View>('tickets');
+  const base = useId();
+  const tabs = useRef(new Map<View, HTMLButtonElement>());
+  function onKeyDown(event: KeyboardEvent): void {
+    const at = VIEWS.findIndex((view) => view.id === tab);
+    const to =
+      event.key === 'ArrowRight'
+        ? (at + 1) % VIEWS.length
+        : event.key === 'ArrowLeft'
+          ? (at + VIEWS.length - 1) % VIEWS.length
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? VIEWS.length - 1
+              : -1;
+    const next = VIEWS[to];
+    if (next === undefined) return;
+    event.preventDefault();
+    setTab(next.id);
+    tabs.current.get(next.id)?.focus();
+  }
   return (
     <section>
       <h1>Support desk</h1>
-      <Tabs.Root value={tab} onValueChange={setTab}>
-        <Tabs.List aria-label="Support desk views" className="flex gap-2">
-          <Tabs.Tab className={TAB} value="tickets">
-            Tickets
-          </Tabs.Tab>
-          <Tabs.Tab className={TAB} value="eval">
-            Eval
-          </Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="tickets" keepMounted>
-          <Tickets />
-        </Tabs.Panel>
-        <Tabs.Panel value="eval">{tab === 'eval' && <EvalPanel />}</Tabs.Panel>
-      </Tabs.Root>
+      <div
+        role="tablist"
+        aria-label="Support desk views"
+        className="flex gap-2"
+        onKeyDown={onKeyDown}
+      >
+        {VIEWS.map((view) => (
+          <button
+            key={view.id}
+            ref={(node) => {
+              if (node) tabs.current.set(view.id, node);
+            }}
+            type="button"
+            role="tab"
+            id={`${base}-${view.id}-tab`}
+            aria-controls={`${base}-${view.id}`}
+            aria-selected={tab === view.id}
+            tabIndex={tab === view.id ? 0 : -1}
+            className={TAB}
+            onClick={() => {
+              setTab(view.id);
+            }}
+          >
+            {view.label}
+          </button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        id={`${base}-tickets`}
+        aria-labelledby={`${base}-tickets-tab`}
+        hidden={tab !== 'tickets'}
+      >
+        <Tickets />
+      </div>
+      <div
+        role="tabpanel"
+        id={`${base}-eval`}
+        aria-labelledby={`${base}-eval-tab`}
+        hidden={tab !== 'eval'}
+      >
+        {tab === 'eval' && <EvalPanel />}
+      </div>
     </section>
   );
 }
