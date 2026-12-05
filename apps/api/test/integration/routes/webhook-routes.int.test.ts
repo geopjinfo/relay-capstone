@@ -696,6 +696,48 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
     }
   });
 
+  it('REQ-463: an email channel takes one mailto: address, reads it back, and audits only its domain', async () => {
+    for (const body of [
+      { kind: 'email', url: 'https://example.com/hook', event_types: ['run.failed'] },
+      { kind: 'email', url: 'mailto:a@example.com,b@example.com', event_types: ['run.failed'] },
+      { kind: 'email', url: 'mailto:Ops <ops@example.com>', event_types: ['run.failed'] },
+      { url: 'mailto:ops@example.com', event_types: ['run.failed'] },
+      { kind: 'slack', url: 'mailto:ops@example.com', event_types: ['run.failed'] },
+    ]) {
+      expect((await create(body)).statusCode, JSON.stringify(body)).toBe(400);
+    }
+    const email = await created({
+      kind: 'email',
+      url: 'mailto:ops@example.com',
+      event_types: ['run.failed', 'run.waiting_approval'],
+    });
+    expect(email).toMatchObject({ kind: 'email', url: 'mailto:ops@example.com' });
+    const patch = (id: string, url: string) =>
+      h.app.inject({
+        method: 'PATCH',
+        url: `/webhooks/${id}`,
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ url }),
+      });
+    expect((await patch(email.id, 'https://example.com/hook')).statusCode).toBe(400);
+    const moved = await patch(email.id, 'mailto:oncall@example.org');
+    expect(moved.statusCode, moved.body).toBe(200);
+    const standard = await created({ url: 'https://example.com/std', event_types: ['run.failed'] });
+    expect((await patch(standard.id, 'mailto:ops@example.com')).statusCode).toBe(400);
+    const audit = await h.tdb.pool.query<{ action: string; summary: Record<string, unknown> }>(
+      `SELECT action, summary FROM audit_events WHERE target_id = $1 ORDER BY occurred_at, id`,
+      [email.id],
+    );
+    expect(audit.rows.map((r) => [r.action, r.summary['origin']])).toEqual([
+      ['endpoint_created', 'mailto:@example.com'],
+      ['endpoint_updated', 'mailto:@example.org'],
+    ]);
+    expect(JSON.stringify(audit.rows)).not.toContain('ops@');
+    for (const id of [email.id, standard.id]) {
+      await h.app.inject({ method: 'DELETE', url: `/webhooks/${id}`, headers: AUTH });
+    }
+  });
+
   it('REQ-440: test send queues a notification.test delivery the worker sends, audited; a disabled endpoint is refused', async () => {
     const teams = await created({
       kind: 'teams',

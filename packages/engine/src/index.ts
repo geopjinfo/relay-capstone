@@ -191,6 +191,7 @@ export {
 export { httpRequestExecutor } from './executors/http-request.js';
 export { notifyExecutor } from './executors/notify.js';
 export {
+  plainEmailAddress,
   SEND_EMAIL_TEXT_MAX,
   sendEmailExecutor,
   type SendEmailDeps,

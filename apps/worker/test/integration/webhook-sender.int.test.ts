@@ -18,12 +18,19 @@ import {
   createUnitOfWork,
   createWebhookSendRepository,
 } from '@relay/db';
-import { SecretsUnavailableError, type SecretCipher } from '@relay/engine';
+import {
+  SecretsUnavailableError,
+  UpstreamError,
+  type EmailMessage,
+  type EmailSendOptions,
+  type SecretCipher,
+} from '@relay/engine';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import {
   createWebhookSender,
   DISABLE_AFTER_SECONDS,
   RETRY_DELAYS_SECONDS,
+  type WebhookEmail,
   type WebhookPost,
   type WebhookSender,
 } from '../../src/services/webhook-sender.js';
@@ -176,6 +183,7 @@ function sender(
     dispatcher?: ReturnType<typeof createSsrfGuardedAgent>;
     timeoutMs?: number;
     abort?: AbortController;
+    email?: WebhookEmail;
   } = {},
 ): WebhookSender {
   const kdb = createDb(workerPool);
@@ -198,6 +206,7 @@ function sender(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
+    ...(opts.email === undefined ? {} : { email: opts.email }),
     owner: opts.owner ?? 'worker-a',
     log,
     random: () => 0.5,
@@ -285,6 +294,102 @@ describe('webhook sender', () => {
         },
       ],
     });
+  });
+
+  it('REQ-463: an email channel sends the event line through the worker transport, keyed on the delivery id', async () => {
+    const sent: { message: EmailMessage; options: Omit<EmailSendOptions, 'signal'> }[] = [];
+    const email: WebhookEmail = {
+      transport: {
+        name: 'fake',
+        send: (message, options) => {
+          sent.push({
+            message,
+            options: { idempotencyKey: options.idempotencyKey, credential: options.credential },
+          });
+          return Promise.resolve({ messageId: 'em_1', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: 're_test_only',
+      allowedDomains: [],
+    };
+    const id = await delivery({}, 'run.failed');
+    await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+      id,
+      {
+        type: 'run.failed',
+        data: { run_id: 'run_9', workflow_id: 'wf_pay', to_status: 'failed', error_code: 'boom' },
+      },
+    ]);
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      expect(await sender({ email }).pass()).toBe(1);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    const line = 'Run run_9 of workflow wf_pay failed (boom).';
+    expect(sent).toEqual([
+      {
+        message: {
+          from: 'relay@example.com',
+          to: 'ops@example.com',
+          subject: `Relay: ${line}`,
+          text: line,
+        },
+        options: { idempotencyKey: id, credential: 're_test_only' },
+      },
+    ]);
+    expect(received).toHaveLength(0);
+    expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 1, last_status: 200 });
+  });
+
+  it('REQ-463: an email delivery with no transport, a refused domain or a transport error fails and is retried', async () => {
+    const failing = (error: Error): WebhookEmail => ({
+      transport: {
+        name: 'fake',
+        send: () => Promise.reject(error),
+      },
+      from: 'relay@example.com',
+      credential: null,
+      allowedDomains: [],
+    });
+    const cases: [WebhookEmail | undefined, RegExp][] = [
+      [undefined, /^email_unavailable/],
+      [
+        { ...failing(new Error('unused')), allowedDomains: ['corp.example'] },
+        /^recipient_not_allowed/,
+      ],
+      [
+        failing(new UpstreamError('upstream_timeout', 'transient', 'smtp timed out')),
+        /^upstream_timeout: smtp timed out/,
+      ],
+    ];
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:ops@example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      for (const [email, error] of cases) {
+        const id = await delivery();
+        expect(await sender(email === undefined ? {} : { email }).pass()).toBe(1);
+        const r = await row(id);
+        expect(r).toMatchObject({ state: 'pending', attempts: 1, last_status: null });
+        expect(r.last_error).toMatch(error);
+        await db.pool.query(`UPDATE webhook_deliveries SET state = 'dead' WHERE id = $1`, [id]);
+      }
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(received).toHaveLength(0);
   });
 
   it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {

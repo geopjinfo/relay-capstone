@@ -315,6 +315,7 @@ export {
   CreateWebhookRequest,
   eventTypeOf,
   isChatKind,
+  isMailtoUrl,
   TEST_EVENT_TYPE,
   UpdateWebhookRequest,
   Webhook,

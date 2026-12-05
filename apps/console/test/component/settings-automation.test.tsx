@@ -1621,3 +1621,65 @@ it('REQ-362: an Undo that answers after sign-out says nothing to the next person
   await new Promise((r) => setTimeout(r, 100));
   expect(screen.getByRole('region', { name: 'Notifications' })).toHaveTextContent('');
 });
+
+it('REQ-463: creates an email channel from one address and sends it as mailto', async () => {
+  const user = userEvent.setup();
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [] }),
+      'POST /webhooks': () =>
+        json(201, {
+          ...WEBHOOK,
+          kind: 'email',
+          url: 'mailto:ops@example.com',
+          secret: 'whsec_creation_fixture',
+        }),
+    },
+  });
+  await user.selectOptions(await screen.findByLabelText('Send as'), 'Email');
+  const address = screen.getByLabelText('Email address');
+  await user.type(address, 'Ops <ops@example.com>');
+  await user.click(screen.getByLabelText('run.failed'));
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Enter one email address, with no name or second address.',
+  );
+  expect(calls.some(({ method }) => method === 'POST')).toBe(false);
+  await user.clear(address);
+  await user.type(address, 'ops@example.com');
+  await user.click(screen.getByRole('button', { name: 'Create webhook' }));
+  await waitFor(() => {
+    expect(calls.filter(({ method }) => method === 'POST').map(({ body }) => body)).toEqual([
+      '{"url":"mailto:ops@example.com","description":"","event_types":["run.failed"],"workflow_id":null,"kind":"email"}',
+    ]);
+  });
+});
+
+it('REQ-463: an email channel shows its address and edits it without the mailto prefix', async () => {
+  const user = userEvent.setup();
+  const email = { ...WEBHOOK, kind: 'email', url: 'mailto:ops@example.com' } satisfies Webhook;
+  const { calls } = renderSignedIn({
+    hash: '#/settings/outbound-webhooks',
+    routes: {
+      'GET /webhooks': () => json(200, { webhooks: [email] }),
+      'PATCH /webhooks/whk_1': () => json(200, { ...email, url: 'mailto:oncall@example.com' }),
+    },
+  });
+  const row = (await screen.findByText('Email channel')).closest('li');
+  if (row === null) throw new Error('missing row');
+  expect(within(row).getByText('mailto:ops@example.com')).toBeInTheDocument();
+  await user.click(within(row).getByRole('button', { name: 'Edit webhook' }));
+  const edit = within(screen.getByRole('form', { name: 'Edit webhook' }));
+  const address = edit.getByLabelText('Email address');
+  expect(address).toHaveValue('ops@example.com');
+  expect(address).not.toHaveAccessibleDescription(/stays hidden/);
+  await user.clear(address);
+  await user.type(address, 'oncall@example.com');
+  await user.click(edit.getByRole('button', { name: 'Save webhook' }));
+  await waitFor(() => {
+    expect(calls.find(({ method }) => method === 'PATCH')?.body).toContain(
+      '"url":"mailto:oncall@example.com"',
+    );
+  });
+});

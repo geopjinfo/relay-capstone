@@ -1,12 +1,14 @@
 import type { ClaimedDelivery, SecretReader, UnitOfWork, WebhookSendRepository } from '@relay/db';
 import {
+  plainEmailAddress,
   SecretIntegrityError,
   SecretsUnavailableError,
   UpstreamError,
+  type EmailTransport,
   type SecretCipher,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
-import { renderBody } from './notification-format.js';
+import { notificationText, renderBody } from './notification-format.js';
 import type { WebhookAttemptOutcome } from '../observability/metrics.js';
 
 /**
@@ -33,6 +35,17 @@ export interface WebhookPost {
   readonly body: string;
 }
 
+/** How email channels go out (REQ-463): the worker's own transport, sender and credential. */
+export interface WebhookEmail {
+  /** Null when RELAY_EMAIL_TRANSPORT is none: every email delivery fails with that reason. */
+  readonly transport: EmailTransport | null;
+  readonly from: string | null;
+  /** RELAY_EMAIL_CHANNEL_CREDENTIAL. Never logged. */
+  readonly credential: string | null;
+  /** RELAY_EMAIL_ALLOWED_DOMAINS, as send_email applies it; empty allows any. */
+  readonly allowedDomains: readonly string[];
+}
+
 export interface WebhookSenderRepos {
   readonly webhookSends: WebhookSendRepository;
   readonly secretReads: SecretReader;
@@ -53,6 +66,8 @@ export interface WebhookSenderDeps {
       body: string,
     ): Readonly<Record<string, string>>;
   };
+  /** Email channels (REQ-463); without it an email delivery fails as having no transport. */
+  readonly email?: WebhookEmail;
   /** This worker's lease owner id. */
   readonly owner: string;
   readonly log: Logger;
@@ -144,6 +159,10 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
     if (key === 'unavailable' || key === undefined) return { kind: 'release' };
     if (key === 'corrupt')
       return { kind: 'failed', status: null, error: 'the signing secret does not open; rotate it' };
+    if (d.kind === 'email') {
+      key.fill(0);
+      return sendEmail(d);
+    }
     // jsonb hands back the same content each time; this string is what is signed and sent.
     const body = renderBody(d.kind, d.payload);
     try {
@@ -167,6 +186,48 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       return { kind: 'failed', status: null, error: `${err.code}: ${err.message}` };
     } finally {
       key.fill(0);
+    }
+  }
+
+  /**
+   * An email channel's delivery (REQ-463). The delivery id is the provider's idempotency key, so
+   * a retry after a lost answer is deduped where Resend is the transport; over SMTP it becomes
+   * the Message-ID. A refusal that a retry can't fix still counts as an attempt, so the endpoint
+   * is disabled as failing like any other, and the reason shows on the delivery.
+   */
+  async function sendEmail(d: ClaimedDelivery): Promise<Attempt> {
+    const email = deps.email;
+    if (email?.transport == null || email.from === null)
+      return {
+        kind: 'failed',
+        status: null,
+        error: 'email_unavailable: set RELAY_EMAIL_TRANSPORT and RELAY_EMAIL_FROM on the worker',
+      };
+    const to = plainEmailAddress(d.url.startsWith('mailto:') ? d.url.slice(7) : '');
+    if (to === null)
+      return { kind: 'failed', status: null, error: 'invalid_email: the channel address' };
+    const allowed = email.allowedDomains;
+    if (allowed.length > 0 && !allowed.includes(to.slice(to.lastIndexOf('@') + 1).toLowerCase()))
+      return {
+        kind: 'failed',
+        status: null,
+        error: 'recipient_not_allowed: the domain is not in RELAY_EMAIL_ALLOWED_DOMAINS',
+      };
+    const text = notificationText(d.payload);
+    try {
+      const receipt = await email.transport.send(
+        { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text },
+        {
+          idempotencyKey: d.id,
+          credential: email.credential,
+          signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
+        },
+      );
+      return { kind: 'sent', status: receipt.status };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      if (deps.stopping?.() === true) return { kind: 'release' };
+      return { kind: 'failed', status: err.status ?? null, error: `${err.code}: ${err.message}` };
     }
   }
 

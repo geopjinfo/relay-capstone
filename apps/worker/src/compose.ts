@@ -31,6 +31,7 @@ import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type WebhookEmail,
   WEBHOOK_BATCH,
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
@@ -333,7 +334,13 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           metrics,
         });
   // REQ-237: outbound webhooks, through the same SSRF guard as workflow calls.
-  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics);
+  // REQ-463: email channels send through the same transport send_email steps use.
+  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics, {
+    transport: emailTransport(config, client),
+    from: config.email.from,
+    credential: config.email.channelCredential,
+    allowedDomains: config.email.allowedDomains,
+  });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -369,6 +376,7 @@ function startWebhooks(
   guard: ReturnType<typeof guardedDispatcher>,
   logger: Logger,
   metrics: WorkerMetrics,
+  email: WebhookEmail,
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_WEBHOOKS') || config.secrets === null) return null;
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
@@ -398,6 +406,7 @@ function startWebhooks(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
+    email,
     owner: config.lease.owner,
     log: logger.child({ component: 'webhook-sender' }),
     metrics,

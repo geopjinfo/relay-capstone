@@ -6,7 +6,7 @@ import type { WorkspaceScope } from './tenancy.js';
 /** Matches the contract's `TEST_EVENT_TYPE`; the db package doesn't import the contract. */
 export const TEST_EVENT_TYPE = 'notification.test';
 
-export type WebhookEndpointKind = 'standard' | 'slack' | 'teams';
+export type WebhookEndpointKind = 'standard' | 'slack' | 'teams' | 'email';
 
 export interface WebhookEndpointRecord {
   readonly id: string;
@@ -136,7 +136,7 @@ const DELIVERY_COLUMNS = [
 type DeliveryRow = Pick<Selectable<WebhookDeliveriesTable>, (typeof DELIVERY_COLUMNS)[number]>;
 
 const kindOf = (v: string): WebhookEndpointKind =>
-  v === 'slack' || v === 'teams' ? v : 'standard';
+  v === 'slack' || v === 'teams' || v === 'email' ? v : 'standard';
 
 const disabledReasonOf = (v: string | null): WebhookEndpointRecord['disabledReason'] =>
   v === 'manual' || v === 'failing' ? v : null;

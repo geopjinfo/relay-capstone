@@ -205,6 +205,9 @@ export const WORKER_ENV_SCHEMA = z
         );
       }, 'must be https (http only on localhost, 127.0.0.1 or [::1])')
       .default('https://api.resend.com'),
+    // REQ-463: the Resend api key or SMTP password email notification channels send with. A
+    // channel belongs to the workspace, not to a step, so it has no credential reference of its own.
+    RELAY_EMAIL_CHANNEL_CREDENTIAL: optionalBlankIsUnset(z.string().min(1).max(4_096)),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()
@@ -397,6 +400,8 @@ export interface WorkerConfig {
       readonly timeoutMs: number;
     };
     readonly allowedDomains: readonly string[];
+    /** REQ-463: what email channels send with; null sends with none. Never logged. */
+    readonly channelCredential: string | null;
   };
   /** RELAY_ENFORCE_LIMITS: AI steps get the run's remaining max_ai_tokens (REQ-234). */
   readonly enforceLimits: boolean;
@@ -584,6 +589,7 @@ export function loadWorkerConfig(
         timeoutMs: e.RELAY_SMTP_TIMEOUT_MS,
       },
       allowedDomains: e.RELAY_EMAIL_ALLOWED_DOMAINS,
+      channelCredential: e.RELAY_EMAIL_CHANNEL_CREDENTIAL ?? null,
     },
   });
 }
