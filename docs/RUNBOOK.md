@@ -21,6 +21,20 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 
 Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` and the ledger. The incident steps and the postmortem template are in [PLAYBOOK.md section 15](PLAYBOOK.md#15-incidents-and-postmortems).
 
+## System health (production)
+`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262).
+
+| Check | `warn` or `fail` means | Do |
+|---|---|---|
+| `clock` | Database and api clocks differ by more than 1 s (`warn`) or 5 s (`fail`). Leases use the database clock, logs the host's | Fix NTP on whichever host is off |
+| `leases` | A lease expired more than 60 s ago and nothing reclaimed it | See Lease churn and Workers saturated below; check `docker compose ps worker` |
+| `queue` | Work is due and no worker is live (`fail`) | Start a worker; see Queue backlog |
+| `retention` | More than ten purge batches behind, or no purge login | See Run retention; set `DATABASE_PURGE_URL` |
+| `migrations` | A bundled migration isn't applied (`fail`), or the database has one this api doesn't know (`warn`, an older api on a newer schema) | `pnpm db:migrate`, or finish the rollout of the newer api |
+| `workers` | No live worker, mixed versions or feature sets, or a lease holder that never announced itself | Expected mid-rollout; otherwise see Rolling out a feature the worker must support |
+
+`relay doctor --strict` exits 1 on any warning, for the last step of a deploy. Before a tag, save the gate's output (`pnpm gate:graded 2>&1 | tee gate.log`) and run `node scripts/release-notes.mjs --gate-log gate.log` (PLAYBOOK, Releases).
+
 ## Runs stuck in `running`
 
 **You see.** A run shows `running` for minutes, and its trace isn't growing.
@@ -470,13 +484,16 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 - **A leaked credential.** `PUT` a new version with new `secrets`, then check `GET /connections/{name}` shows the new version's `secrets_from_version` equal to its own number. Older versions stay stored, because a run may have pinned them.
 - **Stop all use at once.** `POST /connections/{name}/disable`. Enable sets the status back to `unchecked`.
 - **503 `secrets_unavailable`.** As for secrets: the workspace key can't be unwrapped. See the secrets store section.
+- **Use one in a workflow.** Set an `http_request` header to `{"$connection": "NAME"}`: `Authorization` for `bearer` and `basic`, the connection's own header for `api_key`. The node's `url` needs a literal scheme and host. Turn connections on for every worker before the api (see the next section; the feature is `connection_refs`).
+- **422 `connection_missing` on a trigger.** The workflow names a connection that doesn't exist or is disabled. Add or enable it, then trigger again.
+- **Steps failing `connection_disabled`, `destination_blocked` or `connection_unusable`.** Disabled after the trigger; the request's host isn't in the pinned version's origins; or the header doesn't suit the type (or the run has no pin, or uses an `hmac` connection, which a header can't carry). All are permanent: fix the connection or the definition, then re-run, which pins the current version. Find them with `SELECT run_id, node_id, error->>'message' FROM steps WHERE error->>'code' IN ('connection_disabled', 'connection_unusable') ORDER BY started_at DESC LIMIT 20`.
 
 ## Rolling out a feature the worker must support
 
-Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), and extension steps (`code_step`, `match_input_step` and `wait_event_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
+Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), and extension steps (`code_step`, `match_input_step` and `wait_event_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.
 
 1. **Ship the claim everywhere, feature off.** Deploy the new worker image to every worker with the feature's flag still off on the api. Drain the old workers (`SIGTERM`, then wait for their leases to end). Nothing needs the feature yet, so the new claim changes nothing.
-2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for the extension step features: `RELAY_EXT_CATALOG=true` on an upgraded worker image, which lists all three node types) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
+2. **Turn the feature on for the workers, then the api.** Give every worker the feature's settings (for `secret_refs`: `RELAY_SECRETS=true` and the same KEK as the api; for `connection_refs`: `RELAY_CONNECTIONS=true` as well; for the extension step features: `RELAY_EXT_CATALOG=true` on an upgraded worker image, which lists all three node types) and restart them; each announces the features it declares in `worker_presence`. Then start the api with the flag on. The api checks first and refuses to start, exit 1, while any live worker lacks the feature. The log line names the flag and each worker that lacks it, with `no feature-aware claim` for an old worker still holding a lease.
 
 - **Who is live.** `SELECT owner, worker_version, features, seen_at FROM worker_presence ORDER BY seen_at DESC;` A row older than 60 s no longer counts. A worker that was killed keeps its row until then, so wait a minute after a forced stop.
 - **A run stuck in `queued` with `required_features`.** No live worker declares what it needs (`SELECT required_features FROM runs WHERE id = '<run>'`). Turn the feature on for at least one worker; the run is claimed on its next poll.

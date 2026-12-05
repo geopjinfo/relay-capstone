@@ -32,19 +32,22 @@ const HeaderName = z
     'is reserved',
   );
 const Credential = z.string().min(1).max(CONNECTION_SECRET_MAX);
-// Sent as a header value: a control character (a pasted trailing newline, say) would fail every
-// call at send time, so it is refused when the admin can still see why.
+// Sent as a header value: a control character (a pasted trailing newline, say) or a character
+// past 0xFF would fail every call at send time, and HTTP clients trim outer spaces and tabs, so
+// the credential sent would differ from the one stored. All are refused when the admin can still
+// see why.
 const HeaderCredential = Credential.refine((v) => {
   for (let i = 0; i < v.length; i += 1) {
     const c = v.charCodeAt(i);
-    if (c < 0x20 || c === 0x7f) return false;
+    if (c < 0x20 || c === 0x7f || c > 0xff) return false;
   }
-  return true;
-}, 'must not contain control characters such as a newline');
+  return v.trim() === v;
+}, 'must be printable Latin-1 with no control characters, such as a newline, and no leading or trailing space');
 
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
- * The worker turns these into request headers in REQ-465; nothing here sends anything.
+ * The worker turns bearer, api_key and basic credentials into a request header when a step names
+ * the connection (REQ-460 part two); hmac signs a body, which waits for REQ-465.
  */
 export const CONNECTION_SHAPES = {
   bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },

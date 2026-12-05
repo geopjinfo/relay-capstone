@@ -12,6 +12,7 @@ import {
   DomainError,
   equalJitterMs,
   isNodeType,
+  nodeConnectionRefs,
   nodeSecretRefs,
   planNextStep,
   resumeApproval,
@@ -37,6 +38,7 @@ import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from '../runner/run-handler.js';
 import { redactInput } from './redact-input.js';
+import type { ConnectionResolver } from './connection-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
 export type ExecutorRegistry = Readonly<Partial<Record<StepType, NodeExecutor>>>;
@@ -59,6 +61,8 @@ export interface StepServiceDeps {
   readonly metrics?: StepMetrics;
   /** Resolves `{"$secret": ...}` references; present only with RELAY_SECRETS on (REQ-223). */
   readonly secrets?: SecretResolver;
+  /** Fills `{"$connection": ...}` header values; present only with RELAY_CONNECTIONS on (REQ-460). */
+  readonly connections?: ConnectionResolver;
   /** RELAY_ENFORCE_LIMITS: an AI step gets the run's remaining `max_ai_tokens` (REQ-234). */
   readonly enforceLimits?: boolean;
 }
@@ -631,6 +635,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           error: {
             code: 'secret_unavailable',
             message: 'this worker runs with RELAY_SECRETS off and cannot open the pinned secrets',
+          },
+        },
+        elapsedMs: Math.max(0, now() - started),
+        blockedBeforeExecutor: true,
+      };
+    }
+    // Connection credentials go in the same way, after any secrets (REQ-460).
+    if (deps.connections !== undefined) {
+      const materialized = await deps.connections.materialize(p.run, toRun);
+      if (!materialized.ok)
+        return {
+          result: materialized.result,
+          elapsedMs: Math.max(0, now() - started),
+          blockedBeforeExecutor: true,
+        };
+      toRun = { ...toRun, input: materialized.input };
+    } else if (
+      Object.keys(p.run.connectionPins ?? {}).length > 0 &&
+      nodeConnectionRefs(planned.node).length > 0
+    ) {
+      // Pinned by the api but this worker can't open them: retry rather than send references.
+      return {
+        result: {
+          kind: 'failed',
+          class: 'transient',
+          error: {
+            code: 'secret_unavailable',
+            message:
+              'this worker runs with RELAY_CONNECTIONS off and cannot open the pinned connections',
           },
         },
         elapsedMs: Math.max(0, now() - started),

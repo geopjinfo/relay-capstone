@@ -22,6 +22,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_input_schema',
   'invalid_on_failure',
   'invalid_redaction',
+  'invalid_connection_ref',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -63,6 +64,7 @@ export const API_ERROR_CODES = [
   'secret_missing',
   'connection_secrets_required',
   'input_invalid',
+  'connection_missing',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -83,6 +85,8 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'waitpoint_not_pending',
   // A redaction block is production-only (REQ-571), so graded publish never sends this.
   'invalid_redaction',
+  'invalid_connection_ref',
+  'connection_missing',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

@@ -236,6 +236,14 @@ export {
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
 export {
+  HEALTH_CHECKS,
+  HEALTH_STATUSES,
+  SystemHealthCheck,
+  HealthCheckName,
+  SystemHealth,
+  HealthStatus,
+} from './health.js';
+export {
   FLAG_NAMES,
   FLAG_REGISTRY,
   flagOn,

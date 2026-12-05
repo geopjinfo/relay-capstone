@@ -26,7 +26,9 @@ export type StepErrorCode =
   | 'code_error'
   | 'no_route_matched'
   | 'invalid_routing'
-  | 'wait_timed_out';
+  | 'wait_timed_out'
+  | 'connection_disabled'
+  | 'connection_unusable';
 
 export interface StepError {
   readonly code: StepErrorCode;

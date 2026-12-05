@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLocalKeyWrapper, dataKeyAad, open, secretAad } from '@relay/clients';
-import { API_KEY_SCOPES, Connection, ConnectionList, ErrorBody } from '@relay/contract';
+import {
+  API_KEY_SCOPES,
+  Connection,
+  ConnectionList,
+  ErrorBody,
+  TriggerResponse,
+} from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createLogger } from '../../../src/observability/logger.js';
@@ -423,6 +429,131 @@ describe('/connections access', () => {
         ['ALPHA', ['https://api.example.com:443']],
         ['ZED', ['https://api.example.com:443']],
       ]);
+    } finally {
+      await h.close();
+    }
+  });
+});
+
+describe('connection references in workflows (REQ-460 part two)', () => {
+  const def = (id: string, url: string, headers: Record<string, unknown>, body: unknown = {}) => ({
+    id,
+    name: 'Calls with a connection',
+    trigger: { type: 'manual' },
+    entry: 'call',
+    limits: { max_steps: 5 },
+    nodes: [
+      {
+        id: 'call',
+        type: 'http_request',
+        params: { method: 'POST', url, headers, body },
+        next: null,
+      },
+    ],
+  });
+  const send = (h: ApiHarness, url: string, body?: unknown) =>
+    h.app.inject({
+      method: 'POST',
+      url,
+      headers: body === undefined ? AUTH : JSON_AUTH,
+      ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
+    });
+  const pinsOf = async (h: ApiHarness, body: string) => {
+    const res = await h.tdb.pool.query<{ connection_pins: unknown }>(
+      'SELECT connection_pins FROM runs WHERE id = $1',
+      [TriggerResponse.parse(JSON.parse(body)).run_id],
+    );
+    return res.rows[0]?.connection_pins;
+  };
+
+  it('REQ-460: publish checks references, and a trigger pins the current version or refuses a missing or disabled one', async () => {
+    const h = await startApi({ env: ENV });
+    try {
+      const good = def('wf_conn_ok', 'https://api.example.com/charge', {
+        Authorization: { $connection: 'BILLING' },
+      });
+      expect((await send(h, '/workflows', good)).statusCode).toBe(201);
+      expect((await send(h, '/workflows/wf_conn_ok/publish')).statusCode).toBe(200);
+
+      const missing = await send(h, '/workflows/wf_conn_ok/trigger', { input: {} });
+      expect(missing.statusCode, missing.body).toBe(422);
+      expect(errorOf(missing.body)).toMatchObject({ code: 'connection_missing' });
+      expect(errorOf(missing.body).message).toContain('BILLING');
+
+      expect((await put(h, 'BILLING', bearer())).statusCode).toBe(201);
+      expect(
+        (
+          await put(
+            h,
+            'BILLING',
+            bearer({ secrets: undefined, allowed_origins: ['https://api.example.com'] }),
+          )
+        ).statusCode,
+      ).toBe(201);
+      const run = await send(h, '/workflows/wf_conn_ok/trigger', { input: {} });
+      expect(run.statusCode, run.body).toBe(202);
+      expect(await pinsOf(h, run.body)).toEqual({ BILLING: 2 });
+
+      await send(h, '/connections/BILLING/disable');
+      const off = await send(h, '/workflows/wf_conn_ok/trigger', { input: {} });
+      expect(off.statusCode).toBe(422);
+      expect(errorOf(off.body)).toMatchObject({ code: 'connection_missing' });
+
+      // A templated host could send the credential anywhere: refused.
+      const anywhere = def('wf_conn_host', '{{trigger.body.callback}}', {
+        Authorization: { $connection: 'BILLING' },
+      });
+      expect((await send(h, '/workflows', anywhere)).statusCode).toBe(201);
+      const host = await send(h, '/workflows/wf_conn_host/publish');
+      expect(host.statusCode).toBe(422);
+      expect(errorOf(host.body)).toMatchObject({
+        code: 'invalid_connection_ref',
+        details: [{ path: 'nodes.0.params.url' }],
+      });
+
+      // Only a header value can hold one: in a body it would be sent as written.
+      const inBody = def(
+        'wf_conn_body',
+        'https://api.example.com/',
+        {},
+        {
+          token: { $connection: 'BILLING' },
+        },
+      );
+      expect((await send(h, '/workflows', inBody)).statusCode).toBe(201);
+      const body = await send(h, '/workflows/wf_conn_body/publish');
+      expect(body.statusCode).toBe(422);
+      expect(errorOf(body.body)).toMatchObject({
+        code: 'invalid_connection_ref',
+        details: [{ path: 'nodes.0.params.body.token' }],
+      });
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-460: with RELAY_CONNECTIONS off, a $connection object is v1 data: it publishes and pins nothing', async () => {
+    const h = await startApi({
+      env: {
+        RELAY_PROFILE: 'production',
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: KEK.toString('base64'),
+      },
+    });
+    try {
+      const v1 = def(
+        'wf_conn_v1',
+        'https://api.example.com/',
+        {},
+        {
+          token: { $connection: 'not a name' },
+        },
+      );
+      expect((await send(h, '/workflows', v1)).statusCode).toBe(201);
+      expect((await send(h, '/workflows/wf_conn_v1/publish')).statusCode).toBe(200);
+      const run = await send(h, '/workflows/wf_conn_v1/trigger', { input: {} });
+      expect(run.statusCode).toBe(202);
+      expect(await pinsOf(h, run.body)).toEqual({});
     } finally {
       await h.close();
     }
