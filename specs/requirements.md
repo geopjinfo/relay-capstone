@@ -1443,6 +1443,21 @@ Depends on REQ-237. Decision D-1140.
 - While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
+### REQ-375 `relay doctor` and System health (v2 Should, G5)
+Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
+
+- Under `RELAY_PROFILE=production` the api serves `GET /ops/health`; under graded it is 404 and the graded OpenAPI document is unchanged. It needs a new action, `health:read`: owner or admin, or an API key with `settings:manage`; the demo token keeps its v1 reach. No credential is 401.
+- The answer is `{status, checked_at, checks[]}`, each check `{name, status, summary, details}` with status `ok`, `warn`, `fail` or `off`, and the top status the worst of them (`off` counts as `ok`). Checks, in order:
+  - `clock`: the database clock (`clock_timestamp()`) against the api host's clock, measured at the midpoint of the query. Within 1 s is `ok`, within 5 s `warn`, more `fail`, since leases and retries are timed on the database clock and logs on the host's.
+  - `leases`: jobs leased now, leases expired and not yet reclaimed with the oldest one's age, and live jobs (ready or leased) whose run was reclaimed at least once. An expired lease older than 60 s is `warn`: no worker is reclaiming.
+  - `queue`: jobs due now. Due work with no live worker is `fail`.
+  - `retention`: `off` without `RELAY_RETENTION` or with no retention set; otherwise the workspace's finished runs past their retention, counted up to 10,000. A backlog over ten purge batches is `warn`.
+  - `migrations`: migrations bundled with this api and not applied are `fail`; applied migrations this api doesn't know (the database is newer) are `warn`.
+  - `workers`: live workers (announced within 60 s, REQ-223b) with their versions and feature sets. None is `warn`; more than one version or feature set is `warn` (a rolling deploy in progress, or one stuck); a lease holder with no presence row is `warn` (a worker from before the guard).
+- Instance-wide numbers come from one owner function, `relay_health_snapshot`, which returns counts, worker rows and migration names only, so the api role gets no new table grant. The retention count reads the api's own workspace under its usual row security.
+- `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
+- `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)

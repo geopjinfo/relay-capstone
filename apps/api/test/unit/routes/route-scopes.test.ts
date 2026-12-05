@@ -338,6 +338,7 @@ describe('route scopes', () => {
   it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
+      'GET /ops/health': 'settings:manage',
       'GET /organization': 'no_key',
       'PATCH /organization': 'no_key',
       'GET /workspace': 'no_key',

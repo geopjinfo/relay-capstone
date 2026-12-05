@@ -147,6 +147,12 @@ export {
   type WorkerPresenceRepository,
 } from './repositories/worker-presence-repository.js';
 export {
+  createHealthRepository,
+  type HealthRepository,
+  type HealthSnapshot,
+  type HealthWorker,
+} from './repositories/health-repository.js';
+export {
   FEED_START,
   createRunEventRepository,
   type RunEvent,

@@ -21,6 +21,20 @@ What to check and what to do when Relay misbehaves. One entry per symptom: what 
 
 Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` and the ledger. The incident steps and the postmortem template are in [PLAYBOOK.md section 15](PLAYBOOK.md#15-incidents-and-postmortems).
 
+## System health (production)
+`relay doctor` (or `GET /ops/health` with an owner or admin session, or a key with `settings:manage`) answers the first questions in one call. Production profile only; graded has no route (REQ-375, D-1262).
+
+| Check | `warn` or `fail` means | Do |
+|---|---|---|
+| `clock` | Database and api clocks differ by more than 1 s (`warn`) or 5 s (`fail`). Leases use the database clock, logs the host's | Fix NTP on whichever host is off |
+| `leases` | A lease expired more than 60 s ago and nothing reclaimed it | See Lease churn and Workers saturated below; check `docker compose ps worker` |
+| `queue` | Work is due and no worker is live (`fail`) | Start a worker; see Queue backlog |
+| `retention` | More than ten purge batches behind, or no purge login | See Run retention; set `DATABASE_PURGE_URL` |
+| `migrations` | A bundled migration isn't applied (`fail`), or the database has one this api doesn't know (`warn`, an older api on a newer schema) | `pnpm db:migrate`, or finish the rollout of the newer api |
+| `workers` | No live worker, mixed versions or feature sets, or a lease holder that never announced itself | Expected mid-rollout; otherwise see Rolling out a feature the worker must support |
+
+`relay doctor --strict` exits 1 on any warning, for the last step of a deploy. Before a tag, save the gate's output (`pnpm gate:graded 2>&1 | tee gate.log`) and run `node scripts/release-notes.mjs --gate-log gate.log` (PLAYBOOK, Releases).
+
 ## Runs stuck in `running`
 
 **You see.** A run shows `running` for minutes, and its trace isn't growing.
