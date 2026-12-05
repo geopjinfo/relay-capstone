@@ -1,0 +1,128 @@
+# The Prism showcase (REQ-520): the AI gateway on its own, with its own database and two mock
+# providers, and no Relay service. Run it apart from the graded stack:
+#   docker compose -f compose.prism.yaml up -d --wait
+# It never shares a container, volume or port with compose.yaml, so both can run at once. Ports
+# publish on 127.0.0.1 only and every pulled image is pinned by tag and digest (REQ-091).
+name: relay-prism
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  read_only: true
+  tmpfs: ["/tmp"]
+  cap_drop: [ALL]
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+x-prism-image: &prism-image
+  build:
+    context: .
+    dockerfile: apps/prism-lite/Dockerfile
+  image: relay-prism-lite:local
+
+x-mock: &mock
+  image: python:3.12.16-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b
+  volumes: ["./pack:/pack:ro"]
+  logging: *logging
+
+services:
+  postgres:
+    image: postgres:16.16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_USER: prism
+      POSTGRES_PASSWORD: prism
+      POSTGRES_DB: prism
+      # The init script turns on the gateway's own login (REQ-597) on the first start only.
+      PRISM_GATEWAY_PASSWORD: ${PRISM_GATEWAY_PASSWORD:-}
+    volumes:
+      - prismdata:/var/lib/postgresql/data
+      - ./deploy/prism-showcase/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U prism -d prism"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  # One-shot: Prism's migrations as the database owner, then the demo key. No Relay schema here.
+  prism-migrate:
+    <<: [*app, *prism-image]
+    command: ["node", "dist/migrate-main.js"]
+    environment:
+      PRISM_DATABASE_URL: postgres://prism:prism@postgres:5432/prism
+      PRISM_DEMO_KEY: ${PRISM_DEMO_KEY:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  prism-lite:
+    <<: [*app, *prism-image]
+    environment:
+      NODE_ENV: production
+      PRISM_DATABASE_URL: postgres://prism_gateway:${PRISM_GATEWAY_PASSWORD:-}@postgres:5432/prism
+      PRISM_HOST: 0.0.0.0
+      PRISM_PORT: "8090"
+      PRISM_ALPHA_URL: http://prism-alpha:9101/v1
+      PRISM_BETA_URL: http://prism-beta:9102/v1
+      PRISM_UPSTREAM_API_KEY: mock-key
+    # 8091 on the host, so it never clashes with the add-on gateway on 8090.
+    ports: ["127.0.0.1:8091:8090"]
+    depends_on:
+      prism-migrate: { condition: service_completed_successfully }
+      prism-alpha: { condition: service_healthy }
+      prism-beta: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8090/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      start_period: 10s
+      retries: 10
+    stop_grace_period: 10s
+
+  # The showcase's own mock providers, on ports the graded mock-llm (9001) and beta (9002) don't
+  # use. Their /admin/config sets failure modes for the demo.
+  prism-alpha:
+    <<: *mock
+    command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9101", "--name", "alpha"]
+    ports: ["127.0.0.1:9101:9101"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prism-beta:
+    <<: *mock
+    command: ["python3", "/pack/scripts/mock_provider.py", "--port", "9102", "--name", "beta"]
+    ports: ["127.0.0.1:9102:9102"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9102/health', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  prismdata:
