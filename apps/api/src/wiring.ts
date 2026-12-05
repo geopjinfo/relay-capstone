@@ -488,6 +488,7 @@ export function wireApi(w: Wiring): WiredApi {
       (ex) => ({
         settings: createSettingsRepository(ex, DEFAULT_SCOPE),
         audit: createAuditRepository(ex, DEFAULT_SCOPE),
+        auditRead: createAuditReadRepository(ex, DEFAULT_SCOPE),
       }),
       hooks,
     ),

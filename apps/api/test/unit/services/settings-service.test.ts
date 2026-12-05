@@ -1,10 +1,20 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
 import type { RelayProfile } from '@relay/contract';
-import type { SettingsRepository, StoredSetting } from '@relay/db';
+import type {
+  AuditEventRecord,
+  AuditFilter,
+  AuditReadRepository,
+  NewAuditEvent,
+  SettingsRepository,
+  StoredSetting,
+} from '@relay/db';
 import { createMemoryCache } from '../../../src/adapters/memory-cache.js';
 import type { Actor } from '../../../src/lib/permissions.js';
-import { createSettingsService } from '../../../src/services/settings-service.js';
+import {
+  createSettingsService,
+  SETTING_HISTORY_MAX,
+} from '../../../src/services/settings-service.js';
 
 const admin: Actor = {
   kind: 'session',
@@ -32,7 +42,38 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
   const orgRows = new Map<string, StoredSetting>();
   const orgAdmins = new Set(['admin']);
   const list = vi.fn(() => Promise.resolve([...rows.values()]));
-  const append = vi.fn(async () => {});
+  // The audit trail the history reads: one event per append, a second apart from 2026-01-01.
+  const events: AuditEventRecord[] = [];
+  const append = vi.fn((e: NewAuditEvent) => {
+    const at = new Date(Date.UTC(2026, 0, 1) + events.length * 1_000).toISOString();
+    events.push({
+      ...e,
+      id: String(events.length + 1),
+      occurredAt: `${at.slice(0, 23)}000Z`,
+      sealed: false,
+    });
+    return Promise.resolve();
+  });
+  const matches = (f: AuditFilter, e: AuditEventRecord) =>
+    (f.targetType === undefined || e.targetType === f.targetType) &&
+    (f.targetId === undefined || e.targetId === f.targetId) &&
+    (f.action === undefined || e.action === f.action) &&
+    (f.from === undefined || e.occurredAt >= f.from) &&
+    (f.to === undefined || e.occurredAt < f.to);
+  const auditRead: Pick<AuditReadRepository, 'page'> = {
+    page: (filter, limit) => {
+      const hits = events.filter((e) => matches(filter, e)).reverse();
+      const page = hits.slice(0, limit);
+      const last = page.at(-1);
+      return Promise.resolve({
+        events: page,
+        next:
+          hits.length > limit && last !== undefined
+            ? { occurredAt: last.occurredAt, id: last.id }
+            : null,
+      });
+    },
+  };
   const putOrg = versioned(orgRows);
   const settings: SettingsRepository = {
     list,
@@ -49,7 +90,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     env: { overrides, profileFromEnv: true },
     windowSeconds: 60,
     cache: createMemoryCache({ now: () => time }),
-    uow: { transaction: (fn) => fn({ settings, audit: { append } }) },
+    uow: { transaction: (fn) => fn({ settings, audit: { append }, auditRead }) },
   });
   return {
     service,
@@ -57,6 +98,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     orgRows,
     orgAdmins,
     append,
+    events,
     list,
     advance(ms: number) {
       time += ms;
@@ -345,5 +387,194 @@ describe('runtime settings', () => {
       ok: false,
       error: { code: 'revision_conflict' },
     });
+  });
+});
+
+describe('settings history and rollback', () => {
+  const rollback = (f: ReturnType<typeof fixture>, body: unknown, actor: Actor = admin) =>
+    f.service.rollback('api_key', body, actor, log, trail);
+
+  it('REQ-444: lists versions newest first with before, after and the actor', async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    await f.put(1, 30);
+    await f.put(2, null);
+    await f.service.putOrg('api_key', { version: 0, value: 99 }, admin, log, trail);
+    const history = await f.service.history('api_key');
+    expect(history.truncated).toBe(false);
+    // The org write is its own level's history, not this one.
+    expect(history.entries.map((e) => [e.version, e.before, e.after])).toEqual([
+      [3, 30, null],
+      [2, 20, 30],
+      [1, null, 20],
+    ]);
+    expect(history.entries[0]).toMatchObject({
+      actor_type: 'user',
+      actor_id: 'admin',
+      rollback_to: null,
+      rollback_before: null,
+    });
+    await expect(f.service.history('hook_ip')).resolves.toEqual({
+      key: 'hook_ip',
+      entries: [],
+      truncated: false,
+    });
+  });
+
+  it('REQ-444: caps history at the page limit and says it is truncated', async () => {
+    const f = fixture();
+    for (let v = 0; v < SETTING_HISTORY_MAX + 1; v += 1) await f.put(v, v + 1);
+    const history = await f.service.history('api_key');
+    expect(history.entries).toHaveLength(SETTING_HISTORY_MAX);
+    expect(history.truncated).toBe(true);
+  });
+
+  it('REQ-444: rolls one setting back to an earlier version as an audited write', async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    await f.put(1, 30);
+    await expect(rollback(f, { to_version: 1, version: 2 })).resolves.toMatchObject({
+      ok: true,
+      value: { value: 20, source: 'workspace', version: 3 },
+    });
+    expect(f.append).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        action: 'setting_changed',
+        targetId: 'api_key',
+        summary: { value: { before: 30, after: 20 }, version: 3, rollback_to: 1 },
+      }),
+    );
+    expect((await f.service.history('api_key')).entries[0]).toMatchObject({
+      version: 3,
+      rollback_to: 1,
+    });
+  });
+
+  it('REQ-444: a rollback to a cleared version clears, and to the current value writes nothing', async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    await f.put(1, null);
+    await f.put(2, 40);
+    await expect(rollback(f, { to_version: 2, version: 3 })).resolves.toMatchObject({
+      ok: true,
+      value: { value: 600, source: 'default', workspace_value: null, version: 4 },
+    });
+    const writes = f.append.mock.calls.length;
+    await expect(rollback(f, { to_version: 2, version: 4 })).resolves.toMatchObject({
+      ok: true,
+      value: { version: 4 },
+    });
+    expect(f.append.mock.calls.length).toBe(writes);
+  });
+
+  it('REQ-444: refuses a stale version, an unknown version, a bad body and anyone who cannot write', async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    await f.put(1, 30);
+    await expect(rollback(f, { to_version: 1, version: 1 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'revision_conflict' },
+    });
+    await expect(rollback(f, { to_version: 9, version: 2 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'not_found' },
+    });
+    await expect(rollback(f, { to_version: 0, version: 2 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    const viewer: Actor = { ...admin, role: 'viewer' };
+    await expect(rollback(f, { to_version: 1, version: 2 }, viewer)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    const graded = fixture('graded');
+    await expect(rollback(graded, { to_version: 1, version: 0 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    expect(f.rows.get('api_key')?.value).toBe(30);
+  });
+
+  it("REQ-444: refuses to roll back to a value outside today's bounds", async () => {
+    const f = fixture();
+    await f.put(0, 20);
+    const first = f.events[0];
+    if (first === undefined) throw new Error('no audit event');
+    // A version written under older, wider bounds.
+    f.events[0] = { ...first, summary: { value: { before: null, after: 2_000_000 }, version: 1 } };
+    await expect(rollback(f, { to_version: 1, version: 1 })).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+  });
+
+  it('REQ-444: refuses to roll back a value the org binds', async () => {
+    const f = fixture();
+    await f.service.put('hook_ip', { version: 0, value: 50 }, admin, log, trail);
+    await f.service.put('hook_ip', { version: 1, value: 60 }, admin, log, trail);
+    await f.putOrg('hook_ip', 0, 70);
+    await expect(
+      f.service.rollback('hook_ip', { to_version: 1, version: 2 }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  });
+
+  it('REQ-444: puts every runtime setting back to its value before a time', async () => {
+    const f = fixture();
+    await f.put(0, 20); // 00:00:00
+    await f.service.put('hook_workflow', { version: 0, value: 5 }, admin, log, trail); // :01
+    const cut = f.events[1]?.occurredAt ?? '';
+    await f.put(1, 30); // :02
+    await f.service.put('hook_workflow', { version: 1, value: 6 }, admin, log, trail); // :03
+    await f.service.put('hook_ip', { version: 0, value: 7 }, admin, log, trail); // :04
+    const result = await f.service.rollbackAll(
+      { before: cut, versions: { api_key: 2, hook_workflow: 2, hook_ip: 1 } },
+      admin,
+      log,
+      trail,
+    );
+    expect(result).toMatchObject({ ok: true });
+    const values = result.ok ? Object.fromEntries(result.value.map((s) => [s.key, s.value])) : {};
+    // hook_workflow's first change was at the cut itself, so it goes back to unset.
+    expect(values).toEqual({ hook_ip: 300, hook_workflow: 600, api_key: 20 });
+    expect(f.events.at(-1)?.summary).toMatchObject({ rollback_before: cut });
+    // Three keys changed; nothing to do writes nothing.
+    expect(f.append).toHaveBeenCalledTimes(8);
+    const again = await f.service.rollbackAll(
+      { before: cut, versions: { api_key: 3, hook_workflow: 3, hook_ip: 2 } },
+      admin,
+      log,
+      trail,
+    );
+    expect(again.ok).toBe(true);
+    expect(f.append).toHaveBeenCalledTimes(8);
+  });
+
+  it('REQ-444: a section rollback refuses stale versions, a bad body and too much history', async () => {
+    const f = fixture();
+    const before = '2025-12-31T00:00:00.000000Z';
+    const versions = { api_key: 0, hook_workflow: 0, hook_ip: 0 };
+    await f.put(0, 20);
+    await expect(
+      f.service.rollbackAll({ before, versions }, admin, log, trail),
+    ).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'revision_conflict' },
+    });
+    await expect(
+      f.service.rollbackAll({ before, versions: { api_key: 1 } }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    for (let v = 1; v <= SETTING_HISTORY_MAX; v += 1) await f.put(v, v + 20);
+    await expect(
+      f.service.rollbackAll(
+        { before, versions: { ...versions, api_key: SETTING_HISTORY_MAX + 1 } },
+        admin,
+        log,
+        trail,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
+    await expect(
+      f.service.rollbackAll({ before, versions }, { ...admin, role: 'viewer' }, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } });
   });
 });

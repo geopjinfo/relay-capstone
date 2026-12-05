@@ -1,5 +1,14 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { CreatedApiKey, ErrorBody, Setting, SettingsList, type ApiKeyScope } from '@relay/contract';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  CreatedApiKey,
+  ErrorBody,
+  Setting,
+  SettingHistory,
+  SettingsList,
+  WorkspaceSetting,
+  WorkspaceSettingsList,
+  type ApiKeyScope,
+} from '@relay/contract';
 import {
   createAuditRepository,
   createUnitOfWork,
@@ -314,4 +323,163 @@ it('REQ-450: an org owner sets what workspaces inherit, a workspace overrides on
       summary: { value: { before: null, after: 900 }, version: 1 },
     },
   ]);
+});
+
+describe('REQ-444 settings history and rollback', () => {
+  const history = async (key: string, headers: Record<string, string>) => {
+    const res = await h.app.inject({ method: 'GET', url: `${base}/${key}/history`, headers });
+    expect(res.statusCode, res.body).toBe(200);
+    return SettingHistory.parse(res.json());
+  };
+  const versionOf = async (key: string, headers: Record<string, string>) => {
+    const res = await h.app.inject({ method: 'GET', url: `${base}/${key}`, headers });
+    return WorkspaceSetting.parse(res.json()).version;
+  };
+  const rollback = (
+    key: string,
+    payload: Record<string, number>,
+    headers: Record<string, string>,
+  ) => h.app.inject({ method: 'POST', url: `${base}/${key}/rollback`, headers, payload });
+
+  it('REQ-444: history lists each version and a rollback is an audited write', async () => {
+    const admin = await signIn('admin');
+    const start = await versionOf('api_key', admin.headers);
+    expect((await put('api_key', start, 20, admin.headers)).statusCode).toBe(200);
+    expect((await put('api_key', start + 1, 30, admin.headers)).statusCode).toBe(200);
+    const listed = await history('api_key', admin.headers);
+    expect(listed.entries.slice(0, 2).map((e) => [e.version, e.before, e.after])).toEqual([
+      [start + 2, 20, 30],
+      [start + 1, start === 0 ? null : expect.anything(), 20],
+    ]);
+    expect(listed.entries[0]).toMatchObject({ actor_type: 'user', actor_id: admin.id });
+
+    const stale = await rollback(
+      'api_key',
+      { to_version: start + 1, version: start + 1 },
+      admin.headers,
+    );
+    expect(stale.statusCode).toBe(409);
+    const missing = await rollback(
+      'api_key',
+      { to_version: 9_999, version: start + 2 },
+      admin.headers,
+    );
+    expect(missing.statusCode).toBe(404);
+    expect(ErrorBody.parse(missing.json()).error.code).toBe('not_found');
+
+    const done = await rollback(
+      'api_key',
+      { to_version: start + 1, version: start + 2 },
+      admin.headers,
+    );
+    expect(done.statusCode, done.body).toBe(200);
+    expect(WorkspaceSetting.parse(done.json())).toMatchObject({
+      workspace_value: 20,
+      version: start + 3,
+      changed_by: admin.id,
+    });
+    expect((await history('api_key', admin.headers)).entries[0]).toMatchObject({
+      version: start + 3,
+      before: 30,
+      after: 20,
+      rollback_to: start + 1,
+    });
+    const audit = await h.db
+      .selectFrom('audit_events')
+      .select(['action', 'summary'])
+      .where('target_type', '=', 'setting')
+      .where('target_id', '=', 'api_key')
+      .orderBy('id', 'desc')
+      .limit(1)
+      .executeTakeFirstOrThrow();
+    expect(audit).toMatchObject({ action: 'setting_changed', summary: { rollback_to: start + 1 } });
+  });
+
+  it('REQ-444: viewers, unscoped callers and boot keys get no history or rollback', async () => {
+    const viewer = await signIn('viewer');
+    for (const headers of [viewer.headers, AUTH]) {
+      const read = await h.app.inject({ method: 'GET', url: `${base}/api_key/history`, headers });
+      expect(read.statusCode).toBe(403);
+      expect((await rollback('api_key', { to_version: 1, version: 1 }, headers)).statusCode).toBe(
+        403,
+      );
+    }
+    const admin = await signIn('admin');
+    const boot = await h.app.inject({
+      method: 'GET',
+      url: `${base}/profile/history`,
+      headers: admin.headers,
+    });
+    expect(boot.statusCode).toBe(400);
+  });
+
+  it('REQ-444: a section rollback restores every key at once, or none when one is refused', async () => {
+    const orgOwner = await signIn('admin', 'owner');
+    const admin = orgOwner.headers;
+    const versions = async () => {
+      const list = SettingsList.parse(
+        (await h.app.inject({ method: 'GET', url: base, headers: admin })).json(),
+      );
+      const of = (key: string) => list.find((s) => s.key === key && s.scope === 'workspace');
+      const v = (key: string) => {
+        const s = of(key);
+        return s?.scope === 'workspace' ? s.version : 0;
+      };
+      return { api_key: v('api_key'), hook_workflow: v('hook_workflow'), hook_ip: v('hook_ip') };
+    };
+    const before = await versions();
+    expect((await put('api_key', before.api_key, 55, admin)).statusCode).toBe(200);
+    const cut = (await history('api_key', admin)).entries[0]?.at ?? '';
+    expect((await put('api_key', before.api_key + 1, 66, admin)).statusCode).toBe(200);
+    expect((await put('hook_workflow', before.hook_workflow, 77, admin)).statusCode).toBe(200);
+
+    // The values just before the cut: api_key's before the 55, hook_workflow's before the 77.
+    const apiThen = (await history('api_key', admin)).entries[1]?.before ?? null;
+    const workflowThen = (await history('hook_workflow', admin)).entries[0]?.before ?? null;
+    const done = await h.app.inject({
+      method: 'POST',
+      url: `${base}/rollback`,
+      headers: admin,
+      payload: { before: cut, versions: await versions() },
+    });
+    expect(done.statusCode, done.body).toBe(200);
+    const restored = WorkspaceSettingsList.parse(done.json());
+    const byKey = Object.fromEntries(restored.map((s) => [s.key, s.workspace_value]));
+    expect(byKey).toMatchObject({ api_key: apiThen, hook_workflow: workflowThen });
+    const latest = (await history('hook_workflow', admin)).entries[0];
+    expect(latest).toMatchObject({ before: 77, after: workflowThen, rollback_before: cut });
+
+    // With hook_ip bound by the org after a later workspace change, the whole section is refused.
+    // An earlier test may have bound it already, so clear the org value first.
+    const orgHookIp = async () =>
+      SettingsList.parse(
+        (await h.app.inject({ method: 'GET', url: base, headers: admin })).json(),
+      ).find((s): s is WorkspaceSetting => s.key === 'hook_ip')?.org_version ?? 0;
+    const putOrgHookIp = async (value: number | null) =>
+      h.app.inject({
+        method: 'PUT',
+        url: '/settings/org/hook_ip',
+        headers: admin,
+        payload: { version: await orgHookIp(), value },
+      });
+    expect((await putOrgHookIp(null)).statusCode).toBe(200);
+    const now = await versions();
+    expect((await put('hook_ip', now.hook_ip, 11, admin)).statusCode).toBe(200);
+    const atHookIp = (await history('hook_ip', admin)).entries[0]?.at ?? '';
+    expect((await put('api_key', now.api_key, 88, admin)).statusCode).toBe(200);
+    const bind = await putOrgHookIp(500);
+    expect(bind.statusCode, bind.body).toBe(200);
+    const refused = await h.app.inject({
+      method: 'POST',
+      url: `${base}/rollback`,
+      headers: admin,
+      payload: { before: atHookIp, versions: await versions() },
+    });
+    expect(refused.statusCode).toBe(403);
+    // api_key would have rolled back too, but nothing landed.
+    const after = SettingsList.parse(
+      (await h.app.inject({ method: 'GET', url: base, headers: admin })).json(),
+    ).find((s): s is WorkspaceSetting => s.key === 'api_key');
+    expect(after?.workspace_value).toBe(88);
+  });
 });

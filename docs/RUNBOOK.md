@@ -585,6 +585,24 @@ curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
   --json '{"version":0,"value":250}' "$API_URL/settings/org/hook_ip"
 ```
 
+To see who changed a workspace value and undo it, read its history, then roll back to a version it lists. `version` is the current one, as for a write:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime/hook_ip/history"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" \
+  --json '{"to_version":2,"version":4}' "$API_URL/settings/runtime/hook_ip/rollback"
+```
+
+To put every runtime setting back to how it was before a bad change, send that change's `at` as `before`, with the current version of each key. All keys change in one transaction or none do:
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" \
+  --json '{"before":"2026-12-05T10:00:00.000000Z","versions":{"hook_ip":4,"hook_workflow":1,"api_key":0}}' \
+  "$API_URL/settings/runtime/rollback"
+```
+
+History comes from the audit trail, so it reaches back as far as audit retention keeps rows, at most 100 versions per key. Organization values have no rollback yet; set the old value again at `/settings/org/{key}`.
+
 ### API keys
 
 ```sh

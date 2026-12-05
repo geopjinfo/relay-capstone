@@ -101,6 +101,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  'GET /settings/runtime/:key/history': on('settings:manage'),
+  'POST /settings/runtime/:key/rollback': on('settings:manage'),
+  'POST /settings/runtime/rollback': on('settings:manage'),
   // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),

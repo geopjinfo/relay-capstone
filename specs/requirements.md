@@ -1697,6 +1697,16 @@ Depends on REQ-430 and REQ-448. Decision D-1080.
 - Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
 - Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
 
+### REQ-444 Settings history and rollback (v2 Should, G9, size S)
+
+Depends on REQ-430 and REQ-215. Decision D-1251.
+
+- `GET /settings/runtime/{key}/history` lists the workspace value's versions, newest first, at most 100: each `version`, `before` and `after` (null means unset, so the org value or default applied), the actor, the time and, for a rollback, what it rolled back to. `truncated` says older versions exist. It needs the same access as reading settings; boot settings have no history (404).
+- History is the audit trail: every workspace write already appends `setting_changed` with before, after and version in its own transaction (REQ-430), so no second store can drift from it. Versions older than audit retention are gone from history and can't be rolled back to.
+- `POST /settings/runtime/{key}/rollback` with `{to_version, version}` sets the workspace value back to what `to_version` set, at the observed `version`. It goes through the normal write path, so validation, the org binding (403), the graded refusal and the 409 on a stale `version` all apply, and it is audited as `setting_changed` with `rollback_to`. A version not in the history is a 404. Rolling back to the value already in place writes nothing.
+- `POST /settings/runtime/rollback` with `{before, versions}` puts every runtime setting back to the workspace value it had just before the time `before`, in one transaction, with the observed version of each key. Only keys whose value differs are written, each audited with `rollback_before`. If any write is refused, none land. A key with more than 100 changes since `before` is a 422 `range_too_large`.
+- Org values are not covered: their history sits in the acting workspace's audit trail, and an org rollback waits on the org admin screens (REQ-449).
+
 ## v2 G11 proof, honesty and reach
 
 ### REQ-485 Licence: Apache-2.0, NOTICE, third-party notices, DCO (v2 Must, G11)
