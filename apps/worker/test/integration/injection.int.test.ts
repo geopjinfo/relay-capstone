@@ -505,6 +505,11 @@ describe('input guard on AI steps (REQ-499)', () => {
     expect(provider.calls).toHaveLength(0);
     expect(sent).toEqual([]);
     expect((await stepRow(runId))?.status).toBe('cancelled');
+    const run = await db.pool.query<{ code: string }>(
+      `SELECT error->>'code' AS code FROM runs WHERE id = $1`,
+      [runId],
+    );
+    expect(run.rows[0]?.code).toBe('approval_rejected');
   });
 
   it('REQ-499: an input the guard passes runs straight through under require_approval', async () => {
@@ -589,7 +594,7 @@ describe('input guard on AI steps (REQ-499)', () => {
     ]);
   });
 
-  it('REQ-499: a worker that dies after the approved model call re-runs it under the same row', async () => {
+  it('REQ-499: a worker that dies after approval, before any checkpoint, calls the model once under the same row on reclaim', async () => {
     if (triage === undefined) throw new Error('seed missing');
     const provider = new FakeAiProvider({ mode: 'injection_echo', category: 'question' });
     const runId = await trigger(

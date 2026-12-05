@@ -290,7 +290,7 @@ describe('REQ-499: require_approval', () => {
     expect(result.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'ai_call']);
   });
 
-  it('REQ-499: only an approved row bound to this run and step counts', async () => {
+  it('REQ-499: only an approved row bound to this run, node and step counts', async () => {
     const def = definition({ ai_input: 'require_approval' });
     const others: GateRow[] = [
       approved({ status: 'pending' }),
@@ -298,6 +298,7 @@ describe('REQ-499: require_approval', () => {
       approved({ status: 'closed' }),
       approved({ stepSeq: 2 }),
       approved({ runId: 'run_2' }),
+      approved({ nodeId: 'refund_gate' }),
     ];
     for (const row of others) {
       const step = plan(def, { message: INJECTED }, row);

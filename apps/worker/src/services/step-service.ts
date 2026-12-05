@@ -357,17 +357,17 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     };
   }
 
-  /** The two gate reads, only when the next node needs them (D-081). */
   /**
-   * The approval bound to the guarded ai step about to run, read only under
-   * `guards.ai_input: require_approval` (REQ-499 part two, D-1197).
+   * The approval bound to the guarded ai step being resumed, read only under
+   * `guards.ai_input: require_approval` (REQ-499 part two, D-1197). A step with no open row
+   * can't have one yet, so a fresh step skips the read.
    */
   async function guardApprovalRead(p: Progress): Promise<{ guardApproval?: GateRow | null }> {
-    if (p.run.snapshot.guards?.ai_input !== 'require_approval') return {};
-    const nodeId = p.openStep?.nodeId ?? p.currentNodeId;
-    const node = nodeId === null ? undefined : p.run.snapshot.nodes.find((n) => n.id === nodeId);
-    if (node?.type !== 'ai') return {};
-    const stepSeq = p.openStep?.stepSeq ?? p.stepsExecuted + 1;
+    const open = p.openStep;
+    if (p.run.snapshot.guards?.ai_input !== 'require_approval' || open?.nodeType !== 'ai') {
+      return {};
+    }
+    const stepSeq = open.stepSeq;
     const row = await uow.transaction(async (repos) => ({
       ok: true,
       row: await repos.approvals.atStep(p.run.id, stepSeq),
@@ -386,6 +386,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     };
   }
 
+  /** The two gate reads, only when the next node needs them (D-081). */
   async function gateReads(
     p: Progress,
   ): Promise<{ latestGate: GateRow | null; lastSensitiveStepSeq: number | null }> {

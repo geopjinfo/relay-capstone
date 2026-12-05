@@ -138,7 +138,7 @@ function buildStep(
   );
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
-  const guard = inputGuard(input, nodeType, params, stepSeq);
+  const guard = inputGuard(input, node.id, nodeType, params, stepSeq);
   return {
     ok: true,
     planned: {
@@ -161,6 +161,7 @@ function buildStep(
  */
 function inputGuard(
   input: PlanInput,
+  nodeId: string,
   nodeType: StepType,
   params: Readonly<Record<string, unknown>>,
   stepSeq: number,
@@ -171,13 +172,14 @@ function inputGuard(
   const texts = typeof prompt === 'string' ? templatedTexts(prompt, input.scope) : [];
   const verdict: InputGuardRecord = { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
   const approval = input.guardApproval;
-  // Bound to this run and step_seq, so an approval elsewhere in the run, or a gate's, never counts.
+  // Bound to (run_id, node_id, step_seq), so an approval elsewhere in the run, or a gate's, never counts.
   if (
     policy !== 'require_approval' ||
     !verdict.flagged ||
     approval == null ||
     approval.status !== 'approved' ||
     approval.runId !== input.runId ||
+    approval.nodeId !== nodeId ||
     approval.stepSeq !== stepSeq
   ) {
     return verdict;
