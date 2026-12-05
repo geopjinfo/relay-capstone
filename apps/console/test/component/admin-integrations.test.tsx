@@ -335,6 +335,7 @@ it('REQ-437: the Secrets section sends a write-only value to the existing versio
 
 const WEBHOOK = {
   id: 'whk_1',
+  kind: 'standard',
   url: 'https://example.test/events',
   description: '',
   event_types: ['run.failed'],
