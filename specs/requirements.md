@@ -1719,6 +1719,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `limit` (1 to 200, default 50) and `cursor` page it in the workflow list's order; a cursor the api didn't issue is 400 `invalid_request`.
 - It is a platform route taking `workflows:read` (REQ-213). Under `RELAY_PROFILE=graded` it isn't registered (404).
 
+### REQ-623 match_input routing node (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on (production profile), the extension catalog adds the node type `match_input` beside `code` (REQ-497), which routes a run on the shape of a value instead of comparing two strings. Graded never loads it, and the pack catalog file is unchanged.
+- Params: `value` (templatable, usually `"{{trigger.body}}"`) and `routing`: `{"cases": [{"route": "<name>", "schema": <JSON Schema>}], "default": "<name>"}`, with 1 to 20 cases. Route names are lower case letters, digits and `_`, start with a letter, are at most 64 characters, and are unique, including `default`. Each case schema follows the `usage.input_schema` rules (REQ-620): an object root, the allow-listed keywords, at most 8 KiB.
+- Publish reports a bad `routing` as 422 `invalid_param_type` at `nodes.<i>.params.routing...`, and a case schema outside the rules (including over 8 KiB) as `invalid_input_schema` at `...cases.<j>.schema`. A definition lists at most 20 cases across all its `match_input` nodes. Without the extension catalog, `match_input` is `invalid_node_type`, and `GET /catalog` lists it only when the extension is loaded.
+- At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`; a routing that no longer passes the publish check fails permanently with `invalid_routing`. A value that isn't a JSON object matches no case.
+- `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
+- The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
+
 ## v2 G13 add-on showcases
 
 The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml`'s unprofiled services, the pack catalog, engine semantics, run states or graded tests.
