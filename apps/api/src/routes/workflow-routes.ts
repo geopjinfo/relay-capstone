@@ -2,6 +2,7 @@ import {
   DEFAULT_PAGE_SIZE,
   ErrorBody,
   NoBody,
+  ProjectId,
   ValidateResponse,
   Workflow,
   WorkflowDefinition,
@@ -11,6 +12,7 @@ import {
 } from '@relay/contract';
 import type { RouteRegistrar } from '../app.js';
 import type { WorkflowController } from '../controllers/workflow-controller.js';
+import { toErrorResult } from '../controllers/http-result.js';
 import { sendResult } from './send-result.js';
 import { auditSourceFor } from './audit-source.js';
 import { actorOf } from './auth-prehandler.js';
@@ -20,8 +22,17 @@ const always = { 401: ErrorBody, 500: ErrorBody, 503: ErrorBody };
 const reads = { ...always, 400: ErrorBody, 404: ErrorBody };
 const writes = { ...reads, 409: ErrorBody, 413: ErrorBody, 415: ErrorBody, 422: ErrorBody };
 
+const projectListQuery = WorkflowListQuery.extend({
+  project_id: ProjectId.optional().describe(
+    'Filter by a project in the active workspace. Requires a session.',
+  ),
+});
+
 /** Draft and publish lifecycle (AC §1, REQ-002). Platform routes: behind the Bearer check. */
-export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
+export function workflowRoutes(
+  controller: WorkflowController,
+  projectFilters = false,
+): RouteRegistrar {
   return (app) => {
     app.get(
       '/workflows',
@@ -30,20 +41,43 @@ export function workflowRoutes(controller: WorkflowController): RouteRegistrar {
           tags: ['workflows'],
           description:
             'Without limit or cursor, every workflow newest first (v1). With either, ' +
-            '{ workflows, next_cursor } keyset paged in the same order.',
-          querystring: WorkflowListQuery,
-          response: { 200: WorkflowListResponse, 400: ErrorBody, ...always },
+            '{ workflows, next_cursor } keyset paged in the same order.' +
+            (projectFilters ? ' Filtering by project_id requires a signed-in session.' : ''),
+          querystring: projectFilters ? projectListQuery : WorkflowListQuery,
+          response: {
+            200: WorkflowListResponse,
+            400: ErrorBody,
+            ...(projectFilters ? { 403: ErrorBody } : {}),
+            ...always,
+          },
         },
       },
       async (req, reply) => {
         const { limit, cursor } = req.query;
+        const projectId =
+          projectFilters && 'project_id' in req.query && typeof req.query.project_id === 'string'
+            ? req.query.project_id
+            : undefined;
+        if (projectId !== undefined && actorOf(req)?.kind !== 'session') {
+          return sendResult(
+            reply,
+            toErrorResult({
+              code: 'forbidden',
+              message: 'Filtering by project requires a signed-in session',
+            }),
+          );
+        }
         if (limit === undefined && cursor === undefined)
-          return sendResult(reply, await controller.list());
+          return sendResult(
+            reply,
+            projectId === undefined ? await controller.list() : await controller.list(projectId),
+          );
         return sendResult(
           reply,
           await controller.listPage({
             limit: limit ?? DEFAULT_PAGE_SIZE,
             ...(cursor === undefined ? {} : { cursor }),
+            ...(projectId === undefined ? {} : { projectId }),
           }),
         );
       },
@@ -136,7 +170,7 @@ export function workflowValidateRoutes(controller: WorkflowController): RouteReg
           },
         },
       },
-      async (req, reply) => sendResult(reply, controller.validate(req.body)),
+      async (req, reply) => sendResult(reply, await controller.validate(req.body)),
     );
   };
 }

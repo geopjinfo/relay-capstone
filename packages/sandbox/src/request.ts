@@ -8,6 +8,7 @@ import {
 import {
   DEFAULT_BUDGET,
   simulate,
+  type SimulatedCode,
   type SimulationBudget,
   type SimulationEvent,
 } from './simulator.js';
@@ -31,6 +32,8 @@ export interface SimulateRequestOptions {
   readonly now?: () => number;
   readonly onError?: (err: unknown) => void;
   readonly onEvent?: (event: SimulationEvent) => void;
+  /** With the extension catalog on: `code` steps validate and run (REQ-497). */
+  readonly code?: SimulatedCode;
 }
 
 /**
@@ -46,7 +49,11 @@ export async function simulateRequest(
   | { readonly ok: false; readonly refusal: SimulationRefusal }
 > {
   // The planner assumes a published definition, so publish's checks come first.
-  const checked = validateDefinition(request.definition, catalog, options.validation);
+  // Without publish's compile check: a source that doesn't compile fails its step as `syntax`.
+  const checked = validateDefinition(request.definition, catalog, {
+    ...options.validation,
+    extension: options.code?.extension ?? null,
+  });
   if (!checked.ok) {
     const [first] = checked.errors;
     return {
@@ -87,6 +94,7 @@ export async function simulateRequest(
     options.now,
     options.onError,
     options.onEvent,
+    options.code ?? null,
   );
   return { ok: true, events };
 }

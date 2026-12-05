@@ -265,38 +265,40 @@ export function RunsChart(props: {
       <p className="m-0 text-xs text-fg-muted">Times in UTC.</p>
       <details>
         <summary className="text-sm">Show the numbers as a table</summary>
-        <table className="mt-2">
-          <caption className="visually-hidden">{label}, times in UTC</caption>
-          <thead>
-            <tr>
-              <th scope="col">{bucket === 'hour' ? 'Hour' : 'Day'}</th>
-              <th scope="col">Runs</th>
-              <th scope="col">Failed</th>
-              {OTHER_STATUSES.map(([key, name]) => (
-                <th key={key} scope="col">
-                  {name[0]?.toUpperCase()}
-                  {name.slice(1)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {columns.map((c) => (
-              <tr key={c.start}>
-                <th scope="row" className="font-normal">
-                  {bucketName(c.start, bucket)}
-                </th>
-                <td className="tabular-nums">{c.total}</td>
-                <td className="tabular-nums">{c.by_status.failed}</td>
-                {OTHER_STATUSES.map(([key]) => (
-                  <td key={key} className="tabular-nums">
-                    {c.by_status[key]}
-                  </td>
+        <div className="table-scroll" role="region" aria-label="Run counts" tabIndex={0}>
+          <table className="mt-2">
+            <caption className="visually-hidden">{label}, times in UTC</caption>
+            <thead>
+              <tr>
+                <th scope="col">{bucket === 'hour' ? 'Hour' : 'Day'}</th>
+                <th scope="col">Runs</th>
+                <th scope="col">Failed</th>
+                {OTHER_STATUSES.map(([key, name]) => (
+                  <th key={key} scope="col">
+                    {name[0]?.toUpperCase()}
+                    {name.slice(1)}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {columns.map((c) => (
+                <tr key={c.start}>
+                  <th scope="row" className="font-normal">
+                    {bucketName(c.start, bucket)}
+                  </th>
+                  <td className="tabular-nums">{c.total}</td>
+                  <td className="tabular-nums">{c.by_status.failed}</td>
+                  {OTHER_STATUSES.map(([key]) => (
+                    <td key={key} className="tabular-nums">
+                      {c.by_status[key]}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </details>
     </figure>
   );

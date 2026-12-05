@@ -126,4 +126,21 @@ describe('worker executors', () => {
     const sent = await sendAll(undefined);
     expect(sent.map((r) => r.headers)).toEqual([{}, {}, {}]);
   });
+
+  it('REQ-497: the code executor is registered only when the extension catalog lists code', () => {
+    const { executors } = executorsWith(undefined);
+    expect(executors['code']).toBeUndefined();
+    const config = loadWorkerConfig({
+      DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+      AI_MODEL: 'alpha-small',
+      AI_API_KEY: 'mock-key',
+      MOCK_WORLD_URL: WORLD,
+    });
+    const client: SideEffectClient = { send: () => Promise.reject(new Error('unused')) };
+    const deps = { client, provider: unusedProvider };
+    expect(workerExecutors(config, { ...deps, extensionNodeTypes: [] })['code']).toBeUndefined();
+    expect(
+      workerExecutors(config, { ...deps, extensionNodeTypes: ['code'] })['code'],
+    ).toBeDefined();
+  });
 });

@@ -41,7 +41,7 @@ function StatCells(props: {
   const p50 = row?.duration_ms.p50 ?? null;
   return (
     <>
-      <td data-label="Runs, 24 h" className={`${CELL} tabular-nums`}>
+      <td role="cell" data-label="Runs, 24 h" className={`${CELL} tabular-nums`}>
         <span className="flex flex-wrap items-baseline gap-x-2">
           <a href={runsHref(workflowId)}>
             {row?.runs.total ?? 0}{' '}
@@ -54,13 +54,13 @@ function StatCells(props: {
           )}
         </span>
       </td>
-      <td data-label="Success" className={`${CELL} tabular-nums`}>
+      <td role="cell" data-label="Success" className={`${CELL} tabular-nums`}>
         {formatRate(row?.success_rate ?? null)}
       </td>
-      <td data-label="p50" className={CELL}>
+      <td role="cell" data-label="p50" className={CELL}>
         {p50 === null ? '–' : <Duration ms={p50} />}
       </td>
-      <td data-label="Last run" className={CELL}>
+      <td role="cell" data-label="Last run" className={CELL}>
         <RelativeTime value={row?.last_run_at ?? null} now={now} empty="none in 24 h" />
       </td>
     </>
@@ -94,37 +94,52 @@ export function WorkflowsExplorer(): JSX.Element {
           : null}
       </p>
       {list.workflows.length > 0 && (
-        <table className="max-md:block">
+        <table role="table" className="max-md:block">
           <caption className="visually-hidden">
             Workflows, newest first, with runs created in the last 24 hours
           </caption>
-          <thead className="max-md:sr-only">
-            <tr>
-              <th scope="col">Workflow</th>
-              <th scope="col">Status</th>
-              <th scope="col">Trigger</th>
-              <th scope="col">Runs, 24 h</th>
-              <th scope="col">Success</th>
-              <th scope="col">p50</th>
-              <th scope="col">Last run</th>
+          <thead role="rowgroup" className="max-md:sr-only">
+            <tr role="row">
+              <th role="columnheader" scope="col">
+                Workflow
+              </th>
+              <th role="columnheader" scope="col">
+                Status
+              </th>
+              <th role="columnheader" scope="col">
+                Trigger
+              </th>
+              <th role="columnheader" scope="col">
+                Runs, 24 h
+              </th>
+              <th role="columnheader" scope="col">
+                Success
+              </th>
+              <th role="columnheader" scope="col">
+                p50
+              </th>
+              <th role="columnheader" scope="col">
+                Last run
+              </th>
             </tr>
           </thead>
-          <tbody className="max-md:grid max-md:gap-2">
+          <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
             {list.workflows.map((w) => (
               <tr
+                role="row"
                 key={w.id}
                 className="max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2"
               >
-                <td data-label="Workflow" className={CELL}>
+                <td role="cell" data-label="Workflow" className={CELL}>
                   <span className="grid">
                     <a href={hrefFor({ name: 'workflow', workflowId: w.id })}>{w.name}</a>
                     <span className="font-mono text-xs text-fg-muted">{w.id}</span>
                   </span>
                 </td>
-                <td data-label="Status" className={CELL}>
+                <td role="cell" data-label="Status" className={CELL}>
                   <StatusChip status={w.status} labelled />
                 </td>
-                <td data-label="Trigger" className={CELL}>
+                <td role="cell" data-label="Trigger" className={CELL}>
                   {w.trigger_type}
                 </td>
                 <StatCells

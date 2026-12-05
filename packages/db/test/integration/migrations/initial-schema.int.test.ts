@@ -84,6 +84,10 @@ describe('initial migration', () => {
       '0043_workspace_members',
       '0044_failed_run_recovery',
       '0045_validate_recovery_steps',
+      '0046_workspace_projects',
+      '0047_backfill_workflow_projects',
+      '0048_require_workflow_project',
+      '0049_validate_workflow_project',
     ]);
   });
 

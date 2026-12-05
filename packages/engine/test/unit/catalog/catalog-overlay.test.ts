@@ -124,10 +124,10 @@ describe('catalog overlay', () => {
     expect(on.extension?.nodeTypes).toEqual(['wait_event']);
   });
 
-  it('REQ-207: the shipped extension catalog is empty until the first extension node lands, and loads', () => {
-    expect(EXTENSION_CATALOG_FILE).toEqual({ triggers: [], nodes: [] });
+  it('REQ-207: the shipped extension catalog holds the code node (REQ-497) and loads', () => {
+    expect(EXTENSION_CATALOG_FILE.triggers).toEqual([]);
     const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
-    expect(on.extension?.nodeTypes).toEqual([]);
+    expect(on.extension?.nodeTypes).toEqual(['code']);
     expect(on.extension?.triggerTypes).toEqual([]);
   });
 

@@ -33,6 +33,7 @@ import {
 } from './services/webhook-sender.js';
 import {
   aiExecutor,
+  codeExecutor,
   approvalExecutor,
   conditionExecutor,
   delayExecutor,
@@ -54,6 +55,7 @@ import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
 import { createSecretResolver, type SecretResolver } from './services/secret-resolver.js';
+import { sandboxCodeRunner } from '@relay/code-sandbox';
 import { createStepService, type ExecutorRegistry } from './services/step-service.js';
 import { startWorker, workerRetryPolicy } from './worker.js';
 
@@ -106,7 +108,12 @@ export function declaredFeatures(on: {
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
-  deps: { readonly client: SideEffectClient; readonly provider: AiProvider },
+  deps: {
+    readonly client: SideEffectClient;
+    readonly provider: AiProvider;
+    /** The extension catalog's node types; empty under graded. */
+    readonly extensionNodeTypes?: readonly string[];
+  },
 ): ExecutorRegistry {
   const { client } = deps;
   return {
@@ -128,6 +135,10 @@ export function workerExecutors(
       maxTokens: config.ai.maxTokens,
       timeoutMs: config.ai.timeoutMs,
     }),
+    // Registered only when the extension catalog lists it, so graded never has a code executor.
+    ...(deps.extensionNodeTypes?.includes('code') === true
+      ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
+      : {}),
   };
 }
 
@@ -208,11 +219,16 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
       stepHeaders: config.ai.stepHeaders,
     }),
   );
-  const executors = workerExecutors(config, { client, provider });
+  const executors = workerExecutors(config, {
+    client,
+    provider,
+    extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
+  });
 
   const steps = createStepService({
     uow,
     catalog,
+    extension: catalogs.extension,
     executors,
     stepCeiling: config.engine.maxStepsCeiling,
     retry,

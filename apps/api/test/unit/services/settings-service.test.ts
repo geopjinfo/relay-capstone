@@ -23,6 +23,7 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
   const append = vi.fn(async () => {});
   const settings: SettingsRepository = {
     list,
+    get: (key) => Promise.resolve(rows.get(key)),
     put(key, version, value, actor) {
       const before = rows.get(key);
       if ((before?.version ?? 0) !== version) return Promise.resolve(undefined);

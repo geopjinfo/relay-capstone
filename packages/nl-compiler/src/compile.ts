@@ -1,4 +1,5 @@
-import type { AiProvider, Catalog } from '@relay/engine';
+import type { AiProvider } from '@relay/engine';
+import { asActive, type CatalogInput } from './active-catalog.js';
 import { catalogDigest } from './digest.js';
 import { conversation, PROMPT_VERSION } from './prompt.js';
 import {
@@ -27,7 +28,8 @@ export type CompileResult =
 
 export interface CompileDeps {
   readonly ai: AiProvider;
-  readonly catalog: Catalog;
+  /** The pack catalog alone (graded), or the active view with the extension (REQ-560). */
+  readonly catalog: CatalogInput;
   readonly model: string;
   readonly maxTokens: number;
   /** Per model call; the whole compile can take (1 + maxRepairs) of these. */
@@ -43,7 +45,8 @@ export { PROMPT_VERSION };
  * and writes the result. Throws the provider's UpstreamError when a model call fails.
  */
 export async function compile(description: string, deps: CompileDeps): Promise<CompileResult> {
-  const digest = catalogDigest(deps.catalog);
+  const active = asActive(deps.catalog);
+  const digest = catalogDigest(active);
   const secrets = secretsIn(description);
   const maxRepairs = deps.maxRepairs ?? MAX_REPAIRS;
   const turns: { answer: string; issues: readonly CompileIssue[] }[] = [];
@@ -51,7 +54,7 @@ export async function compile(description: string, deps: CompileDeps): Promise<C
     const response = await deps.ai.complete(
       {
         model: deps.model,
-        messages: conversation(digest, description, turns),
+        messages: conversation(digest, active, description, turns),
         temperature: 0,
         maxTokens: deps.maxTokens,
         deadlineMs: deps.timeoutMs,
@@ -59,7 +62,7 @@ export async function compile(description: string, deps: CompileDeps): Promise<C
       AbortSignal.timeout(deps.timeoutMs),
     );
     const judged = judge(response.text, {
-      catalog: deps.catalog,
+      catalog: active,
       identity: deps.identity,
       secrets,
     });

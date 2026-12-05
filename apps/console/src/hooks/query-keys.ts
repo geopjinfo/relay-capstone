@@ -11,6 +11,8 @@ export const queryKeys = {
   catalog: () => ['catalog'] as const,
   /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
   testData: (workflowId: string) => ['test-data', workflowId] as const,
+  /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
+  pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
   /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
   validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
@@ -56,6 +58,7 @@ export const queryKeys = {
   retention: () => ['admin', 'retention'] as const,
   runtimeSettings: () => ['settings', 'runtime'] as const,
   members: () => ['admin', 'members'] as const,
+  workspaceSetup: (userId: string) => ['workspace', 'setup', userId] as const,
   apiKeys: () => ['api-keys'] as const,
   secrets: () => ['secrets'] as const,
   secret: (name: string) => ['secrets', name] as const,

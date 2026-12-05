@@ -137,7 +137,7 @@ export function StepsList(props: {
                       data-step-row={String(row.index)}
                       aria-pressed={selected.has(row.id)}
                       aria-describedby={`${titleId}-${String(row.index)}`}
-                      className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border px-2 py-1 text-left text-sm aria-pressed:border-accent aria-pressed:bg-subtle`}
+                      className={`${TARGET} flex flex-wrap items-center gap-2 rounded-control border border-border bg-transparent px-2 py-1 text-left text-sm text-fg aria-pressed:border-accent aria-pressed:bg-subtle`}
                       onClick={(e: MouseEvent) => {
                         choose(row, e.shiftKey);
                       }}

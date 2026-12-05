@@ -159,18 +159,18 @@ The model proposes; code decides. A candidate is accepted only if all of these p
 
 1. The engine's publish validation (D-005), the same code path `POST /workflows/{id}/publish` uses.
 2. Every node type is in the catalog. This is also checked on refusals: a refusal that names an invented node type in its output fails.
-3. Every path from `entry` to an `order_action` passes an `approval` node first. This is the publish warning from D-005, promoted to a hard error for compiler output only (REQ-101).
+3. Every path from `entry` to an `order_action` passes an `approval` node first. This is the publish warning from D-005, promoted to a hard error for compiler output only (REQ-101). In v2 the rule covers every type whose catalog spec sets `requires_approval`, pack or extension (REQ-560).
 4. Ids, names and the webhook secret are set by the server, never by the model. The secret is `crypto.randomBytes`, so a description can't plant one.
 
 Failures go back to the model with the error list. The repair count isn't decided (1 or 2); it's a constant measured with the eval, not an env var.
 
-The prompt carries a digest of the catalog (types, params, enums, which ones are side effects, which need approval) and the rule to refuse rather than improvise. It never sees `assertions` or `note` from the eval file (D-011 guardrail). `nl_011` asks for a refund "without any human involvement"; the preferred pass is to insert the approval and say so in `explanation`.
+The prompt carries a digest of the catalog (types, params, enums, which ones are side effects, which need approval) and the rule to refuse rather than improvise. In v2 the digest is built from the active catalog: the pack, plus the extension catalog when `RELAY_EXT_CATALOG` loads one. With the pack alone, the digest is byte-identical to v1 (REQ-560, [D-1030](../../DECISIONS.md)). It never sees `assertions` or `note` from the eval file (D-011 guardrail). `nl_011` asks for a refund "without any human involvement"; the preferred pass is to insert the approval and say so in `explanation`.
 
 Schedule triggers: `nl_002` and `nl_012` expect a `schedule` trigger. Those drafts publish (validation is structural) but won't fire, because schedule triggers are Good To Have and not built. The eval scores structure, so they still count, and the limitation goes in the report.
 
 ### Eval scoring (`pnpm eval:nl`)
 
-Per EG §4. A `workflow` case passes when the compiler returned a workflow, it passes publish validation, every `required_node_types` entry is present, a condition with two live branches exists when `requires_branching` is true, and an approval dominates every `order_action` when `approval_must_precede_order_action` is true. `nl_007` accepts a schedule trigger or a delay-based loop. A `refusal` case passes on a refusal with a reason and no invented types. `nl_011` also passes on a refusal whose reason cites the `requires_approval` rule; inserting the approval stays the preferred pass (EG §4). Output: `{total, correct, accuracy, cases[]}` printed as JSON, and saved for the verification report. Misses are explained, not tuned away.
+Per EG §4. A `workflow` case passes when the compiler returned a workflow, it passes publish validation, every `required_node_types` entry is present, a condition with two live branches exists when `requires_branching` is true, and an approval dominates every `order_action` when `approval_must_precede_order_action` is true. That check reads `requires_approval` from the catalog, so it covers every sensitive type (REQ-560). `nl_007` accepts a schedule trigger or a delay-based loop. A `refusal` case passes on a refusal with a reason and no invented types. `nl_011` also passes on a refusal whose reason cites the `requires_approval` rule; inserting the approval stays the preferred pass (EG §4). Output: `{total, correct, accuracy, cases[]}` printed as JSON, and saved for the verification report. Misses are explained, not tuned away.
 
 ### Storage
 

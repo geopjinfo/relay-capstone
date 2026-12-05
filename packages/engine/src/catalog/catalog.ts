@@ -75,16 +75,29 @@ export interface Catalog {
   trigger(type: PackTriggerType): TriggerSpec;
 }
 
+/** Node types beyond the pack that the engine runs, each only with RELAY_EXT_CATALOG on. */
+export const EXTENSION_NODE_TYPES = Object.freeze(['code'] as const);
+export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
+
+/** Any type a step can have: a pack node, or an extension node when the extension is loaded. */
+export type StepType = NodeType | ExtensionNodeType;
+
+const EXTENSION_NODE_TYPE_SET: ReadonlySet<string> = new Set(EXTENSION_NODE_TYPES);
+
+export function isExtensionNodeType(value: string): value is ExtensionNodeType {
+  return EXTENSION_NODE_TYPE_SET.has(value);
+}
+
 /**
  * The node and trigger types outside the pack that the engine has an executor for. An extension
- * catalog must list exactly these. Empty until the first extension node is built (REQ-207).
+ * catalog must list exactly these (REQ-207); `code` is the first node (REQ-497).
  */
 export interface ExtensionTypes {
   readonly nodes: readonly string[];
   readonly triggers: readonly string[];
 }
 export const EXTENSION_TYPES: ExtensionTypes = Object.freeze({
-  nodes: Object.freeze([]),
+  nodes: EXTENSION_NODE_TYPES,
   triggers: Object.freeze([]),
 });
 

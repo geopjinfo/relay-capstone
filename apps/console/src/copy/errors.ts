@@ -120,6 +120,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Use an allowed address, or ask an admin to allow this one.',
     action: 'workflow',
   },
+  code_error: {
+    title: "A code step's program failed or returned something its output schema does not allow.",
+    safe: 'The code runs in a sandbox with no network, so it sent nothing.',
+    next: 'Open the step to see the reason and stack trace, fix the code or its output schema, then re-run.',
+    action: 'step',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',

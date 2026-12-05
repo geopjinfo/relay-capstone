@@ -1,6 +1,15 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { SimulateRequest } from '@relay/contract';
-import { BRANCHES, NODE_TYPES, PARAM_TYPES, PACK_TRIGGER_TYPES, type Catalog } from '@relay/engine';
+import { sandboxCodeRunner } from '@relay/code-sandbox';
+import {
+  BRANCHES,
+  EXTENSION_CATALOG_FILE,
+  loadExtensionCatalog,
+  NODE_TYPES,
+  PARAM_TYPES,
+  PACK_TRIGGER_TYPES,
+  type Catalog,
+} from '@relay/engine';
 import { simulateRequest } from '@relay/sandbox';
 import { z } from 'zod';
 import type { SimulationMessage } from './sandbox-worker.js';
@@ -47,10 +56,11 @@ const Job = z.object({
       requiredConfig: z.array(z.string()),
     }),
   ),
+  code: z.boolean().default(false),
 });
 
 // The API sends its request with a cloneable snapshot of the pack catalog.
-const { nodes, triggers, budget, stepCeiling, input, validation } = Job.parse(workerData);
+const { nodes, triggers, budget, stepCeiling, input, validation, code } = Job.parse(workerData);
 function lookup<K, V>(specs: ReadonlyMap<K, V>, type: K): V {
   const spec = specs.get(type);
   if (spec === undefined) throw new Error(`Missing catalog spec for ${String(type)}`);
@@ -74,5 +84,15 @@ const result = await simulateRequest(catalog, input, {
     post({ type: 'unexpected_error', error });
   },
   onEvent: post,
+  // The shipped extension file, as the api and worker load it; each code step gets its own thread.
+  ...(code
+    ? {
+        code: {
+          extension: loadExtensionCatalog(EXTENSION_CATALOG_FILE),
+          runner: sandboxCodeRunner,
+          runCreatedAtMs: Date.now(),
+        },
+      }
+    : {}),
 });
 if (!result.ok) post({ type: 'rejected_request', error: result.refusal });

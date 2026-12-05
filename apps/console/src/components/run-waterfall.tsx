@@ -124,78 +124,80 @@ export function RunWaterfall(props: {
     steps.sort((a, b) => a.step_seq - b.step_seq);
   }
   const table = (
-    <table className="w-full text-sm">
-      <caption className="text-left font-medium">Step timeline</caption>
-      <thead>
-        <tr>
-          <th scope="col">Step</th>
-          <th scope="col">Node</th>
-          <th scope="col">Status</th>
-          <th scope="col">Duration</th>
-          <th scope="col" className="w-2/5 max-md:hidden">
-            <span className="visually-hidden">Timeline</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {steps.flatMap((step) => {
-          const selected = step.step_seq === props.selected;
-          const span = stepSpan(step, start, end);
-          const row = (
-            <tr
-              key={step.step_seq}
-              aria-current={selected ? 'true' : undefined}
-              className={selected ? 'bg-subtle' : ''}
-            >
-              <th scope="row" className="font-mono">
-                <a href={props.stepHref(step.step_seq)}>
-                  <span className="visually-hidden">Step </span>
-                  {step.step_seq}
-                </a>
-              </th>
-              <td>
-                <span className="font-mono text-xs">{step.node_id}</span>{' '}
-                <span className="text-fg-muted">
-                  <NodeTypeIcon type={step.type} />
-                </span>
-              </td>
-              <td>
-                <StatusChip status={step.status} labelled />
-                {step.attempt > 1 && (
-                  <span className="ml-1 text-xs text-fg-muted">attempt {step.attempt}</span>
-                )}
-              </td>
-              <td>
-                <Duration ms={step.duration_ms} />
-              </td>
-              <td aria-hidden="true" className="max-md:hidden">
-                <svg className="block h-3 w-full" preserveAspectRatio="none" focusable="false">
-                  <rect
-                    x={`${span.x.toFixed(2)}%`}
-                    width={`${span.width.toFixed(2)}%`}
-                    y="0"
-                    height="100%"
-                    className={BAR[step.status]}
-                  />
-                </svg>
-              </td>
-            </tr>
-          );
-          if (step.attempts.length < 2) return [row];
-          return [
-            row,
-            ...step.attempts.map((attempt, i) => (
-              <tr key={`${String(step.step_seq)}.${String(i)}`} className="text-xs text-fg-muted">
-                <td />
-                <td colSpan={4} className="pl-4">
-                  Attempt {i + 1} of step {step.step_seq}: {attemptLabel(attempt)}
+    <div className="table-scroll" role="region" aria-label="Run steps" tabIndex={0}>
+      <table className="w-full text-sm">
+        <caption className="text-left font-medium">Step timeline</caption>
+        <thead>
+          <tr>
+            <th scope="col">Step</th>
+            <th scope="col">Node</th>
+            <th scope="col">Status</th>
+            <th scope="col">Duration</th>
+            <th scope="col" className="w-2/5 max-md:hidden">
+              <span className="visually-hidden">Timeline</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {steps.flatMap((step) => {
+            const selected = step.step_seq === props.selected;
+            const span = stepSpan(step, start, end);
+            const row = (
+              <tr
+                key={step.step_seq}
+                aria-current={selected ? 'true' : undefined}
+                className={selected ? 'bg-subtle' : ''}
+              >
+                <th scope="row" className="font-mono">
+                  <a href={props.stepHref(step.step_seq)}>
+                    <span className="visually-hidden">Step </span>
+                    {step.step_seq}
+                  </a>
+                </th>
+                <td>
+                  <span className="font-mono text-xs">{step.node_id}</span>{' '}
+                  <span className="text-fg-muted">
+                    <NodeTypeIcon type={step.type} />
+                  </span>
+                </td>
+                <td>
+                  <StatusChip status={step.status} labelled />
+                  {step.attempt > 1 && (
+                    <span className="ml-1 text-xs text-fg-muted">attempt {step.attempt}</span>
+                  )}
+                </td>
+                <td>
+                  <Duration ms={step.duration_ms} />
+                </td>
+                <td aria-hidden="true" className="max-md:hidden">
+                  <svg className="block h-3 w-full" preserveAspectRatio="none" focusable="false">
+                    <rect
+                      x={`${span.x.toFixed(2)}%`}
+                      width={`${span.width.toFixed(2)}%`}
+                      y="0"
+                      height="100%"
+                      className={BAR[step.status]}
+                    />
+                  </svg>
                 </td>
               </tr>
-            )),
-          ];
-        })}
-      </tbody>
-    </table>
+            );
+            if (step.attempts.length < 2) return [row];
+            return [
+              row,
+              ...step.attempts.map((attempt, i) => (
+                <tr key={`${String(step.step_seq)}.${String(i)}`} className="text-xs text-fg-muted">
+                  <td />
+                  <td colSpan={4} className="pl-4">
+                    Attempt {i + 1} of step {step.step_seq}: {attemptLabel(attempt)}
+                  </td>
+                </tr>
+              )),
+            ];
+          })}
+        </tbody>
+      </table>
+    </div>
   );
   if (!big) return table;
   return (

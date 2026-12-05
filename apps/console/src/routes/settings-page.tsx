@@ -9,7 +9,7 @@ import {
 } from '../app/settings.js';
 
 const ROLES: Record<WorkspaceRole, string> = {
-  owner: 'Has the same workspace permissions as an admin.',
+  owner: 'Also runs first-run setup, on top of every admin permission.',
   admin: 'Also manages API keys, secrets and outbound webhooks, and reads audit history.',
   editor: 'Also creates, edits and publishes workflows, and starts and cancels runs.',
   approver: 'Also approves or rejects runs waiting for a decision.',

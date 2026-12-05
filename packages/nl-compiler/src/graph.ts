@@ -1,4 +1,5 @@
 import type { NodeDef, WorkflowDefinition } from '@relay/engine';
+import { asActive, type CatalogInput } from './active-catalog.js';
 
 // Graph facts the eval scores on (EG §4). Cycles are allowed, so every walk keeps a seen set.
 
@@ -24,10 +25,15 @@ function reachable(def: WorkflowDefinition, stopAt: (n: NodeDef) => boolean): Se
   return seen;
 }
 
-/** True when no path from the entry reaches an order_action without passing an approval. */
-export function approvalDominates(def: WorkflowDefinition): boolean {
+/**
+ * True when no path from the entry reaches a node whose catalog spec requires approval without
+ * passing an approval first. A type the catalog doesn't know isn't sensitive here; publish
+ * validation refuses it (REQ-560).
+ */
+export function approvalDominates(def: WorkflowDefinition, catalog: CatalogInput): boolean {
+  const sensitive = new Set(asActive(catalog).sensitiveTypes);
   const open = reachable(def, (n) => n.type === 'approval');
-  return !def.nodes.some((n) => n.type === 'order_action' && open.has(n.id));
+  return !def.nodes.some((n) => sensitive.has(n.type) && open.has(n.id));
 }
 
 /**

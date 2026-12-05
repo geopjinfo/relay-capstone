@@ -8,6 +8,8 @@ import type { ApiKeyScope, GrantRole, WorkspaceRole } from '@relay/contract';
 export const ACTIONS = [
   'flags:read',
   'features:read',
+  'hierarchy:read',
+  'hierarchy:manage',
   'workflows:read',
   'workflows:write',
   'workflows:publish',
@@ -24,6 +26,8 @@ export const ACTIONS = [
   'data:manage',
   'settings:manage',
   'members:manage',
+  'setup:read',
+  'setup:manage',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -62,6 +66,8 @@ export type KeyScope = ApiKeyScope | typeof ANY_KEY | typeof NO_KEY;
 export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'flags:read': ANY_KEY,
   'features:read': NO_KEY,
+  'hierarchy:read': NO_KEY,
+  'hierarchy:manage': NO_KEY,
   'workflows:read': 'workflows:read',
   'workflows:write': 'workflows:write',
   'workflows:publish': 'workflows:write',
@@ -83,6 +89,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'data:manage': NO_KEY,
   'settings:manage': 'settings:manage',
   'members:manage': NO_KEY,
+  'setup:read': NO_KEY,
+  'setup:manage': NO_KEY,
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -98,6 +106,8 @@ const RANK: Readonly<Record<WorkspaceRole, number>> = {
 export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'flags:read': 'viewer',
   'features:read': 'viewer',
+  'hierarchy:read': 'viewer',
+  'hierarchy:manage': 'admin',
   'workflows:read': 'viewer',
   'runs:read': 'viewer',
   'approvals:read': 'viewer',
@@ -114,6 +124,8 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'data:manage': 'admin',
   'settings:manage': 'admin',
   'members:manage': 'admin',
+  'setup:read': 'viewer',
+  'setup:manage': 'owner',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */

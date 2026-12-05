@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import { pino } from 'pino';
 import { expect, it, vi } from 'vitest';
 import { createDb, createRepositories, DEFAULT_WORKSPACE_ID, type WorkflowRecord } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalog, loadCatalogs } from '@relay/engine';
 import { auditSourceOf } from '../../../src/lib/audit-source.js';
 import type { Actor } from '../../../src/lib/permissions.js';
 import { createSecurityEvents } from '../../../src/observability/security-events.js';
@@ -85,6 +85,83 @@ it('REQ-238: a denied handler binding counts and warns without exposing the hand
       },
       'security event',
     );
+  } finally {
+    await db.destroy();
+  }
+});
+
+it('REQ-497: a code step the pre-publish check never saw is refused, not published unchecked', async () => {
+  const db = createDb(new Pool());
+  try {
+    const now = new Date(0);
+    const record: WorkflowRecord = {
+      id: 'wf_code_race',
+      name: 'Race',
+      description: null,
+      status: 'draft',
+      definition: {
+        id: 'wf_code_race',
+        name: 'Race',
+        trigger: { type: 'manual' },
+        entry: 'calc',
+        limits: { max_steps: 5, timeout_seconds: 60, max_ai_tokens: 0 },
+        nodes: [
+          {
+            id: 'calc',
+            type: 'code',
+            params: {
+              language: 'javascript',
+              source: 'return {',
+              input: {},
+              output_schema: { type: 'object' },
+            },
+            next: null,
+          },
+        ],
+      },
+      createdAt: now,
+      updatedAt: now,
+      publishedAt: null,
+      publishedVersion: null,
+    };
+    const repositories = createRepositories(db);
+    const publish = vi
+      .spyOn(repositories.workflows, 'publish')
+      .mockResolvedValue({ kind: 'changed' });
+    // The draft is created between the pre-publish read and publish's own.
+    vi.spyOn(repositories.workflows, 'get').mockResolvedValueOnce(null).mockResolvedValue(record);
+    const codeCheck = vi.fn(() => Promise.resolve(null));
+    const catalogs = loadCatalogs(catalogJson, { extension: true });
+    const service = createWorkflowService({
+      uow: { transaction: (fn) => fn(repositories) },
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      catalog: catalogs.pack,
+      extension: catalogs.extension,
+      codeCheck,
+      pageKey: () => null,
+    });
+    const actor: Actor = {
+      kind: 'session',
+      sessionId: 'ses_test',
+      userId: 'usr_test',
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      role: 'admin',
+      grants: new Map(),
+    };
+    const result = await service.publish(
+      record.id,
+      pino({ level: 'silent' }),
+      auditSourceOf(actor, null, null),
+      actor,
+      '192.0.2.1',
+    );
+    expect(result.ok).toBe(false);
+    expect(result.ok ? null : result.error.details?.[0]).toMatchObject({
+      code: 'invalid_param_type',
+      path: 'nodes.0.params.source',
+    });
+    expect(codeCheck).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
   } finally {
     await db.destroy();
   }

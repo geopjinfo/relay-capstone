@@ -1,4 +1,4 @@
-import type { NodeType } from '../catalog/catalog.js';
+import type { StepType } from '../catalog/catalog.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { StepResult } from '../types.js';
 
@@ -14,10 +14,12 @@ export interface ExecutionContext {
   readonly aiTokensLeft?: number;
   /** The run's `trace_id`, when it has one; the ai executor passes it to the provider (REQ-419). */
   readonly traceId?: string;
+  /** The run's created_at in epoch ms: a seeded code step's fixed clock, the same on every attempt (REQ-497). */
+  readonly runCreatedAtMs?: number;
 }
 
 export interface NodeExecutor {
-  readonly type: NodeType;
+  readonly type: StepType;
   execute(step: PlannedStep, ctx: ExecutionContext): Promise<StepResult>;
 }
 
