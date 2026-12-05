@@ -11,7 +11,6 @@ import { lazy, Suspense, type JSX } from 'react';
 import { ApprovalsPage } from '../routes/approvals-page.js';
 import { RunDetailPage } from '../routes/run-detail-page.js';
 import { RunsPage } from '../routes/runs-page.js';
-import { WorkflowDetailPage } from '../routes/workflow-detail-page.js';
 import { WorkflowsPage } from '../routes/workflows-page.js';
 import { hrefFor } from './router.js';
 import {
@@ -148,12 +147,21 @@ const workflowsRoute = createRoute({
   },
 });
 
+const WorkflowDetailPage = lazy(async () => {
+  const module = await import('../routes/workflow-detail-page.js');
+  return { default: module.WorkflowDetailPage };
+});
+
 const workflowRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'workflows/$workflowId',
   component: function WorkflowRoute(): JSX.Element {
     const { workflowId } = workflowRoute.useParams();
-    return <WorkflowDetailPage key={workflowId} workflowId={workflowId} />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <WorkflowDetailPage key={workflowId} workflowId={workflowId} />
+      </Suspense>
+    );
   },
 });
 
@@ -436,7 +444,22 @@ const signInRoute = createRoute({
   },
 });
 
+const SupportDeskGate = lazy(() => import('../routes/support-desk-gate.js'));
+
+const supportDeskRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'showcases/support',
+  component: function SupportDeskRoute(): JSX.Element {
+    return (
+      <Suspense fallback={<Loading />}>
+        <SupportDeskGate />
+      </Suspense>
+    );
+  },
+});
+
 export const routeTree = rootRoute.addChildren([
+  supportDeskRoute,
   indexRoute,
   workflowsRoute,
   workflowRoute,

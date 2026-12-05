@@ -22,6 +22,8 @@ export const queryKeys = {
   folderPages: (projectId: string, nested: boolean) =>
     ['workflow-pages', 'folder', projectId, nested] as const,
   projects: () => ['projects'] as const,
+  /** Under projects, so a tree refresh also rereads any open access list. */
+  projectGrants: (projectId: string) => ['projects', 'grants', projectId] as const,
   allWorkflowStats: () => ['workflow-stats'] as const,
   workflowStats: (workflowId: string | null) => ['workflow-stats', workflowId] as const,
   versions: (workflowId: string) => ['workflow-versions', workflowId] as const,

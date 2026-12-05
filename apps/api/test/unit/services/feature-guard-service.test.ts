@@ -112,7 +112,7 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(refusals).toMatchObject([{ feature: 'failure_routing', flag: 'RELAY_FAILURE_ROUTING' }]);
   });
 
-  it('REQ-497: RELAY_EXT_CATALOG on checks for workers lacking code_step', async () => {
+  it('REQ-497, REQ-284, REQ-623, REQ-626: RELAY_EXT_CATALOG on checks for workers lacking any extension step feature', async () => {
     const p = presence([{ owner: 'worker-plain', workerVersion: 'claim-features/2' }]);
     const extOn: ResolvedFlag[] = [
       {
@@ -124,7 +124,33 @@ describe('feature guard for limits (REQ-234)', () => {
       },
     ];
     const refusals = await featureRefusals(extOn, p);
-    expect(p.asked).toEqual([['code_step', PRESENCE_FRESH_SECONDS]]);
-    expect(refusals).toMatchObject([{ feature: 'code_step', flag: 'RELAY_EXT_CATALOG' }]);
+    expect(p.asked).toEqual([
+      ['code_step', PRESENCE_FRESH_SECONDS],
+      ['match_input_step', PRESENCE_FRESH_SECONDS],
+      ['wait_event_step', PRESENCE_FRESH_SECONDS],
+      ['send_email_step', PRESENCE_FRESH_SECONDS],
+    ]);
+    expect(refusals).toMatchObject([
+      { feature: 'code_step', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'match_input_step', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'wait_event_step', flag: 'RELAY_EXT_CATALOG' },
+      { feature: 'send_email_step', flag: 'RELAY_EXT_CATALOG' },
+    ]);
+  });
+
+  it('REQ-460: RELAY_CONNECTIONS on while a live worker lacks connection_refs is refused', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const connectionsOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_CONNECTIONS',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'connections',
+      },
+    ];
+    const refusals = await featureRefusals(connectionsOn, p);
+    expect(p.asked).toEqual([['connection_refs', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' }]);
   });
 });

@@ -91,6 +91,9 @@ describe('check:bundle', () => {
     expect(lazyGroupOf('/w/apps/console/src/graph/graph-view.tsx')).toBe('builder');
     expect(lazyGroupOf('C:\\w\\node_modules\\uplot\\dist\\uPlot.esm.js')).toBe('charts');
     expect(lazyGroupOf('/w/apps/console/src/routes/runs-page.tsx')).toBeNull();
+    // REQ-548: the support desk is its own lazy chunk; its flag gate stays in the shell.
+    expect(lazyGroupOf('/w/apps/console/src/routes/support-desk/page.tsx')).toBe('support-desk');
+    expect(lazyGroupOf('/w/apps/console/src/routes/support-desk-gate.tsx')).toBeNull();
     expect(groupOfFile('assets/builder-X1_x-2y3.js')).toBe('builder');
     expect(groupOfFile('assets/index-x1.js')).toBeNull();
     // Only the group's own chunk: a module named after the group, or a short hash, doesn't count.
@@ -99,7 +102,7 @@ describe('check:bundle', () => {
     expect(isGroupChunk('builder-Ab12cd34.js', 'builder')).toBe(true);
     // A package's own src/graph/ isn't console source.
     expect(lazyGroupOf('/w/node_modules/some-lib/src/graph/index.js')).toBeNull();
-    expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'charts']);
+    expect(LAZY_GROUPS.map((g) => g.name)).toEqual(['builder', 'support-desk', 'charts']);
     expect(
       initialFiles('/nowhere', '<script type="module" src="https://cdn.example/x.js"></script>'),
     ).toEqual({

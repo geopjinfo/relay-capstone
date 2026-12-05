@@ -124,10 +124,10 @@ describe('catalog overlay', () => {
     expect(on.extension?.nodeTypes).toEqual(['wait_event']);
   });
 
-  it('REQ-207: the shipped extension catalog holds the code (REQ-497), match_input (REQ-623) and send_email (REQ-626) nodes and loads', () => {
+  it('REQ-207: the shipped extension catalog holds the code (REQ-497), match_input (REQ-623) wait_event (REQ-284) and send_email (REQ-626) nodes and loads', () => {
     expect(EXTENSION_CATALOG_FILE.triggers).toEqual([]);
     const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
-    expect(on.extension?.nodeTypes).toEqual(['code', 'match_input', 'send_email']);
+    expect(on.extension?.nodeTypes).toEqual(['code', 'match_input', 'wait_event', 'send_email']);
     expect(on.extension?.triggerTypes).toEqual([]);
     // REQ-626: send_email is a side effect, so its steps carry an idempotency key.
     const email = on.extension?.node('send_email');

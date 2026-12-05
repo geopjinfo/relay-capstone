@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  definitionConnectionNames,
   definitionSecretNames,
   FAILURE_TRIGGER,
   SecretsUnavailableError,
@@ -9,6 +10,7 @@ import type {
   AuditRepository,
   JobRepository,
   RunRepository,
+  ConnectionRepository,
   SecretRepository,
   TriggerKeyRepository,
   TriggerTarget,
@@ -205,6 +207,8 @@ export interface TriggerRepositories {
   readonly triggerKeys?: Pick<TriggerKeyRepository, 'claim'>;
   /** Needed only with the secrets store on (REQ-223), to pin the versions a run uses. */
   readonly secrets?: Pick<SecretRepository, 'currentVersions' | 'readKey' | 'activeVersions'>;
+  /** Needed only with connections on (REQ-460), to pin the versions a run uses. */
+  readonly connections?: Pick<ConnectionRepository, 'currentVersions'>;
   readonly audit: Pick<AuditRepository, 'append'>;
 }
 
@@ -228,6 +232,8 @@ export function createTriggerService(deps: {
   readonly runTrace?: (workflowId: string) => RunTrace;
   /** RELAY_SECRETS: pin each referenced secret's current version on the run (REQ-223). */
   readonly secrets?: boolean;
+  /** RELAY_CONNECTIONS: pin each referenced connection's current version on the run (REQ-460). */
+  readonly connections?: boolean;
   /** Opens signing secrets (REQ-224); given with RELAY_SECRETS on. */
   readonly cipher?: SecretCipher;
   /** The workspace whose secrets sign its webhooks; required with `cipher`. */
@@ -355,6 +361,32 @@ export function createTriggerService(deps: {
   }
 
   /**
+   * The current version of each connection the definition references, read in the trigger's own
+   * transaction like the secret pins (REQ-460, D-1272). A name the workspace doesn't have, or a
+   * disabled one, refuses the trigger: the run could only fail at that step. Null when
+   * connections are off or nothing is referenced; with them off a `$connection` object is v1
+   * data and pins nothing.
+   */
+  async function pinConnections(
+    repos: TriggerRepositories,
+    definition: TriggerTarget['definition'],
+  ): Promise<Result<Readonly<Record<string, number>> | null>> {
+    if (deps.connections !== true) return ok(null);
+    const names = definitionConnectionNames(definition);
+    if (names.length === 0) return ok(null);
+    if (repos.connections === undefined) throw new Error('the connection repository is not wired');
+    const current = await repos.connections.currentVersions(names);
+    const missing = names.filter((n) => !current.has(n));
+    if (missing.length > 0) {
+      return fail(
+        'connection_missing',
+        `the workflow uses ${missing.join(', ')}, which ${missing.length === 1 ? 'is' : 'are'} missing or disabled`,
+      );
+    }
+    return ok(Object.fromEntries(names.map((n) => [n, current.get(n) ?? 0])));
+  }
+
+  /**
    * Queue admission (REQ-261, D-400), in the trigger's own transaction once every client error
    * has been ruled out, so a refusal never hides one. It reads at most `maxReadyJobs` entries of
    * the partial ready index. A scheduled fire is exempt: refusing it would only skip an
@@ -420,6 +452,8 @@ export function createTriggerService(deps: {
     // The serving version, not the draft a live edit may have stored since (REQ-220).
     const pins = await pinSecrets(repos, wf.definition);
     if (!pins.ok) return pins;
+    const connectionPins = await pinConnections(repos, wf.definition);
+    if (!connectionPins.ok) return connectionPins;
     // Operator re-runs still go through admission even when they carry handler provenance.
     const admissionTrigger = extra.rerunOf === undefined ? triggerType : 'manual';
     const full = await queueFull(repos, wf.id, admissionTrigger, log);
@@ -435,6 +469,7 @@ export function createTriggerService(deps: {
       traceId: trace.traceId,
       traceParent: trace.traceParent,
       ...(pins.value === null ? {} : { secretPins: pins.value }),
+      ...(connectionPins.value === null ? {} : { connectionPins: connectionPins.value }),
       ...(high ? { priorityCredit: true } : {}),
       triggeredByUserId: extra.source?.actorType === 'user' ? extra.source.actorId : null,
       ...(extra.scheduledFor === undefined ? {} : { scheduledFor: extra.scheduledFor }),

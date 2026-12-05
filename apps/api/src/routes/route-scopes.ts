@@ -7,9 +7,11 @@ export type RouteScope = KeyScope;
 /**
  * What a route acts on, so the hook knows which resource to check (REQ-213): the workspace, or
  * the workflow named by the route's `:workflowId`, or the workflow of its `:runId` or
- * `:approvalId`. A per-workflow grant counts only on the last three.
+ * `:approvalId`. A per-workflow grant counts only on the last three. `runs` acts on runs a
+ * filter picks across workflows, so a session that a project grant narrows can't use it
+ * (REQ-451, D-1183): the filter could reach a project where the session may not act.
  */
-export type RouteTarget = 'workspace' | 'workflow' | 'run' | 'approval';
+export type RouteTarget = 'workspace' | 'workflow' | 'run' | 'approval' | 'runs';
 
 export interface RoutePermission {
   readonly action: Action;
@@ -29,6 +31,7 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
  */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
+  'GET /ops/health': on('health:read'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),
@@ -38,6 +41,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /projects': on('hierarchy:manage'),
   'PATCH /projects/:projectId': on('hierarchy:manage'),
   'DELETE /projects/:projectId': on('hierarchy:manage'),
+  'GET /projects/:projectId/grants': on('members:manage'),
+  'PUT /projects/:projectId/grants/:userId': on('members:manage'),
+  'DELETE /projects/:projectId/grants/:userId': on('members:manage'),
   'PUT /workflows/:workflowId/project': on('hierarchy:manage'),
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
@@ -87,11 +93,16 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
   'GET /runs/:runId/recover': on('runs:trigger', 'run'),
   'POST /runs/:runId/recover': on('runs:trigger', 'run'),
-  // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
-  'POST /bulk-actions/cancel': on('runs:cancel'),
-  'POST /bulk-actions/rerun': on('runs:trigger'),
+  // Bulk actions (REQ-232) act on runs a filter picks, so a per-workflow grant doesn't reach
+  // them and a session a project grant narrows can't use them (REQ-451, D-1183).
+  'POST /bulk-actions/cancel': on('runs:cancel', 'runs'),
+  'POST /bulk-actions/rerun': on('runs:trigger', 'runs'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
-  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  // Delivering an event moves a waiting run on, as a trigger starts one (REQ-284, D-1192). A
+  // delivery by name can reach many workflows, so only the workspace action counts.
+  'POST /wait-events': on('runs:trigger'),
+  'POST /waitpoints/:waitpointId/complete': on('runs:trigger'),
+  'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel', 'runs'),
   'GET /workspace/setup': on('setup:read'),
   'PUT /workspace/setup': on('setup:manage'),
   'GET /workspace/members': on('members:manage'),
@@ -112,6 +123,10 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /approvals/:approvalId': on('approvals:read', 'approval'),
   'POST /approvals/:approvalId/approve': on('approvals:decide', 'approval'),
   'POST /approvals/:approvalId/reject': on('approvals:decide', 'approval'),
+  'GET /approvals/:approvalId/votes': on('approvals:read', 'approval'),
+  // Who approves a gate is as strong as the gate itself, so it takes what publishing takes.
+  'GET /workflows/:workflowId/approval-policies': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/approval-policies/:nodeId': on('workflows:publish', 'workflow'),
   'POST /api-keys': on('keys:manage'),
   'GET /api-keys': on('keys:manage'),
   'GET /api-keys/:keyId': on('keys:manage'),
@@ -120,6 +135,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /secrets': on('secrets:manage'),
   'GET /secrets/:name': on('secrets:manage'),
   'POST /secrets/:name/versions/:version/revoke': on('secrets:manage'),
+  'PUT /connections/:name': on('secrets:manage'),
+  'GET /connections': on('secrets:manage'),
+  'GET /connections/:name': on('secrets:manage'),
+  'POST /connections/:name/disable': on('secrets:manage'),
+  'POST /connections/:name/enable': on('secrets:manage'),
   // Outbound webhooks (REQ-237): endpoints hold a signing secret, so admins only, no key.
   'POST /webhooks': on('webhooks:manage'),
   'GET /webhooks': on('webhooks:manage'),

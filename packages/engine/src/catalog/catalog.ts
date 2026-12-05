@@ -76,7 +76,12 @@ export interface Catalog {
 }
 
 /** Node types beyond the pack that the engine runs, each only with RELAY_EXT_CATALOG on. */
-export const EXTENSION_NODE_TYPES = Object.freeze(['code', 'match_input', 'send_email'] as const);
+export const EXTENSION_NODE_TYPES = Object.freeze([
+  'code',
+  'match_input',
+  'wait_event',
+  'send_email',
+] as const);
 export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
 
 /** Any type a step can have: a pack node, or an extension node when the extension is loaded. */

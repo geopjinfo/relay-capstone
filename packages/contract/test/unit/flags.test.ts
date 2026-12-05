@@ -173,6 +173,26 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-287: approval policies are opt-in in production and refused under graded', () => {
+    const graded = resolveProfile({}, 'api');
+    expect(graded.ok && graded.flags.some(({ name }) => name === 'RELAY_APPROVAL_POLICIES')).toBe(
+      false,
+    );
+    expect(issuesOf({ RELAY_APPROVAL_POLICIES: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_APPROVAL_POLICIES' }),
+    ]);
+
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_APPROVAL_POLICIES: 'true' }, 'api');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_APPROVAL_POLICIES'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');
@@ -344,4 +364,15 @@ describe('profile and flag registry', () => {
     const api = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
     expect(api.ok && api.flags.some((f) => f.name === 'RELAY_AI_STRUCTURED_OUTPUT')).toBe(false);
   });
+});
+
+it('REQ-548: the desk is opt-in under production and cannot be enabled under graded', () => {
+  const name = 'RELAY_SUPPORT_DESK';
+  const production = resolveProfile({ RELAY_PROFILE: 'production' }, 'api');
+  expect(production.ok && production.flags.find((flag) => flag.name === name)?.value).toBe(false);
+  const optedIn = resolveProfile({ RELAY_PROFILE: 'production', [name]: 'true' }, 'api');
+  expect(optedIn.ok && optedIn.flags.find((flag) => flag.name === name)?.value).toBe(true);
+  const graded = resolveProfile({ RELAY_PROFILE: 'graded' }, 'api');
+  expect(graded.ok && graded.flags.some((flag) => flag.name === name)).toBe(false);
+  expect(resolveProfile({ RELAY_PROFILE: 'graded', [name]: 'true' }, 'api').ok).toBe(false);
 });

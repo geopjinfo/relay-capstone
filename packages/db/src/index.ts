@@ -44,6 +44,9 @@ export {
   createAccessRepository,
   type GrantOutcome,
   type GrantRole,
+  type ProjectCap,
+  type ProjectGrant,
+  type ProjectGrantOutcome,
   type WorkspaceAccess,
   type WorkspaceRole,
 } from './repositories/access-repository.js';
@@ -54,6 +57,14 @@ export {
   type NewApiKey,
   type RevokeOutcome,
 } from './repositories/api-key-repository.js';
+export {
+  createApprovalPolicyRepository,
+  type ApprovalAnswer as StoredApprovalAnswer,
+  type ApprovalPolicy as StoredApprovalPolicy,
+  type ApprovalPolicyRepository,
+  type ApprovalVote as StoredApprovalVote,
+  type NewApprovalPolicy,
+} from './repositories/approval-policy-repository.js';
 export {
   createApprovalRepository,
   type Approval,
@@ -73,6 +84,15 @@ export {
   type NewApproval,
   pendingApprovalCount,
 } from './repositories/approval-repository.js';
+export {
+  createWaitpointRepository,
+  type CompleteOutcome,
+  type NewWaitpoint,
+  type SettledWaitpoint,
+  type Waitpoint,
+  type WaitpointRepository,
+  type WaitpointStatus,
+} from './repositories/waitpoint-repository.js';
 export {
   createJobRepository,
   type ClaimOutcome,
@@ -147,6 +167,12 @@ export {
   type WorkerPresenceRepository,
 } from './repositories/worker-presence-repository.js';
 export {
+  createHealthRepository,
+  type HealthRepository,
+  type HealthSnapshot,
+  type HealthWorker,
+} from './repositories/health-repository.js';
+export {
   FEED_START,
   createRunEventRepository,
   type RunEvent,
@@ -162,6 +188,7 @@ export {
 export {
   type ActiveSession,
   createSessionRepository,
+  deleteExpiredSessionsForPolicy,
   type NewSession,
   type SessionMethod,
   type SessionRecord,
@@ -278,6 +305,18 @@ export {
   type WorkspaceKey,
   type WorkspaceKeyRepository,
 } from './repositories/secret-repository.js';
+export {
+  createConnectionReader,
+  createConnectionRepository,
+  type ConnectionReader,
+  type ConnectionRepository,
+  type PinnedConnection,
+  type ConnectionStatus,
+  type ConnectionSummary,
+  type ConnectionType,
+  type ConnectionVersion,
+  type NewConnectionVersion,
+} from './repositories/connection-repository.js';
 export {
   createStepRepository,
   type FinalStepStatus,

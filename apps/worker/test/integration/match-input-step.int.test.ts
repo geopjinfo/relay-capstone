@@ -11,6 +11,7 @@ import {
 } from '@relay/db';
 import {
   conditionExecutor,
+  extensionStepFeatures,
   createMatchInputExecutor,
   loadCatalogs,
   retryPolicy,
@@ -36,6 +37,8 @@ let db: TestDatabase;
 let pool: { end(): Promise<void> };
 let uow: UnitOfWork<Repositories>;
 let leases: LeaseService;
+// Built before this extension node existed: declares no extension step feature (D-1193).
+let plain: LeaseService;
 let seq = 0;
 
 const ctx = (): RunHandlerContext => ({
@@ -76,7 +79,18 @@ beforeAll(async () => {
   uow = createUnitOfWork(createDb(p), createRepositories);
   leases = createLeaseService(
     uow,
-    { owner: 'w1', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
+    {
+      owner: 'w1',
+      leaseMs: 30_000,
+      heartbeatMs: 5_000,
+      maxReclaims: 10,
+      features: extensionStepFeatures(catalogs.extension?.nodeTypes ?? []),
+    },
+    { log },
+  );
+  plain = createLeaseService(
+    uow,
+    { owner: 'w0', leaseMs: 30_000, heartbeatMs: 5_000, maxReclaims: 10 },
     { log },
   );
 });
@@ -176,6 +190,17 @@ async function state(runId: string) {
 }
 
 describe('match_input in the worker (REQ-623)', () => {
+  it('REQ-623: only a worker declaring match_input_step claims a run that holds a match_input step', async () => {
+    const runId = await queue(definition('other'), { text: 'hi' });
+    const required = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(required.rows[0]?.required_features).toEqual(['match_input_step']);
+    expect(await plain.claim()).toBeNull();
+    expect((await leases.claim())?.runId).toBe(runId);
+  });
+
   it('REQ-623: routes each input on its shape, and a condition branches on the route', async () => {
     const def = definition('other');
     const results = [];

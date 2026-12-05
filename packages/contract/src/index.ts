@@ -68,7 +68,14 @@ export {
   WorkspaceMember,
   WorkspaceMembers,
 } from './members.js';
-export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
+export {
+  GRANT_ROLES,
+  GrantRole,
+  PROJECT_GRANT_ROLES,
+  ProjectGrantRole,
+  WORKSPACE_ROLES,
+  WorkspaceRole,
+} from './roles.js';
 export {
   CREDENTIAL_HEADER,
   DurationMs,
@@ -200,10 +207,22 @@ export {
   ApprovalParams,
   APPROVAL_STATUSES,
   ApprovalStatus,
+  DecisionFormRequest,
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
 } from './approvals.js';
+export {
+  ApprovalAnswer,
+  ApprovalPolicy,
+  ApprovalPolicyList,
+  ApprovalPolicyParams,
+  ApprovalVote,
+  ApprovalVotes,
+  MAX_POLICY_APPROVERS,
+  MAX_REQUIRED_APPROVALS,
+  PutApprovalPolicyRequest,
+} from './approval-policies.js';
 export {
   COMPILE_DESCRIPTION_MAX,
   CompileDraftResponse,
@@ -211,6 +230,14 @@ export {
   CompileRequest,
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
+export {
+  HEALTH_CHECKS,
+  HEALTH_STATUSES,
+  SystemHealthCheck,
+  HealthCheckName,
+  SystemHealth,
+  HealthStatus,
+} from './health.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -323,6 +350,10 @@ export {
   Organization,
   Project,
   ProjectCreate,
+  ProjectGrant,
+  ProjectGrantParams,
+  ProjectGrants,
+  ProjectGrantWrite,
   ProjectId,
   ProjectParams,
   ProjectUpdate,
@@ -330,3 +361,35 @@ export {
   WorkflowProjectWrite,
   Workspace,
 } from './hierarchy.js';
+export {
+  CONNECTION_ORIGINS_MAX,
+  CONNECTION_SECRET_MAX,
+  CONNECTION_SHAPES,
+  CONNECTION_STATUSES,
+  CONNECTION_TYPES,
+  Connection,
+  ConnectionList,
+  ConnectionName,
+  ConnectionOrigin,
+  ConnectionParams,
+  ConnectionStatus,
+  ConnectionSummary,
+  ConnectionType,
+  ConnectionVersion,
+  normalizeOrigin,
+  PutConnectionRequest,
+} from './connections.js';
+export {
+  CompleteWaitpointRequest,
+  DeliveredWaitpoint,
+  MAX_WAIT_EVENT_DELIVERIES,
+  MAX_WAIT_EVENT_KEY_LENGTH,
+  WAIT_EVENT_NAME_PATTERN,
+  WAIT_EVENT_PAYLOAD_MAX_BYTES,
+  WAITPOINT_STATUSES,
+  WaitEventRequest,
+  WaitEventResponse,
+  Waitpoint,
+  WaitpointParams,
+  WaitpointStatus,
+} from './waitpoints.js';

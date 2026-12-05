@@ -574,6 +574,25 @@ describe('worker config', () => {
   });
 });
 
+describe('worker connections config (REQ-460)', () => {
+  it('REQ-460: the worker refuses connections without the secrets store, and under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_CONNECTIONS: 'true' }).message).toContain(
+      'needs RELAY_SECRETS=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_CONNECTIONS: 'true' }).variables).toEqual([
+      'RELAY_CONNECTIONS',
+    ]);
+    const c = loadWorkerConfig({
+      ...PROD,
+      RELAY_SECRETS: 'true',
+      RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+      RELAY_CONNECTIONS: 'true',
+    });
+    expect(c.flags.find((f) => f.name === 'RELAY_CONNECTIONS')).toMatchObject({ value: true });
+  });
+});
+
 describe('worker secrets from files (REQ-276)', () => {
   it('REQ-276: the model key can come from AI_API_KEY_FILE, but not alongside AI_API_KEY', () => {
     const read = (p: string): string => (p === '/run/secrets/ai' ? 'file-key\n' : '');
