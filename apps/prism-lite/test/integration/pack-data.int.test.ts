@@ -75,6 +75,8 @@ const versions = async () =>
 describe('Prism pack seed', () => {
   it('REQ-521: with nothing seeded the gateway keeps its built-in chains', async () => {
     expect(await loadCatalog(db.pool)).toBeUndefined();
+    // So a production gateway on a database the pack never touched starts as before.
+    expect(await createKeyRepository(db.pool).hasShowcaseKeys()).toBe(false);
   });
 
   it('REQ-521: seeds keys, prices and route version 1, and a second run applies nothing', async () => {

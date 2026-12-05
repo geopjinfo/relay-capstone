@@ -192,7 +192,10 @@ describe('prism migrate', () => {
     const legacy = await createTestDatabase();
     const url = new URL(legacy.url);
     url.searchParams.set('options', '-c role=relay_purge');
-    const purgeDb = createDb(new pg.Pool({ connectionString: url.toString() }));
+    const purgePool = new pg.Pool({ connectionString: url.toString() });
+    // DROP DATABASE WITH (FORCE) at teardown ends idle clients with 57P01; don't let it surface.
+    purgePool.on('error', () => undefined);
+    const purgeDb = createDb(purgePool);
     try {
       await migratePrism({ databaseUrl: legacy.url });
       await legacy.pool.query(`
