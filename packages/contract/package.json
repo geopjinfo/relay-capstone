@@ -13,6 +13,11 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./browser-zod": {
+      "@relay/source": "./src/browser-zod.ts",
+      "types": "./dist/browser-zod.d.ts",
+      "default": "./dist/browser-zod.js"
+    },
     "./event-stream": {
       "@relay/source": "./src/event-stream.ts",
       "types": "./dist/event-stream.d.ts",

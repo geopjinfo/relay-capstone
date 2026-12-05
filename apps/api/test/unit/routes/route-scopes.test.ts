@@ -6,12 +6,13 @@ import {
   API_KEY_SCOPES,
   ErrorBody,
   FLAG_REGISTRY,
+  flagOn,
   FlagsResponse,
   SimulationEvent,
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -55,15 +56,19 @@ async function platformRoutesFor(
     },
     { onIdleClientError: () => undefined },
   );
+  const extension = loadCatalogs(packFile, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  }).extension;
   const deps = wireApi({
     db: createDb(pool),
     catalog,
+    extension,
     stepCeiling: config.stepCeiling,
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
     // The real file: production derives the builder catalog from it (REQ-311).
-    catalogFiles: catalogFilesFor(packFile, false),
+    catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}
@@ -146,7 +151,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId: 'ws_default',
-          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -329,6 +334,7 @@ describe('route scopes', () => {
       RELAY_AI_GATEWAY: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
+      RELAY_EXT_CATALOG: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -347,6 +353,9 @@ describe('route scopes', () => {
       'POST /projects': 'no_key',
       'PATCH /projects/:projectId': 'no_key',
       'DELETE /projects/:projectId': 'no_key',
+      'GET /projects/:projectId/grants': 'no_key',
+      'PUT /projects/:projectId/grants/:userId': 'no_key',
+      'DELETE /projects/:projectId/grants/:userId': 'no_key',
       'PUT /workflows/:workflowId/project': 'no_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
@@ -395,6 +404,8 @@ describe('route scopes', () => {
       'POST /bulk-actions/rerun': 'runs:write',
       'GET /bulk-actions/:bulkActionId': 'runs:read',
       'POST /bulk-actions/:bulkActionId/stop': 'runs:write',
+      'POST /wait-events': 'runs:write',
+      'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
@@ -445,6 +456,7 @@ describe('route scopes', () => {
         workflow: ':workflowId',
         run: ':runId',
         approval: ':approvalId',
+        runs: null,
       }[p.target];
       if (param !== null) expect(route, route).toContain(param);
     }
@@ -538,6 +550,9 @@ describe('route scopes', () => {
         'POST /projects',
         'PATCH /projects/:projectId',
         'DELETE /projects/:projectId',
+        'GET /projects/:projectId/grants',
+        'PUT /projects/:projectId/grants/:userId',
+        'DELETE /projects/:projectId/grants/:userId',
         'PUT /workflows/:workflowId/project',
         'PUT /settings/org/:key',
         'GET /api-keys',

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '../support/dom.js';
 import '../support/react-flow.js';
+import '../support/builder-chunk.js';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';

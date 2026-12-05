@@ -48,6 +48,8 @@ export interface StepCardData extends Record<string, unknown> {
   readonly onPath?: boolean;
   /** An AI step's answer keys, as chips on the card (REQ-321). */
   readonly answers?: readonly string[];
+  /** In the builder: false on every card but the one holding the canvas's tab stop (REQ-326). */
+  readonly inTabOrder?: boolean;
 }
 
 export interface GraphEdgeData extends Record<string, unknown> {

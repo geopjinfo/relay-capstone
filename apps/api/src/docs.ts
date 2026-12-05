@@ -30,13 +30,27 @@ export function errorCatalogueMarkdown(production = true): string {
 const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES);
 const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
 
-/** Drops production-only values from every error-code enum, so the graded document stays v1's. */
+/** Definition fields only production accepts; the graded document leaves them out (REQ-085). */
+const PRODUCTION_ONLY_DEFINITION_FIELDS = ['redaction'] as const;
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/**
+ * Drops production-only values from every error-code enum and production-only fields from every
+ * workflow definition schema, so the graded document stays v1's.
+ */
 function withoutProductionCodes(node: unknown): void {
   if (Array.isArray(node)) {
     for (const item of node) withoutProductionCodes(item);
     return;
   }
-  if (typeof node !== 'object' || node === null) return;
+  if (!isRecord(node)) return;
+  const props = node.properties;
+  // A workflow definition is the schema with both entry and nodes.
+  if (isRecord(props) && 'entry' in props && 'nodes' in props) {
+    for (const field of PRODUCTION_ONLY_DEFINITION_FIELDS) Reflect.deleteProperty(props, field);
+  }
   for (const [key, value] of Object.entries(node)) {
     if (key === 'enum' && Array.isArray(value) && value.includes('internal_error')) {
       Reflect.set(
