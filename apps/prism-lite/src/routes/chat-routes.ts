@@ -55,8 +55,20 @@ export function chatRoutes(app: PrismFastify, chat: ChatController): void {
         'x-accel-buffering': 'no',
       })
       .send(body);
-    await out.stream.pipe({ write: (chunk) => writeOrDrain(body, chunk, gone.signal) });
-    body.end();
+    try {
+      await out.stream.pipe({
+        write: (chunk) => writeOrDrain(body, chunk, gone.signal),
+        close: () => {
+          body.destroy();
+          reply.raw.destroy();
+        },
+      });
+    } catch (err) {
+      // The stream is already settled and logged; a 500 can't follow a 200 that went out.
+      req.log.error({ err }, 'stream failed');
+    } finally {
+      body.end();
+    }
     return reply;
   });
   app.get('/health', () => ({ status: 'ok' }));
