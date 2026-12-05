@@ -2372,6 +2372,16 @@ Depends on REQ-210. Decisions D-900, D-901.
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
 
+### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
+Depends on REQ-448. Decision D-1194.
+
+- A test database seeded with two organizations of two workspaces each, every workspace holding a workflow, a run waiting on an approval, its job and step, and each org an `org_settings` row, proves the schema and repositories hold one org's data away from another's.
+- The second org and its workspaces are plain inserts. Each new workspace gets its own default project, and `migrate` then has nothing to apply, so a deployment that allows a second org needs no migration. v2 has no "one org" setting to switch: nothing in the api creates an org, so the limit is that path, not the schema.
+- The api role, with its transaction set to any of the four workspaces, reads only that workspace's workflows, runs, jobs, steps, approvals, project and workspace row, and only its own org and that org's settings.
+- The api role can't insert a workflow into another org's workspace or a setting into another org, and its updates to another org's run, approval or setting touch no row.
+- The scoped repositories on the api role return only their workspace's workflows, runs and approvals, find nothing by another org's ids, and the hierarchy repository reports the workspace's own org. With the repository filter dropped, row-level security alone still returns only that workspace.
+- The worker role still sees every workspace in every org, since it claims across them.
+
 ### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
 Depends on REQ-448. Decision D-1180.
 
