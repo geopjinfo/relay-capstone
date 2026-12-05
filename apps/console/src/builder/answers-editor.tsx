@@ -80,6 +80,8 @@ function AnswerEditor(props: {
   answer: Answer;
   others: readonly string[];
   problems: readonly string[];
+  /** Why a rename has to wait: it moves references, so it only goes with valid answers. */
+  renameBlocked: string | null;
   onChange: (answer: Answer) => void;
   onRename: (rename: AnswerRename, answer: Answer) => void;
   onRemove: () => void;
@@ -113,11 +115,13 @@ function AnswerEditor(props: {
         maxLength={64}
         onLeave={onLeave}
         check={(text) =>
-          !ANSWER_KEY.test(text)
-            ? 'Start with a letter, then use lower case letters, digits and _.'
-            : props.others.includes(text)
-              ? `Another answer is already called ${text}.`
-              : null
+          text !== a.key && props.renameBlocked !== null
+            ? props.renameBlocked
+            : !ANSWER_KEY.test(text)
+              ? 'Start with a letter, then use lower case letters, digits and _.'
+              : props.others.includes(text)
+                ? `Another answer is already called ${text}.`
+                : null
         }
         onCommit={(to) => {
           props.onRename({ kind: 'answer', from: a.key, to }, { ...a, key: to });
@@ -185,11 +189,13 @@ function AnswerEditor(props: {
                 maxLength={200}
                 onLeave={onLeave}
                 check={(text) =>
-                  text.trim() === ''
-                    ? 'A choice can’t be blank.'
-                    : a.options.some((x, j) => j !== i && x === text.trim())
-                      ? 'Each choice once.'
-                      : null
+                  text.trim() !== o && props.renameBlocked !== null
+                    ? props.renameBlocked
+                    : text.trim() === ''
+                      ? 'A choice can’t be blank.'
+                      : a.options.some((x, j) => j !== i && x === text.trim())
+                        ? 'Each choice once.'
+                        : null
                 }
                 onCommit={(text) => {
                   const to = text.trim();
@@ -273,7 +279,7 @@ export function AnswersEditor(props: {
 }): JSX.Element {
   const { onLeave } = props;
   // An edit that leaves an answer invalid stays here with its reason; the schema keeps the last
-  // good answers. Undo or any outside change to the schema replaces the draft.
+  // good answers. Any change to the saved schema, Undo included, replaces the draft.
   const saved = JSON.stringify(composeSchema(props.answers));
   const [local, setLocal] = useState({ saved, draft: props.answers });
   const shown = local.saved === saved ? local : { saved, draft: props.answers };
@@ -292,6 +298,11 @@ export function AnswersEditor(props: {
           answer={a}
           others={answers.filter((_, j) => j !== i).map((x) => x.key)}
           problems={problems.filter((p) => p.index === i).map((p) => p.message)}
+          renameBlocked={
+            problems.some((p) => p.index >= 0)
+              ? 'Fix the problems on the answers first, then rename.'
+              : null
+          }
           onLeave={onLeave}
           onChange={(next) => {
             write(answers.map((x, j) => (j === i ? next : x)));

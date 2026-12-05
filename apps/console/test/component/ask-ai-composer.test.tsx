@@ -247,6 +247,10 @@ describe('Ask AI composer', () => {
     await user.type(within(answer).getByRole('textbox', { name: 'Smallest' }), '-5');
     await user.type(within(answer).getByRole('textbox', { name: 'Largest' }), '-9');
     expect(within(answer).getByText('The smallest can’t be over the largest.')).toBeInTheDocument();
+    // A rename moves references, so it waits until every answer is valid, and says so.
+    const key = within(answer).getByRole('textbox', { name: 'Key' });
+    await user.type(key, 's{Enter}');
+    expect(key).toHaveAccessibleDescription('Fix the problems on the answers first, then rename.');
     await latest((d) => {
       const added = d.nodes.find((n) => n.type === 'ai' && n.id !== 'classify');
       expect(added?.params?.['output_schema']).toEqual({
