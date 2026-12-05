@@ -16,9 +16,21 @@ const LONE_SURROGATE = /\p{Cs}/u;
  * not, if, tuples, unevaluated*, dependent*) is left unchecked: the check accepts everything the
  * full schema accepts, and only some of what it refuses.
  */
-export function checkSchema(schema: Json, defs: Readonly<Record<string, Json>>): JsonObject {
+export function checkSchema(
+  schema: Json,
+  defs: Readonly<Record<string, Json>>,
+  cache: Map<string, JsonObject> = new Map(),
+): JsonObject {
   // Depth 2: compileCheck wraps the check one level down.
-  return reduce(schema, defs, 2, { nodes: LIMITS.maxCheckNodes });
+  return reduce(schema, { defs, cache, budget: { nodes: LIMITS.maxCheckNodes } }, 2);
+}
+
+interface Session {
+  readonly defs: Readonly<Record<string, Json>>;
+  /** Checks for a bare `{$ref}` by def name and depth, shared by every operation of an import. */
+  readonly cache: Map<string, JsonObject>;
+  /** Parts, refs and property names left to visit; each one costs a unit. */
+  readonly budget: { nodes: number };
 }
 
 interface Merged {
@@ -31,13 +43,14 @@ interface Merged {
   items: Json | undefined;
 }
 
-function reduce(
-  schema: Json,
-  defs: Readonly<Record<string, Json>>,
-  depth: number,
-  budget: { nodes: number },
-): JsonObject {
-  // Past the node budget, the rest of the value goes unchecked.
+function reduce(schema: Json, session: Session, depth: number): JsonObject {
+  const { defs, budget } = session;
+  const bare = bareRef(schema);
+  const cacheKey = bare === undefined ? undefined : `${bare}@${String(depth)}`;
+  const cached = cacheKey === undefined ? undefined : session.cache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  if (budget.nodes <= 0) return {};
+  budget.nodes -= 1;
   const m: Merged = {
     scalars: new Map(),
     properties: new Map(),
@@ -48,19 +61,28 @@ function reduce(
     items: undefined,
   };
   // A value must meet every allOf part and a ref's target, so each one's rules may apply.
+  // Stopping early only drops rules, so the check stays sound; a def merges in at most once.
   const parts: Json[] = [schema];
-  while (parts.length > 0 && budget.nodes > 0) {
-    const part = parts.pop();
+  const merged = new Set<string>();
+  for (let part = parts.pop(); part !== undefined; part = parts.pop()) {
     if (!isJsonObject(part)) continue;
-    budget.nodes -= 1;
     const ref = part['$ref'];
     if (typeof ref === 'string' && ref.startsWith('#/$defs/')) {
-      const target = defs[ref.slice('#/$defs/'.length)];
-      if (target !== undefined) parts.push(target);
+      const name = ref.slice('#/$defs/'.length);
+      const target = defs[name];
+      if (target !== undefined && !merged.has(name) && spend(budget)) {
+        merged.add(name);
+        parts.push(target);
+      }
     }
     const allOf = part['allOf'];
-    if (isJsonArray(allOf)) for (const p of allOf) parts.push(p);
-    mergePart(m, part);
+    if (isJsonArray(allOf)) {
+      for (const p of allOf) {
+        if (!spend(budget)) break;
+        parts.push(p);
+      }
+    }
+    mergePart(m, part, budget);
   }
   const out: Record<string, Json> = Object.fromEntries(m.scalars);
   if (m.properties.size > INPUT_SCHEMA_LIMITS.properties) m.truncated = true;
@@ -73,7 +95,7 @@ function reduce(
   }
   if (!m.truncated && m.properties.size > 0) {
     out['properties'] = Object.fromEntries<Json>(
-      [...m.properties].map(([name, sub]) => [name, reduce(sub, defs, depth + 1, budget)]),
+      [...m.properties].map(([name, sub]) => [name, reduce(sub, session, depth + 1)]),
     );
   }
   if (m.required.size > 0 && m.required.size <= INPUT_SCHEMA_LIMITS.properties) {
@@ -83,13 +105,30 @@ function reduce(
   // but only while every name made it in.
   if (m.closed && !m.truncated) out['additionalProperties'] = false;
   else if (!m.truncated && m.extra !== undefined) {
-    out['additionalProperties'] = reduce(m.extra, defs, depth + 1, budget);
+    out['additionalProperties'] = reduce(m.extra, session, depth + 1);
   }
-  if (m.items !== undefined) out['items'] = reduce(m.items, defs, depth + 1, budget);
+  if (m.items !== undefined) out['items'] = reduce(m.items, session, depth + 1);
+  // A check cut short by the budget is still sound, but too weak to hand to other operations.
+  if (cacheKey !== undefined && budget.nodes > 0) session.cache.set(cacheKey, out);
   return out;
 }
 
-function mergePart(m: Merged, part: JsonObject): void {
+function bareRef(schema: Json): string | undefined {
+  if (!isJsonObject(schema)) return undefined;
+  const keys = Object.keys(schema);
+  const ref = schema['$ref'];
+  return keys.length === 1 && typeof ref === 'string' && ref.startsWith('#/$defs/')
+    ? ref.slice('#/$defs/'.length)
+    : undefined;
+}
+
+function spend(budget: { nodes: number }): boolean {
+  if (budget.nodes <= 0) return false;
+  budget.nodes -= 1;
+  return true;
+}
+
+function mergePart(m: Merged, part: JsonObject, budget: { nodes: number }): void {
   for (const key of ['type', 'enum', 'const', 'format', ...COUNTS, ...NUMBERS]) {
     const value = part[key];
     if (m.scalars.has(key) || value === undefined) continue;
@@ -100,13 +139,20 @@ function mergePart(m: Merged, part: JsonObject): void {
   if (isJsonObject(props) && tooMany(props)) m.truncated = true;
   else if (isJsonObject(props)) {
     for (const [name, sub] of Object.entries(props)) {
+      if (!spend(budget)) {
+        m.truncated = true;
+        break;
+      }
       // Ajv throws on a property name with a lone surrogate.
       if (LONE_SURROGATE.test(name)) m.truncated = true;
       else if (!m.properties.has(name)) m.properties.set(name, sub);
     }
   }
   const req = part['required'];
-  if (isJsonArray(req)) for (const n of req) if (typeof n === 'string') m.required.add(n);
+  // A list past the grammar's limit can't be kept; skipping it only drops rules.
+  if (isJsonArray(req) && req.length <= INPUT_SCHEMA_LIMITS.properties) {
+    for (const n of req) if (typeof n === 'string') m.required.add(n);
+  }
   const extra = part['additionalProperties'];
   if (extra === false) m.closed = true;
   else if (isJsonObject(extra) && m.extra === undefined) m.extra = extra;

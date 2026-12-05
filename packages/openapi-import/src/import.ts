@@ -191,12 +191,15 @@ function importDocument(doc: JsonObject): ImportedSpec {
     return known === false ? undefined : known;
   };
   const defSchemas = Object.fromEntries([...defs].map(([n, d]): [string, Json] => [n, d.schema]));
+  const checks = new Map<string, JsonObject>();
   const outputChecks = new WeakMap<object, JsonObject>();
   const outputCheck = (schema: Json): JsonObject => {
-    if (typeof schema !== 'object' || schema === null) return checkSchema(schema, defSchemas);
+    if (typeof schema !== 'object' || schema === null) {
+      return checkSchema(schema, defSchemas, checks);
+    }
     let known = outputChecks.get(schema);
     if (known === undefined) {
-      known = checkSchema(schema, defSchemas);
+      known = checkSchema(schema, defSchemas, checks);
       outputChecks.set(schema, known);
     }
     return known;
@@ -232,7 +235,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
         const invalid = invalidOf(piece);
         if (invalid !== undefined) throw new SchemaProblem('invalid_schema', invalid);
       }
-      const paramsCheck = checkSchema(params, defSchemas);
+      const paramsCheck = checkSchema(params, defSchemas, checks);
       const outCheck = outputCheck(output);
       spend(paramsCheck);
       spend(outCheck);
