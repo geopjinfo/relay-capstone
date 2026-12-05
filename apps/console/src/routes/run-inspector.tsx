@@ -5,6 +5,7 @@ import { hrefFor } from '../app/router.js';
 import { runStepHref } from '../app/run-step.js';
 import { Duration } from '../components/duration.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { FieldsWithJson } from '../components/fields-view.js';
 import { JsonView } from '../components/json-view.js';
 import { Loading } from '../components/loading.js';
 import { RelativeTime } from '../components/relative-time.js';
@@ -153,6 +154,14 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                   </Suspense>
                 </SectionBoundary>
               </section>
+              <details>
+                <summary>Trigger input</summary>
+                <FieldsWithJson
+                  value={run.data.input}
+                  schema={run.data.definition.usage?.input_schema}
+                  label="Trigger input"
+                />
+              </details>
               <TechnicalDetails about="run">
                 {simple && (
                   <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
@@ -164,10 +173,6 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
                     </dd>
                   </dl>
                 )}
-                <details>
-                  <summary>Trigger input</summary>
-                  <JsonView value={run.data.input} label="Trigger input" />
-                </details>
                 {/* The version this run executes, which can differ from the workflow's current one (REQ-004). */}
                 <details>
                   <summary>Definition snapshot</summary>
