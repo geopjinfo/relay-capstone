@@ -65,6 +65,12 @@ export const API_ERROR_CODES = [
   'internal_error',
 ] as const;
 
+/**
+ * Codes only production routes send. The graded OpenAPI document leaves them out so the graded
+ * contract stays as v1 published it (REQ-085).
+ */
+export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = ['project_not_deletable'];
+
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
 

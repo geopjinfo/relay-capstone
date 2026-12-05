@@ -64,6 +64,9 @@ describe('production OpenAPI', () => {
     expect(paths?.['/workflows']?.get?.parameters).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: 'project_id', in: 'query' })]),
     );
+    const remove = JSON.stringify(paths?.['/projects/{projectId}']?.delete);
+    expect(remove).toContain('project_not_deletable');
+    expect(h.app.swagger().info.description).toContain('| `project_not_deletable` | 409 |');
   });
   it('REQ-228: the committed openapi.production.json matches the generated document', () => {
     const generated = generatedText;

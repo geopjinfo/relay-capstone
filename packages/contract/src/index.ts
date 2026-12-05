@@ -78,6 +78,7 @@ export {
 } from './common.js';
 export {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ErrorBody,
   ErrorDetail,
   PUBLISH_ERROR_CODES,
