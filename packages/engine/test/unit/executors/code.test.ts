@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
+import { loadSeedWorkflows } from '../../../src/definition/seed-workflows.js';
 import { codeExecutor, randomSeedFor } from '../../../src/executors/code.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
 import type { CodeRunner, CodeRunRequest } from '../../../src/ports/code-runner.js';
@@ -149,6 +150,61 @@ describe('code node in the planner', () => {
     expect(bad.ok).toBe(false);
   });
 
+  it('REQ-497: a resumed code step is rebuilt with the same typed input, no key and the same seed', async () => {
+    const outcome = planNextStep({
+      runId: 'run_7',
+      definition: definition(),
+      catalog: on.pack,
+      extension: on.extension,
+      stepsExecuted: 3,
+      currentNodeId: 'count',
+      openStep: {
+        stepSeq: 3,
+        nodeId: 'count',
+        nodeType: 'code',
+        status: 'dispatching',
+        idempotencyKey: null,
+        attempt: 1,
+      },
+      scope: { trigger: { body: { items: [1, 2, 3], note: 'n' } }, nodes: {} },
+      latestGate: null,
+      stepCeiling: 100,
+      lastSensitiveStepSeq: null,
+    });
+    if (outcome.kind !== 'resume') throw new Error(outcome.kind);
+    expect(outcome.planned).toEqual(planned());
+    const resumed = { ...outcome.planned, input: { ...outcome.planned.input, clock: 'seeded' } };
+    const fake = runner({ ok: true, output: { total: 3 } });
+    await codeExecutor({ runner: fake.runner }).execute(resumed, { ...ctx, attempt: 2 });
+    expect(fake.calls[0]?.seed).toEqual({
+      clock: ctx.runCreatedAtMs,
+      random: randomSeedFor('run_7', 3),
+    });
+  });
+
+  it('REQ-497: with the extension loaded, every pack seed validates and plans exactly as without it', () => {
+    for (const seedDef of loadSeedWorkflows(readPackJson('seed_workflows.json'))) {
+      expect(validateDefinition(seedDef, on.pack, { extension: on.extension }), seedDef.id).toEqual(
+        validateDefinition(seedDef, off.pack),
+      );
+      const base = {
+        runId: 'run_1',
+        definition: seedDef,
+        stepsExecuted: 0,
+        currentNodeId: seedDef.entry,
+        openStep: null,
+        scope: { trigger: { body: {} }, nodes: {} },
+        latestGate: null,
+        stepCeiling: 100,
+        lastSensitiveStepSeq: null,
+      };
+      expect(
+        planNextStep({ ...base, catalog: on.pack, extension: on.extension }),
+        seedDef.id,
+      ).toEqual(planNextStep({ ...base, catalog: off.pack }));
+    }
+  });
+
   it('REQ-497: without the extension a code node is never planned', () => {
     expect(() =>
       planNextStep({
@@ -243,9 +299,11 @@ describe('code executor', () => {
       error: { code: 'code_error', body: { reason: 'output_schema' } },
     });
     const seeded = { ...step, input: { ...step.input, clock: 'seeded' } };
-    await expect(exec.execute(seeded, { attempt: 1, signal: ctx.signal })).rejects.toThrow(
-      /runCreatedAtMs/,
-    );
+    expect(await exec.execute(seeded, { attempt: 1, signal: ctx.signal })).toMatchObject({
+      kind: 'failed',
+      class: 'permanent',
+      error: { code: 'code_error', body: { reason: 'invalid_step' } },
+    });
   });
 
   it('REQ-497: a non-object output names the root in its schema error', async () => {

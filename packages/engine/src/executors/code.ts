@@ -1,5 +1,4 @@
 import type { ValidateFunction } from 'ajv';
-import { DomainError } from '../errors.js';
 import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { CodeRunner, CodeSeed } from '../ports/code-runner.js';
@@ -70,8 +69,11 @@ export function codeExecutor(deps: CodeExecutorDeps): NodeExecutor {
       }
       let seed: CodeSeed | null = null;
       if (clock === 'seeded') {
+        // A wiring gap, but failing the step keeps it from being reclaimed over and over.
         if (ctx.runCreatedAtMs === undefined) {
-          throw new DomainError('invalid_argument', 'a seeded code step needs runCreatedAtMs');
+          return codeFailure('The worker gave a seeded code step no run clock', {
+            reason: 'invalid_step',
+          });
         }
         seed = { clock: ctx.runCreatedAtMs, random: randomSeedFor(step.runId, step.stepSeq) };
       }

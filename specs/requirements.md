@@ -1989,7 +1989,7 @@ Part five, the console page: planned as in PLAN-v2 REQ-419 and listed here as it
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
-Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950): the sandbox runtime in `packages/code-sandbox`, then the `code` node (catalog entry, executor, worker wiring, publish-time type stripping and output schema), then the simulator. Each part's criteria are below; the REQ is done when all three have landed.
+Extends REQ-207 with its first extension node. Decisions D-950 onward. Built in parts (D-950, D-954): the sandbox runtime in `packages/code-sandbox`, then the `code` node in the engine (catalog entry, publish and planner, executor and output schema), then its wiring in the api and worker (the sandbox as the runner, the compile check at publish, the run's clock), then the simulator. Each part's criteria are below; the REQ is done when all four have landed. Until the wiring part lands, a `code` node is listed by `GET /catalog` with `RELAY_EXT_CATALOG` on but refused at publish.
 
 Part one, the sandbox runtime (D-951, D-952):
 
