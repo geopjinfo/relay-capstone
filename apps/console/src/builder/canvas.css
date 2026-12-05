@@ -118,6 +118,12 @@
   outline-offset: 2px;
 }
 
+/* The run an approval-path warning names (REQ-323): dashed, so it never reads as the selection. */
+.graph-card[data-on-path='true'] {
+  outline: 2px dashed var(--warning-solid);
+  outline-offset: 2px;
+}
+
 .react-flow__node:focus-visible > .graph-card {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

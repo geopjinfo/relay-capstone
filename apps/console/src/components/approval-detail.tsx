@@ -95,7 +95,10 @@ export function ApprovalDetail(props: {
         <h2 id="approval-detail-title" ref={title} tabIndex={-1} className="m-0 text-base">
           Approval {approval.id}
         </h2>
-        <a href={props.closeHref}>Close</a>
+        <span className="flex gap-3">
+          <a href={hrefFor({ name: 'approval_card', approvalId: approval.id })}>Card view</a>
+          <a href={props.closeHref}>Close</a>
+        </span>
       </div>
       <p id="approval-detail-untrusted" className="m-0 text-xs text-fg-muted">
         The message is built from the request that started the run, so it can say anything the

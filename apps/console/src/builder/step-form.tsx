@@ -1,6 +1,7 @@
 import { useId, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
 import type { NodeDef } from './edits.js';
+import type { Issue } from './issues.js';
 import {
   displayText,
   DURATION_UNITS,
@@ -33,8 +34,10 @@ function Field(props: {
   value: unknown;
   onChange: (value: unknown) => void;
   onLeave: () => void;
+  /** What the last check found on this param (REQ-323). */
+  issues: readonly Issue[];
 }): JSX.Element {
-  const { field, value } = props;
+  const { field, value, issues } = props;
   const [local, setLocal] = useState(() => ({ value, ...initial(field, value) }));
   const shown = same(local.value, value) ? local : { value, ...initial(field, value) };
   if (shown !== local) setLocal(shown);
@@ -42,9 +45,15 @@ function Field(props: {
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
+  const issuesId = `${id}-issues`;
   const describedBy =
-    [field.help === undefined ? '' : helpId, parsed.ok ? '' : errorId].join(' ').trim() ||
-    undefined;
+    [
+      field.help === undefined ? '' : helpId,
+      parsed.ok ? '' : errorId,
+      issues.length === 0 ? '' : issuesId,
+    ]
+      .join(' ')
+      .trim() || undefined;
 
   const change = (text: string, unit: DurationUnit = shown.unit): void => {
     const next = parseField(field, text, unit);
@@ -54,7 +63,7 @@ function Field(props: {
   };
   const common = {
     id,
-    'aria-invalid': !parsed.ok,
+    'aria-invalid': !parsed.ok || issues.some((i) => i.severity === 'error'),
     'aria-required': field.required,
     'aria-describedby': describedBy,
     onBlur: props.onLeave,
@@ -181,6 +190,15 @@ function Field(props: {
           {parsed.message}
         </p>
       )}
+      {issues.length > 0 && (
+        <ul id={issuesId} className="m-0 grid gap-0.5 pl-4 text-xs">
+          {issues.map((i) => (
+            <li key={i.key} className={i.severity === 'error' ? 'text-danger-text' : ''}>
+              {`${i.severity === 'error' ? 'To fix' : 'To check'}: ${i.message}`}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -200,11 +218,22 @@ export function StepForm(props: {
   onName: (name: string) => void;
   onParam: (key: string, value: unknown) => void;
   onLeave: () => void;
+  /** The last check's findings on this step: by param, and the rest (REQ-323). */
+  issues?: { fields: ReadonlyMap<string, readonly Issue[]>; other: readonly Issue[] };
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
   const entry = catalog.state === 'ready' ? catalog.node : undefined;
   const fields = entry === undefined ? [] : formFields(entry);
+  // A finding on a param the form doesn't draw (catalog not loaded, or a param it doesn't list)
+  // still has to show somewhere.
+  const drawn = new Set(fields.map((f) => f.key));
+  const other = [
+    ...[...(props.issues?.fields ?? new Map<string, readonly Issue[]>())]
+      .filter(([key]) => !drawn.has(key))
+      .flatMap(([, issues]) => issues),
+    ...(props.issues?.other ?? []),
+  ];
   const unlisted = entry === undefined ? [] : unlistedParams(entry, node.params);
   return (
     <section aria-labelledby={`${nameId}-title`} className="grid gap-3">
@@ -251,8 +280,23 @@ export function StepForm(props: {
             props.onParam(field.key, value);
           }}
           onLeave={props.onLeave}
+          issues={props.issues?.fields.get(field.key) ?? []}
         />
       ))}
+      {other.length > 0 && (
+        <section aria-labelledby={`${nameId}-issues`} className="grid gap-1 text-sm">
+          <h4 id={`${nameId}-issues`} className="m-0 text-sm">
+            Issues on this step
+          </h4>
+          <ul className="m-0 grid gap-0.5 pl-4 text-xs">
+            {other.map((i) => (
+              <li key={i.key} className={i.severity === 'error' ? 'text-danger-text' : ''}>
+                {`${i.severity === 'error' ? 'To fix' : 'To check'}: ${i.message}${i.field === null ? '' : ` (${i.field})`}`}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {unlisted.length > 0 && (
         <p className="m-0 text-sm text-danger-text">
           {`Publish refuses settings the catalog doesn't list for this step: ${unlisted.join(', ')}.`}

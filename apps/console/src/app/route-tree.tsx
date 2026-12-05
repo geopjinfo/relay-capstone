@@ -44,6 +44,11 @@ const ApprovalsInbox = lazy(async () => {
   return { default: module.ApprovalsInbox };
 });
 
+const ApprovalCardPage = lazy(async () => {
+  const module = await import('../routes/approval-card-page.js');
+  return { default: module.ApprovalCardPage };
+});
+
 const WorkflowsExplorer = lazy(async () => {
   const module = await import('../routes/workflows-explorer.js');
   return { default: module.WorkflowsExplorer };
@@ -285,6 +290,22 @@ const approvalsRoute = createRoute({
   },
 });
 
+/** `#/approve/{id}`: one approval as a card for a phone (REQ-363), a signed-in session only. */
+const approvalCardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'approve/$approvalId',
+  component: function ApprovalCardRoute(): JSX.Element {
+    const { approvalId } = approvalCardRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <ApprovalCardPage approvalId={approvalId} />
+      </Suspense>
+    );
+  },
+});
+
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
 export type AuditSearch = AuditSearchText;
 
@@ -411,6 +432,7 @@ export const routeTree = rootRoute.addChildren([
   runsRoute,
   runRoute,
   approvalsRoute,
+  approvalCardRoute,
   auditRoute,
   settingsRoute,
   adminRoute,
