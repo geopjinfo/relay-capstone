@@ -14,12 +14,7 @@ export type ImportRefusalCode =
 
 /** Why one operation is left out while the rest import. */
 export type SkipReason =
-  | 'unsupported_ref'
-  | 'missing_ref'
-  | 'invalid_schema'
-  | 'unsupported_body'
-  | 'invalid_operation'
-  | 'schema_too_complex';
+  'unsupported_ref' | 'missing_ref' | 'invalid_schema' | 'unsupported_body' | 'invalid_operation';
 
 export class ImportRefusal extends Error {
   constructor(

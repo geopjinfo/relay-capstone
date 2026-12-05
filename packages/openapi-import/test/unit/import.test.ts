@@ -8,6 +8,7 @@ import {
   type ImportedOperation,
   type ImportedSpec,
   type ImportResult,
+  compileCheck,
   type Json,
   type JsonObject,
 } from '../../src/index.js';
@@ -504,98 +505,6 @@ describe('importOpenApi', () => {
     expect(refusal(importOpenApi(spec({})))).toBe('no_operations');
   });
 
-  it('REQ-493: skips a recursive schema a validator could re-check exponentially, keeps safe recursion', () => {
-    const body = (ref: string) => ({
-      '200': { description: 'ok', content: { 'application/json': { schema: { $ref: ref } } } },
-    });
-    const s = imported(
-      importOpenApi(
-        spec({
-          paths: {
-            '/twice': { get: { operationId: 'twice', responses: body('#/components/schemas/A') } },
-            '/stuck': { get: { operationId: 'stuck', responses: body('#/components/schemas/S') } },
-            '/expr': { get: { operationId: 'expr', responses: body('#/components/schemas/Expr') } },
-          },
-          components: {
-            schemas: {
-              A: {
-                anyOf: [
-                  {
-                    type: 'object',
-                    properties: { c: { $ref: '#/components/schemas/A' } },
-                    minProperties: 5,
-                  },
-                  {
-                    type: 'object',
-                    properties: { c: { $ref: '#/components/schemas/A' } },
-                    maxProperties: 0,
-                  },
-                ],
-              },
-              S: { anyOf: [{ $ref: '#/components/schemas/S' }, { type: 'string' }] },
-              Expr: {
-                oneOf: [{ type: 'number' }, { $ref: '#/components/schemas/Sum' }],
-              },
-              Sum: {
-                type: 'object',
-                required: ['left', 'right'],
-                properties: {
-                  left: { $ref: '#/components/schemas/Expr' },
-                  right: { $ref: '#/components/schemas/Expr' },
-                },
-                additionalProperties: false,
-              },
-            },
-          },
-        }),
-      ),
-    );
-    expect(s.skipped.map((k) => [k.operation, k.reason])).toEqual([
-      ['GET /twice', 'schema_too_complex'],
-      ['GET /stuck', 'schema_too_complex'],
-    ]);
-    const check = validator(s, op(s, 'expr'), 'output');
-    let deep: unknown = 1;
-    for (let i = 0; i < 40; i += 1) deep = { left: deep, right: 2 };
-    const started = performance.now();
-    expect(check(deep)).toBe(true);
-    expect(check({ left: 1, right: 'x' })).toBe(false);
-    expect(performance.now() - started).toBeLessThan(200);
-  });
-
-  it('REQ-493: skips an operation whose schemas expand past the subschema cap', () => {
-    const schemas: Record<string, unknown> = { D20: { type: 'string' } };
-    for (let i = 0; i < 20; i += 1) {
-      const next = { $ref: `#/components/schemas/D${String(i + 1)}` };
-      schemas[`D${String(i)}`] = { allOf: [next, next] };
-    }
-    const s = imported(
-      importOpenApi(
-        spec({
-          paths: {
-            '/x': {
-              get: {
-                operationId: 'x',
-                responses: {
-                  '200': {
-                    description: 'ok',
-                    content: {
-                      'application/json': { schema: { $ref: '#/components/schemas/D0' } },
-                    },
-                  },
-                },
-              },
-              post: { operationId: 'y', responses: {} },
-            },
-          },
-          components: { schemas },
-        }),
-      ),
-    );
-    expect(s.operations.map((o) => o.id)).toEqual(['y']);
-    expect(s.skipped.map((k) => k.reason)).toEqual(['schema_too_complex']);
-  });
-
   it('REQ-493: refuses a spec whose shared components would copy past the output cap', () => {
     const big = Object.fromEntries(
       Array.from({ length: 4000 }, (_, i) => [`p${String(i)}`, { type: 'string' }]),
@@ -784,55 +693,6 @@ describe('importOpenApi', () => {
     expect(s.servers).toEqual(['https://api.example.com']);
   });
 
-  it('REQ-493: skips a step where one value is checked against more than 256 subschemas', () => {
-    const branches = (n: number) =>
-      Array.from({ length: n }, (_, i) => ({ minimum: 2 * i + 1, maximum: 2 * i + 1 }));
-    const body = (n: number) => ({
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: { type: 'array', items: { anyOf: branches(n) } },
-          },
-        },
-      },
-      responses: {},
-    });
-    const s = imported(
-      importOpenApi(
-        spec({
-          paths: {
-            '/wide': { post: { operationId: 'wide', ...body(300) } },
-            '/ok': { post: { operationId: 'ok', ...body(200) } },
-            '/viaRefs': {
-              post: {
-                operationId: 'viaRefs',
-                requestBody: {
-                  content: {
-                    'application/json': {
-                      schema: {
-                        allOf: Array.from({ length: 300 }, () => ({
-                          $ref: '#/components/schemas/Pair',
-                        })),
-                      },
-                    },
-                  },
-                },
-                responses: {},
-              },
-            },
-          },
-          components: { schemas: { Pair: { allOf: [{ type: 'object' }, { type: 'object' }] } } },
-        }),
-      ),
-    );
-    expect(s.operations.map((o) => o.id)).toEqual(['ok']);
-    expect(s.skipped.map((k) => [k.operation, k.reason])).toEqual([
-      ['POST /wide', 'schema_too_complex'],
-      ['POST /viaRefs', 'schema_too_complex'],
-    ]);
-  });
-
   it('REQ-493: drops the quadratic url format and enums or consts holding objects', () => {
     const s = imported(
       importOpenApi(
@@ -861,5 +721,195 @@ describe('importOpenApi', () => {
       'dropped an enum with object or array values: it is not checked',
       'dropped a const with an object or array value: it is not checked',
     ]);
+  });
+
+  it('REQ-493: cuts each step check down to the linear input grammar and keeps it sound', () => {
+    const s = imported(importOpenApi(fixture('pets-3.0.json')));
+    expect(op(s, 'createPet').params_check).toEqual({
+      type: 'object',
+      properties: {
+        body: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', maxLength: 80 },
+            tag: { type: ['string', 'null'] },
+            kind: { type: ['string', 'null'], enum: ['cat', 'dog', null] },
+          },
+          required: ['name'],
+        },
+      },
+      required: ['body'],
+      additionalProperties: false,
+    });
+    // Pet is allOf [NewPet, {id}]: the check merges both parts.
+    expect(op(s, 'showPet').output_check).toEqual({
+      type: 'object',
+      properties: {
+        id: { type: 'integer', exclusiveMinimum: 0 },
+        name: { type: 'string', maxLength: 80 },
+        tag: { type: ['string', 'null'] },
+        kind: { type: ['string', 'null'], enum: ['cat', 'dog', null] },
+      },
+      required: ['id', 'name'],
+    });
+    for (const o of s.operations) {
+      for (const which of ['params', 'output'] as const) {
+        const compiled = compileCheck(which === 'params' ? o.params_check : o.output_check);
+        expect(compiled.ok).toBe(true);
+        if (!compiled.ok) continue;
+        const full = validator(s, o, which);
+        for (const sample of [
+          { path: { petId: 'p' } },
+          { body: { name: 'a', tag: null } },
+          { id: 3, name: 'x', kind: null },
+          [{ id: 3, name: 'x' }],
+          { query: { limit: 5 }, header: { 'x-trace-id': '0c6b1d0e-7a39-4b5c-9a43-2b4a6e3f1c11' } },
+        ]) {
+          // Sound: whatever the full schema accepts, the check accepts too.
+          if (full(sample))
+            expect([o.id, which, compiled.validate({ value: sample })]).toEqual([
+              o.id,
+              which,
+              true,
+            ]);
+        }
+      }
+    }
+  });
+
+  it('REQ-493: leaves combinators unchecked and stops at the grammar depth, so the check accepts every valid value', () => {
+    const s = imported(
+      importOpenApi(
+        oneOp(
+          { $ref: '#/components/schemas/Expr' },
+          {
+            Expr: { oneOf: [{ type: 'number' }, { $ref: '#/components/schemas/Sum' }] },
+            Sum: {
+              type: 'object',
+              required: ['left', 'right'],
+              properties: {
+                left: { $ref: '#/components/schemas/Expr' },
+                right: { $ref: '#/components/schemas/Expr' },
+              },
+              additionalProperties: false,
+            },
+          },
+        ),
+      ),
+    );
+    const o = op(s, 'getX');
+    expect(o.output_check).toEqual({});
+    const compiled = compileCheck(o.output_check);
+    if (!compiled.ok) throw new Error(compiled.reason);
+    let deep: unknown = 1;
+    for (let i = 0; i < 40; i += 1) deep = { left: deep, right: 2 };
+    expect(validator(s, o, 'output')(deep)).toBe(true);
+    expect(compiled.validate({ value: deep })).toBe(true);
+
+    const nested = imported(
+      importOpenApi(
+        oneOp(
+          { $ref: '#/components/schemas/Node' },
+          {
+            Node: {
+              type: 'object',
+              required: ['name'],
+              properties: {
+                name: { type: 'string' },
+                child: { $ref: '#/components/schemas/Node' },
+              },
+              additionalProperties: false,
+            },
+          },
+        ),
+      ),
+    );
+    const n = op(nested, 'getX');
+    const check = compileCheck(n.output_check);
+    if (!check.ok) throw new Error(check.reason);
+    let chain: unknown = { name: 'leaf' };
+    for (let i = 0; i < 30; i += 1) chain = { name: String(i), child: chain };
+    expect(check.validate({ value: chain })).toBe(true);
+    expect(check.validate({ value: { child: { name: 'x' } } })).toBe(false);
+    expect(check.validate({ value: { name: 'x', extra: 1 } })).toBe(false);
+  });
+
+  it('REQ-493: keeps run-time checks linear for schemas built to make validation slow', () => {
+    const json = (schema: unknown) => ({
+      description: 'ok',
+      content: { 'application/json': { schema } },
+    });
+    const ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
+    const schemas: Record<string, unknown> = {
+      A: {
+        anyOf: [
+          { type: 'object', properties: { c: ref('A') }, minProperties: 5 },
+          { type: 'object', properties: { c: ref('A') }, maxProperties: 0 },
+        ],
+      },
+      X: {
+        anyOf: [...Array.from({ length: 199 }, (_, i) => ({ const: i + 1 })), { type: 'integer' }],
+      },
+      Copies: { allOf: Array.from({ length: 200 }, () => ({ items: ref('X') })) },
+      Wide: {
+        type: 'array',
+        items: {
+          anyOf: Array.from({ length: 20000 }, (_, i) => ({
+            minimum: 2 * i + 1,
+            maximum: 2 * i + 1,
+          })),
+        },
+      },
+      Unevaluated: {
+        type: 'array',
+        items: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: Object.fromEntries(
+                Array.from({ length: 40000 }, (_, i) => [`k${String(i)}`, true]),
+              ),
+            },
+            { required: ['zz'] },
+          ],
+          unevaluatedProperties: false,
+        },
+      },
+      D20: { type: 'integer' },
+    };
+    for (let i = 0; i < 20; i += 1)
+      schemas[`D${String(i)}`] = { allOf: [ref(`D${String(i + 1)}`), ref(`D${String(i + 1)}`)] };
+    for (let i = 0; i < 3000; i += 1) {
+      schemas[`R${String(i)}`] =
+        i % 999 === 998
+          ? { type: 'object', properties: { next: ref(`R${String((i + 1) % 3000)}`) } }
+          : { allOf: [ref(`R${String((i + 1) % 3000)}`)] };
+    }
+    const names = ['A', 'Copies', 'Wide', 'Unevaluated', 'D0', 'R0'];
+    const paths = Object.fromEntries(
+      names.map((n) => [`/${n}`, { get: { operationId: n, responses: { '200': json(ref(n)) } } }]),
+    );
+    const startedImport = performance.now();
+    const s = imported(importOpenApi(spec({ paths, components: { schemas } })));
+    expect(performance.now() - startedImport).toBeLessThan(4000);
+    expect(s.operations.map((o) => o.id)).toEqual(names);
+
+    let nestedC: unknown = {};
+    for (let i = 0; i < 25; i += 1) nestedC = { c: nestedC };
+    const bodies: Record<string, unknown> = {
+      A: nestedC,
+      Copies: Array.from({ length: 4000 }, () => 0),
+      Wide: Array.from({ length: 10000 }, () => 0),
+      Unevaluated: Array.from({ length: 400 }, () => ({ k1: 1 })),
+      D0: 7,
+      R0: { next: { next: { next: {} } } },
+    };
+    for (const o of s.operations) {
+      const compiled = compileCheck(o.output_check);
+      if (!compiled.ok) throw new Error(`${o.id}: ${compiled.reason}`);
+      const started = performance.now();
+      compiled.validate({ value: bodies[o.id] });
+      expect([o.id, performance.now() - started < 100]).toEqual([o.id, true]);
+    }
   });
 });

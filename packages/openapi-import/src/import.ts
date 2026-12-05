@@ -14,14 +14,7 @@ import {
   type ImportRefusalCode,
   type SkipReason,
 } from './problems.js';
-import {
-  cycles,
-  recursionProblem,
-  refSites,
-  schemaNodes,
-  widthOf,
-  type Width,
-} from './recursion.js';
+import { checkSchema } from './check.js';
 import {
   decodePointerToken,
   normalizeSchema,
@@ -50,10 +43,19 @@ export interface ImportedOperation {
   readonly description?: string;
   readonly method: HttpMethod;
   readonly path: string;
-  /** `{ path, query, header, body }`, each present only when the operation takes it. */
+  /**
+   * `{ path, query, header, body }`, each present only when the operation takes it. The full
+   * schemas are for the builder and docs; they are never compiled against step values.
+   */
   readonly params_schema: JsonObject;
   /** The first 2xx JSON response's schema; `{}` when there is none. */
   readonly output_schema: Json;
+  /**
+   * What a step checks at run time: the two schemas cut down to the engine's linear
+   * input_schema grammar, refs inlined (D-1292). Compile with `compileCheck`.
+   */
+  readonly params_check: JsonObject;
+  readonly output_check: JsonObject;
   /** Names in `defs` that the two schemas reach, directly or through other defs. */
   readonly defs: readonly string[];
 }
@@ -104,16 +106,7 @@ export function importOpenApi(text: string): ImportResult {
 interface Def {
   readonly schema: Json;
   readonly refs: ReadonlySet<string>;
-  /** Subschemas a validator may visit for one value, refs expanded and recursion counted once. */
-  readonly cost: number;
-  readonly width: Width;
   readonly problem?: SchemaProblem;
-}
-
-interface Checked {
-  readonly invalid: string | undefined;
-  readonly cost: number;
-  readonly width: number;
 }
 
 interface DefContext {
@@ -123,86 +116,34 @@ interface DefContext {
   readonly validSchema: (schema: Json) => string | undefined;
 }
 
-/** Normalizes components.schemas, refuses recursion a validator could repeat, and prices each def. */
+/** Normalizes components.schemas; a def that fails stays, with its problem, for the ops using it. */
 function buildDefs(
   schemas: Readonly<Record<string, unknown>>,
   names: ReadonlyMap<string, string>,
   ctx: DefContext,
 ): Map<string, Def> {
-  const normalized = new Map<string, { schema: Json; problem?: SchemaProblem }>();
+  const defs = new Map<string, Def>();
   for (const [component, raw] of Object.entries(schemas)) {
     const safe = names.get(component);
     if (safe === undefined) continue;
+    const refs = new Set<string>();
     try {
-      const refs = new Set<string>();
-      normalized.set(safe, { schema: normalizeSchema(raw, { ...ctx, refs }) });
+      const schema = normalizeSchema(raw, { ...ctx, refs });
+      const invalid = ctx.validSchema(schema);
+      defs.set(safe, {
+        schema,
+        refs,
+        ...(invalid === undefined
+          ? {}
+          : { problem: new SchemaProblem('invalid_schema', `${safe}: ${invalid}`) }),
+      });
     } catch (err) {
       if (!(err instanceof SchemaProblem)) throw err;
-      normalized.set(safe, { schema: false, problem: err });
-    }
-  }
-  const graph = new Map(
-    [...normalized].map(([n, d]): [string, string[]] => [n, refSites(d.schema)]),
-  );
-  const defs = new Map<string, Def>();
-  // Components come out after every component they reach, so each cost below is already known.
-  for (const component of cycles(graph)) {
-    const members = new Set(component);
-    const cyclic =
-      component.length > 1 || component.some((n) => graph.get(n)?.includes(n) === true);
-    const loop = cyclic
-      ? recursionProblem(component, (n) => normalized.get(n)?.schema ?? false)
-      : undefined;
-    // With no same-value cycle (checked above), following same-value refs always ends; a ref
-    // back into a member still being measured sits under a child keyword and adds nothing here.
-    const widths = new Map<string, Width>();
-    const measuring = new Set<string>();
-    const widthFor = (n: string): Width | undefined => {
-      if (!members.has(n)) return defs.get(n)?.width;
-      const known = widths.get(n);
-      if (known !== undefined) return known;
-      if (measuring.has(n)) return undefined;
-      if (measuring.size > MAX_WIDTH_CHAIN) return { here: CAP, max: CAP };
-      measuring.add(n);
-      const measured = widthOf(normalized.get(n)?.schema ?? false, widthFor);
-      measuring.delete(n);
-      widths.set(n, measured);
-      return measured;
-    };
-    if (loop === undefined) for (const n of component) widthFor(n);
-    // A cycle reaches every member from every member, so they share the widest one.
-    const widest = [...widths.values()].reduce((m, w) => Math.max(m, w.max), 0);
-    for (const name of component) {
-      const entry = normalized.get(name);
-      if (entry === undefined) continue;
-      const sites = graph.get(name) ?? [];
-      const cost = sites.reduce(
-        (sum, n) => Math.min(sum + (members.has(n) ? 1 : (defs.get(n)?.cost ?? 0)), CAP),
-        schemaNodes(entry.schema),
-      );
-      const invalid = entry.problem === undefined ? ctx.validSchema(entry.schema) : undefined;
-      const problem =
-        entry.problem ??
-        (loop === undefined ? undefined : new SchemaProblem('schema_too_complex', loop)) ??
-        (invalid === undefined
-          ? undefined
-          : new SchemaProblem('invalid_schema', `${name}: ${invalid}`));
-      defs.set(name, {
-        schema: entry.schema,
-        refs: new Set(sites),
-        cost,
-        width: { here: widths.get(name)?.here ?? 0, max: widest },
-        ...(problem === undefined ? {} : { problem }),
-      });
+      defs.set(safe, { schema: false, refs, problem: err });
     }
   }
   return defs;
 }
-
-// Costs stop growing here, well past any limit, so a long chain of doubling defs can't overflow.
-const CAP = Number.MAX_SAFE_INTEGER / 4;
-// Deeper same-value chains inside one cycle count as too wide rather than recurse further.
-const MAX_WIDTH_CHAIN = 200;
 
 function importDocument(doc: JsonObject): ImportedSpec {
   const { version, label: openapi } = specVersion(doc['openapi']);
@@ -238,22 +179,27 @@ function importDocument(doc: JsonObject): ImportedSpec {
   const operations: ImportedOperation[] = [];
   const ids = new Set<string>();
   const cache = new Map<object, Converted>();
-  // Validity and cost per schema object, so a component shared by many operations is checked once.
-  const checks = new WeakMap<object, Checked>();
-  const check = (schema: Json): Checked => {
-    const key = typeof schema === 'object' && schema !== null ? schema : undefined;
-    const known = key === undefined ? undefined : checks.get(key);
-    if (known !== undefined) return known;
-    const result = {
-      invalid: validSchema(schema),
-      cost: Math.min(
-        schemaNodes(schema) + refSites(schema).reduce((t, n) => t + (defs.get(n)?.cost ?? 0), 0),
-        CAP,
-      ),
-      width: widthOf(schema, (n) => defs.get(n)?.width).max,
-    };
-    if (key !== undefined) checks.set(key, result);
-    return result;
+  // Validity per schema object, so a component shared by many operations is checked once.
+  const validity = new WeakMap<object, string | false>();
+  const invalidOf = (schema: Json): string | undefined => {
+    if (typeof schema !== 'object' || schema === null) return validSchema(schema);
+    let known = validity.get(schema);
+    if (known === undefined) {
+      known = validSchema(schema) ?? false;
+      validity.set(schema, known);
+    }
+    return known === false ? undefined : known;
+  };
+  const defSchemas = Object.fromEntries([...defs].map(([n, d]): [string, Json] => [n, d.schema]));
+  const outputChecks = new WeakMap<object, JsonObject>();
+  const outputCheck = (schema: Json): JsonObject => {
+    if (typeof schema !== 'object' || schema === null) return checkSchema(schema, defSchemas);
+    let known = outputChecks.get(schema);
+    if (known === undefined) {
+      known = checkSchema(schema, defSchemas);
+      outputChecks.set(schema, known);
+    }
+    return known;
   };
   // Each operation gets its own copy of an inline schema it shares through components.responses
   // and the like, so the total is capped, not just the input.
@@ -282,29 +228,14 @@ function importDocument(doc: JsonObject): ImportedSpec {
         if (problem !== undefined) throw problem;
       }
       // The params wrapper is built here and always valid; its pieces may be shared objects.
-      const pieces = [...paramPieces(params), output];
-      let cost = 4;
-      let width = 0;
-      for (const piece of pieces) {
-        const checked = check(piece);
-        if (checked.invalid !== undefined) {
-          throw new SchemaProblem('invalid_schema', checked.invalid);
-        }
-        cost += checked.cost;
-        width = Math.max(width, checked.width);
+      for (const piece of [...paramPieces(params), output]) {
+        const invalid = invalidOf(piece);
+        if (invalid !== undefined) throw new SchemaProblem('invalid_schema', invalid);
       }
-      if (width > LIMITS.maxChecksPerValue) {
-        throw new SchemaProblem(
-          'schema_too_complex',
-          `one value can be checked against over ${String(LIMITS.maxChecksPerValue)} subschemas`,
-        );
-      }
-      if (cost > LIMITS.maxSchemaCost) {
-        throw new SchemaProblem(
-          'schema_too_complex',
-          `its schemas expand to over ${String(LIMITS.maxSchemaCost)} subschemas`,
-        );
-      }
+      const paramsCheck = checkSchema(params, defSchemas);
+      const outCheck = outputCheck(output);
+      spend(paramsCheck);
+      spend(outCheck);
       const description = text(c.operation['description'], LIMITS.maxDescriptionLength);
       operations.push({
         id: uniqueId(operationId(c), ids),
@@ -317,6 +248,8 @@ function importDocument(doc: JsonObject): ImportedSpec {
         path: c.path,
         params_schema: params,
         output_schema: output,
+        params_check: paramsCheck,
+        output_check: outCheck,
         defs: [...reached].sort(),
       });
     } catch (err) {

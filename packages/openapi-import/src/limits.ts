@@ -15,16 +15,8 @@ export const OPENAPI_IMPORT_LIMITS = Object.freeze({
   maxYamlAliases: 100,
   /** Params and output schemas of every step plus the defs they use, as compact JSON. */
   maxOutputBytes: 16 * 1024 * 1024,
-  /**
-   * Subschemas one step's schemas may expand to, references followed once and recursion counted
-   * once. A validator visits at most this many per value it checks.
-   */
-  maxSchemaCost: 50_000,
-  /**
-   * Subschemas one value may be checked against at once (anyOf branches, allOf parts, refs at
-   * the same level). Work per body is about this times the values in it.
-   */
-  maxChecksPerValue: 256,
+  /** Subschemas visited to build one run-time check; past it the rest goes unchecked. */
+  maxCheckNodes: 1000,
   maxWarnings: 100,
   maxNameLength: 120,
   maxDescriptionLength: 1000,
