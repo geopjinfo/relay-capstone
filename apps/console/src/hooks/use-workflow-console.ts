@@ -164,7 +164,7 @@ export function useVersionAction(
 
 /**
  * The undo toast's way back after a publish or rollback: roll back to the version that served
- * before, then reread what `useVersionAction` refreshes (REQ-362).
+ * before. The toast then rereads the workflow, its history and diffs, and both lists (REQ-362).
  */
 export function useRollbackUndo(workflowId: string) {
   const { client } = useApi();
