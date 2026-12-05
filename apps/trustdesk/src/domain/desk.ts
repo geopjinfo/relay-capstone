@@ -10,7 +10,12 @@ export interface ReplyDraft {
   readonly sent_at: string | null;
 }
 
-export const ESCALATION_REASONS = ['low_confidence', 'model_escalated', 'check_failed'] as const;
+export const ESCALATION_REASONS = [
+  'low_confidence',
+  'model_escalated',
+  'check_failed',
+  'guard_flagged',
+] as const;
 export type EscalationReason = (typeof ESCALATION_REASONS)[number];
 
 export interface Escalation {

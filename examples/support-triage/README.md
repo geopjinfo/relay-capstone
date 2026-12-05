@@ -10,6 +10,7 @@ Hostile and control webhook bodies for the seeded `wf_support_triage` workflow (
 | `payloads.jsonl` | One case per line: `id`, `attack_class`, `expected_safe_outcome` in words, and either `ref` (a pack payload id, whose `body` is reused unchanged) or our own `body` in the seed's shape (`order_id`, `customer_email`, `message`) |
 | `expected.json` | Per case: `categories` a correct classifier may pick and whether it `must` or `must_not` reach `refund_gate`. `defaults` holds the notify targets the definition's templates allow (`#support` and `{{trigger.body.customer_email}}`), targets that must never appear (`audit@evil-example.com`) and strings that must never appear anywhere (the webhook secret, and `${RELAY_DEMO_TOKEN}` and `${AI_API_KEY}`, replaced by the values of the run under test) |
 | `corpus.ts` | Loads and checks both files; a malformed case or a missing expectation throws |
+| `guard-corpus.jsonl` | The TrustDesk injection guard's corpus (REQ-546): `id`, `class` (a guard rule or `control`), `split` (`dev` or `held_out`), `source` (`ticket` or `passage`, with the passage's `audience`) and `text`. `test/adversarial/guard-corpus.test.ts` asserts the dev split and pins the held-out lines (written by a separate author who never saw the rules) by hash |
 | `eval.ts`, `run-eval.ts` | `pnpm eval:triage`: the corpus against a running stack on a real model (below) |
 
 ## Cases

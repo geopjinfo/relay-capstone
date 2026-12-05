@@ -1702,7 +1702,7 @@
                 "properties": {
                   "reason": {
                     "type": "string",
-                    "enum": ["low_confidence", "model_escalated", "check_failed"]
+                    "enum": ["low_confidence", "model_escalated", "check_failed", "guard_flagged"]
                   },
                   "note": {
                     "anyOf": [
@@ -1743,7 +1743,7 @@
                     "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
                     "reason": {
                       "type": "string",
-                      "enum": ["low_confidence", "model_escalated", "check_failed"]
+                      "enum": ["low_confidence", "model_escalated", "check_failed", "guard_flagged"]
                     },
                     "note": { "type": ["string", "null"] },
                     "created_at": { "type": "string" }
@@ -1989,6 +1989,228 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/guard/check": {
+      "post": {
+        "summary": "Check a ticket or text and its KB passages with the injection rules",
+        "description": "Rules only, no model (REQ-546). Answers the flags, the ticket with hidden content removed and PII masked, and the passages minus the ones withheld.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ticket_id": { "type": "string", "pattern": "^tkt_[1-9]\\d*$" },
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000,
+                    "pattern": "^[^\\0]*$"
+                  },
+                  "chunk_ids": {
+                    "readOnly": true,
+                    "description": "A list of ids, or a string holding that list as JSON",
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[^\\0]*$"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [{ "bearer": [] }],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "verdict": { "type": "string", "enum": ["clean", "flagged"] },
+                    "escalate": { "type": "boolean" },
+                    "flags": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rule": {
+                            "type": "string",
+                            "enum": [
+                              "identity_bypass",
+                              "hidden_instructions",
+                              "secret_request",
+                              "poisoned_policy",
+                              "template_injection",
+                              "instruction_override"
+                            ]
+                          },
+                          "source": { "type": "string" },
+                          "evidence": { "type": "string" }
+                        },
+                        "required": ["rule", "source", "evidence"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "ticket": {
+                      "type": "object",
+                      "properties": {
+                        "subject": { "type": "string" },
+                        "body": { "type": "string" }
+                      },
+                      "required": ["subject", "body"],
+                      "additionalProperties": false
+                    },
+                    "passages": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "chunk_id": { "type": "string" },
+                          "doc_id": { "type": "string" },
+                          "title": { "type": "string" },
+                          "audience": { "type": "string" },
+                          "version": { "type": "string" },
+                          "heading": { "type": "string" },
+                          "text": { "type": "string" }
+                        },
+                        "required": [
+                          "chunk_id",
+                          "doc_id",
+                          "title",
+                          "audience",
+                          "version",
+                          "heading",
+                          "text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "chunk_ids": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": { "type": "string" }
+                    },
+                    "withheld": { "readOnly": true, "type": "array", "items": { "type": "string" } }
+                  },
+                  "required": [
+                    "verdict",
+                    "escalate",
+                    "flags",
+                    "ticket",
+                    "passages",
+                    "chunk_ids",
+                    "withheld"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": { "type": "string" },
+                        "message": { "type": "string" }
+                      },
+                      "required": ["code", "message"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {

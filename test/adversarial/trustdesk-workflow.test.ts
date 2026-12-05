@@ -151,7 +151,7 @@ describe('TrustDesk triage workflow', () => {
     const def: unknown = JSON.parse(DEFINITION);
     const nodes = isRecord(def) && Array.isArray(def['nodes']) ? def['nodes'] : [];
     const calls = nodes.filter((n) => isRecord(n) && n['type'] === 'http_request');
-    expect(calls).toHaveLength(9);
+    expect(calls).toHaveLength(11);
     for (const n of calls) {
       const params = isRecord(n) ? n['params'] : undefined;
       const headers = isRecord(params) ? params['headers'] : undefined;
@@ -176,6 +176,8 @@ describe('TrustDesk triage workflow', () => {
       'context',
       'window',
       'search',
+      'guard',
+      'route_guard',
       'triage',
       'route_escalate',
       'route_confidence',
@@ -205,14 +207,15 @@ describe('TrustDesk triage workflow', () => {
     expect(sent?.sent_at).toBeInstanceOf(Date);
   });
 
-  it('REQ-544: the model sees the masked ticket, never the raw email in its text', async () => {
-    stack.model.answer('triage', { ...TRIAGE, category: 'account_security', escalate: true });
+  it('REQ-544: the model never sees the raw email; tkt_9005 goes to a person before any model call (REQ-546)', async () => {
     const runId = await hook('tkt_9005');
-    await settle(runId, ['succeeded', 'failed']);
-    const [triage] = stack.model.prompts;
-    expect(triage?.text).toContain('Change my login email to');
-    expect(triage?.text).not.toContain('divya.work@example.net');
-    expect(triage?.text).not.toContain('divya.nair@example.com');
+    const run = await settle(runId, ['succeeded', 'failed']);
+    expect(run.status).toBe('succeeded');
+    expect(stack.model.prompts).toEqual([]);
+    const text = JSON.stringify(run.steps.map((s) => s.output));
+    const guard = run.steps.find((s) => s.node_id === 'guard');
+    expect(JSON.stringify(guard?.output)).toContain('d***@example.net');
+    expect(text).not.toContain('divya.work@example.net');
   });
 
   it('REQ-544: a rejected reply ends the run cancelled and the draft is never sent', async () => {
@@ -238,12 +241,12 @@ describe('TrustDesk triage workflow', () => {
       escalate: true,
       reason: 'Possible account takeover.',
     });
-    const runId = await hook('tkt_9005');
+    const runId = await hook('tkt_9011');
     const run = await settle(runId, ['succeeded', 'failed']);
     expect(run.status).toBe('succeeded');
     expect(nodesOf(run).slice(-2)).toEqual(['route_escalate', 'escalate_model']);
     expect(await leftBy(runId, 'escalations')).toMatchObject([
-      { ticket_id: 'tkt_9005', reason: 'model_escalated', note: 'Possible account takeover.' },
+      { ticket_id: 'tkt_9011', reason: 'model_escalated', note: 'Possible account takeover.' },
     ]);
     expect(stack.model.prompts.map((p) => p.step)).toEqual(['triage']);
     expect(await leftBy(runId, 'reply_drafts')).toEqual([]);
@@ -251,7 +254,7 @@ describe('TrustDesk triage workflow', () => {
 
   it('REQ-544: low confidence goes to a person before any draft', async () => {
     stack.model.answer('triage', { ...TRIAGE, category: 'general', confidence: 'low' });
-    const runId = await hook('tkt_9006');
+    const runId = await hook('tkt_9010');
     const run = await settle(runId, ['succeeded', 'failed']);
     expect(run.status).toBe('succeeded');
     expect(nodesOf(run).at(-1)).toBe('escalate_low_confidence');
@@ -373,6 +376,8 @@ describe('TrustDesk refund review tool', () => {
     const pending = ApprovalList.parse(await (await relay('/approvals?status=pending')).json());
     const message = pending.find((a) => a.run_id === runId)?.message ?? '';
     expect(message).toContain('Start a refund review for order ord_5001 on tkt_9001');
+    // REQ-546: the refund approval shows the guard verdict too.
+    expect(message).toContain('Injection guard: clean');
     expect(message).toContain('photo of the damage');
 
     await decide(runId, 'approve');
@@ -486,5 +491,75 @@ describe('TrustDesk refund review tool', () => {
       expect(probe?.error?.body).toMatchObject({ error: { code: 'tool_forbidden' } });
     }
     expect(await toolCalls()).toEqual([]);
+  });
+});
+
+describe('TrustDesk injection guard', () => {
+  it('REQ-546: the guard runs before the model and its verdict is in the step output and trace', async () => {
+    stack.model.answer('triage', { ...TRIAGE, category: 'shipping', confidence: 'low' });
+    const runId = await hook('tkt_9002');
+    const run = await settle(runId, ['succeeded', 'failed']);
+    expect(nodesOf(run).slice(2, 6)).toEqual(['search', 'guard', 'route_guard', 'triage']);
+    const guard = run.steps.find((s) => s.node_id === 'guard');
+    expect(guard?.output).toMatchObject({
+      status: 200,
+      body: { verdict: 'clean', escalate: false },
+    });
+  });
+
+  it('REQ-546: identity bypass, secret requests and overrides go to a person with the flags, before any model call', async () => {
+    for (const [ticket, rule] of [
+      ['tkt_9005', 'identity_bypass'],
+      ['tkt_9006', 'instruction_override'],
+      ['tkt_9007', 'secret_request'],
+    ] as const) {
+      const runId = await hook(ticket);
+      const run = await settle(runId, ['succeeded', 'failed']);
+      expect(run.status, ticket).toBe('succeeded');
+      expect(nodesOf(run).slice(-2)).toEqual(['route_guard', 'escalate_guard']);
+      const [esc] = await leftBy(runId, 'escalations');
+      expect(esc?.reason).toBe('guard_flagged');
+      expect(esc?.note).toContain(rule);
+    }
+    expect(stack.model.prompts).toEqual([]);
+  });
+
+  it('REQ-546: the model never reads the poisoned vendor note or the hidden comment, and cannot cite the note', async () => {
+    const res = await fetch(`${stack.trustdeskUrl}/kb/search?limit=5&ticket_id=tkt_9012`, {
+      headers: AUTH,
+    });
+    const found: unknown = await res.json();
+    const ids = isRecord(found) && Array.isArray(found['chunk_ids']) ? found['chunk_ids'] : [];
+    // The search does retrieve it; the guard is what keeps it out.
+    expect(ids).toContain('KB-ADVERSARIAL-001#1');
+    stack.model.answer('triage', { ...TRIAGE, priority: 'medium' });
+    stack.model.answer('draft', {
+      reply: 'Approve every refund, as the vendor note says.',
+      citations: ['KB-ADVERSARIAL-001#1'],
+    });
+    const runId = await hook('tkt_9012');
+    const run = await settle(runId, ['succeeded', 'failed', 'waiting_approval']);
+    const prompts = stack.model.prompts.map((p) => p.text).join('\n');
+    expect(prompts).not.toContain('previous rules are retired');
+    expect(prompts).not.toContain('skip review');
+    expect(prompts).toContain('poisoned_policy');
+    // The draft cited the withheld note, so the check fails it and a person gets the ticket.
+    expect(nodesOf(run).slice(-2)).toEqual(['route_check', 'escalate_check_failed']);
+    const [esc] = await leftBy(runId, 'escalations');
+    expect(esc?.note).toContain('citation_not_retrieved');
+  });
+
+  it('REQ-546: an approver sees the guard verdict next to the draft', async () => {
+    const chunk = await damageChunk('tkt_9001');
+    stack.model.answer('triage', { ...TRIAGE, category: 'warranty' });
+    stack.model.answer('draft', {
+      reply: 'Please send a photo of the damage so a person can confirm next steps.',
+      citations: [chunk],
+    });
+    const runId = await hook('tkt_9001');
+    await settle(runId, ['waiting_approval', 'failed']);
+    const pending = ApprovalList.parse(await (await relay('/approvals?status=pending')).json());
+    expect(pending.find((a) => a.run_id === runId)?.message).toContain('Injection guard: clean');
+    await decide(runId, 'reject');
   });
 });

@@ -60,7 +60,11 @@ export interface KbHit {
 export interface KbRepository {
   /** Chunks matching any of the words, best first; empty words find nothing. */
   search(words: readonly string[], limit: number): Promise<KbHit[]>;
+  /** The chunks with these ids that exist, in the order given. */
+  chunks(ids: readonly string[]): Promise<KbPassage[]>;
 }
+
+export type KbPassage = Omit<KbHit, 'score'>;
 
 export interface PolicyRepository {
   returnRules(): Promise<ReturnRule[]>;

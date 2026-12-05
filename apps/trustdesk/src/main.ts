@@ -2,6 +2,7 @@ import pg from 'pg';
 import { buildApp } from './app.js';
 import { createRelayAuthClient } from './clients/relay-auth-client.js';
 import { createDeskController } from './controllers/desk-controller.js';
+import { createGuardController } from './controllers/guard-controller.js';
 import { createKbController } from './controllers/kb-controller.js';
 import { createPolicyController } from './controllers/policy-controller.js';
 import { createTicketController } from './controllers/ticket-controller.js';
@@ -10,6 +11,7 @@ import { createDeskRepository } from './repositories/desk-repository.js';
 import { createKbRepository } from './repositories/kb-repository.js';
 import { createPolicyRepository } from './repositories/policy-repository.js';
 import { createDeskService } from './services/desk-service.js';
+import { createGuardService } from './services/guard-service.js';
 import { createKbService } from './services/kb-service.js';
 import { createPolicyService } from './services/policy-service.js';
 import { createTicketRepository } from './repositories/ticket-repository.js';
@@ -65,6 +67,10 @@ const app = buildApp({
     createPolicyService(createTicketRepository(pool), createPolicyRepository(pool)),
   ),
   desk: createDeskController(auth, createDeskService(createDeskRepository(pool))),
+  guard: createGuardController(
+    auth,
+    createGuardService(createTicketRepository(pool), createKbRepository(pool)),
+  ),
   tools: createToolController(
     createToolAuthService(config.toolToken),
     createToolService(createToolRepository(pool)),
