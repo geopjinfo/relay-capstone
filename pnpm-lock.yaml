@@ -134,6 +134,9 @@ importers:
       '@relay/nl-compiler':
         specifier: workspace:*
         version: link:../../packages/nl-compiler
+      '@relay/openapi-import':
+        specifier: workspace:*
+        version: link:../../packages/openapi-import
       '@relay/platform':
         specifier: workspace:*
         version: link:../../packages/platform

@@ -1,0 +1,66 @@
+import type {
+  ErrorBody,
+  Integration,
+  IntegrationList,
+  IntegrationOperation,
+} from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
+import type { Logger } from '../observability/logger.js';
+import type { IntegrationService } from '../services/integration-service.js';
+import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js';
+
+type Res<T> = Promise<HttpResult<T | ErrorBody>>;
+
+export interface IntegrationController {
+  put(name: string, spec: string, log: Logger, source: AuditSource): Res<Integration>;
+  list(): Res<IntegrationList>;
+  get(name: string): Res<Integration>;
+  operation(name: string, operationId: string): Res<IntegrationOperation>;
+}
+
+export function createIntegrationController(service: IntegrationService): IntegrationController {
+  return {
+    async put(name, spec, log, source) {
+      const res = await service.put(name, spec, source);
+      if (!res.ok) {
+        if (res.error.code === 'spec_refused')
+          log.info({ integration_name: name, reason: res.error.message }, 'openapi spec refused');
+        return toErrorResult(res.error);
+      }
+      const { detail, created } = res.value;
+      log.info(
+        {
+          integration_name: name,
+          integration_version: detail.current_version,
+          operation_count: detail.operation_count,
+          created,
+        },
+        created ? 'integration version stored' : 'integration spec unchanged',
+      );
+      return {
+        status: created
+          ? SUCCESS_STATUS.createIntegrationVersion
+          : SUCCESS_STATUS.keepIntegrationVersion,
+        body: detail,
+      };
+    },
+    async list() {
+      const res = await service.list();
+      if (!res.ok) return toErrorResult(res.error);
+      return {
+        status: SUCCESS_STATUS.listIntegrations,
+        body: { integrations: [...res.value] },
+      };
+    },
+    async get(name) {
+      const res = await service.get(name);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.getIntegration, body: res.value };
+    },
+    async operation(name, operationId) {
+      const res = await service.operation(name, operationId);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.getIntegrationOperation, body: res.value };
+    },
+  };
+}

@@ -324,6 +324,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_OPENAPI_IMPORT',
+    description:
+      'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -363,6 +372,7 @@ export const FLAG_NAMES = [
   'RELAY_SUPPORT_DESK',
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
+  'RELAY_OPENAPI_IMPORT',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

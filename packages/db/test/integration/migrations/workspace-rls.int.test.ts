@@ -56,6 +56,11 @@ const TENANT_TABLES = [
   // Connections (REQ-460).
   'connections',
   'connection_versions',
+  // Integrations imported from OpenAPI specs (REQ-493).
+  'integrations',
+  'integration_versions',
+  'integration_defs',
+  'integration_operations',
   // wait_event waitpoints (REQ-284).
   'waitpoints',
   // Approval policies and votes (REQ-287).
@@ -276,6 +281,24 @@ beforeAll(async () => {
        INSERT INTO connection_versions
          (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
        VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
+      [ws],
+    );
+    // One imported integration with one def and one operation in each workspace (REQ-493).
+    await db.pool.query(
+      `WITH i AS (
+         INSERT INTO integrations (workspace_id, name, current_version) VALUES ($1, 'Pets', 1)
+       ), v AS (
+         INSERT INTO integration_versions (workspace_id, name, version, openapi, title, api_version,
+           servers, spec_sha256, operation_count, skipped, warnings)
+         VALUES ($1, 'Pets', 1, '3.1.0', 'Pets', '1', '{}', repeat('a', 64), 1, '[]', '[]')
+       ), d AS (
+         INSERT INTO integration_defs (workspace_id, name, version, def_name, schema)
+         VALUES ($1, 'Pets', 1, 'Pet', '{}')
+       )
+       INSERT INTO integration_operations (workspace_id, name, version, operation_id, seq, method,
+         path, title, params_schema, output_schema, params_check, output_check, def_names)
+       VALUES ($1, 'Pets', 1, 'listPets', 0, 'get', '/pets', 'List pets', '{}', 'true', '{}', '{}',
+         '{Pet}')`,
       [ws],
     );
     // A webhook endpoint and one delivery in each workspace (REQ-237).

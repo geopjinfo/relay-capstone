@@ -24,6 +24,7 @@ const FULL_PRODUCTION = {
   RELAY_AI_GATEWAY: 'true',
   RELAY_EXT_CATALOG: 'true',
   RELAY_APPROVAL_POLICIES: 'true',
+  RELAY_OPENAPI_IMPORT: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
