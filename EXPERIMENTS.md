@@ -93,7 +93,24 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
   No arm kept up at 65 runs/s. Twelve slots against 200 ms of upstream latency cap throughput near 60 runs/s, so the upstream sets the ceiling, not the claim. Batching cut claim statements by about 0.5% and made each one slower. Jitter added its expected 12 to 15 ms to schedule-to-start and bought nothing, because claims never contended at this size. No arm duplicated a side effect.
 - **Decision:** keep `RELAY_CLAIM_BATCH=1` and `RELAY_WAKE_JITTER_MS=0`. Revisit when claim p95 nears the ADR-0008 20 ms trigger or many more workers share one NOTIFY, which this host can't reproduce.
 
-## E-014 Point-in-time recovery and rollback drills
+## E-019 Early lease hand-back after a database failure (REQ-646)
+
+- **Question:** How much faster do runs recover from database faults once a checkpoint lost to a database error hands its lease back instead of waiting it out?
+- **Setup:** `fix/checkpoint-reconnect` at `2f53b0a` (worker image built from it) under the REQ-593 fault suite from `feature/fault-injection-suite`, on the same host and settings as E-018: 2 workers at concurrency 2, lease 20 s, PgBouncer 1.24.1 in transaction mode, 8 runs per scenario. The last row adds `SERVER_LOGIN_RETRY: "1"` to PgBouncer in a local copy of the overlay.
+- **Command:** `pnpm chaos:faults --only postgres-restart,pgbouncer-drop,postgres-partition,disk-full`.
+- **Result:** recovery from the heal, every scenario 8/8 succeeded with 0 duplicates.
+
+  | Scenario | Before (E-018) | After | After, PgBouncer `server_login_retry` 1 s |
+  |---|---:|---:|---:|
+  | `postgres-restart` | 20.1 s | 18.4 s | 6.2 s |
+  | `pgbouncer-drop` | 18.7 s | 6.2 s | 5.1 s |
+  | `postgres-partition` | 7.5 s | 4.5 s | not run |
+  | `disk-full` | 19.8 s | 3.9 s | not run |
+
+- **What the numbers say:** a dropped connection or a full disk now costs the outage plus the reclaim backoff, not a lease. After a restart the worker logged its hand-backs 15 s after the failure: PgBouncer's `server_login_retry` (15 s by default) kept returning the last login error that long, so the release waited on it. With 1 s the restart recovers like the others.
+- **Decision:** keep the hand-back on (REQ-646) and recommend `server_login_retry = 1` in the RUNBOOK's PgBouncer settings. The fault drill overlay takes the same setting once REQ-593 is merged.
+
+
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
 - **Result:**
