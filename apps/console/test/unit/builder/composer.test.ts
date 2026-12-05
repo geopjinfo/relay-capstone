@@ -222,6 +222,7 @@ describe('Ask AI renames (REQ-321)', () => {
     name: 'wf',
     trigger: { type: 'manual' },
     entry: 'classify',
+    limits: { max_steps: 10 },
     nodes: [
       { id: 'classify', type: 'ai', params: { prompt: 'x', output_schema: {} }, next: 'route' },
       {
