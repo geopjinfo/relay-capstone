@@ -301,7 +301,6 @@ export const WORKER_ENV_SCHEMA = z
     }
   });
 
-/** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
 /** Whether a URL's user name decodes; the transport decodes it the same way at startup. */
 function percentDecodes(raw: string | undefined): boolean {
   if (raw === undefined) return true;
@@ -313,6 +312,7 @@ function percentDecodes(raw: string | undefined): boolean {
   }
 }
 
+/** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
 function floatingOpenRouterModel(model: string): boolean {
   const m = model.toLowerCase();
   return m === 'openrouter/auto' || m.startsWith('~') || /:(free|nitro|floor)$/.test(m);
