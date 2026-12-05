@@ -1,4 +1,13 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -230,12 +239,31 @@ export function Canvas(props: CanvasProps): JSX.Element {
     return editing ? insertable(nodes, laned) : laned;
   }, [nodes, laid, editing]);
 
+  // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
+  // it's current before React Flow's passive effect reports a selection.
+  const chosen = useRef<{ ids: ReadonlySet<string> | undefined; cards: readonly StepNode[] }>({
+    ids: undefined,
+    cards: [],
+  });
+  useLayoutEffect(() => {
+    chosen.current = { ids: selectedIds, cards: nodes };
+  }, [selectedIds, nodes]);
   // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
   const onSelect = useCallback(
     ({ nodes: picked }: { nodes: StepNode[] }): void => {
-      onSelectionChange?.(
-        picked.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
-      );
+      const ids = picked
+        .filter((n) => n.data.kind === 'step' && n.data.duplicate !== true)
+        .map((n) => n.id);
+      // A selection made in the Steps list can name a step a collapsed branch hides. React Flow
+      // only reports the cards it draws, so when those match what the editor chose, it's the
+      // echo of that choice and must not drop the hidden steps (REQ-317).
+      const { ids: wanted, cards } = chosen.current;
+      if (wanted !== undefined) {
+        const drawn = new Set(cards.filter((n) => n.data.kind === 'step').map((n) => n.id));
+        const shown = [...wanted].filter((w) => drawn.has(w));
+        if (shown.length === ids.length && shown.every((w) => ids.includes(w))) return;
+      }
+      onSelectionChange?.(ids);
     },
     [onSelectionChange],
   );

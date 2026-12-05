@@ -91,6 +91,27 @@ describe('Steps list editor (REQ-317)', () => {
     expect(row(pane, 'route')).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('REQ-317: a row hidden in a collapsed branch on the canvas stays selected from the list', async () => {
+    const { pane, canvas, user } = await openBuilder();
+    await user.click(row(pane, 'classify'));
+    await user.click(
+      screen.getByRole('button', { name: 'Collapse the Yes branch of route, 3 steps' }),
+    );
+    await waitFor(() => {
+      expect(card(canvas, 'refund_gate')).toBeNull();
+    });
+    await user.click(row(pane, 'refund_gate'));
+    expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Step refund_gate' })).toBeInTheDocument();
+    row(pane, 'classify').focus();
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    await waitFor(() => {
+      expect(card(canvas, 'classify')).toHaveClass('selected');
+    });
+    expect(screen.getByRole('heading', { name: '2 steps selected' })).toBeInTheDocument();
+    expect(row(pane, 'refund_gate')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('REQ-317: keys move between rows, Shift+Enter adds to the selection and Escape clears it', async () => {
     const { pane, user } = await openBuilder();
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
@@ -125,7 +146,7 @@ describe('Steps list editor (REQ-317)', () => {
       expect(card(canvas, 'delay')).not.toBeNull();
     });
     expect(row(pane, 'route')).toHaveAccessibleDescription(/No: delay\./);
-    await user.click(within(pane).getByRole('button', { name: 'Add step at the start' }));
+    await user.click(within(pane).getByRole('button', { name: 'Add a step at the start' }));
     dialog = await screen.findByRole('alertdialog', { name: 'Add a step' });
     expect(
       within(dialog).getByText('The new step goes first, right after the trigger.'),
@@ -145,6 +166,22 @@ describe('Steps list editor (REQ-317)', () => {
     await waitFor(() => {
       expect(rowsOf(pane)).toHaveLength(6);
     });
+    // Undoing an insert leaves its id selected with no step behind it: Delete then does nothing.
+    await user.click(within(pane).getByRole('button', { name: 'Add step after classify' }));
+    const picker = await screen.findByRole('alertdialog', { name: 'Add a step' });
+    await user.click(within(picker).getByRole('radio', { name: /Wait/ }));
+    await user.click(within(picker).getByRole('button', { name: 'Add step' }));
+    await waitFor(() => {
+      expect(rowsOf(pane)).toHaveLength(7);
+    });
+    row(pane, 'classify').focus();
+    await user.keyboard('{Control>}z{/Control}');
+    await waitFor(() => {
+      expect(rowsOf(pane)).toHaveLength(6);
+    });
+    await user.keyboard('{Delete}');
+    expect(row(pane, 'classify')).toHaveFocus();
+    expect(status()).toHaveTextContent('Undo done.');
     row(pane, 'route').focus();
     await user.keyboard('{Enter}{Backspace}');
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete step' });

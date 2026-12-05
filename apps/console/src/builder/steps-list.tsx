@@ -17,8 +17,8 @@ const KEYS: readonly (readonly [string, string])[] = [
   ['Shift+Enter', 'Add it to the selection, or take it out'],
   ['Delete, Backspace', 'Delete the selection'],
   ['Escape', 'Clear the selection'],
-  ['Ctrl+C, Ctrl+V', 'Copy the selection, paste after it'],
-  ['Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y', 'Undo and redo'],
+  ['Ctrl+C, Ctrl+V (Cmd on a Mac)', 'Copy the selection, paste after it'],
+  ['Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y (Cmd on a Mac)', 'Undo and redo'],
 ];
 
 function waysText(ways: readonly WayOutRow[]): string {
@@ -75,7 +75,8 @@ export function StepsList(props: {
       const row = rows.find((r) => String(r.index) === target.dataset['stepRow']);
       if (row !== undefined) choose(row, true);
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
-      if (selected.size > 0) props.onDelete();
+      // An undone insert can leave a selected id that no step has any more.
+      if (rows.some((r) => selected.has(r.id))) props.onDelete();
     } else if (e.key === 'Escape') {
       onSelect([]);
     } else return;
@@ -100,7 +101,7 @@ export function StepsList(props: {
             props.onAdd({ trigger: true });
           }}
         >
-          Add step at the start
+          Add a step at the start
         </button>
       </div>
       {rows.length === 0 ? (
