@@ -13,6 +13,7 @@ import {
   Background,
   BackgroundVariant,
   MiniMap,
+  Panel,
   ReactFlow,
   type EdgeTypes,
   type NodeChange,
@@ -82,6 +83,7 @@ function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string 
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
+  if (data.kind === 'stop') return `Run stops, if ${data.after ?? ''} is rejected`;
   if (data.kind === 'collapsed')
     return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
   // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
@@ -113,6 +115,8 @@ export interface CanvasProps {
   readonly onSelectionChange?: (ids: readonly string[]) => void;
   /** In edit mode: the steps to show selected when the graph changes after an edit. */
   readonly selected?: ReadonlySet<string>;
+  /** The workflow a failed run starts (REQ-238 `on_failure`), shown as a card, never an edge. */
+  readonly onFailure?: string;
 }
 
 function placed(
@@ -125,14 +129,14 @@ function placed(
     const linked = stepHref !== undefined && n.data.visit != null;
     // An End pill and a collapsed branch's chip are markers, not steps: they don't move, and
     // the chip's tab stop is its Expand button.
-    const marker = n.data.kind === 'end' || n.data.kind === 'collapsed';
+    const marker = n.data.kind === 'end' || n.data.kind === 'stop' || n.data.kind === 'collapsed';
     return {
       ...n,
       draggable: editing && !marker,
       connectable: false,
       deletable: false,
       // A chip stays selectable only so React Flow lets the pointer reach its Expand button.
-      selectable: editing && n.data.kind !== 'end',
+      selectable: editing && n.data.kind !== 'end' && n.data.kind !== 'stop',
       // A linked card's tab stop is its link.
       focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
@@ -433,6 +437,18 @@ export function Canvas(props: CanvasProps): JSX.Element {
                   }
                 : {})}
             />
+            {props.onFailure !== undefined && (
+              <Panel position="top-left">
+                <div
+                  role="note"
+                  aria-label="If the run fails"
+                  className="graph-failure rounded-control border border-dashed px-3 py-2 text-xs"
+                >
+                  <p className="font-medium">If the run fails</p>
+                  <p>Starts {props.onFailure}</p>
+                </div>
+              </Panel>
+            )}
             {editing && (
               <MiniMap position="bottom-left" pannable ariaLabel="Map of the whole workflow" />
             )}

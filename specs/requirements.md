@@ -2153,6 +2153,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
+### REQ-512 Edge semantics (v2 Must, G7b)
+- A condition's edges carry its branch names, or Yes and No (REQ-320, already built).
+- An approval's way on, to its next step or its End pill, is labelled "Approved", and its accessible name ends ", approved".
+- Each approval card also has a "Rejected" link to a "Run stops" pill. The stub is display-only: it takes no step (no "+"), can't be selected, moved or focused, is never marked taken on a run, and folds away with the branch it sits in. The approval card's accessible name says "goes to <next> if approved; the run stops if rejected".
+- A workflow with `on_failure` (REQ-238) shows an "If the run fails" card on the canvas naming the workflow it starts. It is a card, never an edge or a node, and shows in the builder, the workflow graph and the run graph (from the run's snapshot).
+- Edge labels, the pills and the failure card keep 4.5:1 text contrast in both themes.
+- The engine, the api and publish are unchanged (D-1247).
+
 ### REQ-516 Inline validation with fixes (v2 Must, G7b)
 - Builds on REQ-323: count pills on cards stay, and only errors block publish.
 - With one step selected, the inspector lists every finding of the last check on that step under "Issues on this step", errors first, each marked "To fix" or "To check". A param's finding also stays under its field.

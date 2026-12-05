@@ -178,7 +178,9 @@ describe('builder form panel', () => {
     expect(within(gate).getByText('refund_gate · approval')).toBeInTheDocument();
     // The id didn't change: the card's edges still name it.
     expect(
-      within(canvas).getByRole('button', { name: 'Add a step: refund_gate to issue_refund' }),
+      within(canvas).getByRole('button', {
+        name: 'Add a step: refund_gate to issue_refund, approved',
+      }),
     ).toBeInTheDocument();
   });
 
