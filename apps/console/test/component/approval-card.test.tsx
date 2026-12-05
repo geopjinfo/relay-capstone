@@ -258,6 +258,9 @@ describe('approval card', () => {
     });
     expect(window.location.hash).toBe('#/approve/apr_2');
     expect(live()).toHaveTextContent('Approved apr_1. The run resumes when a worker picks it up.');
+    // The next card's first step is announced at once, not held back behind the last card's.
+    await user.click(within(bar()).getByRole('button', { name: 'Approve' }));
+    expect(live()).toHaveTextContent(/Confirm approving apr_2/);
   });
 
   it('REQ-363: with none left it says All caught up, links the inbox and takes focus', async () => {

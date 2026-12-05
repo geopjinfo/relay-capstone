@@ -335,6 +335,12 @@ function CaughtUp(props: { listUnknown: boolean }): JSX.Element {
 }
 
 /**
+ * Keys for the card's announcements. Each line follows the person's own tap, so none may be held
+ * back as a repeat; the count is module-wide because the page remounts for every approval.
+ */
+let said = 0;
+
+/**
  * `#/approve/{id}` (REQ-363): one approval as a card for a phone. Approve and Reject sit in a
  * bottom bar; each takes a second, announced tap to send, and Reject needs a reason. After an
  * answer the oldest pending approval left opens. The shell remounts the page for each address,
@@ -345,11 +351,9 @@ export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
   const navigate = useNavigate();
   const inbox = useApprovalInbox('pending');
   const announce = useAnnounce();
-  // Each line gets its own key: these follow the person's own taps, so none is held back.
-  const said = useRef(0);
   const say = (text: string): void => {
-    said.current += 1;
-    announce(`approval-card:${String(said.current)}`, text);
+    said += 1;
+    announce(`approval-card:${String(said)}`, text);
   };
   // A mutation's callbacks outlive the page; once the person has left, an answer moves nothing.
   const mounted = useRef(true);
