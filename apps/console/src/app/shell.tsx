@@ -220,6 +220,11 @@ export function Shell(): JSX.Element {
       ? [
           { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
           {
+            label: 'Integrations',
+            href: hrefFor({ name: 'integrations' }),
+            current: section === 'integrations',
+          },
+          {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),
             current: route.name === 'settings' && route.page !== 'appearance',

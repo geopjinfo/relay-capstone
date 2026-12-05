@@ -326,6 +326,26 @@ const approvalCardRoute = createRoute({
   },
 });
 
+const IntegrationsPage = lazy(async () => {
+  const module = await import('../routes/integrations-page.js');
+  return { default: module.IntegrationsPage };
+});
+
+/** `#/integrations`: the integrations catalog (REQ-476), a signed-in session only. */
+const integrationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'integrations',
+  component: function IntegrationsRoute(): JSX.Element {
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <IntegrationsPage />
+      </Suspense>
+    );
+  },
+});
+
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
 export type AuditSearch = AuditSearchText;
 
@@ -469,6 +489,7 @@ export const routeTree = rootRoute.addChildren([
   approvalsRoute,
   approvalCardRoute,
   auditRoute,
+  integrationsRoute,
   settingsRoute,
   adminRoute,
   adminSectionRoute,

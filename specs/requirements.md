@@ -2306,6 +2306,17 @@ Depends on REQ-223, REQ-430 and REQ-450. Decisions D-1270 and D-1271. Built in t
 - Every change is one audit row in the same transaction (area `secrets`, target type `connection`): `connection_version_added` with the version, type, origins and whether the credentials changed, `connection_disabled` and `connection_enabled` with the status before and after.
 - Versions are never rewritten or deleted: the api role holds INSERT and SELECT on both tables and only column UPDATEs on the connection row, under the workspace RLS every tenant table has.
 
+### REQ-476 Integrations catalog page (v2 Must, G10, size S)
+
+Depends on REQ-432 and REQ-460 part one. Decision D-1276.
+
+- A signed-in session has an Integrations item in the main nav that opens `#/integrations`. A token tab has no such item, and the address is not found there, as with every v2 page.
+- The page lists every integration Relay ships: inbound webhooks, schedules, outbound webhooks, secrets, connections, API keys, live run updates (the event stream), single sign-on and the AI gateway. Each card has a plain summary, a status and a docs link to its runbook section that opens in a new tab.
+- The status comes from the boot flags the shell already reads, so the page makes no request of its own. An integration is Ready when every flag it needs is on; connections need `RELAY_CONNECTIONS` and `RELAY_SECRETS`, and outbound webhooks need `RELAY_WEBHOOKS` and `RELAY_SECRETS`. Otherwise it is Off and says in plain words what an operator turns on. Under the graded profile an integration whose flags graded can't set reads Not in this deployment. Inbound webhooks need no flag and read Ready everywhere. A flag the api doesn't report counts as off. A failed flags read shows the error with a retry, not a status.
+- A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
+- The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
+- Showing which templates need a connection waits on the template manifest (REQ-340).
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)

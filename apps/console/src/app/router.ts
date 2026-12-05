@@ -18,6 +18,8 @@ export type Route =
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
   | { name: 'audit' }
+  /** The integrations catalog (REQ-476); a signed-in session only, so not v1's. */
+  | { name: 'integrations' }
   | { name: 'support_desk' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -108,6 +110,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
         : `#/settings/admin/${route.page}`;
     case 'audit':
       return '#/settings/audit';
+    case 'integrations':
+      return '#/integrations';
     case 'support_desk':
       return '#/showcases/support';
     case 'sign_in':
