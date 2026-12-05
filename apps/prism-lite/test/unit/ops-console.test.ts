@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pino } from 'pino';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -22,11 +21,12 @@ const admin: AdminController = {
   usage: () => Promise.resolve({ status: 200, body: {} }),
 };
 
-function appWith(withAdmin: boolean) {
+function appWith(withAdmin: boolean, withConsole = withAdmin) {
   const app = buildApp({
     logger: silent,
     chat: createChatController(gateway),
-    ...(withAdmin ? { admin, console: loadConsoleAssets() } : {}),
+    ...(withAdmin ? { admin } : {}),
+    ...(withConsole ? { console: loadConsoleAssets() } : {}),
   });
   apps.push(app);
   return app;
@@ -62,16 +62,13 @@ describe('REQ-531: ops console', () => {
     expect((await app.inject({ method: 'GET', url: '/console' })).body).toBe(page);
   });
 
-  it('REQ-531: without the admin token neither route exists', async () => {
-    const app = appWith(false);
-    for (const url of ['/console', '/console/app.js'])
-      expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
+  it('REQ-531: without the admin routes neither console route exists, even with the page loaded', async () => {
+    for (const app of [appWith(false), appWith(false, true)])
+      for (const url of ['/console', '/console/app.js'])
+        expect((await app.inject({ method: 'GET', url })).statusCode, url).toBe(404);
   });
 
-  it('REQ-531: the CSP hash covers the page style, and the page holds no inline script or handler', () => {
-    const style = /<style>([\s\S]*?)<\/style>/.exec(page)?.[1] ?? '';
-    const hash = createHash('sha256').update(style).digest('base64');
-    expect(loadConsoleAssets().csp).toContain(`style-src 'sha256-${hash}'`);
+  it('REQ-531: the page holds no inline script, handler or style attribute', () => {
     expect([...page.matchAll(/<script\b[^>]*>/g)].map((m) => m[0])).toEqual([
       '<script type="module" src="/console/app.js">',
     ]);

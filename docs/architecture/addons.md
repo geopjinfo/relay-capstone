@@ -287,7 +287,7 @@ Built (`apps/prism-lite/test`): unit tests for prices, aliases, errors, config, 
 
 ### Cut from the Prism brief
 
-The `auto` smart router and its eval, the semantic cache, the ops console, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path. It isn't safe for repair prompts anyway: a repair request differs from the first one mostly by the appended validation errors, so a near-match cache could hand back the invalid answer the repair is meant to replace.
+The semantic cache, multi-tenancy beyond virtual keys, and the Prism pack's smoke and load scripts. The `auto` router (REQ-527) and an ops console outside production (REQ-531) were cut here and came back in v2. A per-key semantic cache with local embeddings stays a Stretch idea and never sits in Relay's workflow path. It isn't safe for repair prompts anyway: a repair request differs from the first one mostly by the appended validation errors, so a near-match cache could hand back the invalid answer the repair is meant to replace.
 
 ### Risks
 

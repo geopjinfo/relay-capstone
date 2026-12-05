@@ -1808,10 +1808,10 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Should, not built yet: minting and editing keys on the admin plane.
 
 ### REQ-531 Prism ops console (v2 Must, G13)
-- With `PRISM_ADMIN_TOKEN` set, the gateway serves `GET /console` (one HTML page) and `GET /console/app.js` (its one script). Without the token neither route exists, like the admin API (D-1186).
-- Both answer with a strict Content-Security-Policy: `default-src 'none'`, the script from `'self'` only, the page's one inline style by its hash, fetches to `'self'` only, no frames, no forms posting elsewhere, no base URI. Also `x-content-type-options: nosniff`, `referrer-policy: no-referrer` and `cache-control: no-store`.
+- With `PRISM_ADMIN_TOKEN` set and `RELAY_PROFILE` other than `production`, the gateway serves `GET /console` (one HTML page) and `GET /console/app.js` (its one script). Without the token neither route exists, like the admin API. Under `production` they don't exist either, because there the browser never calls the gateway and Relay's console reads it through the api (ADR-0006, D-1186).
+- Both answer with a strict Content-Security-Policy: `default-src 'none'`, the script from `'self'` only, the page's one inline style by the hash of its text as a browser parses it (CRLF read as LF), fetches to `'self'` only, no frames, no forms posting elsewhere, no base URI. Also `x-content-type-options: nosniff`, `referrer-policy: no-referrer` and `cache-control: no-store`.
 - The page asks for the admin token, keeps it in memory only (no storage, no cookie), and sends it as a bearer token to `GET /admin/usage` and `GET /admin/requests`. A 401 says the token was refused and asks again.
-- For a chosen window (last 24 hours, 7 days or 30 days) it shows the totals (calls, errors, cache hit rate, fallbacks, cost) and usage by key, costliest first, then the most recent requests (time, key, alias, model, status, cache, fallback, latency, cost). Every value from the gateway is written as text, never as markup. Money shows in US dollars from the micro-dollar strings.
+- For a chosen window (last 24 hours, 7 days or 30 days) it shows the totals (calls, errors, cache hit rate, fallbacks, cost) and usage by key, costliest first, then the most recent requests (time, key, alias, model, status, cache, fallback, latency, cost). Every value from the gateway is written as text, never as markup. Money shows in US dollars from the micro-dollar strings. A newer load always wins over a slower earlier one, a refused token wins over any other error, and an error body that isn't JSON shows the status.
 - Should, not built yet: the tour panel and chaos buttons for the showcase mocks.
 
 ### REQ-523 Prism streaming pass-through (v2 Must, G13)

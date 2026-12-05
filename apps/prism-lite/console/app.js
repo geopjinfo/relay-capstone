@@ -112,11 +112,16 @@ async function admin(path, query) {
     cache: 'no-store',
   });
   if (res.status === 401) throw new Refused('The gateway refused that admin token.');
-  const body = await res.json();
-  if (!res.ok)
+  if (!res.ok) {
+    // A proxy's error page isn't JSON, so fall back to the status rather than a parse error.
+    const body = await res.json().catch(() => null);
     throw new Error(body?.error?.message ?? `The gateway answered ${String(res.status)}.`);
-  return body;
+  }
+  return res.json();
 }
+
+/** Bumped by each load, so a slower earlier answer never overwrites a newer one. */
+let latest = 0;
 
 export async function load() {
   const status = byId('status');
@@ -125,25 +130,30 @@ export async function load() {
   const to = new Date();
   const from = new Date(to.getTime() - days * DAY_MS);
   const span = { from: from.toISOString(), to: to.toISOString() };
+  const mine = ++latest;
   error.textContent = '';
   status.textContent = 'Loading…';
-  try {
-    const [view, page] = await Promise.all([
-      admin('/admin/usage', { ...span, group_by: 'key' }),
-      admin('/admin/requests', { ...span, limit: String(RECENT) }),
-    ]);
-    usage(view);
-    recent(page);
+  const [view, page] = await Promise.allSettled([
+    admin('/admin/usage', { ...span, group_by: 'key' }),
+    admin('/admin/requests', { ...span, limit: String(RECENT) }),
+  ]);
+  if (mine !== latest) return;
+  const failures = [view, page].filter((r) => r.status === 'rejected').map((r) => r.reason);
+  if (failures.length === 0 && view.status === 'fulfilled' && page.status === 'fulfilled') {
+    usage(view.value);
+    recent(page.value);
     byId('report').hidden = false;
     status.textContent = `Showing ${span.from} to ${span.to}.`;
-  } catch (err) {
-    status.textContent = '';
-    error.textContent = err instanceof Error ? err.message : String(err);
-    if (err instanceof Refused) {
-      token = '';
-      byId('report').hidden = true;
-      byId('token').focus();
-    }
+    return;
+  }
+  // A refused token wins over any other failure, so a bad token is never kept.
+  const err = failures.find((f) => f instanceof Refused) ?? failures[0];
+  status.textContent = '';
+  error.textContent = err instanceof Error ? err.message : String(err);
+  if (err instanceof Refused) {
+    token = '';
+    byId('report').hidden = true;
+    byId('token').focus();
   }
 }
 

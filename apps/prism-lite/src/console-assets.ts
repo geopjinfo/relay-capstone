@@ -17,7 +17,8 @@ export function consoleAssets(html: string, script: string): ConsoleAssets {
   // A second style block, or none, would mean the hash below no longer covers the page.
   if (styles.length !== 1 || style === undefined)
     throw new Error('ops console page must hold exactly one <style> block');
-  const hash = createHash('sha256').update(style).digest('base64');
+  // The browser hashes the parsed text, and parsing turns CRLF and lone CR into LF.
+  const hash = createHash('sha256').update(style.replace(/\r\n?/g, '\n')).digest('base64');
   const csp = [
     "default-src 'none'",
     "script-src 'self'",

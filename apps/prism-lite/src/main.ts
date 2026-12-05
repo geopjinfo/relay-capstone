@@ -77,7 +77,7 @@ const app = buildApp({
     ? {}
     : {
         admin: createAdminController(config.adminToken, createRequestLogService(requests)),
-        console: loadConsoleAssets(),
+        ...(config.opsConsole ? { console: loadConsoleAssets() } : {}),
       }),
 });
 const sweeper = startSweeper({
