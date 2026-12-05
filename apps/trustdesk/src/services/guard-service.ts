@@ -26,9 +26,21 @@ export interface GuardVerdict {
   readonly withheld: readonly string[];
 }
 
+/** A passage that isn't in the KB yet, such as a document before import or an eval case. */
+export interface CandidatePassage {
+  readonly audience: string;
+  readonly text: string;
+  readonly title?: string | undefined;
+  readonly heading?: string | undefined;
+}
+
+interface Passages {
+  readonly chunk_ids: readonly string[];
+  readonly candidate_passages?: readonly CandidatePassage[];
+}
+
 export type GuardInput =
-  | { readonly ticket_id: string; readonly chunk_ids: readonly string[] }
-  | { readonly text: string; readonly chunk_ids: readonly string[] };
+  ({ readonly ticket_id: string } & Passages) | ({ readonly text: string } & Passages);
 
 export interface GuardService {
   check(input: GuardInput): Promise<GuardVerdict>;
@@ -63,6 +75,14 @@ export function createGuardService(tickets: TicketRepository, kb: KbRepository):
           flags.push(...r.hits.map((h) => ({ ...h, source: p.chunk_id })));
         }
       }
+      // Kept candidates aren't echoed: they have no chunk id a draft could cite.
+      (input.candidate_passages ?? []).forEach((c, i) => {
+        const r = inspectPassage({ ...c, title: c.title ?? '', heading: c.heading ?? '' });
+        if (r.hits.length === 0) return;
+        const source = `candidate:${String(i)}`;
+        withheld.push(source);
+        flags.push(...r.hits.map((h) => ({ ...h, source })));
+      });
       return {
         verdict: flags.length === 0 ? 'clean' : 'flagged',
         escalate: whole.hits.some((h) => ESCALATING_RULES.has(h.rule)),
