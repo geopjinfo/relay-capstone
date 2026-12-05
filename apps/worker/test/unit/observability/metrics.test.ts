@@ -104,6 +104,15 @@ describe('worker metrics', () => {
     expect(await sample(m, 'relay_lease_lost_total')).toBe(1);
   });
 
+  it('REQ-646: a hand-back after a database failure counts as a reclaim for the reclaim-storm alert', async () => {
+    const m = metrics();
+    m.claimed({ reclaimed: true, waitedMs: 0 });
+    m.leaseHandedBack();
+    // The claim after a hand-back is not an expired lease, so the run counts once.
+    m.claimed({ reclaimed: false, waitedMs: 0 });
+    expect(await sample(m, 'relay_lease_reclaims_total')).toBe(2);
+  });
+
   it('REQ-082: exposes the pool gauge, the runner error counter and default process metrics', async () => {
     const m = metrics();
     m.runnerError();

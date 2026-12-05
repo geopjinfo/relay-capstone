@@ -39,7 +39,7 @@ beforeAll(async () => {
         maxResponseBytes: 1_048_576,
       }),
       requests: createRequestRepository(db.wide),
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: randomUUID,
       now: () => performance.now(),
     },
