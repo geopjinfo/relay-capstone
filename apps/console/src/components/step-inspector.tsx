@@ -1,10 +1,11 @@
 import { Tabs } from '@base-ui/react/tabs';
-import type { JSX } from 'react';
+import { useState, type JSX } from 'react';
 import type { AiCallAttempt, HttpCallAttempt, RedactedDefinition, Step } from '@relay/contract';
 import { hrefFor } from '../app/router.js';
 import { AiAttempts, Tokens } from './ai-attempts.js';
 import { AttemptCompare } from './attempt-compare.js';
 import { Duration } from './duration.js';
+import { FieldsView } from './fields-view.js';
 import { JsonView } from './json-view.js';
 import { StatusChip } from './status-chip.js';
 import { TechnicalDetails } from './technical-details.js';
@@ -116,28 +117,43 @@ function Overview(props: { step: Step; definition: RedactedDefinition }): JSX.El
   );
 }
 
-function InputOutput(props: { step: Step }): JSX.Element {
+/** The schema behind a step's output, for its field titles: an ai step's own `output_schema`. */
+function outputSchemaOf(step: Step, definition: RedactedDefinition): unknown {
+  if (step.type !== 'ai') return undefined;
+  const node = definition.nodes.find((n) => n.id === step.node_id);
+  return node?.params?.['output_schema'];
+}
+
+function InputOutput(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
   const seq = String(step.step_seq);
   return (
-    <TechnicalDetails about="input and output">
-      <InputOutputJson step={step} seq={seq} />
-    </TechnicalDetails>
+    <div className="grid gap-2">
+      <h3 className="m-0 text-sm">Resolved input</h3>
+      <FieldsView value={step.input} label={`Input of step ${seq}`} />
+      <h3 className="m-0 text-sm">Output</h3>
+      <FieldsView
+        value={step.output ?? undefined}
+        schema={outputSchemaOf(step, props.definition)}
+        label={`Output of step ${seq}`}
+      />
+    </div>
   );
 }
 
-function InputOutputJson(props: { step: Step; seq: string }): JSX.Element {
-  const { step, seq } = props;
+function InputOutputJson(props: { step: Step }): JSX.Element {
+  const { step } = props;
+  const seq = String(step.step_seq);
   return (
     <div className="grid gap-2">
       <h3 className="m-0 text-sm">Resolved input</h3>
-      <JsonView value={step.input} label={`Input of step ${seq}`} />
+      <JsonView value={step.input} label={`Input of step ${seq} as JSON`} />
       <h3 className="m-0 text-sm">Output</h3>
-      <JsonView value={step.output ?? undefined} label={`Output of step ${seq}`} />
+      <JsonView value={step.output ?? undefined} label={`Output of step ${seq} as JSON`} />
       {step.error !== null && (
         <>
           <h3 className="m-0 text-sm">Error</h3>
-          <JsonView value={step.error} label={`Error of step ${seq}`} />
+          <JsonView value={step.error} label={`Error of step ${seq} as JSON`} />
         </>
       )}
     </div>
@@ -146,9 +162,9 @@ function InputOutputJson(props: { step: Step; seq: string }): JSX.Element {
 
 /**
  * One step in tabs (REQ-245): Overview (timing, keys, the gate or condition, the error), Input
- * and output, Attempts (each send, and any two attempts compared as a JSON diff), and AI for
- * a model step's calls and tokens. Tabs that would be empty aren't shown. Keyed by the step, so a new step opens on
- * Overview.
+ * and output as fields (REQ-360), Attempts (each send, and any two attempts compared as a JSON
+ * diff), AI for a model step's calls and tokens, and the raw JSON in the Developer view. Tabs
+ * that would be empty aren't shown. Keyed by the step, so a new step opens on Overview.
  */
 export function StepInspector(props: { step: Step; definition: RedactedDefinition }): JSX.Element {
   const { step } = props;
@@ -156,6 +172,9 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
   const ai = step.attempts.filter((a): a is AiCallAttempt => a.kind === 'ai_call');
   const hasAi = ai.length > 0 || step.tokens !== null;
   const simple = useView() === 'simple';
+  const [tab, setTab] = useState('overview');
+  // The JSON tab is Developer only (REQ-360); a switch to Simple while it is open lands on the fields.
+  const shown = simple && tab === 'json' ? 'io' : tab;
   return (
     <section
       aria-labelledby="step-title"
@@ -165,7 +184,13 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
         Step {step.step_seq}: {step.node_id}
         {!simple && ` (${step.type})`}
       </h2>
-      <Tabs.Root defaultValue="overview" className="grid gap-3">
+      <Tabs.Root
+        value={shown}
+        onValueChange={(next) => {
+          if (typeof next === 'string') setTab(next);
+        }}
+        className="grid gap-3"
+      >
         <Tabs.List
           aria-label={`Step ${String(step.step_seq)} details`}
           className="flex flex-wrap gap-1 border-b border-border"
@@ -186,12 +211,17 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
               AI
             </Tabs.Tab>
           )}
+          {!simple && (
+            <Tabs.Tab value="json" className={TAB}>
+              JSON
+            </Tabs.Tab>
+          )}
         </Tabs.List>
         <Tabs.Panel value="overview">
           <Overview step={step} definition={props.definition} />
         </Tabs.Panel>
         <Tabs.Panel value="io">
-          <InputOutput step={step} />
+          <InputOutput step={step} definition={props.definition} />
         </Tabs.Panel>
         {step.attempts.length > 0 && (
           <Tabs.Panel value="attempts" className="grid gap-3">
@@ -223,6 +253,11 @@ export function StepInspector(props: { step: Step; definition: RedactedDefinitio
                 <AiAttempts attempts={ai} stepSeq={step.step_seq} />
               </TechnicalDetails>
             )}
+          </Tabs.Panel>
+        )}
+        {!simple && (
+          <Tabs.Panel value="json">
+            <InputOutputJson step={step} />
           </Tabs.Panel>
         )}
       </Tabs.Root>
