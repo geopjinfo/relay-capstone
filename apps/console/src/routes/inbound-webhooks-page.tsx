@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
 import { Link } from '@tanstack/react-router';
 import { CopyButton } from '../components/copy-button.js';
-import { SETTINGS_CARD, SettingsReadState, usePublishedTriggers } from './settings-controls.js';
+import { usePublishedTriggers } from '../hooks/use-schedules.js';
+import { SETTINGS_CARD, SettingsReadState } from './settings-controls.js';
 
 export function InboundWebhooksPage(): JSX.Element {
   const workflows = usePublishedTriggers();
