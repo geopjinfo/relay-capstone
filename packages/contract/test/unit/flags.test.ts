@@ -194,6 +194,21 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-493: OpenAPI integrations are opt-in in production and refused under graded', () => {
+    expect(issuesOf({ RELAY_OPENAPI_IMPORT: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_OPENAPI_IMPORT' }),
+    ]);
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_OPENAPI_IMPORT: 'true' }, 'api');
+    expect(
+      defaults.ok && defaults.flags.find(({ name }) => name === 'RELAY_OPENAPI_IMPORT'),
+    ).toMatchObject({ value: false, source: 'default' });
+    expect(
+      enabled.ok && enabled.flags.find(({ name }) => name === 'RELAY_OPENAPI_IMPORT'),
+    ).toMatchObject({ value: true, source: 'env' });
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');

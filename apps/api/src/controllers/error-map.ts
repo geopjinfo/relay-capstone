@@ -66,6 +66,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   connection_missing: 422,
   connection_check_refused: 422,
   slack_link_invalid: 422,
+  spec_refused: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -167,6 +168,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
   slack_link_invalid:
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
+  spec_refused:
+    'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

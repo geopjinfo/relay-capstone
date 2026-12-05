@@ -14,3 +14,8 @@ export const BUILDER_DRAFT_BODY_BYTES = 1_536 * 1_024;
 export const SAMPLE_BODY_BYTES = 320 * 1_024;
 /** A wait_event delivery (REQ-284): the contract caps the payload at 64 KiB, plus name and key. */
 export const WAIT_EVENT_BODY_BYTES = 80 * 1_024;
+/**
+ * An OpenAPI spec (REQ-493): the contract caps the text at 5 Mi characters, and JSON escaping can
+ * grow quotes, backslashes and control characters to two bytes or more each.
+ */
+export const INTEGRATION_SPEC_BODY_BYTES = 12 * 1_024 * 1_024;

@@ -502,6 +502,15 @@ With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Sl
 - **Presses do nothing.** A 401 or 403 in the api log for `/integrations/slack/interactions` means the signing secret is wrong or the api's clock is more than 5 minutes off. `slack press with an unusable payload` means the button wasn't Relay's or `response_url` wasn't on `hooks.slack.com`. `slack reply failed` means the decision was made but the reply didn't reach Slack; the next press shows the final state.
 - **Not built yet.** The buttons on the approval message and the console's link page come with REQ-461 part three; until then a press can only come from a message posted by hand.
 
+## OpenAPI integrations
+
+With `RELAY_OPENAPI_IMPORT=true` (production profile only) admins import a vendor's OpenAPI 3.0 or 3.1 spec as an integration (REQ-493, D-1293).
+
+- **Import one.** `PUT /integrations/{name}` with `{"spec": "<the JSON or YAML text>"}`, for example `jq -Rs '{spec: .}' openapi.yaml | curl -X PUT -H 'content-type: application/json' --data-binary @- .../integrations/Vendor`. 201 stores a new version; 200 means the text matched the current version and nothing changed.
+- **422 `spec_refused`.** The detail's code says why: `too_large` (over 5 MB, or YAML that expands past it), `remote_ref` (a `$ref` to another file or URL; bundle the spec first, for example with `redocly bundle`), `unsupported_version` (Swagger 2.0; convert it to 3.x), `too_many_operations` (over 2,000), `import_timeout` (over 15 s) or `import_crashed` (the import thread ran out of memory; check the api log for `openapi import worker failed` if it wasn't memory).
+- **429 `rate_limited`.** Two imports are already running on that api process. Retry after the `Retry-After` seconds.
+- **What imported.** `GET /integrations/{name}` lists the operations, the operations it skipped with a reason, and warnings for spec rules it dropped (regex patterns and the like never run). Steps check values with the linear subset in each operation's `params_check` and `output_check` (D-1292).
+
 ## Rolling out a feature the worker must support
 
 Some v2 features change what a run needs from the worker that runs it: secret references (`secret_refs`, turned on by `RELAY_SECRETS`), connection references (`connection_refs`, turned on by `RELAY_CONNECTIONS`), extension steps (`code_step`, `match_input_step`, `wait_event_step` and `send_email_step`, turned on by `RELAY_EXT_CATALOG`: a worker declares each one its extension catalog lists, and a run whose definition holds that node needs it), and the input guard (`ai_input_guard`, turned on by `RELAY_AI_INPUT_GUARD`: every worker of this version declares it, and a run whose definition has `guards.ai_input` needs it; `require_approval` also needs `ai_input_guard_approval`). Runs record what they need, and a worker only claims runs it can run (REQ-223b, D-313). Workers from before this guard claim anything, so a feature turns on in two steps.

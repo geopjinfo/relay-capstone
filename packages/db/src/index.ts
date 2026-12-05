@@ -328,6 +328,18 @@ export {
   type NewConnectionVersion,
 } from './repositories/connection-repository.js';
 export {
+  createIntegrationRepository,
+  INTEGRATION_VERSIONS_LISTED,
+  type IntegrationDetailRecord,
+  type IntegrationOperationRecord,
+  type IntegrationOperationSummaryRecord,
+  type IntegrationRepository,
+  type IntegrationSummaryRecord,
+  type IntegrationVersionRecord,
+  type NewIntegrationOperation,
+  type NewIntegrationVersion,
+} from './repositories/integration-repository.js';
+export {
   createStepRepository,
   type FinalStepStatus,
   type OpenStep,

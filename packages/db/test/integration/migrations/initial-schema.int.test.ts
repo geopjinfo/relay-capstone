@@ -102,6 +102,7 @@ describe('initial migration', () => {
       '0061_connection_idempotency',
       '0062_slack_approvals',
       '0063_validate_slack_approvals',
+      '0064_integrations',
     ]);
   });
 

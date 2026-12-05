@@ -91,9 +91,15 @@ function assertPlainJson(root: unknown): asserts root is Json {
   }
 }
 
+/** The first `max` UTF-16 units, one fewer when that would split a surrogate pair. */
+export function cut(text: string, max: number): string {
+  const end = /[\uD800-\uDBFF]/.test(text.charAt(max - 1)) ? max - 1 : max;
+  return text.slice(0, end);
+}
+
 export function clip(value: unknown, max = 120): string {
   const text = typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > max ? `${text.slice(0, max)}…` : text;
+  return text.length > max ? `${cut(text, max)}…` : text;
 }
 
 function message(err: unknown): string {

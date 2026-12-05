@@ -2526,7 +2526,7 @@ Depends on REQ-210. Decisions D-900, D-901.
 
 ### REQ-493 OpenAPI importer (v2 Must, G10, size L)
 
-Depends on REQ-207, REQ-311 and REQ-460. Decisions D-1290, D-1291 and D-1292. Built in parts: part one, below, is the importer itself, a pure package that turns spec text into typed operations. Part two stores an import as a workspace integration, fetches a spec by URL through the SSRF guard and adds the api; REQ-494 picks operations in the builder and maps auth to connections; REQ-496 adds the public-spec corpus.
+Depends on REQ-207, REQ-311 and REQ-460. Decisions D-1290, D-1291, D-1292, D-1293 and D-1294. Built in parts: part one, below, is the importer itself, a pure package that turns spec text into typed operations. Part two stores an import as a workspace integration and adds the api. Part three fetches a spec by URL through the SSRF guard; REQ-494 picks operations in the builder and maps auth to connections; REQ-496 adds the public-spec corpus.
 
 Part one (`packages/openapi-import`, `importOpenApi(text)`):
 
@@ -2543,6 +2543,15 @@ Part one (`packages/openapi-import`, `importOpenApi(text)`):
 - Server URLs are trimmed; empty ones and ones over 2,048 characters are left out. They are never fetched here.
 - A `__proto__` property name stays a plain key in every output object; nothing a spec says can set a prototype.
 - The package does no I/O: lint bans HTTP clients, the database and node I/O modules in it.
+
+Part two (api, production profile, `RELAY_OPENAPI_IMPORT`, off by default and forced off under graded):
+
+- `PUT /integrations/{name}` takes `{"spec": "<OpenAPI text>"}` (JSON or YAML, at most 5 Mi characters; the route's body limit is 12 MiB so JSON escaping fits). The name follows the secret and connection name rule. It needs `settings:manage` (an admin, or a key with that scope).
+- The import runs on a worker thread before any transaction opens: at most 2 at once per api process, 15 s each, a 512 MB heap. A third concurrent import answers 429 `rate_limited` with `Retry-After: 5`. A refusal by the importer, a timeout or a thread that dies answers 422 `spec_refused`, with the importer's code (or `import_timeout`, `import_crashed`) as the one detail, at path `spec`; nothing is stored.
+- A spec that imports is stored as the integration's next version in one transaction with one audit row (area `platform`, `integration_version_added`, with the version, spec SHA-256, title, operation and skipped counts, never the spec). It answers 201 with the integration. Text that is byte for byte the current version's (same SHA-256) stores nothing, writes no audit row and answers 200.
+- Two imports of one name at once are numbered one after the other: the second waits for the first's row lock, so a first import racing another lands as versions 1 and 2.
+- `GET /integrations` lists each integration's current version (name, version, title, API version, operation count, updated). `GET /integrations/{name}` adds the OpenAPI version, servers, operations in spec order (id, name, description, method, path), skipped operations, warnings, and the newest 50 versions with their spec hash and operation count. `GET /integrations/{name}/operations/{operation_id}` returns one operation of the current version with its full schemas, its `params_check` and `output_check`, and only the defs it reaches. The three reads need `workflows:read`. An unknown name or operation is 404.
+- Storage: `integrations` points at its current version; `integration_versions`, `integration_defs` and `integration_operations` are append-only. The api role may insert and select them and update only the pointer and its time; nothing is deleted. All four hold rows to the api's workspace through row-level security.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.

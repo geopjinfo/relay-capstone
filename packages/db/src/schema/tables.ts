@@ -665,6 +665,58 @@ interface OrgSettingsTable {
   changed_at: Generated<Date>;
 }
 
+/** An integration imported from an OpenAPI spec (REQ-493); points at its current version. */
+export interface IntegrationsTable {
+  workspace_id: string;
+  name: string;
+  current_version: number;
+  created_at: CreatedAt;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One import of an integration's spec; append-only. */
+export interface IntegrationVersionsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  openapi: string;
+  title: string;
+  api_version: string;
+  servers: ColumnType<string[], string[], never>;
+  spec_sha256: string;
+  operation_count: number;
+  skipped: ColumnType<unknown, string, never>;
+  warnings: ColumnType<unknown, string, never>;
+  created_at: CreatedAt;
+}
+
+/** One converted components.schemas entry of an integration version. */
+export interface IntegrationDefsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  def_name: string;
+  schema: ColumnType<unknown, string, never>;
+}
+
+/** One imported operation of an integration version, in the spec's order (`seq`). */
+export interface IntegrationOperationsTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  operation_id: string;
+  seq: number;
+  method: string;
+  path: string;
+  title: string;
+  description: string | null;
+  params_schema: ColumnType<unknown, string, never>;
+  output_schema: ColumnType<unknown, string, never>;
+  params_check: ColumnType<unknown, string, never>;
+  output_check: ColumnType<unknown, string, never>;
+  def_names: ColumnType<string[], string[], never>;
+}
+
 export interface Database {
   workspace_settings: WorkspaceSettingsTable;
   approval_policies: ApprovalPoliciesTable;
@@ -694,6 +746,10 @@ export interface Database {
   connection_versions: ConnectionVersionsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
+  integrations: IntegrationsTable;
+  integration_versions: IntegrationVersionsTable;
+  integration_defs: IntegrationDefsTable;
+  integration_operations: IntegrationOperationsTable;
   workflow_grants: WorkflowGrantsTable;
   project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;

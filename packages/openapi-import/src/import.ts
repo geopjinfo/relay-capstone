@@ -1,6 +1,7 @@
 import { createAjv } from '@relay/engine';
 import {
   clip,
+  cut,
   isJsonObject,
   isObject,
   readDocument,
@@ -530,7 +531,7 @@ function text(value: unknown, max: number): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim().replace(/\s+/g, ' ');
   if (trimmed === '') return undefined;
-  return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
+  return trimmed.length > max ? `${cut(trimmed, max - 1)}…` : trimmed;
 }
 
 function servers(value: Json | undefined): string[] {

@@ -422,6 +422,21 @@ export {
   PutConnectionRequest,
 } from './connections.js';
 export {
+  Integration,
+  IntegrationList,
+  IntegrationName,
+  IntegrationOperation,
+  IntegrationOperationParams,
+  IntegrationOperationSummary,
+  IntegrationParams,
+  IntegrationSummary,
+  IntegrationVersion,
+  INTEGRATION_METHODS,
+  INTEGRATION_SPEC_MAX_CHARS,
+  PutIntegrationRequest,
+  SkippedOperation,
+} from './integrations.js';
+export {
   CompleteWaitpointRequest,
   DeliveredWaitpoint,
   MAX_WAIT_EVENT_DELIVERIES,

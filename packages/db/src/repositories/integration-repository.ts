@@ -1,0 +1,346 @@
+import { sql, type Kysely } from 'kysely';
+import type { Database } from '../schema/tables.js';
+import type { WorkspaceScope } from './tenancy.js';
+
+export interface IntegrationSummaryRecord {
+  readonly name: string;
+  readonly currentVersion: number;
+  readonly title: string;
+  readonly apiVersion: string;
+  readonly operationCount: number;
+  readonly updatedAt: Date;
+}
+
+export interface IntegrationVersionRecord {
+  readonly version: number;
+  readonly specSha256: string;
+  readonly operationCount: number;
+  readonly createdAt: Date;
+}
+
+export interface IntegrationOperationSummaryRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly method: string;
+  readonly path: string;
+}
+
+/** The current version in full, less the operations' schemas. JSON columns come back unparsed. */
+export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
+  readonly openapi: string;
+  readonly servers: readonly string[];
+  readonly skipped: unknown;
+  readonly warnings: unknown;
+  readonly operations: readonly IntegrationOperationSummaryRecord[];
+  /** Newest first, at most INTEGRATION_VERSIONS_LISTED. */
+  readonly versions: readonly IntegrationVersionRecord[];
+}
+
+export interface IntegrationOperationRecord extends IntegrationOperationSummaryRecord {
+  readonly version: number;
+  readonly paramsSchema: unknown;
+  readonly outputSchema: unknown;
+  readonly paramsCheck: unknown;
+  readonly outputCheck: unknown;
+  /** The defs the two schemas reach, by name. */
+  readonly defs: ReadonlyMap<string, unknown>;
+}
+
+export interface NewIntegrationOperation {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string | null;
+  readonly method: string;
+  readonly path: string;
+  readonly paramsSchema: unknown;
+  readonly outputSchema: unknown;
+  readonly paramsCheck: unknown;
+  readonly outputCheck: unknown;
+  readonly defNames: readonly string[];
+}
+
+export interface NewIntegrationVersion {
+  readonly name: string;
+  readonly version: number;
+  readonly openapi: string;
+  readonly title: string;
+  readonly apiVersion: string;
+  readonly servers: readonly string[];
+  readonly specSha256: string;
+  readonly skipped: unknown;
+  readonly warnings: unknown;
+  readonly defs: ReadonlyMap<string, unknown>;
+  readonly operations: readonly NewIntegrationOperation[];
+}
+
+/** How many versions a detail read lists; older ones stay stored for steps that named them. */
+export const INTEGRATION_VERSIONS_LISTED = 50;
+
+// Rows per INSERT. An operation row carries four schemas, so its batches are smaller; both stay
+// far under Postgres's 65,535 bind parameters.
+const DEF_BATCH = 500;
+const OPERATION_BATCH = 100;
+
+/**
+ * A workspace's integrations as the api manages them (REQ-493 part two). A writer calls
+ * `reserve` first: it creates or locks the integration row, so versions are numbered one writer
+ * at a time, and only then adds the version in the same transaction.
+ */
+export interface IntegrationRepository {
+  /**
+   * Locks the integration row until the transaction ends, inserting it when new. Returns the
+   * version to write and the current version's spec hash (null for a new integration).
+   */
+  reserve(
+    name: string,
+  ): Promise<{ readonly version: number; readonly currentSha256: string | null }>;
+  /** Adds the version with its defs and operations and points the integration at it. */
+  addVersion(v: NewIntegrationVersion): Promise<void>;
+  list(): Promise<readonly IntegrationSummaryRecord[]>;
+  get(name: string): Promise<IntegrationDetailRecord | null>;
+  /** One operation of the current version, with its defs; null when either is missing. */
+  operation(name: string, operationId: string): Promise<IntegrationOperationRecord | null>;
+}
+
+const json = (value: unknown): string => JSON.stringify(value);
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+export function createIntegrationRepository(
+  db: Kysely<Database>,
+  scope: WorkspaceScope,
+): IntegrationRepository {
+  const ws = scope.workspaceId;
+
+  const summaries = () =>
+    db
+      .selectFrom('integrations as i')
+      .innerJoin('integration_versions as v', (j) =>
+        j
+          .onRef('v.workspace_id', '=', 'i.workspace_id')
+          .onRef('v.name', '=', 'i.name')
+          .onRef('v.version', '=', 'i.current_version'),
+      )
+      .select([
+        'i.name',
+        'i.current_version',
+        'v.title',
+        'v.api_version',
+        'v.operation_count',
+        'i.updated_at',
+        'v.openapi',
+        'v.servers',
+        'v.skipped',
+        'v.warnings',
+      ])
+      .where('i.workspace_id', '=', ws);
+
+  type SummaryRow = Awaited<ReturnType<ReturnType<typeof summaries>['execute']>>[number];
+  const toSummary = (r: SummaryRow): IntegrationSummaryRecord => ({
+    name: r.name,
+    currentVersion: r.current_version,
+    title: r.title,
+    apiVersion: r.api_version,
+    operationCount: r.operation_count,
+    updatedAt: r.updated_at,
+  });
+
+  return {
+    async reserve(name) {
+      // A new name: the insert holds the row lock, and a concurrent first import waits on it,
+      // then finds the row below. The version row it points at follows before commit.
+      const created = await db
+        .insertInto('integrations')
+        .values({ workspace_id: ws, name, current_version: 1 })
+        .onConflict((oc) => oc.doNothing())
+        .returning('name')
+        .executeTakeFirst();
+      if (created !== undefined) return { version: 1, currentSha256: null };
+      // Lock the integration row alone: a join here would be re-checked against the version row
+      // read before the wait, which no longer matches once the other writer moves the pointer.
+      const locked = await db
+        .selectFrom('integrations')
+        .select('current_version')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      const current = await db
+        .selectFrom('integration_versions')
+        .select('spec_sha256')
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', '=', locked.current_version)
+        .executeTakeFirstOrThrow();
+      return { version: locked.current_version + 1, currentSha256: current.spec_sha256 };
+    },
+
+    async addVersion(v) {
+      await db
+        .insertInto('integration_versions')
+        .values({
+          workspace_id: ws,
+          name: v.name,
+          version: v.version,
+          openapi: v.openapi,
+          title: v.title,
+          api_version: v.apiVersion,
+          servers: [...v.servers],
+          spec_sha256: v.specSha256,
+          operation_count: v.operations.length,
+          skipped: json(v.skipped),
+          warnings: json(v.warnings),
+        })
+        .execute();
+      for (const batch of chunks([...v.defs], DEF_BATCH)) {
+        await db
+          .insertInto('integration_defs')
+          .values(
+            batch.map(([defName, schema]) => ({
+              workspace_id: ws,
+              name: v.name,
+              version: v.version,
+              def_name: defName,
+              schema: json(schema),
+            })),
+          )
+          .execute();
+      }
+      for (const [b, batch] of chunks(v.operations, OPERATION_BATCH).entries()) {
+        await db
+          .insertInto('integration_operations')
+          .values(
+            batch.map((op, i) => ({
+              workspace_id: ws,
+              name: v.name,
+              version: v.version,
+              operation_id: op.id,
+              seq: b * OPERATION_BATCH + i,
+              method: op.method,
+              path: op.path,
+              title: op.name,
+              description: op.description,
+              params_schema: json(op.paramsSchema),
+              output_schema: json(op.outputSchema),
+              params_check: json(op.paramsCheck),
+              output_check: json(op.outputCheck),
+              def_names: [...op.defNames],
+            })),
+          )
+          .execute();
+      }
+      if (v.version > 1) {
+        await db
+          .updateTable('integrations')
+          .set({ current_version: v.version, updated_at: sql<Date>`now()` })
+          .where('workspace_id', '=', ws)
+          .where('name', '=', v.name)
+          .execute();
+      }
+    },
+
+    async list() {
+      return (await summaries().orderBy('i.name').execute()).map(toSummary);
+    },
+
+    async get(name) {
+      const row = await summaries().where('i.name', '=', name).executeTakeFirst();
+      if (row === undefined) return null;
+      const operations = await db
+        .selectFrom('integration_operations')
+        .select(['operation_id', 'title', 'description', 'method', 'path'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('version', '=', row.current_version)
+        .orderBy('seq')
+        .execute();
+      const versions = await db
+        .selectFrom('integration_versions')
+        .select(['version', 'spec_sha256', 'operation_count', 'created_at'])
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .orderBy('version', 'desc')
+        .limit(INTEGRATION_VERSIONS_LISTED)
+        .execute();
+      return {
+        ...toSummary(row),
+        openapi: row.openapi,
+        servers: row.servers,
+        skipped: row.skipped,
+        warnings: row.warnings,
+        operations: operations.map((o) => ({
+          id: o.operation_id,
+          name: o.title,
+          description: o.description,
+          method: o.method,
+          path: o.path,
+        })),
+        versions: versions.map((r) => ({
+          version: r.version,
+          specSha256: r.spec_sha256,
+          operationCount: r.operation_count,
+          createdAt: r.created_at,
+        })),
+      };
+    },
+
+    async operation(name, operationId) {
+      const op = await db
+        .selectFrom('integrations as i')
+        .innerJoin('integration_operations as o', (j) =>
+          j
+            .onRef('o.workspace_id', '=', 'i.workspace_id')
+            .onRef('o.name', '=', 'i.name')
+            .onRef('o.version', '=', 'i.current_version'),
+        )
+        .select([
+          'o.version',
+          'o.operation_id',
+          'o.title',
+          'o.description',
+          'o.method',
+          'o.path',
+          'o.params_schema',
+          'o.output_schema',
+          'o.params_check',
+          'o.output_check',
+          'o.def_names',
+        ])
+        .where('i.workspace_id', '=', ws)
+        .where('i.name', '=', name)
+        .where('o.operation_id', '=', operationId)
+        .executeTakeFirst();
+      if (op === undefined) return null;
+      const defs =
+        op.def_names.length === 0
+          ? []
+          : await db
+              .selectFrom('integration_defs')
+              .select(['def_name', 'schema'])
+              .where('workspace_id', '=', ws)
+              .where('name', '=', name)
+              .where('version', '=', op.version)
+              .where('def_name', 'in', op.def_names)
+              .orderBy('def_name')
+              .execute();
+      return {
+        version: op.version,
+        id: op.operation_id,
+        name: op.title,
+        description: op.description,
+        method: op.method,
+        path: op.path,
+        paramsSchema: op.params_schema,
+        outputSchema: op.output_schema,
+        paramsCheck: op.params_check,
+        outputCheck: op.output_check,
+        defs: new Map(defs.map((d) => [d.def_name, d.schema])),
+      };
+    },
+  };
+}

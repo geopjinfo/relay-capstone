@@ -1,0 +1,310 @@
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  ErrorBody,
+  Integration,
+  IntegrationList,
+  IntegrationOperation,
+  INTEGRATION_SPEC_MAX_CHARS,
+} from '@relay/contract';
+import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
+import { compileCheck, type Json, type JsonObject } from '@relay/openapi-import';
+import { mintApiKey } from '../../../src/lib/api-key.js';
+import { createLogger } from '../../../src/observability/logger.js';
+import type { SpecImporter } from '../../../src/openapi-import-worker.js';
+import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
+
+const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
+const ENV = { RELAY_PROFILE: 'production', RELAY_OPENAPI_IMPORT: 'true' };
+const fixture = (name: string) =>
+  readFileSync(
+    new URL(`../../../../../packages/openapi-import/test/unit/fixtures/${name}`, import.meta.url),
+    'utf8',
+  );
+const PETS_JSON = fixture('pets-3.0.json');
+const PETS_YAML = fixture('pets-3.1.yaml');
+/** The wire's JSON, re-read as the importer's own types. */
+function toJson(v: unknown): Json {
+  if (v === null || typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+    return v;
+  if (Array.isArray(v)) return v.map(toJson);
+  if (typeof v === 'object') return asJsonObject(v);
+  throw new Error(`not JSON: ${typeof v}`);
+}
+function asJsonObject(v: object): JsonObject {
+  return Object.fromEntries<Json>(Object.entries(v).map(([k, x]) => [k, toJson(x)]));
+}
+const errorOf = (body: string) => ErrorBody.parse(JSON.parse(body)).error;
+
+function put(h: ApiHarness, name: string, spec: string) {
+  return h.app.inject({
+    method: 'PUT',
+    url: `/integrations/${name}`,
+    headers: JSON_AUTH,
+    payload: JSON.stringify({ spec }),
+  });
+}
+
+async function auditRows(h: ApiHarness) {
+  const res = await h.tdb.pool.query<{
+    area: string;
+    action: string;
+    target_id: string | null;
+    summary: Record<string, unknown>;
+  }>(
+    `SELECT area, action, target_id, summary FROM audit_events
+      WHERE action = 'integration_version_added' ORDER BY id`,
+  );
+  return res.rows;
+}
+
+async function count(h: ApiHarness, table: string, name: string): Promise<number> {
+  const res = await h.tdb.pool.query<{ n: number }>(
+    `SELECT count(*)::int AS n FROM ${table} WHERE name = $1`,
+    [name],
+  );
+  return res.rows[0]?.n ?? 0;
+}
+
+describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
+  let h: ApiHarness;
+  const logLines: string[] = [];
+  beforeAll(async () => {
+    h = await startApi({
+      env: ENV,
+      logger: createLogger({ level: 'trace' }, { write: (line: string) => logLines.push(line) }),
+    });
+  });
+  afterAll(async () => {
+    await h.close();
+  });
+
+  it('REQ-493: a JSON spec is stored as version 1 with its operations in spec order, and audited without the spec', async () => {
+    const res = await put(h, 'Pets', PETS_JSON);
+    expect(res.statusCode, res.body).toBe(201);
+    const made = Integration.parse(JSON.parse(res.body));
+    expect(made).toMatchObject({
+      name: 'Pets',
+      current_version: 1,
+      title: 'Pets',
+      api_version: '1.2.0',
+      openapi: '3.0.3',
+      servers: ['https://pets.example.com/v1'],
+      operation_count: 4,
+    });
+    expect(made.operations).toEqual([
+      { id: 'listPets', name: 'List pets', method: 'get', path: '/pets' },
+      { id: 'createPet', name: 'Add a pet', method: 'post', path: '/pets' },
+      { id: 'showPet', name: 'Show one pet', method: 'get', path: '/pets/{petId}' },
+      { id: 'deletePet', name: 'deletePet', method: 'delete', path: '/pets/{petId}' },
+    ]);
+    expect(made.versions).toEqual([expect.objectContaining({ version: 1, operation_count: 4 })]);
+    const audit = await auditRows(h);
+    expect(audit.map((a) => [a.area, a.target_id])).toEqual([['platform', 'Pets']]);
+    expect(audit[0]?.summary).toMatchObject({ version: 1, operation_count: 4, skipped_count: 0 });
+    expect(audit[0]?.summary['spec_sha256']).toBe(made.versions[0]?.spec_sha256);
+    expect(JSON.stringify(audit)).not.toContain('petId');
+    expect(logLines.join('\n')).toContain('integration version stored');
+  });
+
+  it('REQ-493: a YAML spec under the same name becomes version 2; the same text again stores nothing and answers 200', async () => {
+    const second = await put(h, 'Pets', PETS_YAML);
+    expect(second.statusCode, second.body).toBe(201);
+    expect(Integration.parse(JSON.parse(second.body))).toMatchObject({
+      current_version: 2,
+      openapi: '3.1.0',
+    });
+    const before = (await auditRows(h)).length;
+    const again = await put(h, 'Pets', PETS_YAML);
+    expect(again.statusCode, again.body).toBe(200);
+    const kept = Integration.parse(JSON.parse(again.body));
+    expect(kept.current_version).toBe(2);
+    expect(kept.versions.map((v) => v.version)).toEqual([2, 1]);
+    expect(await auditRows(h)).toHaveLength(before);
+    expect(await count(h, 'integration_versions', 'Pets')).toBe(2);
+  });
+
+  it('REQ-493: list and get show the current version; an unknown name is 404', async () => {
+    const list = await h.app.inject({ method: 'GET', url: '/integrations', headers: AUTH });
+    expect(list.statusCode).toBe(200);
+    expect(IntegrationList.parse(JSON.parse(list.body)).integrations).toEqual([
+      expect.objectContaining({ name: 'Pets', current_version: 2, operation_count: 4 }),
+    ]);
+    const missing = await h.app.inject({ method: 'GET', url: '/integrations/Nope', headers: AUTH });
+    expect(missing.statusCode).toBe(404);
+    expect(errorOf(missing.body).code).toBe('not_found');
+  });
+
+  it('REQ-493: an operation read carries the defs it reaches and checks that the engine grammar compiles; an unknown operation is 404', async () => {
+    const res = await h.app.inject({
+      method: 'GET',
+      url: '/integrations/Pets/operations/createPet',
+      headers: AUTH,
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    const op = IntegrationOperation.parse(JSON.parse(res.body));
+    expect(op).toMatchObject({ integration: 'Pets', version: 2, method: 'post', path: '/pets' });
+    expect(Object.keys(op.defs).sort()).toEqual(['NewPet', 'Pet']);
+    const params = compileCheck(asJsonObject(op.params_check));
+    if (!params.ok) throw new Error(params.reason);
+    expect(params.validate({ value: { body: { name: 'Rex', kind: 'dog' } } })).toBe(true);
+    expect(params.validate({ value: { body: { kind: 'dog' } } })).toBe(false);
+    const output = compileCheck(asJsonObject(op.output_check));
+    expect(output.ok).toBe(true);
+
+    const del = await h.app.inject({
+      method: 'GET',
+      url: '/integrations/Pets/operations/deletePet',
+      headers: AUTH,
+    });
+    expect(IntegrationOperation.parse(JSON.parse(del.body)).defs).toEqual({});
+    const unknown = await h.app.inject({
+      method: 'GET',
+      url: '/integrations/Pets/operations/nope',
+      headers: AUTH,
+    });
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('REQ-493: a refused spec answers 422 spec_refused with the importer code, and stores nothing', async () => {
+    const remote = JSON.stringify({
+      openapi: '3.1.0',
+      info: { title: 'Remote', version: '1' },
+      paths: {
+        '/x': {
+          get: {
+            responses: {
+              '200': {
+                description: 'ok',
+                content: {
+                  'application/json': { schema: { $ref: 'https://evil.example/s.json' } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const res = await put(h, 'Remote', remote);
+    expect(res.statusCode, res.body).toBe(422);
+    const error = errorOf(res.body);
+    expect(error.code).toBe('spec_refused');
+    expect(error.details).toEqual([expect.objectContaining({ code: 'remote_ref', path: 'spec' })]);
+    expect(await count(h, 'integrations', 'Remote')).toBe(0);
+
+    const swagger = await put(h, 'Old', '{"swagger": "2.0", "info": {}, "paths": {}}');
+    expect(swagger.statusCode).toBe(422);
+    expect(errorOf(swagger.body).details?.[0]?.code).toBe('unsupported_version');
+  });
+
+  it('REQ-493: a bad name or a spec over the cap is refused before anything is imported', async () => {
+    const badName = await put(h, '1pets', PETS_JSON);
+    expect(badName.statusCode).toBe(400);
+    const huge = await put(h, 'Huge', 'x'.repeat(INTEGRATION_SPEC_MAX_CHARS + 1));
+    expect(huge.statusCode).toBe(400);
+    expect(errorOf(huge.body).code).toBe('invalid_request');
+  });
+
+  it('REQ-493: a spec holding a NUL character is refused as spec_refused, not a 500', async () => {
+    const spec = PETS_JSON.replace('"title": "Pets"', '"title": "Pets\\u0000"');
+    expect(spec).not.toBe(PETS_JSON);
+    const res = await put(h, 'Nul', spec);
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).details?.[0]?.code).toBe('invalid_document');
+    expect(await count(h, 'integrations', 'Nul')).toBe(0);
+  });
+
+  it('REQ-493: an emoji where the importer cuts a long summary still imports', async () => {
+    const summary = `${'a'.repeat(118)}\u{1F600} and more`;
+    const spec = JSON.stringify({
+      openapi: '3.1.0',
+      info: { title: 'Emoji', version: '1' },
+      paths: { '/e': { get: { operationId: 'getE', summary, responses: {} } } },
+    });
+    const res = await put(h, 'Emoji', spec);
+    expect(res.statusCode, res.body).toBe(201);
+    expect(Integration.parse(JSON.parse(res.body)).operations[0]?.name).toBe(`${'a'.repeat(118)}…`);
+  });
+
+  it('REQ-493: a spec holding an unpaired surrogate is refused as spec_refused', async () => {
+    const res = await put(h, 'Lone', PETS_JSON.replace('"title": "Pets"', '"title": "P\\ud800"'));
+    expect(res.statusCode, res.body).toBe(422);
+    expect(errorOf(res.body).details?.[0]?.code).toBe('invalid_document');
+  });
+
+  it('REQ-493: a refusal is logged by its code, never with spec text', async () => {
+    const marker = 'sk_live_never_log_this';
+    const res = await put(h, 'Leak', `{"openapi": "${marker}", "info": {}, "paths": {}}`);
+    expect(res.statusCode).toBe(422);
+    const logged = logLines.join('\n');
+    expect(logged).toContain('"refusal":"unsupported_version"');
+    expect(logged).not.toContain(marker);
+  });
+
+  it('REQ-493: a key with workflows:read reads integrations but cannot import one', async () => {
+    const minted = mintApiKey('test');
+    await createApiKeyRepository(h.db, DEFAULT_SCOPE).create({
+      id: 'key_int00493',
+      name: 'reader',
+      prefix: minted.prefix,
+      secretSha256: minted.secretSha256,
+      scopes: ['workflows:read'],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const headers = { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
+    const read = await h.app.inject({ method: 'GET', url: '/integrations/Pets', headers });
+    expect(read.statusCode, read.body).toBe(200);
+    const write = await h.app.inject({
+      method: 'PUT',
+      url: '/integrations/Pets',
+      headers,
+      payload: JSON.stringify({ spec: PETS_JSON }),
+    });
+    expect(write.statusCode).toBe(403);
+    expect(errorOf(write.body).code).toBe('forbidden');
+  });
+});
+
+describe('/integrations import limits', () => {
+  it('REQ-493: when every import slot is taken the put answers 429 with Retry-After', async () => {
+    const busy: SpecImporter = () =>
+      Promise.resolve({ ok: false, code: 'import_busy', message: '2 imports are already running' });
+    const h = await startApi({ env: ENV, specImporter: busy });
+    try {
+      const res = await put(h, 'Pets', PETS_JSON);
+      expect(res.statusCode).toBe(429);
+      expect(res.headers['retry-after']).toBe('5');
+      expect(errorOf(res.body).code).toBe('rate_limited');
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each(['import_timeout', 'import_crashed'] as const)(
+    'REQ-493: an import that ends %s is refused as spec_refused and stores nothing',
+    async (code) => {
+      const stopped: SpecImporter = () =>
+        Promise.resolve({ ok: false, code, message: 'the import stopped' });
+      const h = await startApi({ env: ENV, specImporter: stopped });
+      try {
+        const res = await put(h, 'Pets', PETS_JSON);
+        expect(res.statusCode).toBe(422);
+        expect(errorOf(res.body).details?.[0]?.code).toBe(code);
+        expect(await count(h, 'integrations', 'Pets')).toBe(0);
+      } finally {
+        await h.close();
+      }
+    },
+  );
+
+  it('REQ-493: the routes are absent unless RELAY_OPENAPI_IMPORT is on', async () => {
+    const h = await startApi({ env: { RELAY_PROFILE: 'production' } });
+    try {
+      const res = await h.app.inject({ method: 'GET', url: '/integrations', headers: AUTH });
+      expect(res.statusCode).toBe(404);
+    } finally {
+      await h.close();
+    }
+  });
+});

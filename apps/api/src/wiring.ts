@@ -19,6 +19,7 @@ import {
   createSecretRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -123,6 +124,14 @@ import { createSlackLinkController } from './controllers/slack-link-controller.j
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import { integrationRoutes } from './routes/integration-routes.js';
+import { createIntegrationController } from './controllers/integration-controller.js';
+import { createIntegrationService } from './services/integration-service.js';
+import {
+  createSpecImporter,
+  IMPORT_WORKER_LIMITS,
+  type SpecImporter,
+} from './openapi-import-worker.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -263,6 +272,8 @@ export interface Wiring {
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
   };
+  /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
+  readonly specImporter?: SpecImporter;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -813,6 +824,30 @@ export function wireApi(w: Wiring): WiredApi {
           ),
         ]
       : [];
+  // Integrations imported from OpenAPI specs (REQ-493 part two).
+  const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')
+    ? [
+        integrationRoutes(
+          createIntegrationController(
+            createIntegrationService({
+              uow: createUnitOfWork(
+                w.db,
+                (ex) => ({
+                  integrations: createIntegrationRepository(ex, DEFAULT_SCOPE),
+                  audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                }),
+                hooks,
+              ),
+              importer:
+                w.specImporter ??
+                createSpecImporter(IMPORT_WORKER_LIMITS, (err) => {
+                  w.logger.error({ err }, 'openapi import worker failed');
+                }),
+            }),
+          ),
+        ),
+      ]
+    : [];
   // buildApi uses the key store only when RELAY_API_KEYS is on. Its two calls run before the
   // workspace is known, through the owner's functions (D-287), so they need no transaction.
   const keyStore = createApiKeyRepository(w.db, DEFAULT_SCOPE);
@@ -1322,6 +1357,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...secretsRoutes,
       ...connectionsRoutes,
       ...slack.platform,
+      ...integrationsRoutes,
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
