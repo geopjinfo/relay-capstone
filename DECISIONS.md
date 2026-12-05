@@ -2515,3 +2515,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-256 adds a Playwright and axe pass over the console route inventory, including sign-in, the token prompt, the settings sections and the fallback page. Check reflow at 320 CSS px and at 400% browser zoom from 1280 CSS px. A test-only Chromium extension sets tab zoom and the test verifies the effective viewport. Wide tables get a named keyboard-scrollable viewport and detail text wraps on narrow screens. The step inspector's and Fields view's tabs and the builder's Steps list rows drop the base button fill, which had put muted tab text on the primary colour, and the builder's branch fold buttons start their names with their visible text (WCAG 2.5.3).
 - **Why:** The browser measures rendered contrast and layout, including text and controls in loaded pages. Tables and graph canvases can keep their own two-dimensional viewports inside the reflowing page.
 - **Trade-off:** axe covers automated checks. Reading order, keyboard workflows and assistive technology behaviour also need manual testing for a conformance review.
+
+## D-930 First-run setup uses versioned workspace settings
+- **Date:** 2026-12-05
+- **Decision:** REQ-431 uses one versioned workspace settings row from migration 0038. A production-only boot flag controls setup. A workspace with no workflows is eligible while its setup row is absent. Owners share progress, including the saved display name, and the wizard uses the existing invitation service. Completing setup creates one editable workflow draft in the same transaction.
+- **Why:** Progress should survive a different browser or API process, and concurrent setup actions should agree on the next step.
+- **Trade-off:** Sign-in is configured by the operator. Setup confirms the signed-in method and leaves those boot settings alone.

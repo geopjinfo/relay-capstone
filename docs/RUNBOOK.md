@@ -535,6 +535,10 @@ For an environment override, change the variable shown in **Runtime limits** and
 
 In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
 
+### First-run setup (REQ-431)
+
+Set `RELAY_SETUP_WIZARD=true` in the production API's environment and restart it. Provision the first workspace owner and configure local or OIDC sign-in before opening the console. A workspace with no workflows opens setup for its owner on sign-in. The wizard saves the workspace name, confirms the current sign-in method, offers teammate invitations when OIDC is configured, and creates a showcase or blank workflow draft. The owner can skip and use **Settings → Admin → Workspace overview → Resume setup** later.
+
 ## Admin API
 
 In production, runtime settings accept an owner or admin session or a bearer key with `settings:manage` (REQ-446). Apply migration 0039 before issuing a key with that scope. Key management, secrets, outbound webhooks, audit, retention and erasure remain session-only in the default production configuration. Routes controlled by feature flags require their flags to be enabled.
