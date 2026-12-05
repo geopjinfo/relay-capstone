@@ -232,7 +232,7 @@ export function ProjectsPage({ writable }: { writable: boolean }): JSX.Element {
             </Button>
           )}
         </form>
-        <ProjectAccess project={project} onNotice={setNotice} />
+        <ProjectAccess project={project} />
       </>
     );
   }

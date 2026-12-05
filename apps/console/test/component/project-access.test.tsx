@@ -128,23 +128,56 @@ describe('REQ-451: per-project caps in Settings > Projects', () => {
     const user = await openAccess('a');
     const row = within(await screen.findByRole('form', { name: 'Cap for ed@example.com' }));
     await user.click(row.getByRole('button', { name: 'Save' }));
-    expect(await screen.findByText('No changes to ed@example.com.')).toBeInTheDocument();
+    const unchanged = await screen.findByText('No changes to ed@example.com.');
+    // The outcome sits in the section and takes focus, again on a second identical press.
+    expect(unchanged.closest('details')).not.toBeNull();
+    await waitFor(() => {
+      expect(unchanged).toHaveFocus();
+    });
+    row.getByRole('button', { name: 'Save' }).focus();
+    await user.click(row.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(screen.getByText('No changes to ed@example.com.')).toHaveFocus();
+    });
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
-    await user.selectOptions(row.getByLabelText('Cap for ed@example.com'), 'approver');
+    await user.selectOptions(row.getByLabelText('Role cap for ed@example.com'), 'approver');
     await user.click(row.getByRole('button', { name: 'Save' }));
     expect(
       await screen.findByText('ed@example.com is capped at approver in a.'),
     ).toBeInTheDocument();
     const saved = within(await screen.findByRole('form', { name: 'Cap for ed@example.com' }));
     await waitFor(() => {
-      expect(saved.getByLabelText('Cap for ed@example.com')).toHaveValue('approver');
+      expect(saved.getByLabelText('Role cap for ed@example.com')).toHaveValue('approver');
     });
     await user.click(saved.getByRole('button', { name: 'Remove cap' }));
     expect(await screen.findByText('Removed the cap on ed@example.com in a.')).toBeInTheDocument();
     expect(await screen.findByText('No caps in a.')).toBeInTheDocument();
     expect(calls).toContainEqual(
       expect.objectContaining({ method: 'DELETE', path: '/projects/prj_a/grants/usr_ed' }),
-    );
+    ); // Grant routes are session-only, so no call carries the stored token.
+    const grantCalls = calls.filter((c) => c.path.includes('/grants'));
+    expect(new Set(grantCalls.map((c) => c.method))).toEqual(new Set(['GET', 'PUT', 'DELETE']));
+    for (const call of grantCalls) expect(call.headers.get('authorization')).toBeNull();
+  });
+
+  it('REQ-451: a refused removal shows the api error and reads the caps and members again', async () => {
+    const { calls } = renderSignedIn({
+      hash: SETTINGS,
+      routes: {
+        ...accessApi([{ user_id: 'usr_ed', email: 'ed@example.com', role: 'viewer' }]),
+        'DELETE /projects/prj_a/grants/usr_ed': () =>
+          apiError(404, 'not_found', 'Project grant not found'),
+      },
+    });
+    const user = await openAccess('a');
+    const row = within(await screen.findByRole('form', { name: 'Cap for ed@example.com' }));
+    await user.click(row.getByRole('button', { name: 'Remove cap' }));
+    expect(await screen.findByText(/Project grant not found/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(calls.filter((c) => c.path === '/projects/prj_a/grants')).toHaveLength(2);
+      expect(calls.filter((c) => c.path === '/workspace/members')).toHaveLength(2);
+    });
+    expect(screen.queryByText(/^Removed the cap/)).toBeNull();
   });
 
   it('REQ-451: a refused cap shows the api error and reads the caps and members again', async () => {

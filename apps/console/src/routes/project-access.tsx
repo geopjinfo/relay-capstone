@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Project, ProjectGrant, ProjectGrantRole, WorkspaceMembers } from '@relay/contract';
-import { useState, type JSX, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
 import { useApi } from '../api/api-context.js';
 import { listProjectGrants, removeProjectGrant, setProjectGrant } from '../api/endpoints.js';
 import { Button } from '../components/button.js';
@@ -38,13 +38,7 @@ function CapField({ label, value }: { label?: string; value: ProjectGrantRole })
  * every project inside; admins and owners are never capped, so the add form leaves them out. The
  * list only loads once the section is opened, since most admins never look.
  */
-export function ProjectAccess({
-  project,
-  onNotice,
-}: {
-  project: Project;
-  onNotice: (text: string) => void;
-}): JSX.Element {
+export function ProjectAccess({ project }: { project: Project }): JSX.Element {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -54,19 +48,23 @@ export function ProjectAccess({
       }}
     >
       <summary className="cursor-pointer text-sm">Access for {project.name}</summary>
-      {open && <AccessList project={project} onNotice={onNotice} />}
+      {open && <AccessList project={project} />}
     </details>
   );
 }
 
-function AccessList({
-  project,
-  onNotice,
-}: {
-  project: Project;
-  onNotice: (text: string) => void;
-}): JSX.Element {
+function AccessList({ project }: { project: Project }): JSX.Element {
   const { client } = useApi();
+  // Its own status line, so feedback stays beside the section instead of the top of the page.
+  // An object, so the same words twice still move focus and are announced again.
+  const [notice, setNotice] = useState<{ text: string } | null>(null);
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (notice !== null) status.current?.focus();
+  }, [notice]);
+  const onNotice = (text: string): void => {
+    setNotice({ text });
+  };
   const cache = useQueryClient();
   const queryKey = queryKeys.projectGrants(project.id);
   const grants = useQuery({
@@ -109,6 +107,7 @@ function AccessList({
   });
 
   function start(): void {
+    setNotice(null);
     save.reset();
     remove.reset();
   }
@@ -117,7 +116,7 @@ function AccessList({
     event.preventDefault();
     const role = grantRole(new FormData(event.currentTarget).get('role'));
     start();
-    if (role === undefined) return;
+    if (role === undefined) throw new Error(`Unknown cap for ${grant.email}`);
     if (role === grant.role) {
       onNotice(`No changes to ${grant.email}.`);
       return;
@@ -165,6 +164,11 @@ function AccessList({
         A cap lowers a member&apos;s role in this project and every project inside it. A cap set
         higher up still applies here. Admins and owners are never capped.
       </p>
+      {notice !== null && (
+        <p role="status" ref={status} tabIndex={-1} className="m-0 text-sm">
+          {notice.text}
+        </p>
+      )}
       {error !== null && <ErrorBanner error={error} />}
       {grants.data.length === 0 ? (
         <p className="m-0 text-sm">No caps in {project.name}.</p>
@@ -182,7 +186,7 @@ function AccessList({
                 className="flex flex-wrap items-center gap-2"
               >
                 <span>{grant.email}</span>
-                <CapField label={`Cap for ${grant.email}`} value={grant.role} />
+                <CapField label={`Role cap for ${grant.email}`} value={grant.role} />
                 <Button type="submit" variant="secondary" disabled={pending}>
                   Save
                 </Button>
