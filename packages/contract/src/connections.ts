@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Timestamp } from './common.js';
+import { IDEMPOTENCY_SUPPORT } from './idempotency.js';
 import { SECRET_NAME_PATTERN } from './secrets.js';
 
 // Connections (REQ-460): credentials a step uses by name, bound to the origins an admin allowed.
@@ -13,6 +14,13 @@ export const ConnectionName = z
 export const CONNECTION_TYPES = ['bearer', 'api_key', 'basic', 'hmac'] as const;
 export const ConnectionType = z.enum(CONNECTION_TYPES);
 export type ConnectionType = z.infer<typeof ConnectionType>;
+
+/** What the target does with a repeated Idempotency-Key, as an admin declares it (REQ-480). */
+export const ConnectionIdempotency = z
+  .enum(IDEMPOTENCY_SUPPORT)
+  .describe(
+    'Whether the target dedupes a repeated Idempotency-Key: honoured, not_honoured or unknown',
+  );
 
 export const CONNECTION_STATUSES = ['unchecked', 'ok', 'failing', 'disabled'] as const;
 export const ConnectionStatus = z.enum(CONNECTION_STATUSES);
@@ -132,6 +140,9 @@ const putVariant = <T extends ConnectionType>(type: T) =>
       .optional()
       .describe('Write-only. Omit to keep the current version’s credentials (same type only)'),
     allowed_origins: AllowedOrigins,
+    idempotency: ConnectionIdempotency.optional().describe(
+      "Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown",
+    ),
   });
 
 /** `PUT /connections/{name}`: the next version; the first one must carry `secrets`. */
@@ -152,6 +163,7 @@ export const ConnectionVersion = z.strictObject({
   type: ConnectionType,
   config: z.record(z.string(), z.string()),
   allowed_origins: z.array(z.string()),
+  idempotency: ConnectionIdempotency,
   secrets_from_version: z
     .int()
     .min(1)
@@ -166,6 +178,7 @@ export const ConnectionSummary = z.strictObject({
   status: ConnectionStatus,
   current_version: z.int().min(1),
   allowed_origins: z.array(z.string()),
+  idempotency: ConnectionIdempotency.describe("The current version's declaration"),
   last_checked_at: Timestamp.nullable(),
   last_error: z.string().nullable(),
   updated_at: Timestamp,
@@ -222,3 +235,12 @@ export const ConnectionUsage = z.strictObject({
   truncated: z.boolean().describe('True when more than the 200 shown use it'),
 });
 export type ConnectionUsage = z.infer<typeof ConnectionUsage>;
+
+/**
+ * `GET /catalog/connections` (REQ-480): each connection's name and declared idempotency support,
+ * and nothing else, so the builder can badge steps for anyone who can read workflows.
+ */
+export const CatalogConnections = z.strictObject({
+  connections: z.array(z.strictObject({ name: z.string(), idempotency: ConnectionIdempotency })),
+});
+export type CatalogConnections = z.infer<typeof CatalogConnections>;

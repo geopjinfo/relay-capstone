@@ -238,6 +238,18 @@ export {
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
 export {
+  IDEMPOTENCY_SOURCES,
+  IDEMPOTENCY_SUPPORT,
+  idempotencyLabel,
+  isIdempotencySupport,
+  SIDE_EFFECT_NODE_TYPES,
+  stepIdempotency,
+  VENDOR_PRESETS,
+  type IdempotencySource,
+  type IdempotencySupport,
+  type StepIdempotency,
+} from './idempotency.js';
+export {
   HEALTH_CHECKS,
   HEALTH_STATUSES,
   SystemHealthCheck,
@@ -384,10 +396,12 @@ export {
   CONNECTION_ORIGINS_MAX,
   CONNECTION_SECRET_MAX,
   CONNECTION_SHAPES,
+  CatalogConnections,
   CONNECTION_STATUSES,
   CONNECTION_TYPES,
   Connection,
   ConnectionCheck,
+  ConnectionIdempotency,
   ConnectionList,
   ConnectionName,
   ConnectionOrigin,

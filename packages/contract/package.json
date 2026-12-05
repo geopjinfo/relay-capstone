@@ -28,6 +28,11 @@
       "types": "./dist/feature-flags.d.ts",
       "default": "./dist/feature-flags.js"
     },
+    "./idempotency": {
+      "@relay/source": "./src/idempotency.ts",
+      "types": "./dist/idempotency.d.ts",
+      "default": "./dist/idempotency.js"
+    },
     "./relay-profiles": {
       "@relay/source": "./src/relay-profiles.ts",
       "types": "./dist/relay-profiles.d.ts",
