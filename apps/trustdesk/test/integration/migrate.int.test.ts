@@ -50,7 +50,7 @@ describe('trustdesk migrate', () => {
       '0003_policy_rules',
       '0004_desk_actions',
       '0005_tool_calls',
-      '0008_guard_escalation',
+      '0006_guard_escalation',
     ]);
     const relayAfter = await db.pool.query('SELECT name FROM public.pgmigrations ORDER BY id');
     expect(relayAfter.rows).toEqual(relayBefore.rows);
