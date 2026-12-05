@@ -1572,7 +1572,7 @@ Part one: the switch, the shortcut and the run pages. The role default and the a
 
 - Type-to-confirm: the confirm holds a labelled field, "Type {name} to confirm", and its button stays disabled until the field matches the name exactly (surrounding spaces ignored, case kept). Enter in the field confirms once it matches. Closing clears the field.
 - Cancel run in a signed-in session opens a confirm before sending; Cancel or Escape sends nothing and returns focus to the button. A token tab keeps v1's one-click Cancel run (REQ-035), and the confirm is a lazy chunk it never loads.
-- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and announces its result the way the original action does. A failure shows as an error toast.
+- An Undo or Roll back in a toast runs the reverse action straight away, without another confirm, and says how it went in a toast, an error toast if it failed, so it still reports after the page has been left. The reverse action offers no Undo of its own. A first publish, with no version before it, offers none, nor does enabling a webhook the api turned off after failures. A newer change to the same workflow, schedule or webhook list withdraws the older offer, and signing out or removing the token closes every toast.
 - There is no grace window on a decision: it is sent when its confirm is pressed and no Undo is offered.
 
 ### REQ-363 Mobile approver flow (v2 Must, G7f, size M)
