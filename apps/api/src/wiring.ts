@@ -1,5 +1,11 @@
 import { readdirSync } from 'node:fs';
-import type { KekSealer } from '@relay/clients';
+import {
+  createSsrfGuardedAgent,
+  exchange,
+  type ExchangeOptions,
+  type KekSealer,
+} from '@relay/clients';
+import { UpstreamError } from '@relay/engine';
 import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
@@ -103,7 +109,7 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
-import { createConnectionService } from './services/connection-service.js';
+import { createConnectionService, type ConnectionProbe } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
@@ -229,6 +235,11 @@ export interface Wiring {
   readonly extension?: ExtensionCatalog | null;
   readonly stepCeiling?: number;
   readonly logger: Logger;
+  /**
+   * How a connection check reaches its vendor (REQ-460). Defaults to the SSRF guard with no
+   * allowlist, so a check reaches only public addresses; tests pass their own.
+   */
+  readonly connectionProbe?: ConnectionProbe;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
@@ -466,6 +477,38 @@ export type WiredApi = ApiDeps & {
  * Services, controllers and routes over one data source. main.ts and the in-process test
  * harness (D-018) both build the api through this, so tests run the production wiring.
  */
+/** A connection check's whole budget: connect, send and read the status (REQ-460). */
+const CONNECTION_CHECK_TIMEOUT_MS = 5_000;
+// A check reads the status only; the body is drained up to this and dropped.
+const CONNECTION_CHECK_MAX_BYTES = 65_536;
+
+/**
+ * A connection check's GET (REQ-460, D-1274): through `dispatcher` (the SSRF guard), no
+ * redirects, a 5 s budget, and the body read only to be dropped.
+ */
+export function createConnectionProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionProbe {
+  return async ({ url, headers }) => {
+    try {
+      const res = await exchange(
+        { method: 'GET', url, headers },
+        {
+          timeoutMs,
+          maxResponseBytes: CONNECTION_CHECK_MAX_BYTES,
+          signal: new AbortController().signal,
+          dispatcher,
+        },
+      );
+      return { kind: 'response', status: res.status };
+    } catch (err) {
+      if (err instanceof UpstreamError) return { kind: 'failed', code: err.code };
+      throw err;
+    }
+  };
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -710,6 +753,8 @@ export function wireApi(w: Wiring): WiredApi {
                 ),
                 cipher: w.secretCipher,
                 workspaceId: DEFAULT_SCOPE.workspaceId,
+                probe:
+                  w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
               }),
             ),
           ),

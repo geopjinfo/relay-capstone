@@ -68,6 +68,11 @@ describe('connection references', () => {
       body: { token: { $connection: 'crm' } },
     });
     expect(issues(def)).toEqual([['invalid_connection_ref', 'nodes.0.params.body.token']]);
+    const inList = call({
+      headers: { Authorization: 'x' },
+      body: { items: [{ $connection: 'crm' }] },
+    });
+    expect(issues(inList)).toEqual([['invalid_connection_ref', 'nodes.0.params.body.items.0']]);
     const notify = withNodes([
       {
         id: 'n',

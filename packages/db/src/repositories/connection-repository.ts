@@ -57,6 +57,21 @@ export interface ConnectionRepository {
   versions(name: string): Promise<readonly ConnectionVersion[]>;
   /** The current version of each named connection that isn't disabled; others are missing. */
   currentVersions(names: readonly string[]): Promise<ReadonlyMap<string, number>>;
+  /** The current version with its sealed credentials, for a live check; null when there is none. */
+  current(name: string): Promise<(PinnedConnection & { readonly version: number }) | null>;
+  /**
+   * Records a check of `version`: `ok`, or `failing` with why. Nothing changes when the connection
+   * moved to another version or was disabled meanwhile; the time recorded, or null then.
+   */
+  recordCheck(name: string, version: number, error: string | null): Promise<Date | null>;
+  /**
+   * Published workflows whose serving definition names the connection in an `http_request`
+   * header, by id, at most `limit`.
+   */
+  usedBy(
+    name: string,
+    limit: number,
+  ): Promise<readonly { id: string; name: string; version: number | null }[]>;
 }
 
 interface VersionRow {
@@ -198,6 +213,56 @@ export function createConnectionRepository(
         .where('status', '<>', 'disabled')
         .execute();
       return new Map(rows.map((r) => [r.name, r.current_version]));
+    },
+
+    async current(name) {
+      const summary = await get(name);
+      if (summary === null) return null;
+      const pinned = await createConnectionReader(db).version(ws, name, summary.currentVersion);
+      return pinned === null ? null : { ...pinned, version: summary.currentVersion };
+    },
+
+    async recordCheck(name, version, error) {
+      const row = await db
+        .updateTable('connections')
+        .set({
+          status: error === null ? 'ok' : 'failing',
+          last_checked_at: sql<Date>`now()`,
+          last_error: error,
+        })
+        .where('workspace_id', '=', ws)
+        .where('name', '=', name)
+        .where('current_version', '=', version)
+        .where('status', '<>', 'disabled')
+        .returning('last_checked_at')
+        .executeTakeFirst();
+      return row?.last_checked_at ?? null;
+    },
+
+    async usedBy(name, limit) {
+      // A published workflow always has its serving version row. Only what publish accepts as a
+      // reference counts: an http_request header value that is exactly {"$connection": name}.
+      const rows = await sql<{ id: string; name: string; version: number | null }>`
+        SELECT w.id, w.name, w.published_version AS version
+          FROM workflows w
+          JOIN workflow_versions v
+            ON v.workspace_id = w.workspace_id AND v.workflow_id = w.id
+           AND v.version = w.published_version
+         WHERE w.workspace_id = ${ws}
+           AND w.status = 'published'
+           AND EXISTS (
+                 SELECT 1
+                   FROM jsonb_array_elements(
+                          CASE WHEN jsonb_typeof(v.definition -> 'nodes') = 'array'
+                               THEN v.definition -> 'nodes' ELSE '[]'::jsonb END) AS n(node)
+                  CROSS JOIN LATERAL jsonb_each(
+                          CASE WHEN jsonb_typeof(n.node #> '{params,headers}') = 'object'
+                               THEN n.node #> '{params,headers}' ELSE '{}'::jsonb END) AS h(key, value)
+                  WHERE n.node ->> 'type' = 'http_request'
+                    AND h.value = jsonb_build_object('$connection', ${name}::text))
+         ORDER BY w.id
+         LIMIT ${limit}`.execute(db);
+      return rows.rows;
     },
 
     async versions(name) {

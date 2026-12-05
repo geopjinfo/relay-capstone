@@ -4,6 +4,10 @@ import {
   literalOrigin,
   materializeConnections,
   nodeConnectionRefs,
+  parseCredentials,
+  renderHeader,
+  requestOrigin,
+  type OpenedConnection,
   SecretIntegrityError,
   SecretsUnavailableError,
   type PlannedStep,
@@ -28,86 +32,6 @@ const failed = (
   ok: false,
   result: { kind: 'failed', class: cls, error: { code, message } },
 });
-
-/** `scheme://host:port` of a request URL, the form allowed origins are stored in (D-1270). */
-export function requestOrigin(url: string): string | null {
-  const u = URL.parse(url);
-  if (u === null || (u.protocol !== 'https:' && u.protocol !== 'http:')) return null;
-  const port = u.port === '' ? (u.protocol === 'https:' ? '443' : '80') : u.port;
-  return `${u.protocol}//${u.hostname}:${port}`;
-}
-
-/** What one pinned version opened to; held only for the call, never logged or stored. */
-interface Opened {
-  readonly type: string;
-  readonly config: Readonly<Record<string, string>>;
-  readonly secrets: Readonly<Record<string, string>>;
-}
-
-type Rendered =
-  { readonly ok: true; readonly value: string } | { readonly ok: false; readonly message: string };
-
-/**
- * The header value a connection gives `header`, or why it can't. Bearer and basic credentials
- * belong in Authorization and an API key in the header its connection names, so a definition
- * can't move a credential into a header a receiver might echo or log. An hmac connection signs
- * the body, which a header value can't do; the authenticated HTTP step (REQ-465) will.
- */
-export function renderHeader(name: string, header: string, c: Opened): Rendered {
-  const wrong = (want: string): Rendered => ({
-    ok: false,
-    message: `connection ${name} is a ${c.type} credential for the ${want} header, not ${header}`,
-  });
-  const missing: Rendered = {
-    ok: false,
-    message: `connection ${name} is missing a field its type needs`,
-  };
-  const h = header.toLowerCase();
-  switch (c.type) {
-    case 'bearer': {
-      const token = c.secrets['token'];
-      if (h !== 'authorization') return wrong('Authorization');
-      return token === undefined ? missing : { ok: true, value: `Bearer ${token}` };
-    }
-    case 'basic': {
-      const user = c.config['username'];
-      const password = c.secrets['password'];
-      if (h !== 'authorization') return wrong('Authorization');
-      if (user === undefined || password === undefined) return missing;
-      return {
-        ok: true,
-        value: `Basic ${Buffer.from(`${user}:${password}`, 'utf8').toString('base64')}`,
-      };
-    }
-    case 'api_key': {
-      const want = c.config['header'];
-      const key = c.secrets['key'];
-      if (want === undefined || key === undefined) return missing;
-      return h === want.toLowerCase() ? { ok: true, value: key } : wrong(want);
-    }
-    default:
-      return {
-        ok: false,
-        message: `connection ${name} is a ${c.type} connection, which signs the request and can't be a header value`,
-      };
-  }
-}
-
-function credentials(json: string): Readonly<Record<string, string>> | null {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json);
-  } catch {
-    return null;
-  }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null;
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(parsed)) {
-    if (typeof v !== 'string') return null;
-    out[k] = v;
-  }
-  return out;
-}
 
 /**
  * Reads each pinned version and the connection's current status in one short transaction, then
@@ -193,10 +117,10 @@ export function createConnectionResolver(deps: {
         return failure(err);
       }
       try {
-        const opened = new Map<string, Opened>();
+        const opened = new Map<string, OpenedConnection>();
         for (const { name, row } of read.rows) {
           if (row === null) continue;
-          const secrets = credentials(
+          const secrets = parseCredentials(
             deps.cipher.open(
               dataKey,
               connectionSecretRef(run.workspaceId, name, row.sealedVersion),
