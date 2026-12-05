@@ -69,9 +69,23 @@ const CONNECTION_CODES: ReadonlySet<string> = new Set([
   'EPROXY',
 ]);
 
-// nodemailer wraps a TLS handshake failure as a plain ETLS message, so the certificate's own
-// error code is lost; its text is all that tells a bad certificate from a dropped connection.
-const CERTIFICATE_FAILURE = /certificate|self[- ]signed|unable to verify|altname|hostname/i;
+// Node's own codes for a certificate the worker won't trust. nodemailer reports a failed
+// handshake as ESOCKET (or ETLS) and keeps the original code in `originalCode`.
+const CERTIFICATE_CODES: ReadonlySet<string> = new Set([
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'CERT_REVOKED',
+  'CERT_UNTRUSTED',
+  'CERT_REJECTED',
+  'CERT_SIGNATURE_FAILURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'INVALID_CA',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null;
@@ -123,11 +137,18 @@ export function smtpFailure(err: unknown): UpstreamError {
       cause: err,
     });
   }
-  if (code === 'ETLS' && CERTIFICATE_FAILURE.test(message)) {
+  const original =
+    isRecord(err) && typeof err['originalCode'] === 'string' ? err['originalCode'] : undefined;
+  if (original !== undefined && CERTIFICATE_CODES.has(original)) {
     // A bad certificate stays bad on the next attempt: expired, self-signed, wrong host.
-    return new UpstreamError('upstream_network', 'permanent', `SMTP TLS refused: ${message}`, {
-      cause: err,
-    });
+    return new UpstreamError(
+      'upstream_network',
+      'permanent',
+      `SMTP TLS refused (${original}): ${message}`,
+      {
+        cause: err,
+      },
+    );
   }
   if (code !== undefined && CONNECTION_CODES.has(code)) {
     return new UpstreamError('upstream_network', 'transient', `SMTP connection failed (${code})`, {
@@ -137,6 +158,14 @@ export function smtpFailure(err: unknown): UpstreamError {
   return new UpstreamError('invalid_request', 'permanent', `SMTP send refused: ${message}`, {
     cause: err,
   });
+}
+
+function decodeUser(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new Error('RELAY_SMTP_URL has a user name with a broken percent escape');
+  }
 }
 
 function defaultConnect(connection: SmtpConnection): SmtpMailer {
@@ -178,7 +207,7 @@ export class SmtpTransport implements EmailTransport {
     }
     this.host = url.hostname.replace(/^\[|\]$/g, '');
     this.port = url.port === '' ? (this.secure ? 465 : 587) : Number(url.port);
-    this.user = url.username === '' ? null : decodeURIComponent(url.username);
+    this.user = url.username === '' ? null : decodeUser(url.username);
     this.connect = config.connect ?? defaultConnect;
   }
 

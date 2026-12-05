@@ -37,7 +37,18 @@ function toService(v: unknown): Service {
 function composeConfig(): Config {
   const out = execFileSync(
     'docker',
-    ['compose', '--profile', 'addons', '--profile', 'observability', 'config', '--format', 'json'],
+    [
+      'compose',
+      '--profile',
+      'addons',
+      '--profile',
+      'observability',
+      '--profile',
+      'email',
+      'config',
+      '--format',
+      'json',
+    ],
     {
       cwd: repoRoot,
       encoding: 'utf8',
@@ -202,5 +213,15 @@ describe('compose baseline', () => {
     // Nothing in the default set changes: every other service is as it was, or another profile's.
     const defaults = services.filter(([, s]) => s.profiles.length === 0).map(([n]) => n);
     expect(defaults.filter((n) => stack.includes(n))).toEqual([]);
+  });
+
+  it('REQ-627: Mailpit runs only under the email profile, pinned, on loopback ports', () => {
+    const mailpit = config.services['mailpit'];
+    expect(mailpit?.profiles).toEqual(['email']);
+    expect(mailpit?.image).toMatch(/^axllent\/mailpit:v[\d.]+@sha256:[0-9a-f]{64}$/);
+    expect(mailpit?.ports.map((p) => [p.host_ip, p.published])).toEqual([
+      ['127.0.0.1', '8025'],
+      ['127.0.0.1', '1025'],
+    ]);
   });
 });

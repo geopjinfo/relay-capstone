@@ -1582,7 +1582,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `OTEL_ENABLED` | boolean | `false` | no | api, worker | `false`; `true` with `--profile addons` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | url | `http://localhost:4318` | no | api, worker | `http://jaeger:4318` |
 | `OTEL_TRACES_SAMPLER` | not in the Zod schema; the OpenTelemetry SDK reads it | `parentbased_always_on` ([D-122](../../DECISIONS.md)) | no | api, worker (SDK) | default |
-| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | `${RELAY_EXT_CATALOG:-false}` |
+| `RELAY_EXT_CATALOG` | boolean, a v2 (`forced_off`) flag: on under `graded` is a startup error | `false` | no | api, worker | unset |
 | `RELAY_API_KEYS` | boolean, a v2 (`forced_off`) flag: platform routes also take workspace API keys (REQ-212) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_DEMO_TOKEN_DISABLED` | boolean, a v2 (`forced_off`) flag: platform routes refuse `RELAY_DEMO_TOKEN`. Needs `RELAY_API_KEYS`, `RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN` on; while it is on `RELAY_DEMO_TOKEN` may be unset (REQ-276, D-408) | `true` under production, `false` under graded | no | api | unset |
 | `RELAY_LOCAL_LOGIN` | boolean, a v2 (`forced_off`) flag: email, password and TOTP login, and session cookies on platform routes (REQ-211) | `false` | no | api | unset |
@@ -1661,7 +1661,7 @@ Not in the schema:
 | `PRISM_DEMO_BUDGET_MICROS` | int, 0 or more | 5000000 ($5) | no | default |
 | `PRISM_ADMIN_TOKEN` | string, 32+ characters. The bearer token for the admin plane, `GET /admin/requests` (REQ-419) and `GET /admin/usage` (REQ-530); unset or empty, no admin route is served | unset | no | default |
 
-**Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes `RELAY_DEMO_TOKEN`, and each value the compose column shows as `${…}`, from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
+**Host runs and compose.** [.env.example](../../.env.example) is for host runs: `node --env-file=.env` on the laptop, where every URL is `localhost`. It lists every row above with these defaults; `WORKER_ID` is commented out so its default applies. Inside a container, `localhost` is the container itself, so compose sets the container URLs under each service's `environment:` and never loads `.env` as an `env_file`. Those values are the compose column: `postgres:5432`, `http://mock-world:9210`, `http://mock-llm:9001/v1` and `http://jaeger:4318`. Compose takes only `RELAY_DEMO_TOKEN` from `.env` by interpolation. How compose takes real-model `AI_*` values for the demo is set with the compose PR.
 
 `MOCK_WORLD_URL` is the base for the client's own calls, `notify` and `order_action` (section 6). An `http_request` URL comes from the definition. Two seeds hard-code `http://localhost:9210`, so in compose the worker reaches them through the loopback forwarder ([D-016](../../DECISIONS.md)), and `MOCK_WORLD_URL` stays `http://mock-world:9210`.
 

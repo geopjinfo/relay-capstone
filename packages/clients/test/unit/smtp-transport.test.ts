@@ -1,5 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer as createTlsServer, TLSSocket } from 'node:tls';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { UpstreamError } from '@relay/engine';
 import {
   smtpFailure,
@@ -103,6 +108,23 @@ describe('SMTP transport (REQ-627)', () => {
     expect(f.seen[0]?.connection).not.toHaveProperty('auth');
   });
 
+  it('REQ-627: smtp:// defaults to 587 with STARTTLS required', async () => {
+    const f = fake((mail) => Promise.resolve({ messageId: mail.messageId }));
+    await new SmtpTransport({
+      url: 'smtp://mail.test',
+      requireTls: true,
+      timeoutMs: 1,
+      connect: f.connect,
+    }).send(message, { ...options, credential: null });
+    expect(f.seen[0]?.connection).toMatchObject({ port: 587, secure: false, requireTLS: true });
+  });
+
+  it('REQ-627: a user name with a broken percent escape stops the worker with the variable named', () => {
+    expect(
+      () => new SmtpTransport({ url: 'smtps://a%zz@h', requireTls: true, timeoutMs: 1 }),
+    ).toThrow(/RELAY_SMTP_URL/);
+  });
+
   it('REQ-627: a URL with a password, or another scheme, stops the worker at startup', () => {
     expect(
       () => new SmtpTransport({ url: 'smtp://u:p@h', requireTls: true, timeoutMs: 1 }),
@@ -189,15 +211,26 @@ describe('SMTP transport (REQ-627)', () => {
       code: 'upstream_timeout',
       class: 'transient',
     });
-    // A dropped handshake may clear; a bad certificate won't.
+    // A dropped handshake may clear; a bad certificate won't. nodemailer reports both as ESOCKET
+    // (ETLS only for a synchronous throw) and keeps Node's code in originalCode.
     expect(
       smtpFailure(Object.assign(new Error('Connection closed'), { code: 'ETLS' })),
     ).toMatchObject({ code: 'upstream_network', class: 'transient' });
-    const cert = new Error('Error initiating TLS - certificate has expired');
-    expect(smtpFailure(Object.assign(cert, { code: 'ETLS' }))).toMatchObject({
-      code: 'upstream_network',
-      class: 'permanent',
-    });
+    for (const code of ['ESOCKET', 'ETLS']) {
+      const cert = Object.assign(new Error('certificate has expired'), {
+        code,
+        originalCode: 'CERT_HAS_EXPIRED',
+      });
+      expect(smtpFailure(cert)).toMatchObject({ code: 'upstream_network', class: 'permanent' });
+    }
+    expect(
+      smtpFailure(
+        Object.assign(new Error('read ECONNRESET'), {
+          code: 'ESOCKET',
+          originalCode: 'ECONNRESET',
+        }),
+      ),
+    ).toMatchObject({ code: 'upstream_network', class: 'transient' });
     expect(smtpFailure(Object.assign(new Error('m'), { code: 'EMESSAGE' }))).toMatchObject({
       code: 'invalid_request',
       class: 'permanent',
@@ -319,5 +352,112 @@ describe('SMTP transport against a real socket (REQ-627)', () => {
     expect(err instanceof Error ? err.message : '').toMatch(/deadline/);
     expect(Date.now() - started).toBeGreaterThanOrEqual(850);
     expect(Date.now() - started).toBeLessThan(3_000);
+  });
+});
+
+// Real sockets and real nodemailer, so the error shape is the library's, not a hand-built one.
+// The key is made per run, so no private key sits in the repo.
+describe('SMTP transport against a self-signed server (REQ-627)', () => {
+  let dir = '';
+  let key = '';
+  let cert = '';
+  const servers: Server[] = [];
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'relay-smtp-tls-'));
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:prime256v1',
+        '-nodes',
+        '-keyout',
+        join(dir, 'key.pem'),
+        '-out',
+        join(dir, 'cert.pem'),
+        '-days',
+        '1',
+        '-subj',
+        '/CN=127.0.0.1',
+      ],
+      { stdio: 'ignore' },
+    );
+    key = readFileSync(join(dir, 'key.pem'), 'utf8');
+    cert = readFileSync(join(dir, 'cert.pem'), 'utf8');
+  });
+
+  afterAll(async () => {
+    await Promise.all(servers.map((s) => new Promise((r) => s.close(r))));
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function greet(socket: Socket | TLSSocket, starttls: boolean, upgrade?: () => void): void {
+    socket.on('error', () => undefined);
+    socket.write('220 mail.test ESMTP\r\n');
+    let buffer = '';
+    socket.on('data', (chunk: Buffer) => {
+      buffer += chunk.toString('latin1');
+      let end = buffer.indexOf('\r\n');
+      while (end !== -1) {
+        const line = buffer.slice(0, end).toUpperCase();
+        buffer = buffer.slice(end + 2);
+        end = buffer.indexOf('\r\n');
+        if (line.startsWith('EHLO')) {
+          socket.write(starttls ? '250-mail.test\r\n250 STARTTLS\r\n' : '250 mail.test\r\n');
+        } else if (line === 'STARTTLS' && upgrade !== undefined) {
+          socket.write('220 go ahead\r\n');
+          socket.removeAllListeners('data');
+          upgrade();
+          return;
+        } else {
+          socket.write('502 no\r\n');
+        }
+      }
+    });
+  }
+
+  async function listen(server: Server): Promise<number> {
+    servers.push(server);
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const address = server.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    return address.port;
+  }
+
+  async function failure(url: string): Promise<unknown> {
+    const transport = new SmtpTransport({ url, requireTls: true, timeoutMs: 5_000 });
+    return transport.send(message, { ...options, credential: null }).then(
+      () => new Error('sent'),
+      (err: unknown) => err,
+    );
+  }
+
+  it('REQ-627: smtps:// to a self-signed certificate fails permanently', async () => {
+    const port = await listen(
+      createTlsServer({ key, cert }, (socket) => {
+        greet(socket, false);
+      }),
+    );
+    const err = await failure(`smtps://127.0.0.1:${String(port)}`);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'permanent' });
+  });
+
+  it('REQ-627: STARTTLS to a self-signed certificate fails permanently', async () => {
+    const port = await listen(
+      createServer((socket) => {
+        greet(socket, true, () => {
+          const secure = new TLSSocket(socket, { isServer: true, key, cert });
+          secure.on('error', () => undefined);
+        });
+      }),
+    );
+    const err = await failure(`smtp://127.0.0.1:${String(port)}`);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect(err).toMatchObject({ code: 'upstream_network', class: 'permanent' });
   });
 });

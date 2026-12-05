@@ -263,6 +263,12 @@ export const WORKER_ENV_SCHEMA = z
         'must stay true while RELAY_SMTP_URL names a user over smtp://',
       );
     }
+    if (
+      env.RELAY_SMTP_URL !== undefined &&
+      !percentDecodes(URL.parse(env.RELAY_SMTP_URL)?.username)
+    ) {
+      issue('RELAY_SMTP_URL', 'has a user name with a broken percent escape');
+    }
     if (env.RELAY_EMAIL_TRANSPORT !== 'none' && env.RELAY_EMAIL_FROM === undefined) {
       issue('RELAY_EMAIL_FROM', 'is required when RELAY_EMAIL_TRANSPORT is not none');
     }
@@ -296,6 +302,17 @@ export const WORKER_ENV_SCHEMA = z
   });
 
 /** OpenRouter's auto router, `~` floating aliases and routing variants all pick the model per call. */
+/** Whether a URL's user name decodes; the transport decodes it the same way at startup. */
+function percentDecodes(raw: string | undefined): boolean {
+  if (raw === undefined) return true;
+  try {
+    decodeURIComponent(raw);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function floatingOpenRouterModel(model: string): boolean {
   const m = model.toLowerCase();
   return m === 'openrouter/auto' || m.startsWith('~') || /:(free|nitro|floor)$/.test(m);

@@ -465,6 +465,9 @@ describe('worker config', () => {
   it('REQ-627: smtp needs RELAY_SMTP_URL without a password, and requires TLS unless told not to', () => {
     const smtp = { ...BASE, RELAY_EMAIL_TRANSPORT: 'smtp', RELAY_EMAIL_FROM: 'a@shop.test' };
     expect(errorFor(smtp).variables).toEqual(['RELAY_SMTP_URL']);
+    expect(errorFor({ ...smtp, RELAY_SMTP_URL: 'smtps://a%zz@mail.test' }).variables).toEqual([
+      'RELAY_SMTP_URL',
+    ]);
     expect(errorFor({ ...smtp, RELAY_SMTP_URL: 'smtp://user:pw@mail.test:587' }).variables).toEqual(
       ['RELAY_SMTP_URL'],
     );
