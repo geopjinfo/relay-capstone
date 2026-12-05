@@ -8,6 +8,7 @@ import {
   type ResolvedFlag,
 } from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
+import type { OidcSettings } from './lib/oidc-client.js';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
 import type { SettingsEnv } from './services/settings-service.js';
 import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
@@ -77,8 +78,19 @@ export const API_ENV_SCHEMA = z
     // A whole workflow is longer than a step's answer.
     AI_MAX_TOKENS: int().default(4_096),
     // Session lifetimes for local login (REQ-211); ASVS L2's ceilings by default.
-    RELAY_SESSION_IDLE_MINUTES: int(5, 1_440).default(30),
-    RELAY_SESSION_ABSOLUTE_HOURS: int(1, 720).default(12),
+    [RUNTIME_SETTINGS.session_idle_minutes.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.session_idle_minutes.schema)
+      .default(RUNTIME_SETTINGS.session_idle_minutes.default),
+    [RUNTIME_SETTINGS.session_absolute_hours.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.session_absolute_hours.schema)
+      .default(RUNTIME_SETTINGS.session_absolute_hours.default),
+    [RUNTIME_SETTINGS.require_totp_for_admins.env]: z
+      .enum(['0', '1'])
+      .transform(Number)
+      .pipe(RUNTIME_SETTINGS.require_totp_for_admins.schema)
+      .default(RUNTIME_SETTINGS.require_totp_for_admins.default),
     // Local login lockout and rate limit, per account (REQ-216, D-300).
     RELAY_LOGIN_WINDOW_MINUTES: int(1, 1_440).default(15),
     RELAY_LOGIN_MAX_ATTEMPTS: int(1, 1_000).default(10),
@@ -196,13 +208,6 @@ export const API_ENV_SCHEMA = z
         }
       }
     }
-    if (env.RELAY_SESSION_IDLE_MINUTES > env.RELAY_SESSION_ABSOLUTE_HOURS * 60) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['RELAY_SESSION_IDLE_MINUTES'],
-        message: 'must not be longer than RELAY_SESSION_ABSOLUTE_HOURS',
-      });
-    }
     if (env.RELAY_LOGIN_MAX_FAILURES > env.RELAY_LOGIN_MAX_ATTEMPTS) {
       ctx.addIssue({
         code: 'custom',
@@ -259,16 +264,7 @@ export interface ApiConfig {
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
-  readonly oidc: {
-    readonly issuer: URL;
-    readonly clientId: string;
-    readonly clientSecret: string;
-    readonly redirectUrl: URL;
-    readonly allowInsecure: boolean;
-    readonly timeoutMs: number;
-    readonly mfa: 'amr' | 'idp';
-    readonly maxAgeSeconds: number;
-  } | null;
+  readonly oidc: OidcSettings | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -323,6 +319,20 @@ export class ConfigError extends Error {
   }
 }
 
+const SESSION_LIMIT_ISSUE = {
+  path: 'RELAY_SESSION_IDLE_MINUTES',
+  message: 'effective idle timeout must not be longer than the effective absolute session lifetime',
+};
+
+export function validateSessionLimits(idleSeconds: number, absoluteSeconds: number): void {
+  const issue = sessionLimitIssue(idleSeconds, absoluteSeconds);
+  if (issue !== undefined) throw new ConfigError([issue.path], issue.message);
+}
+
+export function sessionLimitIssue(idleSeconds: number, absoluteSeconds: number) {
+  return idleSeconds > absoluteSeconds ? SESSION_LIMIT_ISSUE : undefined;
+}
+
 /** The api's secrets that may come from a file as `<NAME>_FILE` (REQ-276, D-409). */
 export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
@@ -338,9 +348,13 @@ export function loadApiConfig(
 ): ApiConfig {
   const files = resolveSecretFiles(rawEnv, API_SECRET_FILES, readFile);
   const env = files.env;
-  const parsed = API_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
   const profile = resolveProfile(env, 'api');
+  const parsed = API_ENV_SCHEMA.safeParse(
+    profile.ok && profile.profile === 'production'
+      ? env
+      : { ...env, RELAY_REQUIRE_TOTP_FOR_ADMINS: undefined },
+  );
   const keks =
     parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SECRETS')
       ? loadLocalKeks({
@@ -357,6 +371,15 @@ export function loadApiConfig(
       : parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))),
     ...(profile.ok ? [] : profile.issues),
     ...files.issues,
+    // A missing production override is resolved from workspace settings before sign-in starts.
+    ...(parsed.success &&
+    profile.ok &&
+    (profile.profile === 'graded' ||
+      (env.RELAY_SESSION_IDLE_MINUTES !== undefined &&
+        env.RELAY_SESSION_ABSOLUTE_HOURS !== undefined)) &&
+    parsed.data.RELAY_SESSION_IDLE_MINUTES > parsed.data.RELAY_SESSION_ABSOLUTE_HOURS * 60
+      ? [SESSION_LIMIT_ISSUE]
+      : []),
     // With the demo token off and neither keys nor a sign-in on, no credential could reach a
     // platform route (REQ-212, REQ-276).
     ...(profile.ok &&
@@ -400,6 +423,12 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    // Connection credentials are sealed under the same workspace key (REQ-460).
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_SECRETS')
+      ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(profile.ok &&
@@ -486,7 +515,11 @@ export function loadApiConfig(
         : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
       overrides: Object.fromEntries(
         Object.values(RUNTIME_SETTINGS)
-          .filter((setting) => env[setting.env] !== undefined)
+          .filter(
+            (setting) =>
+              env[setting.env] !== undefined &&
+              (profile.profile === 'production' || setting.section === 'limits'),
+          )
           .map((setting) => [setting.key, e[setting.env]]),
       ),
     },
@@ -642,7 +675,9 @@ function oidcSettings(e: ApiEnv): NonNullable<ApiConfig['oidc']> {
     allowInsecure: issuer.protocol === 'http:',
     timeoutMs: e.RELAY_OIDC_TIMEOUT_MS,
     mfa: e.RELAY_OIDC_MFA,
-    maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS ?? e.RELAY_SESSION_ABSOLUTE_HOURS * 3_600,
+    ...(e.RELAY_OIDC_MAX_AGE_SECONDS === undefined
+      ? {}
+      : { maxAgeSeconds: e.RELAY_OIDC_MAX_AGE_SECONDS }),
   };
 }
 

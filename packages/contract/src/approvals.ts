@@ -37,6 +37,21 @@ export const DecisionRequest = z
   .strictObject({ comment: z.string().trim().min(1).max(MAX_DECISION_COMMENT).optional() })
   .nullish();
 
+/**
+ * The decision body with approval policies on (REQ-287 part two): `form` holds the answers to the
+ * gate's form schema, and is refused on a gate that has none.
+ */
+export const DecisionFormRequest = z
+  .strictObject({
+    comment: z.string().trim().min(1).max(MAX_DECISION_COMMENT).optional(),
+    form: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe("Answers to the gate's form; required when its policy has a form_schema"),
+  })
+  .nullish();
+export type DecisionFormRequest = z.infer<typeof DecisionFormRequest>;
+
 /** `GET /approvals?status=pending` is a plain list, as the contract shows it (13.1.5). */
 export const ApprovalList = z.array(Approval);
 

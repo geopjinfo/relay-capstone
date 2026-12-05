@@ -1,4 +1,4 @@
-import type { ApiKeyScope, GrantRole, WorkspaceRole } from '@relay/contract';
+import type { ApiKeyScope, GrantRole, ProjectGrantRole, WorkspaceRole } from '@relay/contract';
 
 /**
  * Everything a platform route can do (REQ-213). A route names one action; `can` is the only
@@ -29,6 +29,7 @@ export const ACTIONS = [
   'members:manage',
   'setup:read',
   'setup:manage',
+  'health:read',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -55,6 +56,8 @@ export type Actor =
       readonly role: WorkspaceRole;
       /** Workflow id to the role a per-workflow grant gives there. */
       readonly grants: ReadonlyMap<string, GrantRole>;
+      /** Workflow id to the most a project grant above it allows there (REQ-451). */
+      readonly caps: ReadonlyMap<string, ProjectGrantRole>;
     };
 
 /** Any valid key may do it; only read-only platform metadata. */
@@ -93,6 +96,8 @@ export const KEY_SCOPE: Readonly<Record<Action, KeyScope>> = {
   'members:manage': NO_KEY,
   'setup:read': NO_KEY,
   'setup:manage': NO_KEY,
+  // An ops key (monitoring, relay doctor) may read it: counts and versions, no workspace data.
+  'health:read': 'settings:manage',
 };
 
 // Each role holds every right of the roles below it, so one rank per role is the whole matrix.
@@ -129,11 +134,35 @@ export const MIN_ROLE: Readonly<Record<Action, WorkspaceRole>> = {
   'members:manage': 'admin',
   'setup:read': 'viewer',
   'setup:manage': 'owner',
+  'health:read': 'admin',
 };
 
 /** The higher of two roles, for the role a person holds on a workflow with a grant there. */
 export function higherRole(a: WorkspaceRole, b: WorkspaceRole | undefined): WorkspaceRole {
   return b !== undefined && RANK[b] > RANK[a] ? b : a;
+}
+
+type Session = Extract<Actor, { kind: 'session' }>;
+
+/**
+ * The role a session holds on one workflow (REQ-213, REQ-451, D-1183): its workspace role,
+ * lowered to a project grant's cap above the workflow, then raised by a grant on the workflow
+ * itself, the more specific of the two. Admins and owners are never capped: they manage grants.
+ */
+export function roleOnWorkflow(actor: Session, workflowId: string): WorkspaceRole {
+  const cap = actor.caps.get(workflowId);
+  const capped =
+    cap !== undefined && RANK[actor.role] < RANK.admin && RANK[cap] < RANK[actor.role]
+      ? cap
+      : actor.role;
+  return higherRole(capped, actor.grants.get(workflowId));
+}
+
+/** Whether some project grant could stop this session doing `action` somewhere. */
+export function capCouldDeny(actor: Actor, action: Action): boolean {
+  if (actor.kind !== 'session' || RANK[actor.role] >= RANK.admin) return false;
+  for (const cap of actor.caps.values()) if (!roleAllows(cap, action)) return true;
+  return false;
 }
 
 export function roleAllows(role: WorkspaceRole, action: Action): boolean {
@@ -167,7 +196,7 @@ export function denialMessage(verdict: Denial, action: Action): string {
 /**
  * The permission check (REQ-213). The demo token keeps its v1 reach. A key is held to its
  * workspace and its scopes. A session is held to its workspace and its role there; on one
- * workflow a grant can raise it, never lower it.
+ * workflow its role is `roleOnWorkflow`, which project grants can lower and workflow grants raise.
  */
 export function decide(actor: Actor, action: Action, resource: Resource): Decision {
   if (actor.kind === 'demo_token') return ALLOWED;
@@ -181,11 +210,9 @@ export function decide(actor: Actor, action: Action, resource: Resource): Decisi
       ? ALLOWED
       : { allowed: false, reason: 'missing_scope', scope };
   }
-  if (roleAllows(actor.role, action)) return ALLOWED;
-  const grant =
-    resource.workflowId === undefined ? undefined : actor.grants.get(resource.workflowId);
-  if (grant !== undefined && roleAllows(grant, action)) return ALLOWED;
-  return { allowed: false, reason: 'role', role: actor.role };
+  const role =
+    resource.workflowId === undefined ? actor.role : roleOnWorkflow(actor, resource.workflowId);
+  return roleAllows(role, action) ? ALLOWED : { allowed: false, reason: 'role', role };
 }
 
 /** `decide`, when only the answer matters. */
@@ -204,6 +231,7 @@ export function grantCouldAllow(actor: Actor, action: Action): boolean {
 export interface MemberAccess {
   readonly role: WorkspaceRole;
   readonly grants: ReadonlyMap<string, GrantRole>;
+  readonly caps: ReadonlyMap<string, ProjectGrantRole>;
 }
 
 /** What the platform hook reads to check a session (REQ-213); the access service implements it. */

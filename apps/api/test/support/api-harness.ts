@@ -25,6 +25,7 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
+import type { ConnectionProbe } from '../../src/services/connection-service.js';
 import {
   wireApi,
   wireRetentionJob,
@@ -78,6 +79,7 @@ export async function startApi(
   opts: {
     readonly logger?: Logger;
     readonly compile?: CompileFn;
+    readonly connectionProbe?: ConnectionProbe;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
@@ -145,6 +147,7 @@ export async function startApi(
     ...(config.retention === null ? {} : { purgeBatch: config.retention.batch }),
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
+    ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),

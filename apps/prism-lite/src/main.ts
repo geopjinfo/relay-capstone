@@ -3,6 +3,7 @@ import { buildApp } from './app.js';
 import { createConnectionClient } from './clients/connection-client.js';
 import { createUpstreamClient } from './clients/upstream-client.js';
 import { ConfigError, loadPrismConfig, type PrismConfig } from './config.js';
+import { loadConsoleAssets } from './console-assets.js';
 import { createAdminController } from './controllers/admin-controller.js';
 import { createChatController } from './controllers/chat-controller.js';
 import { createPrismPool } from './database.js';
@@ -106,7 +107,10 @@ const app = buildApp({
   ...(connections === undefined ? {} : { connections }),
   ...(config.adminToken === undefined
     ? {}
-    : { admin: createAdminController(config.adminToken, createRequestLogService(requests)) }),
+    : {
+        admin: createAdminController(config.adminToken, createRequestLogService(requests)),
+        ...(config.opsConsole ? { console: loadConsoleAssets() } : {}),
+      }),
 });
 const sweeper = startSweeper({
   sweep: (limit) => meter.sweep(limit),

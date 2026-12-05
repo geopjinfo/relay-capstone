@@ -27,6 +27,10 @@ export function titleFor(route: Route): string {
       return `Approval ${route.approvalId} · ${PRODUCT}`;
     case 'audit':
       return `Audit log · ${PRODUCT}`;
+    case 'ai_requests':
+      return `AI requests · ${PRODUCT}`;
+    case 'support_desk':
+      return `Support desk · ${PRODUCT}`;
     case 'settings':
       return `${SETTINGS_PAGES[route.page]} · ${PRODUCT}`;
     case 'not_found':
@@ -35,7 +39,7 @@ export function titleFor(route: Route): string {
 }
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
-export type NavSection = 'overview' | 'workflows' | 'runs' | 'approvals' | 'audit';
+export type NavSection = 'overview' | 'workflows' | 'runs' | 'approvals' | 'audit' | 'ai';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
@@ -54,6 +58,9 @@ export function sectionOf(route: Route): NavSection | null {
       return 'approvals';
     case 'audit':
       return 'audit';
+    case 'ai_requests':
+      return 'ai';
+    case 'support_desk':
     case 'settings':
     case 'not_found':
       return null;

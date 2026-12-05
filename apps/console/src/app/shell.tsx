@@ -9,7 +9,7 @@ import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
 import { UserMenu } from '../components/user-menu.js';
 import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
-import { useProfile } from '../hooks/use-profile.js';
+import { useAiRequestsNav, useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
 import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
@@ -53,6 +53,7 @@ export function Shell(): JSX.Element {
   const session = useSession(sessions);
   const signedIn = token === null && session.status === 'signed_in';
   const route = useCurrentRoute(signedIn);
+  const aiNav = useAiRequestsNav(signedIn);
   // A token that disappears without a sign-out was refused by the api (401).
   const [previous, setPrevious] = useState(token);
   const [expired, setExpired] = useState(false);
@@ -82,13 +83,15 @@ export function Shell(): JSX.Element {
     };
   }, [client, sessions, token, session.status]);
 
-  // Signed in already, so a #/sign-in address (an OIDC callback's) moves on to the default page.
-  const inConsole = token !== null || session.status === 'signed_in';
+  // An OIDC enrolment refusal must stay visible even when the browser still has an old cookie.
+  const enrolmentRefused = route.name === 'sign_in' && route.error === 'totp_enrolment_required';
+  const inConsole = token !== null || (signedIn && !enrolmentRefused);
 
   useEffect(() => {
-    const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
+    const outside =
+      session.status === 'signed_out' || enrolmentRefused ? 'Sign in · Relay' : 'API token · Relay';
     document.title = inConsole ? titleFor(route) : outside;
-  }, [inConsole, route, session.status]);
+  }, [enrolmentRefused, inConsole, route, session.status]);
   // The clicked run link carries the run's id into the run page's heading (REQ-351).
   useEffect(() => {
     document.addEventListener('click', nameRunLink, true);
@@ -120,11 +123,11 @@ export function Shell(): JSX.Element {
   if (token === null) {
     // Until the api answers, and on an api without sign-in, the v1 token prompt.
     if (session.status === 'checking' || session.status === 'token_only') return tokenPage;
-    if (session.status === 'signed_out') {
+    if (!inConsole) {
       return (
         <SignInPage
           methods={session.methods}
-          ended={session.ended}
+          ended={!enrolmentRefused && session.status === 'signed_out' && session.ended}
           error={route.name === 'sign_in' ? route.error : null}
           onSignedIn={(view, runEventSession) => {
             sessions.set({
@@ -217,6 +220,16 @@ export function Shell(): JSX.Element {
     ...(signedIn
       ? [
           { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
+          // Only where the api serves the log: production with RELAY_AI_GATEWAY on (REQ-419).
+          ...(aiNav
+            ? [
+                {
+                  label: 'AI requests',
+                  href: hrefFor({ name: 'ai_requests' }),
+                  current: section === 'ai',
+                },
+              ]
+            : []),
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),

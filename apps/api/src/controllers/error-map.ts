@@ -32,12 +32,16 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_usage: 422,
   invalid_input_schema: 422,
   invalid_on_failure: 422,
+  invalid_guards: 422,
+  invalid_redaction: 422,
+  invalid_connection_ref: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
   idempotency_key_reused: 422,
   input_invalid: 422,
   approval_already_decided: 409,
+  waitpoint_not_pending: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
   revision_conflict: 409,
@@ -49,6 +53,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   delivery_in_flight: 409,
   project_not_deletable: 409,
   project_move_invalid: 409,
+  project_grant_invalid: 409,
   feature_disabled: 404,
   rate_limited: 429,
   queue_full: 503,
@@ -57,6 +62,9 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   compile_upstream_failed: 502,
   secrets_unavailable: 503,
   secret_missing: 422,
+  connection_secrets_required: 422,
+  connection_missing: 422,
+  connection_check_refused: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -100,6 +108,9 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: usage.input_schema uses a keyword or size outside the input_schema grammar, does not compile, or its root is not an object (REQ-620)',
   invalid_on_failure:
     'Publish: on_failure with RELAY_FAILURE_ROUTING off, naming the workflow itself, or on an on_failure workflow (REQ-238)',
+  invalid_guards: 'Publish: a guards block with RELAY_AI_INPUT_GUARD off (REQ-499)',
+  invalid_redaction:
+    'Publish: a redaction path that is not under trigger.body or a node output of this workflow, or an unknown pattern (REQ-571)',
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
@@ -120,6 +131,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   retention_unavailable:
     'Set retention or erase: the api has no purge login (DATABASE_PURGE_URL), so nothing would be purged or erased; a null retention is still accepted (production profile)',
   approval_already_decided: 'Approve or reject of an approval that is not pending',
+  waitpoint_not_pending:
+    'Complete of a waitpoint that already received its event, timed out or was closed by a cancel (REQ-284, production profile)',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
     'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys, production profile; simulations running at once, every profile)',
@@ -135,6 +148,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
   project_move_invalid:
     'Create or move of a project under itself, under one of its own projects, or past five levels deep, or a move of the default project out of the root. Retrying does not help (production profile, REQ-451)',
+  project_grant_invalid:
+    'A project grant for a workspace admin or owner, who is never narrowed and manages grants. Retrying does not help (production profile, REQ-451)',
   project_not_deletable:
     'Delete of the workspace default project, or of a project that still holds workflows or projects; move them out first. Retrying does not help (production profile, REQ-448)',
   delivery_in_flight:
@@ -145,6 +160,14 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'A signed webhook whose signature matches neither active signing secret, or whose timestamp is over 5 minutes off',
   secret_missing:
     'Trigger: the workflow references a secret with no active version in this workspace (REQ-223)',
+  invalid_connection_ref:
+    'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
+  connection_check_refused:
+    'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
+  connection_missing:
+    'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
+  connection_secrets_required:
+    'Put of a connection without `secrets` where it has no earlier version of the same type to keep them from (REQ-460, production profile)',
   secrets_unavailable:
     "The workspace key, or a local user's sealed TOTP secret, can't be opened: its KEK is not configured or the key service is down",
   database_unavailable: 'Postgres is down, paused or out of connections',

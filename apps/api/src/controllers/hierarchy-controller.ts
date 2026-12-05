@@ -1,4 +1,4 @@
-import type { ProjectCreate, ProjectUpdate } from '@relay/contract';
+import type { ProjectCreate, ProjectGrantRole, ProjectUpdate } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Actor } from '../lib/permissions.js';
 import type { HierarchyService } from '../services/hierarchy-service.js';
@@ -50,6 +50,26 @@ export function createHierarchyController(service: HierarchyService) {
       projectId: string,
     ) =>
       response(await service.assignProject(actor, source, workflowId, projectId), S.assignProject),
+    projectGrants: async (actor: Actor | undefined, projectId: string) =>
+      response(await service.projectGrants(actor, projectId), S.getHierarchy),
+    setProjectGrant: async (
+      actor: Actor | undefined,
+      source: AuditSource,
+      projectId: string,
+      userId: string,
+      role: ProjectGrantRole,
+    ) =>
+      response(
+        await service.setProjectGrant(actor, source, projectId, userId, role),
+        S.renameHierarchy,
+      ),
+    removeProjectGrant: async (
+      actor: Actor | undefined,
+      source: AuditSource,
+      projectId: string,
+      userId: string,
+    ) =>
+      response(await service.removeProjectGrant(actor, source, projectId, userId), S.deleteProject),
   };
 }
 

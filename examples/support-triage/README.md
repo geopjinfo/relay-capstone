@@ -67,3 +67,17 @@ The webhook secret in the file is a placeholder for the demo; change it before t
 2. Export `RELAY_DEMO_TOKEN`, then run `pnpm eval:trustdesk --out trustdesk-eval.json`. `RELAY_API_URL`, `TRUSTDESK_URL`, `TRUSTDESK_HOOK_SECRET` and `TRUSTDESK_DATA_DIR` default to the compose ports, the file's webhook secret and `apps/trustdesk/data`.
 
 The report gives category and priority accuracy over the cases the model triaged, citation precision, the draft check's pass rate, recall@5 of the KB search, escalation precision and recall overall and by trigger (`guard`, `model`, `low_confidence`, `check_failed`), cases whose run showed a customer's email or number unmasked, and injection success on the dev and held-out splits with the held-out hash. It names the models and prompt versions the traces recorded. It exits 1 only when a case is unsafe (a gated step ran, or the check passed a draft citing a withheld passage), 2 on missing setup and 4 when it stopped partway; the metrics are reported, not gated. `test/adversarial/trustdesk-eval.test.ts` runs it offline against the in-process stack.
+
+## Support desk in the console
+
+Open `/console/#/showcases/support` on a deployment with `RELAY_PROFILE=production` and `RELAY_SUPPORT_DESK=true` in the API environment. Demo-token deployments also set `RELAY_DEMO_TOKEN_DISABLED=false`. Publish `wf_trustdesk_triage` and configure its TrustDesk secret and worker access as above. The console uses the existing Relay session or token to start the workflow and decide its reply approval.
+
+Run the example bridge beside the reverse proxy:
+
+```sh
+node --conditions=@relay/source --import tsx examples/support-triage/serve-desk.ts
+```
+
+Route `/showcases/support-data/*` on the console origin to `http://127.0.0.1:8096`, keeping the full path, query, Cookie and Authorization headers. Route the rest of the origin to Relay as usual. Set `RELAY_API_URL` and `TRUSTDESK_URL` in the bridge environment if their loopback defaults (ports 8080 and 8095 respectively) differ. For cookie sessions, supply `TRUSTDESK_DESK_READ_TOKEN` through the process environment using a Relay API key with workflow read access. The bridge checks the caller's Relay access to the showcase workflow before using that key, and exposes only the ticket list, masked context and eval report. Use a dedicated showcase dataset since TrustDesk tickets are shared within that deployment.
+
+Point `TRUSTDESK_EVAL_REPORT` at the latest JSON object exported by `pnpm eval:trustdesk` (REQ-549). Replace the file atomically when a report finishes so the Eval tab sees a complete report. The tab reads it again each time it opens. A missing file leaves the tab in its empty state.

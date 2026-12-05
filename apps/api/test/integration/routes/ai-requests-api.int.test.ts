@@ -222,7 +222,9 @@ describe('AI request log API (production, RELAY_AI_GATEWAY on)', () => {
     });
     // Without a limit the api sends its default, so both sides agree on the page size.
     await get('/ai/requests');
-    expect(new URL(gw.calls[1]?.url ?? '', 'http://x').search).toBe('?limit=50');
+    expect(new URL(gw.calls[1]?.url ?? '', 'http://x').search).toBe(
+      '?limit=50&workspace_id=ws_default',
+    );
   });
 
   it('REQ-530: a gateway row from before the reconciliation columns is served with them as null', async () => {

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type JSX } from 'react';
 import type { CatalogNode } from '@relay/contract';
 import { Button } from '../components/button.js';
 import { AskAiComposer, type AnswerRename } from './ask-ai-composer.js';
+import { ApprovalHelp, type ApprovalData } from './approval-form.js';
 import { ConditionForm, type ConditionData } from './condition-form.js';
 import { DataPicker } from './data-picker.js';
 import type { DataSource, RefState } from './data-sources.js';
@@ -335,6 +336,8 @@ export function StepForm(props: {
   onRename?: (rename: AnswerRename, schema: Record<string, unknown>) => void;
   /** A condition's choices, numeric checks and branch names, for the sentence form (REQ-320). */
   condition?: ConditionData;
+  /** What an approval's message is missing and where the run goes next (REQ-322). */
+  approval?: ApprovalData;
 }): JSX.Element {
   const { node, catalog } = props;
   const nameId = useId();
@@ -453,6 +456,20 @@ export function StepForm(props: {
           }
         />
       )}
+      {node.type === 'approval' &&
+        props.approval !== undefined &&
+        fields.some((f) => f.key === 'message') &&
+        (node.params?.['message'] === undefined || typeof node.params['message'] === 'string') && (
+          <ApprovalHelp
+            message={typeof node.params?.['message'] === 'string' ? node.params['message'] : ''}
+            approval={props.approval}
+            {...(props.data === undefined ? {} : { data: props.data })}
+            onMessage={(message) => {
+              props.onParam('message', message);
+            }}
+            onLeave={props.onLeave}
+          />
+        )}
       {unlisted.length > 0 && (
         <p className="m-0 text-sm text-danger-text">
           {`Publish refuses settings the catalog doesn't list for this step: ${unlisted.join(', ')}.`}

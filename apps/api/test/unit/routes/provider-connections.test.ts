@@ -20,6 +20,7 @@ describe('provider connection permission', () => {
       userId: 'user',
       ...workspace,
       grants: new Map(),
+      caps: new Map(),
     };
     for (const role of ['viewer', 'approver', 'editor', 'admin', 'owner'] as const) {
       expect(can({ ...session, role }, 'provider_connections:manage', workspace)).toBe(

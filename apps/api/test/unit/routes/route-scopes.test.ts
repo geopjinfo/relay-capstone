@@ -6,12 +6,13 @@ import {
   API_KEY_SCOPES,
   ErrorBody,
   FLAG_REGISTRY,
+  flagOn,
   FlagsResponse,
   SimulationEvent,
 } from '@relay/contract';
 import { createLocalSecretCipher } from '@relay/clients';
 import { createDb, createPool } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalog, loadCatalogs } from '@relay/engine';
 import { buildApi, type ApiDeps, type RelayFastify } from '../../../src/app.js';
 import { loadApiConfig } from '../../../src/config.js';
 import { mintApiKey } from '../../../src/lib/api-key.js';
@@ -57,15 +58,21 @@ async function platformRoutesFor(
     },
     { onIdleClientError: () => undefined },
   );
+  const extension = loadCatalogs(packFile, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  }).extension;
   const deps = wireApi({
     db: createDb(pool),
     catalog,
+    extension,
     stepCeiling: config.stepCeiling,
     logger: pino({ level: 'silent' }),
     state: { draining: false },
     compile: () => Promise.reject(new Error('unused')),
+    // The pool never connects, so skip the startup read of the stored session limits.
+    validateSessionPolicy: () => Promise.resolve(),
     // The real file: production derives the builder catalog from it (REQ-311).
-    catalogFiles: catalogFilesFor(packFile, false),
+    catalogFiles: catalogFilesFor(packFile, extension !== null),
     flags: { profile: config.profile, flags: [...config.flags] },
     ...(config.secrets === null
       ? {}
@@ -150,7 +157,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId: 'ws_default',
-          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -326,6 +333,7 @@ describe('route scopes', () => {
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 1).toString('base64'),
       RELAY_WEBHOOKS: 'true',
+      RELAY_CONNECTIONS: 'true',
       RELAY_FAILURE_ROUTING: 'true',
       RELAY_RECOVERY: 'true',
       RELAY_SETUP_WIZARD: 'true',
@@ -333,8 +341,10 @@ describe('route scopes', () => {
       RELAY_AI_GATEWAY: 'true',
       RELAY_PROVIDER_CONNECTIONS: 'true',
       RELAY_LOCAL_LOGIN: 'true',
+      RELAY_APPROVAL_POLICIES: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
+      RELAY_EXT_CATALOG: 'true',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
@@ -357,7 +367,8 @@ describe('route scopes', () => {
       },
       access: {
         workspaceId,
-        accessOf: () => Promise.resolve({ role: 'admin' as const, grants: new Map() }),
+        accessOf: () =>
+          Promise.resolve({ role: 'admin' as const, grants: new Map(), caps: new Map() }),
         workflowOf: () => Promise.resolve(null),
       },
     };
@@ -437,7 +448,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId: 'ws_default',
-          accessOf: () => Promise.resolve({ role: 'admin', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'admin', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -488,7 +499,7 @@ describe('route scopes', () => {
         },
         access: {
           workspaceId,
-          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map() }),
+          accessOf: () => Promise.resolve({ role: 'viewer', grants: new Map(), caps: new Map() }),
           workflowOf: () => Promise.resolve(null),
         },
       },
@@ -510,6 +521,7 @@ describe('route scopes', () => {
   it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
+      'GET /ops/health': 'settings:manage',
       'GET /organization': 'no_key',
       'PATCH /organization': 'no_key',
       'GET /workspace': 'no_key',
@@ -518,6 +530,9 @@ describe('route scopes', () => {
       'POST /projects': 'no_key',
       'PATCH /projects/:projectId': 'no_key',
       'DELETE /projects/:projectId': 'no_key',
+      'GET /projects/:projectId/grants': 'no_key',
+      'PUT /projects/:projectId/grants/:userId': 'no_key',
+      'DELETE /projects/:projectId/grants/:userId': 'no_key',
       'PUT /workflows/:workflowId/project': 'no_key',
       'POST /workflows/compile': 'workflows:write',
       'POST /workflows/validate': 'workflows:read',
@@ -566,10 +581,15 @@ describe('route scopes', () => {
       'POST /bulk-actions/rerun': 'runs:write',
       'GET /bulk-actions/:bulkActionId': 'runs:read',
       'POST /bulk-actions/:bulkActionId/stop': 'runs:write',
+      'POST /wait-events': 'runs:write',
+      'POST /waitpoints/:waitpointId/complete': 'runs:write',
       'GET /approvals': 'approvals:read',
       'GET /approvals/:approvalId': 'approvals:read',
       'POST /approvals/:approvalId/approve': 'approvals:decide',
       'POST /approvals/:approvalId/reject': 'approvals:decide',
+      'GET /approvals/:approvalId/votes': 'approvals:read',
+      'GET /workflows/:workflowId/approval-policies': 'workflows:read',
+      'PUT /workflows/:workflowId/approval-policies/:nodeId': 'workflows:write',
       'POST /api-keys': 'no_key',
       'GET /api-keys': 'no_key',
       'GET /api-keys/:keyId': 'no_key',
@@ -578,6 +598,13 @@ describe('route scopes', () => {
       'GET /secrets': 'no_key',
       'GET /secrets/:name': 'no_key',
       'POST /secrets/:name/versions/:version/revoke': 'no_key',
+      'PUT /connections/:name': 'no_key',
+      'GET /connections': 'no_key',
+      'GET /connections/:name': 'no_key',
+      'POST /connections/:name/disable': 'no_key',
+      'POST /connections/:name/enable': 'no_key',
+      'POST /connections/:name/check': 'no_key',
+      'GET /connections/:name/usage': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -620,6 +647,7 @@ describe('route scopes', () => {
         workflow: ':workflowId',
         run: ':runId',
         approval: ':approvalId',
+        runs: null,
       }[p.target];
       if (param !== null) expect(route, route).toContain(param);
     }
@@ -697,7 +725,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419: no key can call a key management, secrets, audit, webhook, retention or AI request log route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460: no key can call a key management, secrets, connection, audit, webhook, retention or AI request log route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -713,6 +741,9 @@ describe('route scopes', () => {
         'POST /projects',
         'PATCH /projects/:projectId',
         'DELETE /projects/:projectId',
+        'GET /projects/:projectId/grants',
+        'PUT /projects/:projectId/grants/:userId',
+        'DELETE /projects/:projectId/grants/:userId',
         'PUT /workflows/:workflowId/project',
         'PUT /settings/org/:key',
         'GET /api-keys',
@@ -723,6 +754,13 @@ describe('route scopes', () => {
         'GET /secrets/:name',
         'POST /secrets/:name/versions/:version/revoke',
         'PUT /secrets/:name',
+        'GET /connections',
+        'GET /connections/:name',
+        'PUT /connections/:name',
+        'POST /connections/:name/disable',
+        'POST /connections/:name/enable',
+        'POST /connections/:name/check',
+        'GET /connections/:name/usage',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

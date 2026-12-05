@@ -69,6 +69,7 @@ function setup(behaviour: Record<string, Behaviour>, perTick = 10) {
     },
     steps: { hasOpenDispatching: unused, cancelUnleasedWaits: unused },
     approvals: { closePending: unused },
+    waitpoints: { closePending: unused },
     audit: { append: unused },
     workflows: { getTriggerTarget: unused },
   };

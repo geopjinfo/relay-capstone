@@ -1,4 +1,5 @@
 import type { NodeSpec } from '../catalog/catalog.js';
+import type { ValueRedactor } from './redaction.js';
 
 export interface TemplateScope {
   readonly trigger: { readonly body: unknown };
@@ -83,6 +84,43 @@ function toText(value: unknown): string | undefined {
   return typeof json === 'string' ? json : undefined;
 }
 
+/**
+ * Every string in a looked-up value, keys included, each on its own. Its JSON text would turn a
+ * newline inside a string into `\n`, which a rule's whitespace match never sees (REQ-499).
+ */
+function textsIn(value: unknown, out: string[]): void {
+  // A stack, not recursion: a deeply nested body must not overflow the planner.
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const next: unknown = pending.pop();
+    if (typeof next === 'string') out.push(next);
+    else if (typeof next === 'object' && next !== null) {
+      // Object.entries gives an array's items too; only an object's keys are text.
+      const keyed = !Array.isArray(next);
+      for (const [key, item] of Object.entries(next)) {
+        if (keyed) out.push(key);
+        pending.push(item);
+      }
+    }
+  }
+}
+
+/**
+ * The strings each `{{path}}` in a string looks up: what came from the trigger or an earlier
+ * step, never the author's own text (REQ-499). Numbers, booleans and null carry no words. A
+ * template that doesn't resolve adds nothing; the step then fails on it anyway.
+ */
+export function templatedTexts(template: string, scope: TemplateScope): string[] {
+  const texts: string[] = [];
+  for (const match of template.matchAll(TEMPLATE)) {
+    const path = (match[1] ?? '').trim();
+    if (!PATH.test(path)) continue;
+    const hit = lookup(scope, path);
+    if (hit.found) textsIn(hit.value, texts);
+  }
+  return texts;
+}
+
 function fail(message: string, param: string): { ok: false; error: TemplateError } {
   return { ok: false, error: { code: 'template_unresolved', message, param } };
 }
@@ -102,6 +140,8 @@ export function renderTemplate(
   scope: TemplateScope,
   param = '',
   encode?: ValueEncoder,
+  /** Masks a looked-up value before it renders, so the rendered text never holds it (REQ-571). */
+  redact?: ValueRedactor,
 ): ResolveResult<string> {
   let out = '';
   let last = 0;
@@ -112,7 +152,7 @@ export function renderTemplate(
     const hit = lookup(scope, path);
     if (!hit.found)
       return fail(`template {{${path}}} did not resolve: no value at ${hit.at}`, param);
-    const text = toText(hit.value);
+    const text = toText(redact === undefined ? hit.value : redact(path, hit.value));
     if (text === undefined)
       return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
     out += template.slice(last, match.index);
@@ -157,16 +197,18 @@ function resolveDeep(
   scope: TemplateScope,
   param: string,
   typed = false,
+  redact?: ValueRedactor,
 ): ResolveResult<unknown> {
   if (typeof value === 'string') {
     return (
-      (typed ? resolveWhole(value, scope, param) : null) ?? renderTemplate(value, scope, param)
+      (typed ? resolveWhole(value, scope, param) : null) ??
+      renderTemplate(value, scope, param, undefined, redact)
     );
   }
   if (Array.isArray(value)) {
     const items: unknown[] = [];
     for (const item of value) {
-      const r = resolveDeep(item, scope, param, typed);
+      const r = resolveDeep(item, scope, param, typed, redact);
       if (!r.ok) return r;
       items.push(r.value);
     }
@@ -175,7 +217,7 @@ function resolveDeep(
   if (typeof value === 'object' && value !== null) {
     const entries: [string, unknown][] = [];
     for (const [key, item] of Object.entries(value)) {
-      const r = resolveDeep(item, scope, param, typed);
+      const r = resolveDeep(item, scope, param, typed, redact);
       if (!r.ok) return r;
       entries.push([key, r.value]);
     }
@@ -197,6 +239,8 @@ export function resolveParams(
   encoders: Readonly<Partial<Record<string, ValueEncoder>>> = {},
   /** Params whose whole-string templates keep the looked-up value's type (D-955). */
   typedParams: readonly string[] = [],
+  /** Per param, the masking its looked-up values go through (REQ-571). */
+  redactors: Readonly<Partial<Record<string, ValueRedactor>>> = {},
 ): ResolveResult<Record<string, unknown>> {
   const templatable = new Set(spec.templatableParams);
   const entries: [string, unknown][] = [];
@@ -206,10 +250,11 @@ export function resolveParams(
       continue;
     }
     const encode = Object.hasOwn(encoders, name) ? encoders[name] : undefined;
+    const redact = Object.hasOwn(redactors, name) ? redactors[name] : undefined;
     const r =
       encode !== undefined && typeof value === 'string'
-        ? renderTemplate(value, scope, name, encode)
-        : resolveDeep(value, scope, name, typedParams.includes(name));
+        ? renderTemplate(value, scope, name, encode, redact)
+        : resolveDeep(value, scope, name, typedParams.includes(name), redact);
     if (!r.ok) return r;
     entries.push([name, r.value]);
   }

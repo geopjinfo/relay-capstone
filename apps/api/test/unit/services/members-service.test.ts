@@ -33,6 +33,7 @@ it.each([
       workspaceId: 'workspace',
       role: actorRole,
       grants: new Map(),
+      caps: new Map(),
     };
     const removeMember = vi.fn().mockResolvedValue(true);
     const inviteForEmail = vi.fn().mockResolvedValue({ role: inviteRole, active });
@@ -65,7 +66,7 @@ it.each([
     };
     const service = createMembersService({
       workspaceId: 'workspace',
-      idleSeconds: 60,
+      lifetimesFor: () => Promise.resolve({ idleSeconds: 60, absoluteSeconds: 3_600 }),
       uow: { transaction: (run) => run(repos) },
     });
 

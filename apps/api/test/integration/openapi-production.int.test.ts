@@ -16,6 +16,7 @@ const FULL_PRODUCTION = {
   RELAY_SECRETS: 'true',
   RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
   RELAY_WEBHOOKS: 'true',
+  RELAY_CONNECTIONS: 'true',
   RELAY_FAILURE_ROUTING: 'true',
   RELAY_RECOVERY: 'true',
   RELAY_SETUP_WIZARD: 'true',
@@ -23,6 +24,8 @@ const FULL_PRODUCTION = {
   RELAY_AI_GATEWAY: 'true',
   RELAY_PROVIDER_CONNECTIONS: 'true',
   RELAY_LOCAL_LOGIN: 'true',
+  RELAY_EXT_CATALOG: 'true',
+  RELAY_APPROVAL_POLICIES: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

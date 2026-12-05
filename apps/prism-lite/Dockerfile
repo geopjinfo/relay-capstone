@@ -22,7 +22,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production
 WORKDIR /relay/apps/prism-lite
-# dist, migrations and the pack data only (package.json "files"); root owns them, node only reads them.
+# dist, migrations, the pack data and the ops console only (package.json "files"); root owns them, node only reads them.
 COPY --from=build /out/apps/prism-lite ./
 ENV PRISM_HOST=0.0.0.0
 USER node

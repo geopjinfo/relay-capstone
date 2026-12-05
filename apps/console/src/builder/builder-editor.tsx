@@ -19,6 +19,8 @@ import type { AnswerRename } from './ask-ai-composer.js';
 import { Canvas } from './canvas.js';
 import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
 import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { unshownAt } from './approval-context.js';
+import { type ApprovalData } from './approval-form.js';
 import { type ConditionData } from './condition-form.js';
 import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
 import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
@@ -47,6 +49,7 @@ import { PublishDialog } from './publish-dialog.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
 import { said as selectionSaid, StepsList } from './steps-list.js';
+import { keepUnchanged } from './stable-graph.js';
 import { useSampleData } from './use-sample-data.js';
 import { useValidation } from './use-validation.js';
 
@@ -202,10 +205,15 @@ export function BuilderEditor(props: {
     [definition, overlay, names, branchNames],
   );
   const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
-  const drawn = useMemo(
+  const fresh = useMemo(
     () => decorate(graph, counts, new Set(pathIds ?? [])),
     [graph, counts, pathIds],
   );
+  // Most edits change a step's settings, not its card: keep the drawn graph, so the canvas
+  // doesn't lay out and redraw 200 cards on every key press (REQ-326).
+  const [kept, setKept] = useState(() => ({ from: fresh, graph: fresh }));
+  const drawn = kept.from === fresh ? kept.graph : keepUnchanged(kept.graph, fresh);
+  if (kept.from !== fresh) setKept({ from: fresh, graph: drawn });
   // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
   const [showCanvas, setShowCanvas] = useState(false);
   const canvasId = useId();
@@ -310,6 +318,17 @@ export function BuilderEditor(props: {
       },
     };
   })();
+  // The selected approval's missing values and where it leads (REQ-322).
+  const approvalData = useMemo((): ApprovalData | undefined => {
+    if (only === undefined || only.type !== 'approval') return undefined;
+    const index = definition.nodes.indexOf(only);
+    const next = only.next ?? null;
+    return {
+      unshown: index < 0 ? [] : unshownAt(definition, index, catalog.data?.nodes ?? []),
+      next,
+      nextExists: next !== null && definition.nodes.some((n) => n.id === next),
+    };
+  }, [definition, only, catalog.data]);
   const formCatalog: CatalogEntry = catalog.isPending
     ? { state: 'loading' }
     : catalog.isError
@@ -538,6 +557,7 @@ export function BuilderEditor(props: {
                 setParamOf(only.id, key, value);
               }}
               {...(conditionData === undefined ? {} : { condition: conditionData })}
+              {...(approvalData === undefined ? {} : { approval: approvalData })}
               onRename={(rename, schema) => {
                 renameAnswer(only.id, rename, schema);
               }}

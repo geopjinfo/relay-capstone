@@ -314,6 +314,7 @@ describe('prism migrate', () => {
           DROP COLUMN semantic_cache, DROP COLUMN stream;
         DROP TABLE prism.provider_connections, prism.provider_credentials;
         ALTER TABLE prism.keys DROP COLUMN workspace_id;
+        ALTER TABLE prism.requests DROP COLUMN workspace_id;
         ALTER SCHEMA prism OWNER TO prism_gateway;
         ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
         INSERT INTO prism.requests (id, status, latency_ms, created_at)
