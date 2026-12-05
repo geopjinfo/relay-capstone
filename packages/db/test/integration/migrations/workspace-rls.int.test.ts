@@ -53,6 +53,8 @@ const TENANT_TABLES = [
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
+  // wait_event waitpoints (REQ-284).
+  'waitpoints',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -86,6 +88,11 @@ async function gate(runId: string, approvalId: string, workspace: string): Promi
     `INSERT INTO approvals (id, run_id, node_id, step_seq, message, workspace_id)
      VALUES ($1, $2, 'gate', 1, 'm', $3)`,
     [approvalId, runId, workspace],
+  );
+  await db.pool.query(
+    `INSERT INTO waitpoints (id, run_id, workspace_id, node_id, step_seq, event_name, match_key, deadline_at)
+     VALUES ($1, $2, $3, 'gate', 1, 'customer.reply', 'k', now() + interval '1 hour')`,
+    [approvalId.replace(/^apr_/, 'wpt_'), runId, workspace],
   );
 }
 

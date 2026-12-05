@@ -1,4 +1,5 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
   Catalog,
   ExtensionCatalog,
@@ -365,6 +366,30 @@ function checkParams(
         );
         continue;
       }
+    }
+    if (spec.type === 'wait_event' && p.name === 'timeout_seconds' && typeof value === 'number') {
+      // At least a second: a zero wait would time out before any sender could answer.
+      if (value < 1 || value > MAX_DELAY_SECONDS) {
+        issues.error(
+          'invalid_param_type',
+          path,
+          `param "timeout_seconds" must be between 1 and ${String(MAX_DELAY_SECONDS)} (30 days)`,
+        );
+        continue;
+      }
+    }
+    if (
+      spec.type === 'wait_event' &&
+      p.name === 'event' &&
+      typeof value === 'string' &&
+      !EVENT_NAME_PATTERN.test(value)
+    ) {
+      issues.error(
+        'invalid_param_type',
+        path,
+        'param "event" must be 1 to 128 letters, digits, dots, colons, dashes or underscores, starting with a letter or digit',
+      );
+      continue;
     }
     if (p.enum !== null && (typeof value !== 'string' || !p.enum.includes(value))) {
       issues.error(

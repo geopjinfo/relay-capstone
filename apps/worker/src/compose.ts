@@ -44,6 +44,7 @@ import {
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
+  waitEventExecutor,
   type AiProvider,
   type SideEffectClient,
 } from '@relay/engine';
@@ -145,6 +146,9 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('match_input') === true
       ? { match_input: createMatchInputExecutor() }
+      : {}),
+    ...(deps.extensionNodeTypes?.includes('wait_event') === true
+      ? { wait_event: waitEventExecutor }
       : {}),
   };
 }
