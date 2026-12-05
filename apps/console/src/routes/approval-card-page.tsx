@@ -1,0 +1,396 @@
+import { useNavigate } from '@tanstack/react-router';
+import { useEffect, useRef, useState, type JSX, type SyntheticEvent } from 'react';
+import type { Approval } from '@relay/contract';
+import { useAnnounce } from '../app/announcer.js';
+import { hrefFor } from '../app/router.js';
+import type { Decision } from '../api/endpoints.js';
+import { Button } from '../components/button.js';
+import { COMMENT_MAX } from '../components/decision-dialog.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { RelativeTime } from '../components/relative-time.js';
+import { Skeleton } from '../components/skeleton.js';
+import { StatusChip } from '../components/status-chip.js';
+import { Time } from '../components/time.js';
+import {
+  useApproval,
+  useApprovalInbox,
+  useInboxDecision,
+  useRunSummary,
+} from '../hooks/use-approval-inbox.js';
+import type { DecisionOutcome } from '../hooks/use-approvals.js';
+import { outcomeText } from './approvals-page.js';
+
+type Step = 'idle' | Decision;
+
+const FACT = 'flex flex-wrap items-baseline gap-x-2';
+const TERM = 'text-sm text-fg-muted';
+const BIG = 'min-h-12 flex-1 text-base';
+
+const STEP_TEXT: Readonly<Record<Decision, (id: string) => string>> = {
+  approve: (id) =>
+    `Confirm approving ${id}. The run continues past this gate when a worker picks it up.`,
+  reject: (id) =>
+    `Rejecting ${id}. Give a reason, then confirm. The run stops here and ends as cancelled.`,
+};
+
+/** The run's status beside the facts; a failed read leaves the fact out, not the card. */
+function RunFact(props: { runId: string }): JSX.Element | null {
+  const run = useRunSummary(props.runId);
+  if (run.isPending) return <Skeleton label="Loading the run..." rows={1} />;
+  if (run.isError) return null;
+  return (
+    <li className={FACT}>
+      <span className={TERM}>Run</span>
+      <StatusChip status={run.data.status} labelled />
+    </li>
+  );
+}
+
+/**
+ * The bottom bar: Reject and Approve at thumb height, then a confirm in their place. A reject
+ * confirm also takes the reason, which the api stores as the decision comment (REQ-214).
+ */
+function DecisionBar(props: {
+  approval: Approval;
+  sending: boolean;
+  /** The last failed send for this approval, so the bar starts over when it changes. */
+  failure: unknown;
+  say: (text: string) => void;
+  onConfirm: (decision: Decision, comment: string | undefined) => void;
+}): JSX.Element {
+  const { approval, sending, failure, say, onConfirm } = props;
+  const [step, setStep] = useState<Step>('idle');
+  const [reason, setReason] = useState('');
+  const [invalid, setInvalid] = useState(false);
+  const approveRef = useRef<HTMLButtonElement>(null);
+  const rejectRef = useRef<HTMLButtonElement>(null);
+  const confirmRef = useRef<HTMLButtonElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
+  // Where focus goes once the bar has re-rendered for its new step.
+  const focusNext = useRef<(() => HTMLElement | null) | null>(null);
+  useEffect(() => {
+    const target = focusNext.current;
+    focusNext.current = null;
+    target?.()?.focus();
+  });
+
+  // A failed send puts the bar back at its start, Approve focused, so the person can try again.
+  const lastFailure = useRef<unknown>(null);
+  useEffect(() => {
+    if (failure === null || failure === lastFailure.current) return;
+    lastFailure.current = failure;
+    setStep('idle');
+    setInvalid(false);
+    focusNext.current = () => approveRef.current;
+  }, [failure]);
+
+  const open = (decision: Decision): void => {
+    setStep(decision);
+    setInvalid(false);
+    say(STEP_TEXT[decision](approval.id));
+    focusNext.current = () => (decision === 'reject' ? reasonRef.current : confirmRef.current);
+  };
+  const back = (): void => {
+    const from = step;
+    setStep('idle');
+    setInvalid(false);
+    focusNext.current = () => (from === 'reject' ? rejectRef.current : approveRef.current);
+  };
+  const submitReject = (e: SyntheticEvent<HTMLFormElement>): void => {
+    e.preventDefault();
+    if (sending) return;
+    const trimmed = reason.trim();
+    if (trimmed === '') {
+      setInvalid(true);
+      reasonRef.current?.focus();
+      return;
+    }
+    onConfirm('reject', trimmed);
+  };
+
+  return (
+    <div
+      role="group"
+      aria-label="Decision"
+      className="fixed inset-x-0 bottom-0 z-10 border-t border-border-strong bg-surface px-3 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"
+    >
+      <div className="mx-auto grid max-w-xl gap-2">
+        {step === 'idle' && (
+          <div className="flex gap-3">
+            <Button
+              ref={rejectRef}
+              variant="destructive"
+              className={BIG}
+              onClick={() => {
+                open('reject');
+              }}
+            >
+              Reject
+            </Button>
+            <Button
+              ref={approveRef}
+              className={BIG}
+              onClick={() => {
+                open('approve');
+              }}
+            >
+              Approve
+            </Button>
+          </div>
+        )}
+        {step === 'approve' && (
+          <>
+            <p className="m-0 text-sm">{STEP_TEXT.approve(approval.id)}</p>
+            <div className="flex gap-3">
+              <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
+                Back
+              </Button>
+              <Button
+                ref={confirmRef}
+                className={BIG}
+                disabled={sending}
+                onClick={() => {
+                  if (!sending) onConfirm('approve', undefined);
+                }}
+              >
+                {sending ? 'Sending...' : 'Confirm approve'}
+              </Button>
+            </div>
+          </>
+        )}
+        {step === 'reject' && (
+          <form noValidate onSubmit={submitReject} className="grid gap-2">
+            <label className="grid gap-1 text-sm">
+              Reason (required)
+              <textarea
+                ref={reasonRef}
+                value={reason}
+                rows={2}
+                maxLength={COMMENT_MAX}
+                aria-invalid={invalid ? 'true' : undefined}
+                aria-describedby={invalid ? 'reject-reason-error' : undefined}
+                disabled={sending}
+                onChange={(e) => {
+                  setReason(e.currentTarget.value);
+                  if (invalid) setInvalid(false);
+                }}
+              />
+            </label>
+            {invalid && (
+              <p id="reject-reason-error" className="m-0 text-sm text-danger-text">
+                Give a reason to reject.
+              </p>
+            )}
+            <div className="flex gap-3">
+              <Button variant="secondary" className={BIG} disabled={sending} onClick={back}>
+                Back
+              </Button>
+              <Button type="submit" variant="destructive" className={BIG} disabled={sending}>
+                {sending ? 'Sending...' : 'Confirm reject'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** One approval as a card: the question, the key facts and, while pending, the decision bar. */
+function ApprovalCard(props: {
+  approvalId: string;
+  sending: boolean;
+  failure: unknown;
+  say: (text: string) => void;
+  onConfirm: (approval: Approval, decision: Decision, comment: string | undefined) => void;
+}): JSX.Element {
+  const { approvalId } = props;
+  const query = useApproval(approvalId);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const loaded = query.data !== undefined;
+  useEffect(() => {
+    if (loaded) heading.current?.focus();
+  }, [loaded]);
+
+  if (query.isError) {
+    return (
+      <section aria-labelledby="approval-card-title" className="mx-auto grid max-w-xl gap-3">
+        <h1 id="approval-card-title" className="m-0">
+          Approval {approvalId}
+        </h1>
+        <ErrorBanner
+          error={query.error}
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
+        <a href={hrefFor({ name: 'approvals' })}>Back to the approvals inbox</a>
+      </section>
+    );
+  }
+  if (query.data === undefined) return <Skeleton label="Loading the approval..." rows={4} />;
+  const approval = query.data;
+  const pending = approval.status === 'pending';
+  return (
+    <section
+      aria-labelledby="approval-card-title"
+      className={`mx-auto grid max-w-xl gap-4 ${pending ? 'pb-48' : ''}`}
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <h1 id="approval-card-title" ref={heading} tabIndex={-1} className="m-0 text-xl">
+          Approval {approval.id}
+        </h1>
+        <a href={hrefFor({ name: 'approvals' })} className="text-sm">
+          Inbox
+        </a>
+      </div>
+      {props.failure !== null && <ErrorBanner error={props.failure} />}
+      <figure className="m-0 grid gap-1">
+        <blockquote
+          aria-describedby="approval-card-untrusted"
+          className="m-0 border-l-2 border-border-strong pl-3 text-lg break-words whitespace-pre-wrap"
+        >
+          {approval.message}
+        </blockquote>
+        <figcaption id="approval-card-untrusted" className="text-xs text-fg-muted">
+          Written by whoever started the run, so it can say anything. Check the facts before you
+          decide.
+        </figcaption>
+      </figure>
+      <ul aria-label="Key facts" className="m-0 grid list-none gap-2 p-0">
+        <li className={FACT}>
+          <span className={TERM}>Workflow</span>
+          <a href={hrefFor({ name: 'workflow', workflowId: approval.workflow_id })}>
+            {approval.workflow_id}
+          </a>
+        </li>
+        <RunFact runId={approval.run_id} />
+        <li className={FACT}>
+          <span className={TERM}>Gate</span>
+          <span className="font-mono text-sm">
+            {approval.node_id}, step {approval.step_seq}
+          </span>
+        </li>
+        <li className={FACT}>
+          <span className={TERM}>{pending ? 'Waiting since' : 'Created'}</span>
+          <RelativeTime value={approval.created_at} now={query.dataUpdatedAt} />
+        </li>
+        {!pending && (
+          <li className={FACT}>
+            <span className={TERM}>Outcome</span>
+            <StatusChip status={approval.status} labelled />
+            <Time value={approval.decided_at} />
+          </li>
+        )}
+        {!pending && approval.comment !== undefined && (
+          <li className={FACT}>
+            <span className={TERM}>Comment</span>
+            <span className="break-words whitespace-pre-wrap">{approval.comment}</span>
+          </li>
+        )}
+      </ul>
+      <a href={hrefFor({ name: 'run', runId: approval.run_id })} className="text-sm">
+        Open the run
+      </a>
+      {pending && (
+        <DecisionBar
+          approval={approval}
+          sending={props.sending}
+          failure={props.failure}
+          say={props.say}
+          onConfirm={(decision, comment) => {
+            props.onConfirm(approval, decision, comment);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+function CaughtUp(props: { listFailed: boolean }): JSX.Element {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, []);
+  return (
+    <section aria-labelledby="caught-up-title" className="mx-auto grid max-w-xl gap-3">
+      <h1 id="caught-up-title" ref={heading} tabIndex={-1} className="m-0">
+        {props.listFailed ? 'Decision sent' : 'All caught up'}
+      </h1>
+      <p className="m-0">
+        {props.listFailed
+          ? 'The list of waiting approvals could not be read, so there is no next one to open.'
+          : 'No other approvals are waiting.'}
+      </p>
+      <a href={hrefFor({ name: 'approvals' })}>Back to the approvals inbox</a>
+    </section>
+  );
+}
+
+/**
+ * `#/approve/{id}` (REQ-363): one approval as a card for a phone. Approve and Reject sit in a
+ * bottom bar; each takes a second, announced tap to send, and Reject needs a reason. After an
+ * answer the oldest pending approval left opens. The shell remounts the page for each address,
+ * so announcements go through the console's one live region, which outlives it.
+ */
+export function ApprovalCardPage(props: { approvalId: string }): JSX.Element {
+  const { approvalId } = props;
+  const navigate = useNavigate();
+  const inbox = useApprovalInbox('pending');
+  const announce = useAnnounce();
+  // Keyed by the words: the announcer holds back only a repeat of the same line.
+  const say = (text: string): void => {
+    announce(`approval-card:${text}`, text);
+  };
+  const [failures, setFailures] = useState<ReadonlyMap<string, unknown>>(() => new Map());
+  const [caughtUp, setCaughtUp] = useState<{ at: string; listFailed: boolean } | null>(null);
+  // The pending list as of the last render, read when an answer lands.
+  const rows = useRef(inbox);
+  useEffect(() => {
+    rows.current = inbox;
+  });
+
+  const decide = useInboxDecision((o: DecisionOutcome) => {
+    if (o.kind === 'failed') {
+      setFailures((m) => new Map(m).set(o.approvalId, o.error));
+      return;
+    }
+    const text = outcomeText(o);
+    if (text !== null) say(text);
+    // The first page is oldest first, like the inbox. It was read before this answer, so the
+    // approval just decided is still in it.
+    const list = rows.current;
+    const next = list.isSuccess ? list.approvals.find((a) => a.id !== o.approvalId) : undefined;
+    if (next === undefined) {
+      setCaughtUp({ at: o.approvalId, listFailed: !list.isSuccess });
+      return;
+    }
+    void navigate({ to: '/approve/$approvalId', params: { approvalId: next.id } });
+  });
+
+  const sending = decide.isPending && decide.variables.approvalId === approvalId;
+  return (
+    <>
+      {caughtUp?.at === approvalId ? (
+        <CaughtUp listFailed={caughtUp.listFailed} />
+      ) : (
+        <ApprovalCard
+          key={approvalId}
+          approvalId={approvalId}
+          sending={sending}
+          failure={failures.get(approvalId) ?? null}
+          say={say}
+          onConfirm={(approval, decision, comment) => {
+            if (decide.isPending) return;
+            setFailures((m) => {
+              const copy = new Map(m);
+              copy.delete(approval.id);
+              return copy;
+            });
+            decide.mutate({ approvalId: approval.id, decision, comment });
+          }}
+        />
+      )}
+    </>
+  );
+}

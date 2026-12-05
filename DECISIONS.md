@@ -2443,3 +2443,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** Under George's standing delegation of 2026-12-04, this sign-off of `apps/prism-lite/migrations/0008_request_search.sql` and `0009_prompt_capture.sql` (REQ-419, D-812, D-813) is made on his behalf, not by him. A separate reviewer who didn't build the change read both. No finding was taken before merge. The in-transaction index fallback in 0008 is kept: the RUNBOOK says to prebuild the indexes concurrently on a large `prism.requests`, the post-check refuses an invalid prebuild, and the gateway is off by default. Composite indexes for route and status filters, partial indexes on the nullable step key and trace id, an `updated_at` trigger on `capture_settings` and `SET LOCAL lock_timeout` are follow-ups.
 - **Why:** the project rule is that every SQL statement is read and approved before merge; George delegated that read to a cold reviewer.
 - **Trade-off:** no person read this SQL. An operator who skips the concurrent prebuild blocks gateway writes for the length of the index build.
+
+## D-880 The approval card lives at `#/approve/{id}`, for a signed-in session only
+- **Date:** 2026-12-05
+- **Decision:** REQ-363's single-approval card gets its own address, `#/approve/{approvalId}`, instead of `#/approvals/{id}`. A token tab gets "Page not found" there, and `parseHash`, the v1 reference parser, keeps it not found. The inbox's detail pane links to the card.
+- **Why:** REQ-243's router tests pin `#/approvals/x` as not found, and the v1 address set shouldn't move. A reject reason travels as the decision comment, which only the production profile accepts (REQ-214), so a token tab couldn't complete a reject from the card.
+- **Trade-off:** the plan's screen inventory named `#/approvals/:id`, so the two now differ. A link someone builds by hand from the inbox URL pattern won't open the card.
+
+## D-881 The card confirms inline in a bottom bar, and Reject needs a reason
+- **Date:** 2026-12-05
+- **Decision:** Approve and Reject sit in a fixed bottom bar, each at least 48 px tall and half the width. A first tap swaps the bar for its confirm and Back, instead of opening the inbox's modal dialog. The swap is announced through the console's live region and focus moves to the confirm, or to the reason field for a reject. A blank reason sends nothing. After an answer the card opens the oldest pending approval left in the list as it was read, or says "All caught up".
+- **Why:** on a phone a centred modal puts the confirm mid-screen and under the keyboard, while the bar keeps both taps in the same thumb zone. A required reason gives the requester something to act on, and the api already stores it as the comment. Announcements go through the shell's one live region because the shell remounts the page for each address, which would drop a region kept on the page.
+- **Trade-off:** the inbox still treats a reject comment as optional, so the two screens differ on that point. "Next" comes from the pending list read before the answer, so an approval someone else decided a moment earlier can open and show as decided.
