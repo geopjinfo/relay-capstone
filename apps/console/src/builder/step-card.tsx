@@ -105,6 +105,8 @@ export function StepCard(props: NodeProps<StepNode>): JSX.Element {
         variant="secondary"
         className={FOLD_BUTTON}
         aria-label={`${action} ${branch} branch of ${name}${count}`}
+        // Only the card holding the canvas's tab stop puts its buttons in the Tab order (REQ-326).
+        {...(data.inTabOrder === false ? { tabIndex: -1 } : {})}
         onFocus={(event) => {
           if (fold?.isPointerPressed() === false && event.currentTarget.matches(':focus-visible'))
             showCard();

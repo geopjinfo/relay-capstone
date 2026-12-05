@@ -323,6 +323,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result:** a warm reload (bundle cached, api warm) to all 200 steps listed took 530 to 760 ms, with all 202 canvas cards drawn. Selecting a step by keyboard took 70 to 130 ms (longest Event Timing entry). Each key press in a settings field took 150 to 300 ms.
 - **Against target:** the INP "good" line is 200 ms. Selection meets it; typing doesn't, because every edit rebuilds the graph and redraws every card.
 - **Decision:** ceilings of 3 s, 300 ms and 500 ms catch regressions now (D-1161). REQ-326 owns getting typing under 200 ms.
+- **After REQ-326 (D-1240):** the same test on branch `feature/large-flows`, run three times: a key press 30 to 70 ms, selection 70 to 110 ms, open 580 to 760 ms. Settings edits no longer rebuild the canvas. The ceilings are now 200 ms for both.
 
 ## Planned
 

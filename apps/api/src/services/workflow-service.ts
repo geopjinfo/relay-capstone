@@ -255,6 +255,11 @@ export function createWorkflowService(deps: {
    * sets the built-in patterns (REQ-571). An explicit block, even an empty one, is kept as sent.
    */
   readonly defaultRedaction?: { readonly patterns: readonly string[] } | undefined;
+  /**
+   * False under the graded profile: a `redaction` block is refused as the unknown key v1 saw it,
+   * so the graded contract, codes included, stays v1's (REQ-085, REQ-571).
+   */
+  readonly redaction?: boolean;
   /** Output field names per node type from the catalog (REQ-311), for lint's field check (REQ-312). */
   readonly outputFields?: ReadonlyMap<string, readonly string[]>;
   /** RELAY_EXT_CATALOG: publish accepts the extension's node types, such as `code` (REQ-497). */
@@ -266,6 +271,16 @@ export function createWorkflowService(deps: {
   readonly codeCheck?: (source: string, language: CodeLanguage) => Promise<string | null>;
 }): WorkflowService {
   const { uow, catalog } = deps;
+  const redactionRefused = (definition: WorkflowDefinition) =>
+    deps.redaction === false && definition.redaction !== undefined
+      ? fail('invalid_request', 'redaction is accepted under the production profile only', [
+          {
+            code: 'invalid_request',
+            path: 'body.redaction',
+            message: 'not accepted under the graded profile',
+          },
+        ])
+      : undefined;
 
   // Publish's warning says a node is reachable without its approval; the builder also needs
   // the run that does it, so the canvas can light that path (REQ-312).
@@ -520,6 +535,8 @@ export function createWorkflowService(deps: {
 
     create: (definition, log, source) =>
       uow.transaction(async (repos) => {
+        const refused = redactionRefused(definition);
+        if (refused !== undefined) return refused;
         // A taken id is a 409 whatever the body holds.
         if ((await repos.workflows.get(definition.id)) !== null) {
           return fail('workflow_already_exists', `Workflow ${definition.id} already exists`);
@@ -545,6 +562,8 @@ export function createWorkflowService(deps: {
       }),
 
     update: async (id, definition, log, source) => {
+      const refused = redactionRefused(definition);
+      if (refused !== undefined) return refused;
       // A pure input check, so it costs no transaction or pool connection.
       if (definition.id !== id) {
         return fail('invalid_request', `Body id ${definition.id} does not match path id ${id}`, [

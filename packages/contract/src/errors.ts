@@ -75,6 +75,8 @@ export const API_ERROR_CODES = [
 export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'project_not_deletable',
   'project_move_invalid',
+  // A redaction block is production-only (REQ-571), so graded publish never sends this.
+  'invalid_redaction',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];

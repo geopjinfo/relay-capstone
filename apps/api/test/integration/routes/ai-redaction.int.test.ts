@@ -45,6 +45,34 @@ describe('AI input redaction through the api (REQ-571)', () => {
     expect(Workflow.parse(plain.json()).definition).not.toHaveProperty('redaction');
   });
 
+  it('REQ-571: graded refuses a redaction block as v1 refused an unknown key, on create and edit', async () => {
+    const block = { redaction: { patterns: ['email'] } };
+    const made = await post(graded, '/workflows', definition('wf_redact_graded_block', block));
+    expect(made.statusCode).toBe(400);
+    expect(ErrorBody.parse(made.json()).error).toMatchObject({
+      code: 'invalid_request',
+      details: [{ path: 'body.redaction' }],
+    });
+    expect((await post(graded, '/workflows', definition('wf_redact_graded_edit'))).statusCode).toBe(
+      201,
+    );
+    const edit = await graded.app.inject({
+      method: 'PUT',
+      url: '/workflows/wf_redact_graded_edit',
+      headers: JSON_HEADERS,
+      payload: JSON.stringify(definition('wf_redact_graded_edit', block)),
+    });
+    expect(edit.statusCode).toBe(400);
+    // Nothing graded can send reaches invalid_redaction, so its document leaves the code and field out.
+    const doc = JSON.stringify(
+      (await graded.app.inject({ method: 'GET', url: '/docs/json' })).json(),
+    );
+    expect(doc).not.toContain('invalid_redaction');
+    expect(doc).not.toContain('Masking for AI step prompts');
+    const prodDoc = await prod.app.inject({ method: 'GET', url: '/docs/json', headers: AUTH });
+    expect(JSON.stringify(prodDoc.json())).toContain('invalid_redaction');
+  });
+
   it('REQ-571: an edit without the block keeps the stored masking; an explicit {} clears it', async () => {
     const def = definition('wf_redact_edit');
     expect((await post(prod, '/workflows', def)).statusCode).toBe(201);

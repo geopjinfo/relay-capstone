@@ -1,0 +1,112 @@
+{
+  "id": "wf_contact_form",
+  "name": "Website contact form",
+  "description": "Takes one contact-form submission: billing questions go to #billing, everything else to #support, and the sender gets an email saying it arrived.",
+  "usage": {
+    "when_to_use": "A visitor submitted the website contact form. Post the fields as JSON from your server, never from the browser, since the hook secret must stay private. Not for chat messages (use wf_chat_intake) or refunds.",
+    "input_schema": {
+      "type": "object",
+      "required": ["name", "email", "topic", "message"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The sender's name"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Where the acknowledgment goes"
+        },
+        "topic": {
+          "enum": ["billing", "order", "other"],
+          "description": "The form's topic dropdown"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "What the sender wrote"
+        }
+      },
+      "additionalProperties": false
+    },
+    "examples": [
+      {
+        "name": "billing question",
+        "input": {
+          "name": "Ana Lima",
+          "email": "ana@example.com",
+          "topic": "billing",
+          "message": "I was charged twice for order ord_2001."
+        }
+      },
+      {
+        "name": "general question",
+        "input": {
+          "name": "Sam Okafor",
+          "email": "sam@example.com",
+          "topic": "other",
+          "message": "Do you have a store in Leeds?"
+        }
+      }
+    ],
+    "returns": "A message on #billing or #support, and an acknowledgment email to the sender."
+  },
+  "trigger": {
+    "type": "webhook",
+    "secret": "contact-form-hook-secret-change-me"
+  },
+  "entry": "is_billing",
+  "limits": {
+    "max_steps": 5,
+    "timeout_seconds": 60,
+    "max_ai_tokens": 0
+  },
+  "nodes": [
+    {
+      "id": "is_billing",
+      "type": "condition",
+      "params": {
+        "left": "{{trigger.body.topic}}",
+        "op": "equals",
+        "right": "billing"
+      },
+      "on_true": "to_billing",
+      "on_false": "to_support"
+    },
+    {
+      "id": "to_billing",
+      "type": "notify",
+      "params": {
+        "channel": "chat",
+        "to": "#billing",
+        "message": "Contact form, billing: {{trigger.body.name}} <{{trigger.body.email}}> wrote: {{trigger.body.message}}"
+      },
+      "next": "acknowledge"
+    },
+    {
+      "id": "to_support",
+      "type": "notify",
+      "params": {
+        "channel": "chat",
+        "to": "#support",
+        "message": "Contact form, {{trigger.body.topic}}: {{trigger.body.name}} <{{trigger.body.email}}> wrote: {{trigger.body.message}}"
+      },
+      "next": "acknowledge"
+    },
+    {
+      "id": "acknowledge",
+      "type": "notify",
+      "params": {
+        "channel": "email",
+        "to": "{{trigger.body.email}}",
+        "subject": "We got your message",
+        "message": "Hi {{trigger.body.name}}, thanks for writing to us. A person will reply within one working day."
+      },
+      "next": null
+    }
+  ]
+}
