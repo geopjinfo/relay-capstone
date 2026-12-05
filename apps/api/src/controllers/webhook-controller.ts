@@ -46,14 +46,20 @@ export interface WebhookController {
     deliveryId: string,
     source: AuditSource,
   ): Promise<HttpResult<WebhookDelivery | ErrorBody>>;
+  test(id: string, source: AuditSource): Promise<HttpResult<WebhookDelivery | ErrorBody>>;
 }
 
 const iso = (d: Date | null): string | null => (d === null ? null : d.toISOString());
 
+/** A chat incoming-webhook URL is the credential, so only its origin is ever read back. */
+const shownUrl = (w: WebhookView): string =>
+  w.kind === 'standard' ? w.url : `${URL.parse(w.url)?.origin ?? ''}/…`;
+
 function toWire(w: WebhookView): Webhook {
   return {
     id: w.id,
-    url: w.url,
+    kind: w.kind,
+    url: shownUrl(w),
     description: w.description,
     event_types: [...w.eventTypes],
     workflow_id: w.workflowId,
@@ -90,6 +96,7 @@ export function createWebhookController(service: WebhookService): WebhookControl
     async create(body, log, source) {
       const res = await service.create(
         {
+          kind: body.kind ?? 'standard',
           url: body.url,
           description: body.description ?? '',
           eventTypes: [...new Set(body.event_types)],
@@ -168,6 +175,11 @@ export function createWebhookController(service: WebhookService): WebhookControl
       const res = await service.redeliver(id, deliveryId, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.redeliverWebhook, body: deliveryToWire(res.value) };
+    },
+    async test(id, source) {
+      const res = await service.test(id, source);
+      if (!res.ok) return toErrorResult(res.error);
+      return { status: SUCCESS_STATUS.testWebhook, body: deliveryToWire(res.value) };
     },
   };
 }

@@ -165,6 +165,8 @@ export interface ProjectsTable {
   id: string;
   workspace_id: string;
   name: string;
+  /** Null at the root (REQ-451); same workspace, at most five deep, never a loop. */
+  parent_id: string | null;
   is_default: Defaulted<boolean>;
   created_at: CreatedAt;
 }
@@ -432,6 +434,8 @@ export interface WorkerPresenceTable {
 export interface WebhookEndpointsTable {
   id: string;
   workspace_id: string;
+  /** `standard`, `slack` or `teams` (REQ-440). */
+  kind: Defaulted<string>;
   url: string;
   description: Defaulted<string>;
   event_types: string[];

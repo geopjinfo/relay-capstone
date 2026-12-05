@@ -61,6 +61,7 @@ export {
   type PublishWarning,
   type PublishWarningCode,
   type EnforcedLimit,
+  type CodeSourceProblem,
   type ValidateOptions,
   type ValidationResult,
 } from './validate/validate-definition.js';

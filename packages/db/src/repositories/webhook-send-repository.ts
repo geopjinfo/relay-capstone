@@ -6,6 +6,8 @@ export interface ClaimedDelivery {
   readonly id: string;
   readonly workspaceId: string;
   readonly endpointId: string;
+  /** What the endpoint receives (REQ-440); the sender renders the body for it. */
+  readonly kind: 'standard' | 'slack' | 'teams';
   readonly url: string;
   readonly payload: unknown;
   /** Attempts before this one. */
@@ -62,6 +64,7 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
         endpoint_id: string;
         payload: unknown;
         attempts: number;
+        kind: string;
         url: string;
         secret_version: number;
         secret_ciphertext: Buffer;
@@ -80,12 +83,13 @@ export function createWebhookSendRepository(db: Kysely<Database>): WebhookSendRe
                lease_expires_at = now() + make_interval(secs => ${leaseSeconds})
           FROM due, webhook_endpoints e
          WHERE d.id = due.id AND e.id = d.endpoint_id AND e.workspace_id = d.workspace_id
-        RETURNING d.id, d.workspace_id, d.endpoint_id, d.payload, d.attempts, e.url,
+        RETURNING d.id, d.workspace_id, d.endpoint_id, d.payload, d.attempts, e.kind, e.url,
                   e.secret_version, e.secret_ciphertext`.execute(db);
       return res.rows.map((r) => ({
         id: r.id,
         workspaceId: r.workspace_id,
         endpointId: r.endpoint_id,
+        kind: r.kind === 'slack' || r.kind === 'teams' ? r.kind : 'standard',
         url: r.url,
         payload: r.payload,
         attempts: r.attempts,

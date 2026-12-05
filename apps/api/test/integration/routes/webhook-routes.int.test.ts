@@ -223,6 +223,7 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       {
         action: 'endpoint_created',
         summary: {
+          kind: 'standard',
           origin: 'https://hooks.example.com',
           event_types: ['run.succeeded', 'run.failed'],
           workflow_id: null,
@@ -616,6 +617,120 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       headers: AUTH,
     });
     expect(removed.statusCode).toBe(204);
+  });
+
+  it('REQ-440: a slack or teams channel needs https, reads show only its origin, and the kind is audited', async () => {
+    const plainHttp = await create({
+      kind: 'slack',
+      url: 'http://hooks.slack.com/services/T/B/x',
+      event_types: ['run.failed'],
+    });
+    expect(plainHttp.statusCode).toBe(400);
+    const slack = await created({
+      kind: 'slack',
+      url: 'https://hooks.slack.com/services/T000/B000/secret-token',
+      event_types: ['run.failed', 'run.waiting_approval'],
+    });
+    expect(slack).toMatchObject({ kind: 'slack', url: 'https://hooks.slack.com/…' });
+    const read = Webhook.parse(
+      JSON.parse(
+        (await h.app.inject({ method: 'GET', url: `/webhooks/${slack.id}`, headers: AUTH })).body,
+      ),
+    );
+    expect(read.url).toBe('https://hooks.slack.com/…');
+    expect(JSON.stringify(read)).not.toContain('secret-token');
+    const downgrade = await h.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/${slack.id}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ url: 'http://hooks.slack.com/services/T/B/y' }),
+    });
+    expect(downgrade.statusCode).toBe(400);
+    // Saving the read-back form must not overwrite the real URL, in either spelling.
+    for (const url of [read.url, 'https://hooks.slack.com/%E2%80%A6']) {
+      const masked = await h.app.inject({
+        method: 'PATCH',
+        url: `/webhooks/${slack.id}`,
+        headers: JSON_AUTH,
+        payload: JSON.stringify({ url, description: 'renamed' }),
+      });
+      expect(masked.statusCode).toBe(400);
+      expect(errorOf(masked.body).code).toBe('invalid_request');
+    }
+    expect((await create({ url: read.url, event_types: ['run.failed'] })).statusCode).toBe(400);
+    const stored = await h.tdb.pool.query<{ kind: string; url: string }>(
+      'SELECT kind, url FROM webhook_endpoints WHERE id = $1',
+      [slack.id],
+    );
+    expect(stored.rows).toEqual([
+      { kind: 'slack', url: 'https://hooks.slack.com/services/T000/B000/secret-token' },
+    ]);
+    const audit = await h.tdb.pool.query<{ summary: Record<string, unknown> }>(
+      `SELECT summary FROM audit_events WHERE target_id = $1 AND action = 'endpoint_created'`,
+      [slack.id],
+    );
+    expect(audit.rows[0]?.summary).toMatchObject({
+      kind: 'slack',
+      origin: 'https://hooks.slack.com',
+    });
+    // An endpoint created with no kind given stays standard.
+    const standard = await created({ url: 'https://example.com/std', event_types: ['run.failed'] });
+    expect(standard).toMatchObject({ kind: 'standard', url: 'https://example.com/std' });
+    for (const id of [slack.id, standard.id]) {
+      await h.app.inject({ method: 'DELETE', url: `/webhooks/${id}`, headers: AUTH });
+    }
+  });
+
+  it('REQ-440: test send queues a notification.test delivery the worker sends, audited; a disabled endpoint is refused', async () => {
+    const teams = await created({
+      kind: 'teams',
+      url: 'https://example.webhook.office.com/workflows/abc',
+      event_types: ['run.failed'],
+    });
+    const test = () =>
+      h.app.inject({ method: 'POST', url: `/webhooks/${teams.id}/test`, headers: AUTH });
+    const queued = await test();
+    expect(queued.statusCode, queued.body).toBe(202);
+    const delivery = WebhookDelivery.parse(JSON.parse(queued.body));
+    expect(delivery).toMatchObject({
+      event_type: 'notification.test',
+      state: 'pending',
+      attempts: 0,
+    });
+    expect(delivery.event_id).toMatch(/^0-\d{19}$/);
+    // Two quick tests are two deliveries.
+    expect((await test()).statusCode).toBe(202);
+    expect(await deliveriesOf(teams.id)).toHaveLength(2);
+    const payload = await h.tdb.pool.query<{ payload: unknown }>(
+      'SELECT payload FROM webhook_deliveries WHERE id = $1',
+      [delivery.id],
+    );
+    expect(payload.rows[0]?.payload).toMatchObject({
+      type: 'notification.test',
+      data: { webhook_id: teams.id },
+    });
+    const audit = await h.tdb.pool.query<{ summary: Record<string, unknown> }>(
+      `SELECT summary FROM audit_events WHERE target_id = $1 AND action = 'test_queued' ORDER BY id`,
+      [teams.id],
+    );
+    expect(audit.rows[0]?.summary).toEqual({ delivery_id: delivery.id, kind: 'teams' });
+
+    await h.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/${teams.id}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ enabled: false }),
+    });
+    const refused = await test();
+    expect(refused.statusCode).toBe(400);
+    expect(errorOf(refused.body).message).toContain('disabled');
+    const missing = await h.app.inject({
+      method: 'POST',
+      url: `/webhooks/whk_${'f'.repeat(24)}/test`,
+      headers: AUTH,
+    });
+    expect(missing.statusCode).toBe(404);
+    await h.app.inject({ method: 'DELETE', url: `/webhooks/${teams.id}`, headers: AUTH });
   });
 
   it('REQ-237: a workspace has at most 20 endpoints; the 21st is refused with 409', async () => {
