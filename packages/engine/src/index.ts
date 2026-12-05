@@ -90,6 +90,8 @@ export {
   PRESENCE_INTERVAL_MS,
   recoveryCeilingFeature,
   requiredFeatures,
+  EXTENSION_STEP_FEATURES,
+  extensionStepFeatures,
   type EngineFeature,
 } from './features/engine-features.js';
 export {
