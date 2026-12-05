@@ -17,6 +17,7 @@ import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
   denialMessage,
+  capCouldDeny,
   grantCouldAllow,
   type AccessResolver,
   type Actor,
@@ -200,8 +201,8 @@ export function createPlatformAuth(
 /**
  * The console's session cookie (REQ-211), then its role (REQ-213). The membership and grants
  * are read on every request, like the session, so a role change or a removal takes effect on
- * the next one. A grant is looked at only when the role alone doesn't allow the action, so the
- * run or approval is looked up only then.
+ * the next one. The route's workflow is looked up only when it could change the answer: a
+ * workflow grant could allow what the role doesn't, or a project grant could deny what it does.
  */
 async function sessionAuth(
   sessions: SessionVerifier,
@@ -250,6 +251,7 @@ async function sessionAuth(
     workspaceId: access.workspaceId,
     role: member.role,
     grants: member.grants,
+    caps: member.caps,
   };
   const route = permissionFor(req.method, req.routeOptions.url, routePermissions);
   if (route === null) {
@@ -259,7 +261,16 @@ async function sessionAuth(
   const resource: Resource = { workspaceId: access.workspaceId };
   let checked = resource;
   let verdict = decide(actor, route.action, resource);
-  if (!verdict.allowed && route.target !== 'workspace' && grantCouldAllow(actor, route.action)) {
+  // A project grant can lower the role on one workflow, so a pass on the workspace isn't enough
+  // for a session it could narrow: the route's own workflow decides (REQ-451, D-1183).
+  const narrowed = capCouldDeny(actor, route.action);
+  if (verdict.allowed && narrowed && route.target === 'runs') {
+    verdict = { allowed: false, reason: 'role', role: actor.role };
+  } else if (
+    route.target !== 'workspace' &&
+    route.target !== 'runs' &&
+    (narrowed || (!verdict.allowed && grantCouldAllow(actor, route.action)))
+  ) {
     const workflowId = await workflowOfRoute(access, route, req.params);
     if (workflowId !== null) {
       checked = { ...resource, workflowId };
@@ -281,7 +292,7 @@ async function sessionAuth(
     const now = await access.accessOf(again.userId);
     if (now === null || (await sessions.requiresTotpEnrolment?.(again.userId, now.role)))
       return false;
-    const fresh: Actor = { ...actor, role: now.role, grants: now.grants };
+    const fresh: Actor = { ...actor, role: now.role, grants: now.grants, caps: now.caps };
     return decide(fresh, route.action, checked).allowed;
   });
 }
@@ -309,6 +320,7 @@ async function workflowOfRoute(
       return id === null ? null : access.workflowOf('approval', id);
     }
     case 'workspace':
+    case 'runs':
       return null;
   }
 }

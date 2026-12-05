@@ -27,6 +27,7 @@ const TENANT_TABLES = [
   'steps',
   'approvals',
   'jobs',
+  'project_grants',
   'projects',
   'api_keys',
   'workspace_memberships',
@@ -265,6 +266,12 @@ beforeAll(async () => {
     `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
+  );
+  // A project grant in each workspace (REQ-451).
+  await db.pool.query(
+    `INSERT INTO project_grants (workspace_id, project_id, user_id, role, created_by)
+     VALUES ('ws_default', 'prj_home', 'usr_rls_home', 'viewer', 'usr_rls_home'),
+            ('ws_other', 'prj_other', 'usr_rls_other', 'viewer', 'usr_rls_other')`,
   );
   // An audit event and a seal in each workspace (REQ-215).
   await db.pool.query(

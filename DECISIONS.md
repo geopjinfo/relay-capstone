@@ -2892,6 +2892,18 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Why:** sending only the changed fields keeps a rename from writing a `project_moved` row and keeps the api the one judge of a move. Reading by project uses the filter part one added, so the graded workflow shape stays as it is. Gating on the flags the shell already reads means graded and flag-off deployments make no new call.
 - **Trade-off:** the parent picker filters by the tree it last read, so a concurrent change can still be refused by the api, which shows as an error. The folder view lists one project at a time; there is no single grouped table of every project's workflows.
 
+## D-1183 Project grants cap a member inside a project and are checked against each route's workflow
+- **Date:** 2026-12-05
+- **Decision:** REQ-451 part three adds `project_grants`. A grant caps one member below admin at `viewer`, `approver` or `editor` inside a project and every project below it, and the lowest cap above a workflow wins. The role on a workflow is the workspace role lowered to that cap, then raised by a per-workflow grant there (`roleOnWorkflow`). Admins and owners are never capped, and a grant for one is refused. A session that a cap could narrow for the route's action is always checked against the route's own workflow, run or approval, and bulk cancel and rerun are refused to it.
+- **Why:** PLAN-v2 asks for grants that narrow, not widen, so a cap is the inverse of REQ-213's workflow grants and can sit beside them in one rule. The most specific grant should win, so a workflow grant beats a project cap on its own workflow. The hook used to stop at a workspace-level pass, which is exactly what a cap must override, so a narrowed session pays one extra lookup per run or approval route. Admins manage grants and could lift their own cap, so capping them would only look like a control. Filter-based bulk actions can't be checked per workflow before they start, so they are refused rather than partly enforced.
+- **Trade-off:** caps are loaded per request with a recursive walk over the member's granted projects, fine at folder counts. A member whose cap blocks cancelling or rerunning loses the bulk version of that action everywhere, not only in the capped project. Creating a workflow is still a workspace action, so a capped editor can create one in the default project even if the default project is capped. The console screen for grants came after, in D-1185.
+
+## D-1184 SQL, lock and authorization sign-off for project grants
+- **Date:** 2026-12-05
+- **Decision:** a separate reviewer read migration 0053, `capsOf`, `setProjectGrant` and `removeProjectGrant`, and traced every platform route above viewer for a way around a project cap, then signed the SQL and locks off on George's behalf under his standing delegation. No blocker and no bypass. Its should-fix items were taken: stopping a bulk action now needs what starting one needs, and tests cover the recorded decider role and a failure-handler binding under a cap. The grant write also re-checks under the membership lock that its caller is still an admin or owner, and setting an unchanged role writes no audit row.
+- **Why:** the project rules want every SQL, lock and authorization change read cold before merge; the delegation lets a reviewer with a fresh context do that and record it here.
+- **Trade-off:** `accessOf` reads roles and grants in one statement and caps in a second, so at READ COMMITTED one request can see a grant change between them; the next request sees both. Other hierarchy writes still trust the role the hook read, as before this change.
+
 ## D-1222 Code steps are an engine feature workers declare
 - **Date:** 2026-12-05
 - **Decision:** `code_step` joins `ENGINE_FEATURES`. `requiredFeatures` adds it for a run whose snapshot holds a `code` node, so the run is queued needing it and recovery's `workersMatch` requires it. A worker declares it when its extension catalog lists `code`. The api's start guard maps it to `RELAY_EXT_CATALOG`, so with that flag on the api refuses to start while a live worker lacks it.
@@ -2903,6 +2915,12 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** REQ-450 reads add `org_changed_by` and `org_changed_at` beside the workspace row's `changed_by` and `changed_at`. Runtime limits shows the pair for the level the value comes from: the org's when `source` is `org`, the workspace row's otherwise.
 - **Why:** an inherited value showed the workspace row's author, so a workspace admin was credited with an org admin's change (follow-up #326). Carrying both pairs keeps the read self-describing for the org admin screen REQ-449 will add, without a second request.
 - **Trade-off:** two more nullable fields on a production-only read; the graded spec doesn't carry settings, so it is unchanged.
+
+## D-1185 Console screen for project caps
+- **Date:** 2026-12-05
+- **Decision:** project caps are managed inside Settings > Admin > Projects, in an "Access for {name}" disclosure under each project, not on a page of their own. Opening it reads that project's caps and the member list; it lists each cap with a role select, Save and Remove cap, and an add form offers only members below admin with no cap in that project. Unchanged saves send nothing. Errors reread both lists, the same as a refused move rereads the tree.
+- **Why:** a cap belongs to one project, so the tree an admin already uses is where they look for it. Loading on open keeps the page to one request until someone looks, since most projects have no caps.
+- **Trade-off:** the section shows only the caps set on that project, not ones inherited from a parent; the copy says a cap higher up still applies. Showing the effective cap per member would need an api that resolves it, which can come if admins ask for it.
 
 ## D-1240 The builder keeps the drawn graph when an edit changes no card
 - **Date:** 2026-12-05

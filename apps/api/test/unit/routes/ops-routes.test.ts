@@ -135,7 +135,7 @@ describe('ops routes', () => {
           },
           access: {
             workspaceId: 'ws_default',
-            accessOf: () => Promise.resolve({ role, grants: new Map() }),
+            accessOf: () => Promise.resolve({ role, grants: new Map(), caps: new Map() }),
             workflowOf: () => Promise.resolve(null),
           },
         },

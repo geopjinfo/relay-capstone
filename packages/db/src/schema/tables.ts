@@ -236,6 +236,8 @@ export interface UserIdentitiesTable {
 
 export type WorkspaceRoleColumn = 'owner' | 'admin' | 'editor' | 'approver' | 'viewer';
 export type GrantRoleColumn = 'editor' | 'approver';
+/** The most a project grant lets a member do inside the project (REQ-451, D-1183). */
+export type ProjectCapColumn = 'editor' | 'approver' | 'viewer';
 
 /** A user's one role in a workspace (REQ-213). */
 export interface WorkspaceMembershipsTable {
@@ -261,6 +263,15 @@ export interface WorkflowGrantsTable {
   workflow_id: string;
   user_id: string;
   role: GrantRoleColumn;
+  created_at: CreatedAt;
+}
+
+export interface ProjectGrantsTable {
+  workspace_id: string;
+  project_id: string;
+  user_id: string;
+  role: ProjectCapColumn;
+  created_by: string;
   created_at: CreatedAt;
 }
 
@@ -559,6 +570,7 @@ export interface Database {
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
+  project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;
   audit_events: AuditEventsTable;
   audit_seals: AuditSealsTable;

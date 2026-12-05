@@ -49,6 +49,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   delivery_in_flight: 409,
   project_not_deletable: 409,
   project_move_invalid: 409,
+  project_grant_invalid: 409,
   feature_disabled: 404,
   rate_limited: 429,
   queue_full: 503,
@@ -135,6 +136,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
   project_move_invalid:
     'Create or move of a project under itself, under one of its own projects, or past five levels deep, or a move of the default project out of the root. Retrying does not help (production profile, REQ-451)',
+  project_grant_invalid:
+    'A project grant for a workspace admin or owner, who is never narrowed and manages grants. Retrying does not help (production profile, REQ-451)',
   project_not_deletable:
     'Delete of the workspace default project, or of a project that still holds workflows or projects; move them out first. Retrying does not help (production profile, REQ-448)',
   delivery_in_flight:

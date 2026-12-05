@@ -44,6 +44,9 @@ export {
   createAccessRepository,
   type GrantOutcome,
   type GrantRole,
+  type ProjectCap,
+  type ProjectGrant,
+  type ProjectGrantOutcome,
   type WorkspaceAccess,
   type WorkspaceRole,
 } from './repositories/access-repository.js';
