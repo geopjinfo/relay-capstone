@@ -307,6 +307,12 @@ export {
   type WorkspaceKeyRepository,
 } from './repositories/secret-repository.js';
 export {
+  createSlackLinkRepository,
+  type SlackAccount,
+  type SlackLink,
+  type SlackLinkRepository,
+} from './repositories/slack-link-repository.js';
+export {
   createConnectionReader,
   createConnectionRepository,
   type ConnectionReader,

@@ -535,6 +535,53 @@ describe('approval repository', () => {
     expect(kept.rows[0]).toEqual({ decided_by: user, decided_by_user_id: null });
   });
 
+  it('REQ-461: a Slack decision is recorded as a person, with the user id and role', async () => {
+    const user = `usr_${String(++seq)}`;
+    await db.pool.query(`INSERT INTO users (id, email) VALUES ($1, $2)`, [
+      user,
+      `${user}@example.com`,
+    ]);
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const res = await decide(approvalId, 'rejected', {
+      by: user,
+      via: 'slack',
+      userId: user,
+      role: 'approver',
+      comment: 'Wrong amount',
+    });
+    expect(res).toMatchObject({
+      ok: true,
+      approval: {
+        status: 'rejected',
+        decidedBy: user,
+        decidedVia: 'slack',
+        decidedByUserId: user,
+        decidedRole: 'approver',
+        comment: 'Wrong amount',
+      },
+    });
+    // Only these four ways exist; a person's id and role still need a person's way in.
+    await expect(
+      db.pool.query(`UPDATE approvals SET decided_via = 'email' WHERE id = $1`, [approvalId]),
+    ).rejects.toMatchObject({ constraint: 'approvals_decided_via_check' });
+    await expect(
+      db.pool.query(`UPDATE approvals SET decided_via = 'api_key' WHERE id = $1`, [approvalId]),
+    ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
+  });
+
+  it("REQ-461: pendingAt finds the run's pending gate at a node, and nothing once decided", async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const read = (runId: string, nodeId: string) =>
+      uow.transaction(async (r) => ({ ok: true, id: await r.approvals.pendingAt(runId, nodeId) }));
+    expect((await read(lease.runId, 'gate')).id).toBe(approvalId);
+    expect((await read(lease.runId, 'other')).id).toBeNull();
+    expect((await read('run_missing', 'gate')).id).toBeNull();
+    await decide(approvalId, 'approved');
+    expect((await read(lease.runId, 'gate')).id).toBeNull();
+  });
+
   it('REQ-214: a plain string decider is recorded as the demo token, with no identity', async () => {
     const lease = await claimedRun();
     const { approvalId } = await pause(lease, 1);

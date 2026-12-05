@@ -124,6 +124,10 @@ export const API_ENV_SCHEMA = z
       (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
       int(60, 2_592_000).optional(),
     ),
+    // Slack interactive approvals (REQ-461); required and used only with RELAY_SLACK_APPROVALS on.
+    RELAY_SLACK_SIGNING_SECRET: z.string().min(16).max(256).optional(),
+    // Where people open the console, for the link Slack offers an unlinked user.
+    RELAY_PUBLIC_URL: z.url().optional(),
     // The reverse proxy that ends TLS (REQ-269): IPs or CIDR ranges, comma-separated.
     RELAY_TRUSTED_PROXIES: z
       .string()
@@ -278,6 +282,8 @@ export interface ApiConfig {
   };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
+  /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
+  readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   readonly nlCompilerEnabled: boolean;
   /** Set only when the compiler is on. */
   readonly compilerAi: {
@@ -352,6 +358,7 @@ export const API_SECRET_FILES = [
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
   'AI_GATEWAY_ADMIN_TOKEN',
+  'RELAY_SLACK_SIGNING_SECRET',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -442,6 +449,9 @@ export function loadApiConfig(
     flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
+      : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
+      ? slackIssues(parsed.data, profile.flags)
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
@@ -537,6 +547,16 @@ export function loadApiConfig(
       previousKeks: keks?.ok === true ? keks.keks.previous.length : 0,
     },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
+    slack:
+      flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
+      e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
+      e.RELAY_PUBLIC_URL !== undefined
+        ? {
+            signingSecret: e.RELAY_SLACK_SIGNING_SECRET,
+            // The console route is appended to it, so one trailing slash or none reads the same.
+            publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
+          }
+        : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:
       e.NL_COMPILER_ENABLED && e.AI_MODEL !== undefined && e.AI_API_KEY !== undefined
@@ -606,6 +626,40 @@ const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 /** https, or http on a loopback host only, for a provider or callback on the same machine. */
 function secureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
+}
+
+/**
+ * Slack approvals (REQ-461): a click decides as a linked person, so someone must be able to sign
+ * in to link; the message reaches Slack through an outbound webhook endpoint.
+ */
+function slackIssues(
+  e: ApiEnv,
+  flags: readonly ResolvedFlag[],
+): { path: string; message: string }[] {
+  const issues: { path: string; message: string }[] = (
+    ['RELAY_SLACK_SIGNING_SECRET', 'RELAY_PUBLIC_URL'] as const
+  )
+    .filter((name) => e[name] === undefined)
+    .map((name) => ({ path: name, message: 'is required when RELAY_SLACK_APPROVALS=true' }));
+  if (e.RELAY_PUBLIC_URL !== undefined) {
+    const url = new URL(e.RELAY_PUBLIC_URL);
+    if (!secureOrLoopback(url) || url.search !== '' || url.hash !== '') {
+      issues.push({
+        path: 'RELAY_PUBLIC_URL',
+        message: 'must be an https URL (http only on localhost), with no query or fragment',
+      });
+    }
+  }
+  if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
+    issues.push({
+      path: 'RELAY_SLACK_APPROVALS',
+      message: 'needs RELAY_LOCAL_LOGIN=true or RELAY_OIDC_LOGIN=true',
+    });
+  }
+  if (!flagOn(flags, 'RELAY_WEBHOOKS')) {
+    issues.push({ path: 'RELAY_SLACK_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' });
+  }
+  return issues;
 }
 
 function oidcIssues(e: ApiEnv): { path: string; message: string }[] {

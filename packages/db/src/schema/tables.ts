@@ -133,7 +133,7 @@ export interface ApprovalsTable {
   comment: Defaulted<string | null>;
 }
 
-export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session';
+export type DecidedViaColumn = 'demo_token' | 'api_key' | 'session' | 'slack';
 
 export type WaitpointStatusColumn = 'pending' | 'received' | 'timed_out' | 'closed';
 
@@ -345,6 +345,26 @@ export interface ConnectionVersionsTable {
   ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
+  created_at: CreatedAt;
+}
+
+/** The Relay user a Slack user acts as in a workspace (REQ-461). */
+export interface SlackUserLinksTable {
+  workspace_id: string;
+  slack_team_id: string;
+  slack_user_id: string;
+  user_id: string;
+  linked_at: Defaulted<Date>;
+}
+
+/** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
+export interface SlackLinkCodesTable {
+  code_hash: Buffer;
+  workspace_id: string;
+  slack_team_id: string;
+  slack_user_id: string;
+  expires_at: Timestamp;
+  used_at: Defaulted<Date | null>;
   created_at: CreatedAt;
 }
 
@@ -661,6 +681,8 @@ export interface Database {
   secrets: SecretsTable;
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
+  slack_user_links: SlackUserLinksTable;
+  slack_link_codes: SlackLinkCodesTable;
   workflow_grants: WorkflowGrantsTable;
   project_grants: ProjectGrantsTable;
   trigger_idempotency_keys: TriggerIdempotencyKeysTable;

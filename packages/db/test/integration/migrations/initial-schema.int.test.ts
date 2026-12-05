@@ -99,6 +99,7 @@ describe('initial migration', () => {
       '0058_health_snapshot',
       '0059_run_connection_pins',
       '0060_approval_expiry',
+      '0093_slack_approvals',
     ]);
   });
 

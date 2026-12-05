@@ -32,6 +32,9 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
   'GET /ops/health': on('health:read'),
+  'POST /slack/links': on('slack:link'),
+  'GET /slack/links': on('slack:link'),
+  'DELETE /slack/links/:teamId/:slackUserId': on('slack:link'),
   'GET /admin/features': on('features:read'),
   'GET /organization': on('hierarchy:read'),
   'PATCH /organization': on('hierarchy:manage'),

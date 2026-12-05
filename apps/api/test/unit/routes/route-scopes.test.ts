@@ -339,13 +339,17 @@ describe('route scopes', () => {
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_SLACK_APPROVALS: 'true',
+      RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
+      RELAY_PUBLIC_URL: 'https://relay.example.com',
     });
     await api.close();
     expect(api.routes).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-368, REQ-446: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-368, REQ-446, REQ-461: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -432,6 +436,9 @@ describe('route scopes', () => {
       'POST /connections/:name/enable': 'no_key',
       'POST /connections/:name/check': 'no_key',
       'GET /connections/:name/usage': 'no_key',
+      'POST /slack/links': 'no_key',
+      'GET /slack/links': 'no_key',
+      'DELETE /slack/links/:teamId/:slackUserId': 'no_key',
       'POST /webhooks': 'no_key',
       'GET /webhooks': 'no_key',
       'GET /webhooks/:webhookId': 'no_key',
@@ -590,6 +597,9 @@ describe('route scopes', () => {
         'POST /connections/:name/enable',
         'POST /connections/:name/check',
         'GET /connections/:name/usage',
+        'POST /slack/links',
+        'GET /slack/links',
+        'DELETE /slack/links/:teamId/:slackUserId',
         'GET /audit-events',
         'GET /audit-events/verify',
         'GET /audit-events/export',

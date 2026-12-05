@@ -62,6 +62,9 @@ const TENANT_TABLES = [
   'approval_policies',
   'approval_votes',
   'approval_answers',
+  // Slack interactive approvals (REQ-461).
+  'slack_user_links',
+  'slack_link_codes',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
@@ -309,6 +312,17 @@ beforeAll(async () => {
     `INSERT INTO workflow_grants (workspace_id, workflow_id, user_id, role)
      VALUES ('ws_default', $1, 'usr_rls_home', 'editor'), ('ws_other', $2, 'usr_rls_other', 'editor')`,
     [homeWf, otherWf],
+  );
+  // A Slack link and a link code in each workspace (REQ-461).
+  await db.pool.query(
+    `INSERT INTO slack_user_links (workspace_id, slack_team_id, slack_user_id, user_id)
+     VALUES ('ws_default', 'T1', 'U1', 'usr_rls_home'), ('ws_other', 'T1', 'U1', 'usr_rls_other')`,
+  );
+  await db.pool.query(
+    `INSERT INTO slack_link_codes (code_hash, workspace_id, slack_team_id, slack_user_id, expires_at)
+     VALUES ($1, 'ws_default', 'T1', 'U2', now() + interval '10 minutes'),
+            ($2, 'ws_other', 'T1', 'U2', now() + interval '10 minutes')`,
+    [Buffer.alloc(32, 7), Buffer.alloc(32, 8)],
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(
