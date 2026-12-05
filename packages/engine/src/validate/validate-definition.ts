@@ -59,7 +59,8 @@ export type PublishErrorCode =
   | 'invalid_input_schema'
   | 'invalid_on_failure'
   | 'invalid_redaction'
-  | 'invalid_connection_ref';
+  | 'invalid_connection_ref'
+  | 'invalid_guards';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -261,6 +262,13 @@ function checkFailureRouting(
       'on_failure.workflow_id',
       'a workflow cannot be its own failure handler',
     );
+  }
+}
+
+/** The input guard is a v2 field: refused unless its flag is on (REQ-499). */
+function checkGuards(def: WorkflowDefinition, options: ValidateOptions, issues: IssueList): void {
+  if (def.guards !== undefined && options.aiInputGuard !== true) {
+    issues.error('invalid_guards', 'guards', 'guards needs RELAY_AI_INPUT_GUARD');
   }
 }
 
@@ -761,6 +769,8 @@ export interface ValidateOptions {
   readonly schedules?: boolean;
   /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
   readonly failureRouting?: boolean;
+  /** RELAY_AI_INPUT_GUARD: a definition may carry a `guards` block (REQ-499). */
+  readonly aiInputGuard?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
@@ -797,8 +807,9 @@ export function validateDefinition(
   options: ValidateOptions = {},
 ): ValidationResult {
   const issues = new IssueList();
-  // Definition order: usage sits before trigger.
+  // Definition order: usage and guards sit before trigger.
   checkUsage(def, options, issues);
+  checkGuards(def, options, issues);
   checkTrigger(def, catalog, options, issues);
   checkFailureRouting(def, options, issues);
   if (def.trigger.type !== FAILURE_TRIGGER) {

@@ -2102,6 +2102,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The step card lists an AI step's answer keys as chips.
 - Composer parts are page state until the layout sidecar keeps them (`WorkflowUiNode.composer`, REQ-313, REQ-314); the definition alone is enough to reopen the composer.
 
+### REQ-322 Approval step settings (v2 Must, G7b)
+- An approval step's settings keep its one `message` param, with the data picker and chips (REQ-319), and add help around it. The engine, the api and publish are unchanged.
+- "What the approver needs to see" lists each value a sensitive step after this approval uses that the message doesn't show yet: each value a `requires_approval` step reads through `{{...}}` in its templatable params, where this approval is one of the nearest approvals before that step on a path a run can take. That is publish lint's `approval_context_missing` rule (D-AO/S2). Each value has "Add to message", and "Add all" appears when there is more than one. Adding writes a line `<field>: {{path}}` at the end of the message (`input` for the whole input, `<step> output` for a whole step output), as one undo step per click (D-1245). The help shows only while the message is plain text.
+- "What the approver sees" previews the message as the approver will read it. Each reference shows its example value when a sample or example gives one, otherwise its name in brackets. Under it a stub reads "Approve: the run goes on to <next step>", or "the run ends" when nothing follows, and "Reject: the run stops and ends cancelled. Nothing after this step runs." The stub is text, never an edge.
+- An `approval_context_missing` finding offers a one-click fix, "Show it in <approval>'s message" (or "Show it in the N approvals before <step>" when several approvals guard it). It adds the step's missing values to every nearest approval that doesn't show them, as one undo step, and the finding clears on the next check. The fix is offered only while the finding's step still has the id the finding named (REQ-516's stale guard), and only when every approval it would edit has a unique id and a plain-text message.
+- The console works out the nearest approvals with lint's own rule, and a root test checks both agree on random flows (D-1246).
+- Already built: "Add an approval before" for `approval_path_missing` and `approval_already_used` (REQ-516).
+- Should, not built: the "who approves" picker stored in a versioned approval policy. It waits on REQ-287.
+
 ### REQ-327 Narrator (v2 Must, G7b)
 - `narrate(definition, names?)` in `apps/console/src/narrator/` turns a definition into plain English with no network call, no catalog fetch and no randomness: equal definitions always read the same.
 - It gives a start line from the trigger, then the steps in run order from `entry`, one sentence per pack node type built from its params, with each condition's Yes and No branches nested under it. A path that stops says how: the run ends, it goes back to a step already on the path (a loop), it continues at a step told earlier (a join), or it goes to a step that doesn't exist.
@@ -2384,6 +2393,16 @@ Depends on REQ-210. Decisions D-900, D-901.
 - The flag is off by default and forced off in graded. Hierarchy routes and the workflow list's `project_id` filter accept sessions only and add no API key scope. The filter works with and without pagination and unfiltered list responses keep their existing shape. Publish the enabled contract in the production OpenAPI document and SDK types.
 
 
+### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
+Depends on REQ-448. Decision D-1194.
+
+- A test database seeded with two organizations of two workspaces each, every workspace holding a workflow, a run waiting on an approval, its job and step, and each org an `org_settings` row, proves the schema and repositories hold one org's data away from another's.
+- The second org and its workspaces are plain inserts. Each new workspace gets its own default project, and `migrate` then has nothing to apply, so a deployment that allows a second org needs no migration. v2 has no "one org" setting to switch: nothing in the api creates an org, so the limit is that path, not the schema.
+- The api role, with its transaction set to any of the four workspaces, reads only that workspace's workflows, runs, jobs, steps, approvals, project and workspace row, and only its own org and that org's settings.
+- The api role can't insert a workflow into another org's workspace or a setting into another org, and its updates to another org's run, approval or setting touch no row.
+- The scoped repositories on the api role return only their workspace's workflows, runs and approvals, find nothing by another org's ids, and the hierarchy repository reports the workspace's own org. With the repository filter dropped, row-level security alone still returns only that workspace.
+- The worker role still sees every workspace in every org, since it claims across them.
+
 ### REQ-451 Projects as folders, part one: nesting (v2 Should, G9, size M)
 Depends on REQ-448. Decision D-1180.
 
@@ -2548,3 +2567,16 @@ Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part 
 - Under a version with a form, approve and reject need `form`. A missing form, or one that doesn't match, is 422 `input_invalid` with the first failing field as `form.<field>`, and stores no vote, answer or decision. A `form` sent to a gate whose version has none is 400. With the flag off the decision body has no `form` at all.
 - Each accepted approve or reject stores the decider's answers (author, decision, policy version) in the same transaction as its vote or decision; `GET /approvals/{approvalId}/votes` returns the gate's `form_schema` and its answers, oldest first.
 - Under `graded`, routes, responses and the graded OpenAPI document are unchanged.
+
+### REQ-499 Injection guard on AI steps, part one: rules, record and block (v2 Should, G12, size M)
+
+Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195.
+
+- A workflow may declare `guards: { "ai_input": "record" | "block" }`. Under production, publish and validate accept the field only with `RELAY_AI_INPUT_GUARD` on and otherwise refuse it as `invalid_guards`, a production-only code. A workflow without the field runs exactly as before.
+- The untrusted input of an `ai` step is the text each `{{…}}` in its `prompt` looked up, never the author's own prompt text. A looked-up object or array is checked string by string, keys included. The planner checks it with fixed rules (no model call): `instruction_override`, `secret_request`, `hidden_instructions` (HTML comments, zero-width and direction-control characters) and `template_injection`. The rules are the general ones from the triage corpus (REQ-546); the corpus's dev cases for those rules are flagged and its controls are not.
+- The verdict is stored on the step attempt as `{kind: "input_guard", policy, flagged, score, rules}`, where `score` is the number of rules matched. It never quotes the input. Every attempt of a guarded `ai` step gets one, flagged or not.
+- `record` calls the model as usual. `block` fails a flagged step as permanent `ai_input_flagged`, naming the matched rules. The model is not called and no tokens are spent.
+- A run whose snapshot declares `guards.ai_input` needs the `ai_input_guard` engine feature. Every worker of this version declares it, and the api refuses to start with `RELAY_AI_INPUT_GUARD` on while a live worker lacks it.
+- In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
+- With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
+- Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.

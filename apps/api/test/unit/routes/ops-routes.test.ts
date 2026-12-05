@@ -109,6 +109,7 @@ describe('ops routes', () => {
       'RELAY_WEBHOOKS',
       'RELAY_RECOVERY',
       'RELAY_FAILURE_ROUTING',
+      'RELAY_AI_INPUT_GUARD',
     ]);
   });
 

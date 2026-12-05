@@ -151,4 +151,20 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(p.asked).toEqual([['connection_refs', PRESENCE_FRESH_SECONDS]]);
     expect(refusals).toMatchObject([{ feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' }]);
   });
+
+  it('REQ-499: RELAY_AI_INPUT_GUARD on checks for workers lacking ai_input_guard', async () => {
+    const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
+    const guardOn: ResolvedFlag[] = [
+      {
+        name: 'RELAY_AI_INPUT_GUARD',
+        value: true,
+        source: 'env',
+        graded: 'forced_off',
+        description: 'input guard',
+      },
+    ];
+    const refusals = await featureRefusals(guardOn, p);
+    expect(p.asked).toEqual([['ai_input_guard', PRESENCE_FRESH_SECONDS]]);
+    expect(refusals).toMatchObject([{ feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' }]);
+  });
 });
