@@ -8,10 +8,15 @@ import type {
   Meter,
   RequestLog,
   RequestRow,
+  StreamEvent,
+  StreamingUpstream,
   Upstream,
   UpstreamCall,
+  UpstreamFailure,
   UpstreamResult,
+  UpstreamStreamCall,
 } from '../../src/services/ports.js';
+import { StreamFailure } from '../../src/clients/upstream-stream.js';
 
 export const KEY = 'pk_test_0123456789abcdef0123456789abcdef';
 
@@ -164,3 +169,75 @@ export function fakeCache(fail?: 'get' | 'put'): FakeCache {
     },
   };
 }
+
+export type StreamScript =
+  | UpstreamResult
+  | {
+      readonly events: readonly Record<string, unknown>[];
+      /** Thrown after the events, as a stream that broke mid-way. */
+      readonly breakWith?: UpstreamFailure;
+      /** After the events, wait until cancelled instead of ending. */
+      readonly hang?: boolean;
+    };
+
+export interface ScriptedStreamer extends StreamingUpstream {
+  readonly calls: UpstreamStreamCall[];
+  /** How many opened streams were cancelled. */
+  cancels: number;
+}
+
+/** Opens each stream from the next script; a failed script fails before the first event. */
+export function scriptedStreamer(scripts: readonly StreamScript[]): ScriptedStreamer {
+  const calls: UpstreamStreamCall[] = [];
+  const self: ScriptedStreamer = {
+    calls,
+    cancels: 0,
+    stream(req) {
+      calls.push(req);
+      const s = scripts[calls.length - 1];
+      if (s === undefined) throw new Error('no scripted stream left');
+      if ('kind' in s) {
+        if (s.kind === 'failed') return Promise.resolve(s);
+        throw new Error('scripted streams take events');
+      }
+      const [first, ...later] = s.events.map((data) => ({ raw: JSON.stringify(data), data }));
+      if (first === undefined) throw new Error('a scripted stream needs a first event');
+      let cancelled = false;
+      let wake: () => void = () => undefined;
+      const cancel = () => {
+        if (cancelled) return;
+        cancelled = true;
+        self.cancels += 1;
+        wake();
+      };
+      async function* rest(): AsyncGenerator<StreamEvent> {
+        try {
+          for (const e of later) {
+            await Promise.resolve();
+            if (cancelled) throw new StreamFailure('unavailable', 'cancelled');
+            yield e;
+          }
+          if (s !== undefined && !('kind' in s) && s.breakWith !== undefined) {
+            throw new StreamFailure(s.breakWith, `mock ${s.breakWith}`);
+          }
+          if (s !== undefined && !('kind' in s) && s.hang === true && !cancelled) {
+            await new Promise<void>((r) => (wake = r));
+            throw new StreamFailure('unavailable', 'cancelled');
+          }
+        } finally {
+          cancel();
+        }
+      }
+      return Promise.resolve({ kind: 'open', first, rest: rest(), cancel });
+    },
+  };
+  return self;
+}
+
+export const delta = (content: string): Record<string, unknown> => ({
+  choices: [{ index: 0, delta: { content } }],
+});
+export const usageChunk = (prompt: number, completion: number): Record<string, unknown> => ({
+  choices: [],
+  usage: { prompt_tokens: prompt, completion_tokens: completion },
+});
