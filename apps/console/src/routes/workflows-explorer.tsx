@@ -195,7 +195,7 @@ export function WorkflowsExplorer(props: {
           ? 'The 24-hour stats couldn’t load, so those columns are blank. The list still works.'
           : null}
       </p>
-      {list.workflows.length > 0 && (
+      {!missing && list.workflows.length > 0 && (
         <table role="table" className="max-md:block">
           <caption className="visually-hidden">
             Workflows, newest first, with runs created in the last 24 hours
@@ -256,7 +256,7 @@ export function WorkflowsExplorer(props: {
         </table>
       )}
       {list.loadMoreError !== null && <ErrorBanner error={list.loadMoreError} />}
-      {list.hasMore && (
+      {!missing && list.hasMore && (
         <Button
           variant="secondary"
           className="justify-self-start"

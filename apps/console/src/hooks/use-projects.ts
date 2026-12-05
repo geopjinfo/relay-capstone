@@ -13,8 +13,8 @@ export function projectsEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
-/** The workspace's projects, read only where they exist, so graded sessions make no extra call. */
 /**
+ * The workspace's projects, read only where they exist, so graded sessions make no extra call.
  * `checked` is for a page that already read the flags itself: it reads projects whatever the
  * shell's one-off flags read said, so a failed or early read can't leave it waiting.
  */
