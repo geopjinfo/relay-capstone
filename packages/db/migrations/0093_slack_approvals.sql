@@ -21,6 +21,9 @@ ALTER TABLE approvals ADD CONSTRAINT approvals_decision_identity_check CHECK (
   AND (decided_role IS NULL OR (decided_via IS NOT NULL AND decided_via IN ('session', 'slack')))
   AND (decided_by_user_id IS NULL
     OR (decided_via IS NOT NULL AND decided_via IN ('session', 'slack')))
+  -- A Slack decision always names its person and role, since no row was decided from Slack
+  -- before this. The user id may go NULL later when the user is deleted (ON DELETE SET NULL).
+  AND (decided_via IS DISTINCT FROM 'slack' OR decided_role IS NOT NULL)
 ) NOT VALID;
 
 -- Which Relay user a Slack user acts as here. One Relay user may link several Slack accounts;

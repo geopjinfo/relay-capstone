@@ -568,6 +568,10 @@ describe('approval repository', () => {
     await expect(
       db.pool.query(`UPDATE approvals SET decided_via = 'api_key' WHERE id = $1`, [approvalId]),
     ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
+    // A Slack decision always carries the person's role.
+    await expect(
+      db.pool.query(`UPDATE approvals SET decided_role = NULL WHERE id = $1`, [approvalId]),
+    ).rejects.toMatchObject({ constraint: 'approvals_decision_identity_check' });
   });
 
   it("REQ-461: pendingAt finds the run's pending gate at a node, and nothing once decided", async () => {

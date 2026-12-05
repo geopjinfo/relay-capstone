@@ -186,6 +186,17 @@ describe('database roles', () => {
       expect(row.ok, `${row.role} ${row.fn}`).toBe(row.role === 'relay_purge');
   });
 
+  it('REQ-461: the api can not rewrite which Slack account or workspace a link or code is for', async () => {
+    for (const sql of [
+      `UPDATE slack_user_links SET slack_user_id = 'U9'`,
+      `UPDATE slack_user_links SET workspace_id = 'ws_other'`,
+      `UPDATE slack_link_codes SET slack_user_id = 'U9'`,
+      `UPDATE slack_link_codes SET workspace_id = 'ws_other'`,
+    ]) {
+      await denied('relay_api', sql);
+    }
+  });
+
   it('REQ-218, REQ-461: each runtime role holds exactly its listed table privileges, and none is a login role', async () => {
     for (const role of ROLES) {
       const res = await db.pool.query<{ table_name: string; privilege_type: string }>(
@@ -327,7 +338,7 @@ describe('database roles', () => {
     });
   });
 
-  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets and schedules", async () => {
+  it("REQ-218: the worker can't read identity or keys, or delete runs; the api deletes nothing but sessions, login throttle rows, rate limit buckets, schedules and Slack links and codes", async () => {
     for (const table of [
       'api_keys',
       'users',

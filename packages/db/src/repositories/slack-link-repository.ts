@@ -142,7 +142,8 @@ export function createSlackLinkRepository(
         .executeTakeFirst();
       if (spent === undefined) return null;
       const account = { teamId: spent.slack_team_id, userId: spent.slack_user_id };
-      // Locked, so the previous owner read here is the one the upsert below replaces.
+      // Who held the link before, for the audit row. The spend above already holds the live-code
+      // row, so no other redeem of this Slack account can run until this one commits.
       const before = await db
         .selectFrom('slack_user_links')
         .select('user_id')
