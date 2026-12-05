@@ -115,6 +115,11 @@ describe('Fields view model (REQ-360)', () => {
     expect(read(1e-25)).toEqual({ kind: 'number', text: '1e-25' });
     expect(read(1.5e21)).toEqual({ kind: 'number', text: '1.5e+21' });
     expect(read(-0)).toEqual({ kind: 'number', text: '0' });
+    expect(read(0.000012345678901234568)).toEqual({
+      kind: 'number',
+      text: '0.000012345678901234568',
+    });
+    expect(read(1e-7)).toEqual({ kind: 'number', text: '1e-7' });
     expect(field(read({ amount_usd: 1e-9 }), 'amount_usd')).toMatchObject({ text: 'USD 1e-9' });
   });
 

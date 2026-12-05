@@ -201,14 +201,16 @@ function currencyOf(key: string, siblings: Record<string, unknown> | null): stri
 }
 
 /**
- * Grouped digits for everyday sizes; outside them Intl would round (1e-25 reads "0") or pad,
- * so the number is shown exactly as JavaScript writes it.
+ * Grouped digits when Intl can hold every digit JavaScript writes for the number; otherwise
+ * (exponent form, or more than Intl's 20 fraction digits) the number as JavaScript writes it,
+ * so nothing is ever rounded.
  */
 function exactNumber(value: number, ctx: Context, currency: string | null): string {
   const n = Object.is(value, -0) ? 0 : value;
-  const abs = Math.abs(n);
-  if (abs !== 0 && (abs < 1e-6 || abs >= 1e21)) {
-    return currency === null ? String(n) : `${currency} ${String(n)}`;
+  const plain = String(n);
+  const fraction = plain.split('.')[1]?.length ?? 0;
+  if (plain.includes('e') || fraction > 20) {
+    return currency === null ? plain : `${currency} ${plain}`;
   }
   return new Intl.NumberFormat(ctx.locale, {
     maximumFractionDigits: 20,
