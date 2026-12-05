@@ -29,11 +29,12 @@ import {
   type NodeDef,
   type Port,
 } from './edits.js';
-import { buildGraph } from './graph-model.js';
+import { buildGraph, TRIGGER_ID } from './graph-model.js';
 import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
 import { InsertContext } from './insert-edge.js';
 import { paletteSteps, StepPalette } from './step-palette.js';
 import { StepForm, type CatalogEntry } from './step-form.js';
+import { said as selectionSaid, StepsList } from './steps-list.js';
 
 const PORT_NAMES: Readonly<Record<Port, string>> = {
   next: 'Then',
@@ -162,6 +163,9 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
     setTypingRound((n) => n + 1);
   }, []);
   const graph = useMemo(() => buildGraph(definition, undefined, names), [definition, names]);
+  // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
+  const [showCanvas, setShowCanvas] = useState(false);
+  const canvasId = useId();
   const ids = [...new Set(definition.nodes.map((n) => n.id))];
   const picked = ids.filter((id) => selected.has(id));
   const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
@@ -295,8 +299,20 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
           Redo
         </Button>
       </div>
+      <Button
+        variant="secondary"
+        className={`${SMALL} min-h-6 justify-self-start md:hidden`}
+        aria-expanded={showCanvas}
+        aria-controls={canvasId}
+        onClick={() => {
+          setShowCanvas((v) => !v);
+        }}
+      >
+        {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
+      </Button>
       <InsertContext.Provider value={openPalette}>
         <div
+          className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem]"
           onKeyDown={onKeyDown}
           onCopy={(e) => {
             const text = copySteps(definition, picked);
@@ -310,15 +326,32 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
             paste(e.clipboardData.getData('text/plain'));
           }}
         >
-          <Canvas
-            graph={graph}
-            label="Builder canvas"
-            mode="edit"
-            developer
-            heightClass="h-[70vh]"
-            selected={selected}
-            onSelectionChange={onSelectionChange}
-          />
+          <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
+            <Canvas
+              graph={graph}
+              label="Builder canvas"
+              mode="edit"
+              developer
+              heightClass="h-[70vh]"
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </div>
+          <div className="order-first md:order-none">
+            <StepsList
+              definition={definition}
+              names={names}
+              typeNames={typeNames}
+              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+              selected={selected}
+              onSelect={(next) => {
+                setSelected(new Set(next));
+                setStatus(selectionSaid(next));
+              }}
+              onAdd={openPalette}
+              onDelete={startDelete}
+            />
+          </div>
         </div>
       </InsertContext.Provider>
       <p role="status" className="m-0 min-h-5 text-sm">
@@ -336,8 +369,8 @@ export function BuilderEditor(props: { definition: WorkflowDefinition }): JSX.El
         {picked.length === 0 && (
           <>
             <p className="m-0 text-sm text-fg-muted">
-              Select a step on the canvas to change it. Shift+click adds a step to the selection.
-              Ctrl+V pastes copied steps at the start.
+              Select a step on the canvas or in the Steps list to change it. Shift+click adds a step
+              to the selection. Ctrl+V pastes copied steps at the start.
             </p>
             <div className="flex flex-wrap gap-1">
               <Button
