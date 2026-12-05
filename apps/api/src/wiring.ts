@@ -17,6 +17,7 @@ import {
   createApprovalPolicyRepository,
   createSecretRepository,
   createConnectionRepository,
+  createSlackLinkRepository,
   createHierarchyRepository,
   createRepositories,
   createWorkflowRepository,
@@ -114,6 +115,9 @@ import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
 import { connectionRoutes } from './routes/connection-routes.js';
+import { createSlackLinkService } from './services/slack-link-service.js';
+import { createSlackLinkController } from './controllers/slack-link-controller.js';
+import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { createWebhookService } from './services/webhook-service.js';
 import { createWebhookController } from './controllers/webhook-controller.js';
 import { webhookEndpointRoutes } from './routes/webhook-routes.js';
@@ -1295,11 +1299,26 @@ export function wireApi(w: Wiring): WiredApi {
       ...keyRoutes,
       ...secretsRoutes,
       ...connectionsRoutes,
+      ...slackLinkRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_SLACK_APPROVALS')),
       ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
   };
+}
+
+/** A signed-in user's Slack links (REQ-461), only with RELAY_SLACK_APPROVALS on. */
+function slackLinkRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      slackLinks: createSlackLinkRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+    }),
+    hooks,
+  );
+  return [slackLinkRoutes(createSlackLinkController(createSlackLinkService({ uow })))];
 }
 
 /**

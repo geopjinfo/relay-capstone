@@ -216,7 +216,19 @@ export {
   DecisionRequest,
   DecisionResponse,
   MAX_DECISION_COMMENT,
+  ProductionApproval,
+  ProductionApprovalListResponse,
+  ProductionDecisionResponse,
 } from './approvals.js';
+export {
+  SlackId,
+  SlackLink,
+  SlackLinkCode,
+  SlackLinkList,
+  SlackLinkParams,
+  SlackLinkPreview,
+  SlackLinkRequest,
+} from './slack.js';
 export {
   ApprovalAnswer,
   ApprovalPolicy,

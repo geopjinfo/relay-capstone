@@ -2454,6 +2454,20 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With `RELAY_CONNECTIONS` on, publish accepts four more `http_request` params; with it off (and always under graded) they stay `unknown_param`, as in v1. `query` maps up to 50 names to strings, numbers, booleans or templates for one; the worker appends them to the URL after any query it has, encoded. `response` maps 1 to 50 field names (`^[a-z][a-z0-9_]{0,63}$`) to RFC 6901 JSON Pointers into the response body, and the step's output gains `fields` with each value, or null where the pointer finds nothing. `timeout_ms` (100 to 120000) and `max_response_bytes` (1 to 10 MiB) can only shorten the worker's `HTTP_TIMEOUT_MS` and lower its `UPSTREAM_MAX_RESPONSE_BYTES`. Bad values are `invalid_param_type`.
 - A run whose snapshot uses any of them needs the engine feature `http_request_params`, which every worker from this change declares; with `RELAY_CONNECTIONS` on the api refuses to start while a live worker lacks it.
 - With connections off nothing changes, and the graded `http_request` is unchanged.
+### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
+
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 and D-1331. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+
+Part one (link and identity):
+
+- A Slack user is linked to one Relay user per workspace. An unlinked Slack user is offered a one-time code (32 random bytes, base64url) that works once, for 10 minutes by the database's clock; only its SHA-256 is stored, and a new code replaces the Slack user's unspent one, even when two are offered at once. Codes that ended over a day ago are swept on the next offer.
+- `POST /slack/links/preview` with `{"code"}` answers whose Slack account the code would link (team and user id, the Slack username and workspace domain as plain text, and the expiry) without spending it, so the console can ask the person to confirm it is their own account.
+- `POST /slack/links` with `{"code"}` spends the code for the signed-in person and answers 201 with the Slack team and user id. An unknown, spent or expired code is 422 `slack_link_invalid`; a malformed one is 400. Linking again moves the Slack account to the new person. `GET /slack/links` lists the person's links and `DELETE /slack/links/{teamId}/{slackUserId}` removes one (204, or 404 when it isn't theirs). Only a signed-in session may call these: the demo token gets 403 and no API key can call them.
+- Linking and unlinking write `auth` audit rows (`slack_linked`, `slack_unlinked`) naming the Slack team and user. When a link moves to someone else, the earlier owner gets a `slack_unlinked` row naming who it moved to.
+- A decision from Slack is recorded as the linked person with `decided_via: slack`, their user id and the role they hold on the workflow, like a signed-in decision. The production approval answers may show `decided_via: slack`; the graded document is unchanged.
+- Deleting a Relay user removes their links. Removing a membership leaves the link, and the decision refuses a non-member.
+
+Part two (interactions) and part three (the message and the console link page) follow on this branch's successors.
 
 ## v2 G12 developer experience
 

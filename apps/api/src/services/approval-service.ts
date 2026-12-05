@@ -82,6 +82,11 @@ export interface DecisionInput {
   readonly comment?: string;
   /** Answers to the gate's form (REQ-287 part two); only with approval policies on. */
   readonly form?: Readonly<Record<string, unknown>>;
+  /**
+   * A Slack click (REQ-461): `actor` is then the linked Relay user, built as a session is, and
+   * the decision is recorded as made from Slack.
+   */
+  readonly via?: 'slack';
 }
 
 /**
@@ -99,7 +104,7 @@ export function deciderFor(input: DecisionInput, workflowId: string): Decider {
   if (actor.kind === 'api_key') return { by: actor.keyId, via: 'api_key', ...comment };
   return {
     by: actor.userId,
-    via: 'session',
+    via: input.via ?? 'session',
     userId: actor.userId,
     role: roleOnWorkflow(actor, workflowId),
     ...comment,
@@ -338,6 +343,7 @@ export function createApprovalService(deps: {
                   votes,
                   required: policy.requiredApprovals,
                   ...(request.comment === undefined ? {} : { comment: request.comment }),
+                  ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
                 },
               });
               log.info(
@@ -398,6 +404,8 @@ export function createApprovalService(deps: {
           workflow_id: run.workflowId,
           node_id: decided.approval.nodeId,
           ...(request.comment === undefined ? {} : { comment: request.comment }),
+          // The source's channel is the api; this says the person pressed a Slack button.
+          ...(decider.via === 'slack' ? { decided_via: decider.via } : {}),
           after: { run_status: run.status },
         },
       });

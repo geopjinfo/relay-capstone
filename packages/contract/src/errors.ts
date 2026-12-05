@@ -67,6 +67,7 @@ export const API_ERROR_CODES = [
   'input_invalid',
   'connection_missing',
   'connection_check_refused',
+  'slack_link_invalid',
   'webhook_signature_missing',
   'webhook_signature_invalid',
   'database_unavailable',
@@ -92,6 +93,7 @@ export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = [
   'invalid_connection_ref',
   'connection_missing',
   'connection_check_refused',
+  'slack_link_invalid',
 ];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
