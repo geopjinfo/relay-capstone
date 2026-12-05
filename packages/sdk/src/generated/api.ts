@@ -25242,10 +25242,10 @@ export interface paths {
                     /** @description The input guard on this workflow's ai steps */
                     guards?: {
                       /**
-                       * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                       * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                        * @enum {string}
                        */
-                      ai_input: 'record' | 'block';
+                      ai_input: 'record' | 'block' | 'require_approval';
                     };
                     id: string;
                     limits: {
@@ -25377,9 +25377,10 @@ export interface paths {
                     } | null;
                     finished_at: string | null;
                     guard?: {
+                      approval_id?: string;
                       flagged: boolean;
                       /** @enum {string} */
-                      policy: 'record' | 'block';
+                      policy: 'record' | 'block' | 'require_approval';
                       rules: (
                         | 'hidden_instructions'
                         | 'instruction_override'
@@ -25429,10 +25430,10 @@ export interface paths {
                     /** @description The input guard on this workflow's ai steps */
                     guards?: {
                       /**
-                       * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                       * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                        * @enum {string}
                        */
-                      ai_input: 'record' | 'block';
+                      ai_input: 'record' | 'block' | 'require_approval';
                     };
                     id: string;
                     limits: {
@@ -30578,9 +30579,10 @@ export interface paths {
               } | null;
               finished_at: string | null;
               guard?: {
+                approval_id?: string;
                 flagged: boolean;
                 /** @enum {string} */
-                policy: 'record' | 'block';
+                policy: 'record' | 'block' | 'require_approval';
                 rules: (
                   | 'hidden_instructions'
                   | 'instruction_override'
@@ -31069,10 +31071,10 @@ export interface paths {
               /** @description The input guard on this workflow's ai steps */
               guards?: {
                 /**
-                 * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                 * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                  * @enum {string}
                  */
-                ai_input: 'record' | 'block';
+                ai_input: 'record' | 'block' | 'require_approval';
               };
               id: string;
               limits: {
@@ -46947,10 +46949,10 @@ export interface paths {
             /** @description The input guard on this workflow's ai steps */
             guards?: {
               /**
-               * @description record checks and stores a verdict; block also fails a flagged step before the model call
+               * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                * @enum {string}
                */
-              ai_input: 'record' | 'block';
+              ai_input: 'record' | 'block' | 'require_approval';
             };
             id: string;
             limits: {
@@ -47027,10 +47029,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -47895,10 +47897,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -48409,10 +48411,10 @@ export interface paths {
             /** @description The input guard on this workflow's ai steps */
             guards?: {
               /**
-               * @description record checks and stores a verdict; block also fails a flagged step before the model call
+               * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                * @enum {string}
                */
-              ai_input: 'record' | 'block';
+              ai_input: 'record' | 'block' | 'require_approval';
             };
             id: string;
             limits: {
@@ -48489,10 +48491,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -50863,10 +50865,10 @@ export interface paths {
                   /** @description The input guard on this workflow's ai steps */
                   guards?: {
                     /**
-                     * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                     * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                      * @enum {string}
                      */
-                    ai_input: 'record' | 'block';
+                    ai_input: 'record' | 'block' | 'require_approval';
                   };
                   id: string;
                   limits: {
@@ -53636,10 +53638,10 @@ export interface paths {
                   /** @description The input guard on this workflow's ai steps */
                   guards?: {
                     /**
-                     * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                     * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                      * @enum {string}
                      */
-                    ai_input: 'record' | 'block';
+                    ai_input: 'record' | 'block' | 'require_approval';
                   };
                   id: string;
                   limits: {
@@ -57998,10 +58000,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -65339,10 +65341,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -65958,10 +65960,10 @@ export interface paths {
                 /** @description The input guard on this workflow's ai steps */
                 guards?: {
                   /**
-                   * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                   * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                    * @enum {string}
                    */
-                  ai_input: 'record' | 'block';
+                  ai_input: 'record' | 'block' | 'require_approval';
                 };
                 id: string;
                 limits: {
@@ -66931,10 +66933,10 @@ export interface paths {
                   /** @description The input guard on this workflow's ai steps */
                   guards?: {
                     /**
-                     * @description record checks and stores a verdict; block also fails a flagged step before the model call
+                     * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                      * @enum {string}
                      */
-                    ai_input: 'record' | 'block';
+                    ai_input: 'record' | 'block' | 'require_approval';
                   };
                   id: string;
                   limits: {
@@ -67877,10 +67879,10 @@ export interface paths {
             /** @description The input guard on this workflow's ai steps */
             guards?: {
               /**
-               * @description record checks and stores a verdict; block also fails a flagged step before the model call
+               * @description record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it
                * @enum {string}
                */
-              ai_input: 'record' | 'block';
+              ai_input: 'record' | 'block' | 'require_approval';
             };
             id: string;
             limits: {

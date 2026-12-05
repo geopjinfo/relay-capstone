@@ -573,7 +573,7 @@ export interface JobRepository {
   lockForUpdate(runId: string): Promise<LockedJob | null>;                // api: reject and cancel
 }
 export interface ApprovalRepository {
-  // The most recent approvals row for this run with step_seq < beforeSeq, or null.
+  // The most recent approval node's row for this run with step_seq < beforeSeq, or null (D-1197).
   // The engine allows the sensitive node only if it exists and status === 'approved'.
   latestGateBefore(runId: string, beforeSeq: number):
     Promise<{ approvalId: string; runId: string; nodeId: string; stepSeq: number; status: ApprovalStatus } | null>;
@@ -1123,10 +1123,12 @@ Nothing else writes the table, and no row is ever moved out of `approved` or `re
 
 ```sql
 -- packages/db, ApprovalRepository.latestGateBefore
-SELECT id, run_id, node_id, step_seq, status
-FROM approvals
-WHERE run_id = $1 AND step_seq < $2
-ORDER BY step_seq DESC
+-- Only an approval node's row is a gate: a guarded ai step's approval (REQ-499, D-1197) never counts.
+SELECT a.id, a.run_id, a.node_id, a.step_seq, a.status
+FROM approvals a
+JOIN steps s ON s.run_id = a.run_id AND s.step_seq = a.step_seq
+WHERE a.run_id = $1 AND a.step_seq < $2 AND s.node_type = 'approval'
+ORDER BY a.step_seq DESC
 LIMIT 1;
 
 -- packages/db, StepRepository.latestSensitiveStepBefore (D-081)
@@ -1167,6 +1169,8 @@ sequenceDiagram
 A transport error (timeout, connection error, 5xx, 408, 429) is transient and goes through the normal persisted retry (9b); a validation failure never does, and `ai_output_invalid` after the repair is permanent (D-007). Each attempt records `finish_reason`. Ajv compiles each `output_schema` once per snapshot and caches it. `ajv-formats` covers `email` and `date-time`. Enum fields in the schema are what makes branching safe: a condition on `category` can only ever see one of the declared values.
 
 **Input guard (v2, REQ-499, D-1195).** With `RELAY_AI_INPUT_GUARD` on in production, a workflow may declare `"guards": {"ai_input": "record" | "block"}`. When the planner builds an `ai` step of such a workflow, it checks the strings each `{{…}}` in the prompt looked up (every string and key inside an object or array on its own, so JSON escapes can't split a phrase), with fixed rules: `instruction_override`, `secret_request`, `hidden_instructions` and `template_injection`. It never checks the author's own prompt text and never asks a model. The verdict `{kind: input_guard, policy, flagged, score, rules}` is the first record of the attempt and never quotes the input. Under `block`, a flagged step fails permanent `ai_input_flagged` before the provider is called, so it spends no tokens. Under `record`, the call goes ahead. The planner rebuilds the verdict on every attempt from the same scope, so a retry or reclaim gets the same one, and nothing new is written outside the attempt's existing checkpoint. A guarded run needs the `ai_input_guard` engine feature (REQ-223b). The production trace lifts the latest verdict into the step's `guard`.
+
+**Guard approval (v2, REQ-499 part two, D-1197).** Under `"ai_input": "require_approval"`, a flagged `ai` step parks instead of calling the model: the executor returns `wait_approval` with the verdict, and the worker's usual approval checkpoint writes the `waiting` row (verdict in its attempts), a `pending` approval bound to the ai step's `(run_id, node_id, step_seq)`, `waiting_approval` on the run and a parked job. Its message names the matched rules only. The decision API is unchanged: reject cancels the run, approve requeues it. On the next claim the worker reads the approval at exactly that step (`ApprovalRepository.atStep`), the planner stamps `approval_id` on the verdict, and the executor calls the model under the same row, which then ends like any ai attempt (`succeeded`, `failed`, or `retry_wait` on a transient error, which re-plans with the same approval and never parks twice). A clean input under `require_approval` runs straight through. The gate lookup only counts an `approval` node's row, so an approved guard can never open a `requires_approval` node. These runs also need the `ai_input_guard_approval` engine feature, so a part-one worker never sends a flagged input to the model.
 
 Offline note, about the pack's mock LLM on 9001 (`AI_PROVIDER=mock`):
 
@@ -1626,7 +1630,7 @@ Config is parsed once at startup with Zod, from `process.env` (Node 22 `--env-fi
 | `AI_GATEWAY_TIMEOUT_MS` | int, 100 to 60000: each admin call to the gateway | 5000 | no | api | default |
 | `RELAY_SCHEDULES` | boolean, a v2 (`forced_off`) flag: published schedule triggers fire from every api replica (REQ-233, 9i) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_FAILURE_ROUTING` | boolean, a v2 (`forced_off`) flag that enables `on_failure`, the `failures` consumer and `GET /stats/failures` (REQ-238) | `false` | no | api | unset |
-| `RELAY_AI_INPUT_GUARD` | boolean, a v2 (`forced_off`) flag: publish accepts `guards.ai_input` (`record` or `block`), and the api refuses to start while a live worker lacks `ai_input_guard` (REQ-499, 9e) | `false` | no | api | unset |
+| `RELAY_AI_INPUT_GUARD` | boolean, a v2 (`forced_off`) flag: publish accepts `guards.ai_input` (`record`, `block` or `require_approval`), and the api refuses to start while a live worker lacks `ai_input_guard` or `ai_input_guard_approval` (REQ-499, 9e) | `false` | no | api | unset |
 | `RELAY_ADMIN_INTEGRATIONS` | boolean, a v2 (`forced_off`) flag the api only reports: Admin's API keys, Secrets, Outbound webhooks and Schedules sections name the disabled backing flag instead of calling its routes (REQ-437). Left out of the graded `/ops/flags` list | `false` | no | api | unset |
 | `RELAY_TRIGGER_IDEMPOTENCY` | boolean, a v2 (`forced_off`) flag: the manual trigger honours `Idempotency-Key` (REQ-229, 13.1.3) | `false` under `graded`, `true` under `production` | no | api | unset |
 | `RELAY_SESSION_IDLE_MINUTES` | int, 5 to 1440, not above the absolute lifetime | 30 | no | api | default |

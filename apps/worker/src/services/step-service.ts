@@ -358,6 +358,34 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
   }
 
   /** The two gate reads, only when the next node needs them (D-081). */
+  /**
+   * The approval bound to the guarded ai step about to run, read only under
+   * `guards.ai_input: require_approval` (REQ-499 part two, D-1197).
+   */
+  async function guardApprovalRead(p: Progress): Promise<{ guardApproval?: GateRow | null }> {
+    if (p.run.snapshot.guards?.ai_input !== 'require_approval') return {};
+    const nodeId = p.openStep?.nodeId ?? p.currentNodeId;
+    const node = nodeId === null ? undefined : p.run.snapshot.nodes.find((n) => n.id === nodeId);
+    if (node?.type !== 'ai') return {};
+    const stepSeq = p.openStep?.stepSeq ?? p.stepsExecuted + 1;
+    const row = await uow.transaction(async (repos) => ({
+      ok: true,
+      row: await repos.approvals.atStep(p.run.id, stepSeq),
+    }));
+    return {
+      guardApproval:
+        row.row === null
+          ? null
+          : {
+              approvalId: row.row.id,
+              runId: row.row.runId,
+              nodeId: row.row.nodeId,
+              stepSeq: row.row.stepSeq,
+              status: row.row.status,
+            },
+    };
+  }
+
   async function gateReads(
     p: Progress,
   ): Promise<{ latestGate: GateRow | null; lastSensitiveStepSeq: number | null }> {
@@ -695,6 +723,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       scope: scopeOf(p),
       stepCeiling,
       ...(await gateReads(p)),
+      ...(await guardApprovalRead(p)),
       ...(p.run.recoveryContinuation == null
         ? {}
         : { recoveryContinuation: p.run.recoveryContinuation }),
@@ -818,7 +847,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         null,
       );
     }
-    if (open?.status === 'waiting') {
+    // An approved guarded ai step goes on to call the model under the same row (REQ-499).
+    if (open?.status === 'waiting' && planned.nodeType !== 'ai') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
       const continuation = p.run.recoveryContinuation;
@@ -1035,9 +1065,11 @@ function resultUsage(result: StepResult): {
   attempts: readonly unknown[];
   tokens: TokenUsage | null;
 } {
-  return result.kind === 'succeeded' || result.kind === 'failed'
-    ? { attempts: result.attempts ?? [], tokens: result.tokens ?? null }
-    : { attempts: [], tokens: null };
+  if (result.kind === 'succeeded' || result.kind === 'failed') {
+    return { attempts: result.attempts ?? [], tokens: result.tokens ?? null };
+  }
+  // A guarded ai step parks with its verdict (REQ-499); a gate parks with none.
+  return { attempts: result.kind === 'wait_approval' ? (result.attempts ?? []) : [], tokens: null };
 }
 
 function tokenTotal(result: StepResult): number {

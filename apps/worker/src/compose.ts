@@ -106,6 +106,7 @@ export function declaredFeatures(on: {
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
+    'ai_input_guard_approval',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),

@@ -47,6 +47,7 @@ describe('declared engine features', () => {
       'priority_credit',
       'failure_routing',
       'ai_input_guard',
+      'ai_input_guard_approval',
     ]);
     expect(declaredFeatures({ secrets: true, enforceLimits: true })).toEqual([
       'secret_refs',
@@ -54,6 +55,7 @@ describe('declared engine features', () => {
       'priority_credit',
       'failure_routing',
       'ai_input_guard',
+      'ai_input_guard_approval',
     ]);
   });
 

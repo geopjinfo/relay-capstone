@@ -11201,8 +11201,8 @@
                               "properties": {
                                 "ai_input": {
                                   "type": "string",
-                                  "enum": ["record", "block"],
-                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                                  "enum": ["record", "block", "require_approval"],
+                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                                 }
                               },
                               "required": ["ai_input"],
@@ -12424,8 +12424,8 @@
                     "properties": {
                       "ai_input": {
                         "type": "string",
-                        "enum": ["record", "block"],
-                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                        "enum": ["record", "block", "require_approval"],
+                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                       }
                     },
                     "required": ["ai_input"],
@@ -14165,8 +14165,8 @@
                               "properties": {
                                 "ai_input": {
                                   "type": "string",
-                                  "enum": ["record", "block"],
-                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                                  "enum": ["record", "block", "require_approval"],
+                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                                 }
                               },
                               "required": ["ai_input"],
@@ -19165,8 +19165,8 @@
                               "properties": {
                                 "ai_input": {
                                   "type": "string",
-                                  "enum": ["record", "block"],
-                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                                  "enum": ["record", "block", "require_approval"],
+                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                                 }
                               },
                               "required": ["ai_input"],
@@ -27335,8 +27335,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -28861,8 +28861,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -47053,8 +47053,8 @@
                         "properties": {
                           "ai_input": {
                             "type": "string",
-                            "enum": ["record", "block"],
-                            "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                            "enum": ["record", "block", "require_approval"],
+                            "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                           }
                         },
                         "required": ["ai_input"],
@@ -58458,8 +58458,8 @@
                     "properties": {
                       "ai_input": {
                         "type": "string",
-                        "enum": ["record", "block"],
-                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                        "enum": ["record", "block", "require_approval"],
+                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                       }
                     },
                     "required": ["ai_input"],
@@ -58637,8 +58637,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -59784,8 +59784,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -60479,8 +60479,8 @@
                     "properties": {
                       "ai_input": {
                         "type": "string",
-                        "enum": ["record", "block"],
-                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                        "enum": ["record", "block", "require_approval"],
+                        "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                       }
                     },
                     "required": ["ai_input"],
@@ -60666,8 +60666,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -61826,8 +61826,8 @@
                           "properties": {
                             "ai_input": {
                               "type": "string",
-                              "enum": ["record", "block"],
-                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                              "enum": ["record", "block", "require_approval"],
+                              "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                             }
                           },
                           "required": ["ai_input"],
@@ -71191,8 +71191,8 @@
                               "properties": {
                                 "ai_input": {
                                   "type": "string",
-                                  "enum": ["record", "block"],
-                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                                  "enum": ["record", "block", "require_approval"],
+                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                                 }
                               },
                               "required": ["ai_input"],
@@ -71513,7 +71513,10 @@
                               "guard": {
                                 "type": "object",
                                 "properties": {
-                                  "policy": { "type": "string", "enum": ["record", "block"] },
+                                  "policy": {
+                                    "type": "string",
+                                    "enum": ["record", "block", "require_approval"]
+                                  },
                                   "flagged": { "type": "boolean" },
                                   "score": {
                                     "type": "integer",
@@ -71531,7 +71534,8 @@
                                         "template_injection"
                                       ]
                                     }
-                                  }
+                                  },
+                                  "approval_id": { "type": "string" }
                                 },
                                 "required": ["policy", "flagged", "score", "rules"],
                                 "additionalProperties": false
@@ -71734,8 +71738,8 @@
                               "properties": {
                                 "ai_input": {
                                   "type": "string",
-                                  "enum": ["record", "block"],
-                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call"
+                                  "enum": ["record", "block", "require_approval"],
+                                  "description": "record checks and stores a verdict; block also fails a flagged step before the model call; require_approval parks a flagged step until a person approves it"
                                 }
                               },
                               "required": ["ai_input"],
@@ -72767,7 +72771,10 @@
                     "guard": {
                       "type": "object",
                       "properties": {
-                        "policy": { "type": "string", "enum": ["record", "block"] },
+                        "policy": {
+                          "type": "string",
+                          "enum": ["record", "block", "require_approval"]
+                        },
                         "flagged": { "type": "boolean" },
                         "score": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
                         "rules": {
@@ -72781,7 +72788,8 @@
                               "template_injection"
                             ]
                           }
-                        }
+                        },
+                        "approval_id": { "type": "string" }
                       },
                       "required": ["policy", "flagged", "score", "rules"],
                       "additionalProperties": false

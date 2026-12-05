@@ -2507,4 +2507,15 @@ Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195
 - A run whose snapshot declares `guards.ai_input` needs the `ai_input_guard` engine feature. Every worker of this version declares it, and the api refuses to start with `RELAY_AI_INPUT_GUARD` on while a live worker lacks it.
 - In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
 - With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
-- Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.
+- Later parts: an optional classifier through the gateway, and the run trace badge in the console.
+
+### REQ-499 part two: `require_approval` (v2 Should, G12, size M)
+
+Decision D-1197; SQL sign-off D-1198.
+
+- `guards.ai_input` also takes `require_approval`. A flagged `ai` step then parks the run in `waiting_approval` on a `pending` approval bound to that step's `(run_id, node_id, step_seq)`, with the verdict on the waiting row's attempts. The model is not called. The approval's message names the matched rules and never quotes the input.
+- Reject cancels the run with `approval_rejected`, as for any approval. Approve requeues it, and the worker calls the model under the same step row and `step_seq`; the verdict of that attempt carries the approval's id as `approval_id`, and the trace's `guard` shows it.
+- Only an approved row at exactly that run and `step_seq` lets the input through. A transient model failure after approval retries without parking again, and a worker that dies after approval re-runs the call under the same row.
+- An input the guard passes runs straight through with no approval.
+- The approval gate in front of a `requires_approval` node counts only an `approval` node's row (D-021), so an approved guard never opens a sensitive step.
+- A run whose snapshot declares `require_approval` also needs the `ai_input_guard_approval` engine feature, which every worker of this version declares, so a part-one worker never runs it.

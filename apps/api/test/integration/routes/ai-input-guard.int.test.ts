@@ -160,4 +160,45 @@ describe('REQ-499: injection guard on AI steps', () => {
     );
     expect(run.steps[0]).toMatchObject({ guard: { flagged: true } });
   });
+
+  it('REQ-499: require_approval publishes, needs ai_input_guard_approval, and the trace names the approval that let the input through', async () => {
+    const made = await post(guarded, '/workflows', def('wf_guard_approval', 'require_approval'));
+    expect(made.statusCode, made.body).toBe(201);
+    expect((await post(guarded, '/workflows/wf_guard_approval/publish')).statusCode).toBe(200);
+    const trig = await post(guarded, '/workflows/wf_guard_approval/trigger', {
+      input: { message: 'hi' },
+    });
+    expect(trig.statusCode, trig.body).toBe(202);
+    const runId = TriggerResponse.parse(JSON.parse(trig.body)).run_id;
+    const pool = guarded.tdb.pool;
+    const required = await pool.query<{ r: string[] }>(
+      'SELECT required_features AS r FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(required.rows[0]?.r).toEqual(['ai_input_guard', 'ai_input_guard_approval']);
+
+    // As the worker writes it: the parked verdict, then the approved one before the call.
+    const verdict = {
+      kind: 'input_guard',
+      policy: 'require_approval',
+      flagged: true,
+      score: 1,
+      rules: ['secret_request'],
+    };
+    await pool.query(
+      `INSERT INTO steps (run_id, step_seq, node_id, node_type, status, attempts, finished_at)
+       VALUES ($1, 1, 'classify', 'ai', 'failed', $2, now())`,
+      [runId, JSON.stringify([verdict, { ...verdict, approval_id: 'apr_guard_1' }])],
+    );
+    const parsed = ProductionStep.parse(
+      JSON.parse((await get(guarded, `/runs/${runId}/steps/1`)).body),
+    );
+    expect(parsed.guard).toEqual({
+      policy: 'require_approval',
+      flagged: true,
+      score: 1,
+      rules: ['secret_request'],
+      approval_id: 'apr_guard_1',
+    });
+  });
 });

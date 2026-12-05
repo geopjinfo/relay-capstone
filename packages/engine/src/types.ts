@@ -77,6 +77,8 @@ export interface HttpCallRecord {
 export interface InputGuardRecord extends InputGuardVerdict {
   readonly kind: 'input_guard';
   readonly policy: InputGuardPolicy;
+  /** `require_approval`: the approved approval at this step that let a flagged input through (REQ-499). */
+  readonly approval_id?: string;
 }
 
 /** Per-attempt detail stored in steps.attempts; the worker appends them across retries. */
@@ -92,7 +94,12 @@ export type StepResult =
     }
   // A duration, not a time: the checkpoint computes resume_at from the database clock (SAD 9f).
   | { readonly kind: 'wait_until'; readonly delayMs: number }
-  | { readonly kind: 'wait_approval'; readonly message: string }
+  | {
+      readonly kind: 'wait_approval';
+      readonly message: string;
+      /** A guarded ai step parks with its verdict, so the trace shows why while it waits. */
+      readonly attempts?: readonly AttemptRecord[];
+    }
   // Parks until a matching event or the deadline; the checkpoint writes the waitpoint (REQ-284).
   | {
       readonly kind: 'wait_event';

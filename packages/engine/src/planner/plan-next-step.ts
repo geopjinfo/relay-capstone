@@ -43,6 +43,12 @@ export interface PlanInput {
   readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
   readonly lastSensitiveStepSeq: number | null;
+  /**
+   * The approval bound to the step about to run (approvals at (run_id, step_seq)), when the next
+   * step is an `ai` step under `guards.ai_input: require_approval`. Only an approved row at this
+   * exact step_seq lets a flagged input reach the model (REQ-499 part two, D-1197).
+   */
+  readonly guardApproval?: GateRow | null;
   readonly recoveryContinuation?: {
     readonly gateNodeId: string;
     readonly gateStepSeq: number;
@@ -132,7 +138,7 @@ function buildStep(
   );
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
-  const guard = inputGuard(input, nodeType, params);
+  const guard = inputGuard(input, nodeType, params, stepSeq);
   return {
     ok: true,
     planned: {
@@ -157,12 +163,26 @@ function inputGuard(
   input: PlanInput,
   nodeType: StepType,
   params: Readonly<Record<string, unknown>>,
+  stepSeq: number,
 ): InputGuardRecord | undefined {
   const policy = input.definition.guards?.ai_input;
   if (policy === undefined || nodeType !== 'ai') return undefined;
   const prompt = params['prompt'];
   const texts = typeof prompt === 'string' ? templatedTexts(prompt, input.scope) : [];
-  return { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
+  const verdict: InputGuardRecord = { kind: 'input_guard', policy, ...inspectUntrusted(texts) };
+  const approval = input.guardApproval;
+  // Bound to this run and step_seq, so an approval elsewhere in the run, or a gate's, never counts.
+  if (
+    policy !== 'require_approval' ||
+    !verdict.flagged ||
+    approval == null ||
+    approval.status !== 'approved' ||
+    approval.runId !== input.runId ||
+    approval.stepSeq !== stepSeq
+  ) {
+    return verdict;
+  }
+  return { ...verdict, approval_id: approval.approvalId };
 }
 
 function mismatch(message: string): PlanOutcome {

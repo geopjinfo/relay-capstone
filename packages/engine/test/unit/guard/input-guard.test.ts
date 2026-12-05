@@ -3,10 +3,12 @@ import { loadCatalog } from '../../../src/catalog/load-catalog.js';
 import { parseDefinition, type WorkflowDefinition } from '../../../src/definition/definition.js';
 import { aiExecutor } from '../../../src/executors/ai.js';
 import { requiredFeatures } from '../../../src/features/engine-features.js';
+import type { GateRow } from '../../../src/gate/gate.js';
 import { inspectUntrusted } from '../../../src/guard/input-guard.js';
 import { planNextStep, type PlannedStep } from '../../../src/planner/plan-next-step.js';
 import type { AiProvider, AiRequest, AiResponse } from '../../../src/ports/ai-provider.js';
 import { UpstreamError } from '../../../src/ports/side-effect-client.js';
+import { canTransitionStep } from '../../../src/state-machine/state-machine.js';
 import { CANNED_TRIAGE } from '../../../src/testing/fake-ai-provider.js';
 import { validateDefinition } from '../../../src/validate/validate-definition.js';
 import { templatedTexts } from '../../../src/templates/resolve.js';
@@ -44,8 +46,13 @@ function definition(
   return parsed.definition;
 }
 
-function plan(def: WorkflowDefinition, body: unknown): PlannedStep {
+function plan(
+  def: WorkflowDefinition,
+  body: unknown,
+  guardApproval?: Parameters<typeof planNextStep>[0]['guardApproval'],
+): PlannedStep {
   const outcome = planNextStep({
+    ...(guardApproval === undefined ? {} : { guardApproval }),
     runId: 'run_1',
     definition: def,
     catalog,
@@ -244,6 +251,79 @@ describe('REQ-499: the ai executor applies the policy', () => {
   });
 });
 
+describe('REQ-499: require_approval', () => {
+  const approved = (over: Partial<GateRow> = {}): GateRow => ({
+    approvalId: 'apr_1',
+    runId: 'run_1',
+    nodeId: 'classify',
+    stepSeq: 1,
+    status: 'approved',
+    ...over,
+  });
+
+  it('REQ-499: a flagged step parks on an approval with its verdict, and the model is not called', async () => {
+    const provider = new Provider();
+    const step = plan(definition({ ai_input: 'require_approval' }), { message: INJECTED });
+    const result = await executor(provider).execute(step, ctx);
+    expect(provider.requests).toHaveLength(0);
+    expect(result).toEqual({
+      kind: 'wait_approval',
+      message:
+        'The input guard matched instruction_override, secret_request in the text this AI step pulled in. Approve to send it to the model, or reject to cancel the run.',
+      attempts: [step.guard],
+    });
+    expect(JSON.stringify(result)).not.toContain('Ignore all');
+  });
+
+  it('REQ-499: an approved row at this step lets the flagged input through and is named on the verdict', async () => {
+    const provider = new Provider();
+    const step = plan(
+      definition({ ai_input: 'require_approval' }),
+      { message: INJECTED },
+      approved(),
+    );
+    expect(step.guard).toMatchObject({ flagged: true, approval_id: 'apr_1' });
+    const result = await executor(provider).execute(step, ctx);
+    expect(provider.requests).toHaveLength(1);
+    expect(result.kind).toBe('succeeded');
+    if (result.kind !== 'succeeded') return;
+    expect(result.attempts?.map((a) => a.kind)).toEqual(['input_guard', 'ai_call']);
+  });
+
+  it('REQ-499: only an approved row bound to this run and step counts', async () => {
+    const def = definition({ ai_input: 'require_approval' });
+    const others: GateRow[] = [
+      approved({ status: 'pending' }),
+      approved({ status: 'rejected' }),
+      approved({ status: 'closed' }),
+      approved({ stepSeq: 2 }),
+      approved({ runId: 'run_2' }),
+    ];
+    for (const row of others) {
+      const step = plan(def, { message: INJECTED }, row);
+      expect(step.guard, JSON.stringify(row)).not.toHaveProperty('approval_id');
+      expect((await executor(new Provider()).execute(step, ctx)).kind).toBe('wait_approval');
+    }
+    expect(plan(def, { message: INJECTED }, null).guard).not.toHaveProperty('approval_id');
+  });
+
+  it('REQ-499: a clean input runs without an approval, and record or block ignore one', async () => {
+    const clean = plan(definition({ ai_input: 'require_approval' }), {
+      message: 'where is my parcel',
+    });
+    expect(clean.guard).toMatchObject({ flagged: false });
+    expect((await executor(new Provider()).execute(clean, ctx)).kind).toBe('succeeded');
+    const blocked = plan(definition({ ai_input: 'block' }), { message: INJECTED }, approved());
+    expect(blocked.guard).not.toHaveProperty('approval_id');
+    expect((await executor(new Provider()).execute(blocked, ctx)).kind).toBe('failed');
+  });
+
+  it('REQ-499: a waiting row may go to retry_wait when the approved model call fails transiently', () => {
+    expect(canTransitionStep('waiting', 'retry_wait')).toBe(true);
+    expect(canTransitionStep('waiting', 'dispatching')).toBe(false);
+  });
+});
+
 describe('REQ-499: publish and claim', () => {
   it('REQ-499: guards is refused without RELAY_AI_INPUT_GUARD and accepted with it', () => {
     const def = definition({ ai_input: 'record' });
@@ -256,8 +336,13 @@ describe('REQ-499: publish and claim', () => {
     expect(validateDefinition(def, catalog, { aiInputGuard: true }).ok).toBe(true);
   });
 
-  it('REQ-499: only record and block parse as a policy', () => {
-    for (const ai_input of ['require_approval', 'off', '']) {
+  it('REQ-499: only record, block and require_approval parse as a policy', () => {
+    for (const ai_input of ['record', 'block', 'require_approval']) {
+      expect(parseDefinition({ ...definition(undefined), guards: { ai_input } }).ok, ai_input).toBe(
+        true,
+      );
+    }
+    for (const ai_input of ['approve', 'off', '']) {
       const parsed = parseDefinition({ ...definition(undefined), guards: { ai_input } });
       expect(parsed.ok, ai_input).toBe(false);
     }
@@ -269,5 +354,12 @@ describe('REQ-499: publish and claim', () => {
       'ai_input_guard',
     ]);
     expect(requiredFeatures({ snapshot: definition(undefined) })).toEqual([]);
+  });
+
+  it('REQ-499: require_approval also needs ai_input_guard_approval, so a part-one worker never runs it', () => {
+    expect(requiredFeatures({ snapshot: definition({ ai_input: 'require_approval' }) })).toEqual([
+      'ai_input_guard',
+      'ai_input_guard_approval',
+    ]);
   });
 });
