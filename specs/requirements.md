@@ -1702,6 +1702,12 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Every reply the gateway forms after a decision, a refusal included, carries `x-prism-route-reason: <alias> score=<0.00..1.00> drivers=<feature>:<high|low>[,...]`; the score is floored to two places so it never reads across the 0.50 threshold. An internal 500 carries no `x-prism-*` header, as before. The gateway logs `auto route` with the request id, key id, alias, score and reason, never the prompt. The request row keeps `auto` as its alias; its `model` column shows where the call went. A `route_reason` column comes with REQ-529.
 - The exact-match cache (REQ-280) keys an `auto` call under the alias it chose.
 
+### REQ-528 Prism routing eval (v2 Must, G13)
+- `pnpm prism:eval:routing` scores the `auto` router (REQ-527) and a length-only baseline on `apps/prism-lite/data/routing/heldout.jsonl`, 56 cases of our own, a third of each tier and trap kind split off before the first fit (D-1100). The Prism brief's eval set isn't vendored (D-610); `--held-out <path>` runs the same eval on any file in the same line format, such as the brief's.
+- The baseline routes `smart` above a character threshold, the one that scores best on the training set the router was fitted on (ties go to the shorter threshold).
+- The report prints every case (id, kind, expected tier, both routers' picks with misses marked, length and the router's reason), then each router's score per kind (`plain`, `short_hard`, `long_trivial`) and overall. `--out <file>` also writes it as JSON.
+- It exits 0 whatever the scores are, so it never gates CI. It stops with exit 2 only when the default held-out file's SHA-256 isn't the one D-1100 recorded, and tests pin that hash and that no held-out case repeats a training id or prompt.
+
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
 - It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.
