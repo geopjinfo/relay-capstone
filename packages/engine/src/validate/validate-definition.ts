@@ -10,6 +10,7 @@ import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catal
 import { stepSpec } from '../catalog/step-spec.js';
 import {
   checkMatchInputParams,
+  MATCH_INPUT_MAX_CASES,
   MATCH_INPUT_MAX_CASES_PER_DEFINITION,
 } from '../executors/match-input.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
@@ -742,8 +743,13 @@ export function validateDefinition(
       const routing = node.params?.['routing'];
       // checkParams already reported a missing or non-object routing; this checks its insides.
       if (spec.type === 'match_input' && isJsonObject(routing)) {
-        matchCases += Array.isArray(routing['cases']) ? routing['cases'].length : 0;
-        if (matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION) {
+        const nodeCases = Array.isArray(routing['cases']) ? routing['cases'].length : 0;
+        matchCases += nodeCases;
+        // A node over its own cap gets the per-node message from checkMatchInputParams instead.
+        if (
+          nodeCases <= MATCH_INPUT_MAX_CASES &&
+          matchCases > MATCH_INPUT_MAX_CASES_PER_DEFINITION
+        ) {
           issues.error(
             'invalid_param_type',
             `${base}.params.routing.cases`,

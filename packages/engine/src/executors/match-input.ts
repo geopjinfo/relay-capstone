@@ -11,7 +11,7 @@ import { nextOf, type NodeExecutor } from './executor.js';
 export const MATCH_INPUT_MAX_CASES = 20;
 /**
  * The most cases all of a definition's match_input nodes may list together. Each case schema is
- * compiled at publish, at up to about 20 ms each, so this bounds a publish or validate (D-363).
+ * compiled at publish, at 25 to 55 ms for a maximal one, so this bounds a publish or validate (D-1150).
  */
 export const MATCH_INPUT_MAX_CASES_PER_DEFINITION = 20;
 /** A route name: what a later condition compares `{{nodes.<id>.output.route}}` with. */
@@ -132,11 +132,6 @@ export function checkMatchInputParams(
   return readRouting(routing).problems;
 }
 
-/**
- * Routes a run on the shape of a value, usually `{{trigger.body}}` (REQ-623): the first case
- * whose schema the value matches names the route. Deterministic and side-effect free, so it
- * reruns safely after a crash. A value that isn't a JSON object matches no case.
- */
 /** Compiled case validators one executor keeps at most, across all routings it has seen. */
 export const MATCH_INPUT_CACHED_CASES = 256;
 
@@ -145,6 +140,11 @@ export interface MatchInputExecutorOptions {
   readonly onCompile?: () => void;
 }
 
+/**
+ * Routes a run on the shape of a value, usually `{{trigger.body}}` (REQ-623): the first case
+ * whose schema the value matches names the route. Deterministic and side-effect free, so it
+ * reruns safely after a crash. A value that isn't a JSON object matches no case.
+ */
 export function createMatchInputExecutor(options: MatchInputExecutorOptions = {}): NodeExecutor {
   // Routing comes from a frozen snapshot, so its JSON text names one compiled routing for good:
   // a hit costs a JSON.stringify, and only a miss compiles. The cache is bounded by compiled
