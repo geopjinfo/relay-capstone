@@ -1450,6 +1450,11 @@ Decision D-1310. Follows the 2026-12-05 standards audit.
 - `lib/` imports no layer and no data source or client by value (`@relay/db`, fastify, pg, kysely, undici, and `@relay/clients` apart from its pure crypto exports `sign`, `signingKey`, `totpAad` and `KeyUnavailableError`); types are allowed.
 - Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list at its first length, so it only shrinks.
 - In the console (D-1315), only the data layer imports `src/api/` by value: `src/api/`, `src/hooks/`, any `use-*.ts` hook file, the app shell in `src/app/` and `main.tsx`. Pages, components, the builder and the simulator reach the api through a hook; they may still import `ApiError` and types from `src/api/`, and components may call hooks.
+### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
+Decision D-1311. Follows the 2026-12-05 standards audit.
+- `pnpm lint` runs `scripts/comment-check.mjs` over the tracked sources in `apps`, `packages`, `scripts`, `examples` and `test`, and fails on a banner or divider comment, a comment that opens with "This function" (or method, class, file and the like), a FIXME, XXX or HACK, and a TODO that isn't written `TODO(REQ-nnn): why` or `TODO(D-nnn): why`.
+- It reads comments from the parse, so text in strings, template literals and regular expressions never counts. Lint directives are skipped, and test fixtures and generated files are left out.
+- The reviewer checklist (PLAYBOOK) lists the standards sections a script can't judge, by number.
 
 ### REQ-375 `relay doctor` and System health (v2 Should, G5)
 Decisions D-1262 onward. The console's System health page is REQ-433's, which reads the same route.
