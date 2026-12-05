@@ -1726,6 +1726,12 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - At run time the value is parsed as JSON (a template renders an object as JSON text). The first case whose schema the value matches gives the output `{route, matched: true, case_index}`. Otherwise, with a default, the output is `{route: <default>, matched: false, case_index: null}`. With no default, the step fails permanently with `no_route_matched`; a routing that no longer passes the publish check fails permanently with `invalid_routing`. A value that isn't a JSON object matches no case.
 - `match_input` has no side effect: no idempotency key, and a crash just runs it again with the same answer. Later nodes branch with a `condition` on `{{nodes.<id>.output.route}}`.
 - The worker runs it only when it loaded the extension catalog, and the simulator runs it for real when the extension is loaded.
+### REQ-622 Trigger input check (v2 Should, G2, GR)
+- With `RELAY_WORKFLOW_USAGE` on (production profile), a manual trigger or `POST /hooks/{id}` for a workflow whose serving version has `usage.input_schema` checks the input (`input` for a manual trigger, the whole body for a hook) against it before any run exists.
+- A body that doesn't match is 422 `input_invalid`. `details` holds the first problem, with `path` `trigger.body.<field>` (a missing, extra or misspelled key named itself, cut at 64 characters) and Ajv's message, and no run, job or step is written. Checking stops at that first problem, so refusing a large body costs no more than accepting it.
+- On `/hooks` the secret (and signature, REQ-224) is checked first, so a caller without the secret learns nothing about the schema.
+- A refused body leaves an `Idempotency-Key` unclaimed (REQ-229): the same key with a valid body then starts the run.
+- A workflow without `input_schema` takes any JSON object as before. With the flag off, or under `RELAY_PROFILE=graded`, nothing is checked, including a version published with `input_schema` while the flag was on.
 
 ## v2 G13 add-on showcases
 
