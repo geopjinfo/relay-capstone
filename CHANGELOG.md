@@ -291,6 +291,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 
 ### Changed
 - The console's first load is 37.5 KB smaller (199.6 KB to 162.1 KB gzipped, budget unchanged at 200 KB): the signed-in user menu and Base UI's positioning code now load after the first paint (REQ-244, D-872).
+- The api's `lib/rate-limiter.ts` holds only the limiter and its address buckets: the 429 reply and the `/hooks` hook moved to `routes/rate-limit-hooks.ts`, the database-failure mapping to `adapters/rate-limit-buckets.ts`, and `CatalogFiles` to `lib/catalog-files.ts`, so `lib/` imports no layer (REQ-650). Two entries leave `LAYER_BASELINE`. No behaviour change.
 - Upgrade note for the trigger input check (REQ-622, D-1200): in the production profile, a version published earlier with `usage.input_schema` is now enforced on its triggers, so a caller sending a body that doesn't match gets 422 `input_invalid`. To keep the old behaviour, set `RELAY_WORKFLOW_USAGE=false` or republish the workflow without `input_schema`.
 - The fault drill's PgBouncer retries a failed server login after 1 s instead of 15 s, so the restart scenario measures Relay's recovery rather than PgBouncer's back-off (REQ-593 follow-up, D-1004).
 - The simulator moved from `apps/api/src/sandbox` to its own package, `@relay/sandbox` (D-743), with `simulateRequest` doing publish's checks and the run in one call, so the `relay` CLI can simulate with no server (REQ-502). The api's route, worker thread, limits and answers are unchanged.
@@ -310,6 +311,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- A stored password hash check no longer reads every argon2 failure as a wrong password: only a hash the library can't decode does, and anything else answers sign-in with a 500 `internal_error`, an `auth` audit row with reason `hash_check_failed` and no lockout failure (D-1312). Sign-in answers are unchanged for wrong passwords and malformed hashes.
 - Outbound webhooks console (REQ-440): a test send is announced through the console's live region every time, even twice on one row, and the "queued" note goes away once the endpoint is disabled, Undo included.
 - Outbound webhooks (REQ-440): the masked read-back URL of a chat channel is refused whatever the case of its escapes or a trailing slash, a PATCH to an unknown endpoint is a 404 before the URL is judged, and the contract publishes `WebhookTestPayload`, the body a test send delivers to a standard endpoint.
 - Runtime limits credits an inherited setting to the org admin who set it (REQ-450, D-1230): setting reads add `org_changed_by` and `org_changed_at`, and the console shows the author and time of the level in effect.
