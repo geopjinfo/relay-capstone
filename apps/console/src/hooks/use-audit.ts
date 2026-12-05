@@ -4,6 +4,9 @@ import { useApi } from '../api/api-context.js';
 import { listAuditEvents, verifyAuditChain, type AuditQuery } from '../api/endpoints.js';
 import { queryKeys } from './query-keys.js';
 
+// The export is a plain link the browser downloads, built from the same filters the list reads.
+export { auditExportHref } from '../api/endpoints.js';
+
 const NO_CURSOR: string | null = null;
 
 export interface AuditHistory {

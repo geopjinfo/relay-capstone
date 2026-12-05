@@ -24,16 +24,20 @@ import {
 function setup(
   admission: LoginAdmission,
   sampler?: AuthSampler,
-  log?: { warn(obj: object, msg: string): void },
+  log?: { warn(obj: object, msg: string): void; error?(obj: object, msg: string): void },
+  verify: () => Promise<boolean> = () => Promise.resolve(false),
 ) {
   const admitted: Buffer[] = [];
-  const calls = { verify: 0, findLoginCandidate: 0, admitted };
+  const calls = { verify: 0, findLoginCandidate: 0, recordFailure: 0, admitted };
   const throttle: LoginThrottleRepository = {
     admit: (key) => {
       calls.admitted.push(key);
       return Promise.resolve(admission);
     },
-    recordFailure: () => Promise.resolve(false),
+    recordFailure: () => {
+      calls.recordFailure += 1;
+      return Promise.resolve(false);
+    },
     recordSuccess: () => Promise.resolve(),
     sweep: () => Promise.resolve(0),
   };
@@ -67,7 +71,7 @@ function setup(
     hash: () => Promise.resolve('$argon2id$dummy'),
     verify: () => {
       calls.verify += 1;
-      return Promise.resolve(false);
+      return verify();
     },
   };
   const service = createLoginService({
@@ -115,6 +119,35 @@ describe('login service throttle', () => {
     });
     // An unknown email still costs one verify, so timing doesn't tell it apart.
     expect(calls.verify).toBe(1);
+  });
+});
+
+describe('login when the password check itself fails (D-1312)', () => {
+  it('REQ-215: a hash check fault answers internal_error, writes an auth row and feeds no lockout', async () => {
+    const logged: string[] = [];
+    const log = {
+      warn: () => undefined,
+      error: (_o: object, msg: string) => void logged.push(msg),
+    };
+    const { calls, service, audit } = setup({ allowed: true }, undefined, log, () =>
+      Promise.reject(new Error('argon2 binding failed')),
+    );
+    const res = await service.login({ ...attempt, trail: { requestId: 'req-9', traceId: null } });
+    await settle();
+    expect(res).toMatchObject({
+      ok: false,
+      error: { code: 'internal_error' },
+      notes: [{ event: 'login_failed', reason: 'hash_check_failed' }],
+    });
+    expect(calls.recordFailure).toBe(0);
+    expect(logged).toHaveLength(1);
+    expect(audit.events).toHaveLength(1);
+    expect(audit.events[0]).toMatchObject({
+      area: 'auth',
+      action: 'login',
+      outcome: 'failure',
+      summary: { reason: 'hash_check_failed' },
+    });
   });
 });
 

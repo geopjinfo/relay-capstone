@@ -76,6 +76,20 @@ const MOTION_DIRECT = ban(
   ['motion/mini', 'motion/react-mini'],
   'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
 );
+// Pages and components fetch through hooks; api/, hooks/, use-*.ts and the app shell and root
+// are the data layer (D-1315). ApiError stays open so a component can tell a 403 from a failure.
+const CONSOLE_API = {
+  group: ['**/api/**'],
+  allowImportNames: ['ApiError'],
+  allowTypeImports: true,
+  message:
+    'Reach the api through a hook (hooks/ or a use-*.ts file), not from a page or component.',
+};
+const CONSOLE_DATA = [
+  'apps/console/src/{api,hooks,app}/**/*.{ts,tsx}',
+  'apps/console/src/main.tsx',
+  'apps/console/src/**/use-*.{ts,tsx}',
+];
 // Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
 // or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
@@ -137,10 +151,18 @@ const ABOVE = {
   repositories: ['**/routes/**', '**/controllers/**', '**/runner/**', '**/services/**'],
 };
 const LIB_IO = ban(
-  ['@relay/db', '@relay/clients', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
+  ['@relay/db', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
   'lib holds pure helpers; a data source or client goes in its own layer.',
   true,
 );
+// The clients package also holds pure crypto (envelope sealing, webhook signing) that a lib
+// helper may wrap; its transports and clients stay out of lib (D-1314).
+const LIB_CLIENTS = {
+  group: ['@relay/clients'],
+  allowImportNames: ['KeyUnavailableError', 'totpAad', 'sign', 'signingKey'],
+  allowTypeImports: true,
+  message: 'lib may use only the pure crypto exports of @relay/clients.',
+};
 const UP = {
   controllers: ban(
     [...ABOVE.controllers, '**/repositories/**', '**/clients/**', '**/datasource/**'],
@@ -212,23 +234,18 @@ const LAYERS = {
   data: [UP.dataSources],
   domain: [UP.domain],
   // Pure helpers used inside one app (CODING_STANDARDS §1.4).
-  lib: [UP.lib, LIB_IO],
+  lib: [UP.lib, LIB_IO, LIB_CLIENTS],
 };
 
 // Files that broke a row above when it was added, each with the row it may still break and the
 // audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
 // needed, and another caps its length (REQ-650, D-1310).
 export const LAYER_BASELINE = [
-  { file: 'apps/api/src/lib/rate-limiter.ts', layer: 'lib', waive: [UP.lib, LIB_IO], fix: 'A1' },
-  { file: 'apps/api/src/lib/catalog-files.ts', layer: 'lib', waive: [UP.lib], fix: 'A1' },
-  { file: 'apps/api/src/lib/totp-vault.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
-  { file: 'apps/api/src/lib/standard-webhooks.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
-  { file: 'apps/api/src/lib/gateway-admin-client.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
   {
-    file: 'apps/worker/src/services/step-service.ts',
-    layer: 'services',
-    waive: [UP.services],
-    fix: 'A4',
+    file: 'apps/api/src/lib/gateway-admin-client.ts',
+    layer: 'lib',
+    waive: [LIB_CLIENTS],
+    fix: 'A2',
   },
   ...[
     'apps/prism-lite/src/repositories/cache-repository.ts',
@@ -237,22 +254,32 @@ export const LAYER_BASELINE = [
     'apps/prism-lite/src/repositories/key-repository.ts',
     'apps/prism-lite/src/repositories/meter-repository.ts',
     'apps/prism-lite/src/repositories/request-repository.ts',
-    'apps/trustdesk/src/repositories/desk-repository.ts',
-    'apps/trustdesk/src/repositories/kb-repository.ts',
-    'apps/trustdesk/src/repositories/policy-repository.ts',
-    'apps/trustdesk/src/repositories/ticket-repository.ts',
-    'apps/trustdesk/src/repositories/tool-repository.ts',
   ].map((file) => ({ file, layer: 'repositories', waive: [UP.repositories], fix: 'A5' })),
   ...[
     'apps/prism-lite/src/clients/upstream-client.ts',
     'apps/prism-lite/src/clients/upstream-stream.ts',
-    'apps/trustdesk/src/clients/relay-auth-client.ts',
   ].map((file) => ({ file, layer: 'clients', waive: [UP.dataSources], fix: 'A5' })),
-  ...['apps/prism-lite/src/domain/errors.ts', 'apps/trustdesk/src/domain/pii.ts'].map((file) => ({
+  ...['apps/prism-lite/src/domain/errors.ts'].map((file) => ({
     file,
     layer: 'domain',
     waive: [UP.domain],
     fix: 'A5',
+  })),
+  ...[
+    'apps/console/src/builder/idempotency-badge.tsx',
+    'apps/console/src/builder/publish-dialog.tsx',
+    'apps/console/src/components/rerun-button.tsx',
+    'apps/console/src/components/workflow-operations.tsx',
+    'apps/console/src/routes/setup-wizard.tsx',
+    'apps/console/src/routes/sign-in-page.tsx',
+    'apps/console/src/routes/support-desk/page.tsx',
+    'apps/console/src/routes/support-desk/triage-result.tsx',
+    'apps/console/src/simulator/test-panel.tsx',
+  ].map((file) => ({
+    file,
+    layer: file.split('/')[3],
+    waive: [CONSOLE_API],
+    fix: file.includes('/routes/') ? 'B1' : 'B2',
   })),
 ];
 
@@ -313,6 +340,7 @@ const ROWS = {
       MOTION_HYBRID,
       MOTION_REACT,
       MOTION_DIRECT,
+      CONSOLE_API,
     ],
     layered: false,
   },
@@ -357,6 +385,10 @@ const ROWS = {
     layered: false,
   },
 };
+
+function consoleBans(omit) {
+  return [...BASE, NO_NL, ...ROWS['apps/console'].bans.filter((b) => !omit.includes(b))];
+}
 
 function boundaryBlocks() {
   const imports = (patterns) => ({
@@ -409,24 +441,21 @@ function boundaryBlocks() {
       },
     ]),
   });
-  // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
-  blocks.push({
-    files: ['apps/console/src/motion/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_DIRECT),
-    ]),
-  });
-  // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
-  blocks.push({
-    files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],
-    rules: imports([
-      ...BASE,
-      NO_NL,
-      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_REACT),
-    ]),
-  });
+  // src/motion is where tiers 1 and 2 are wrapped (REQ-356), and tier 3 lives in the lazy
+  // builder and graph chunk (ADR-0005). The data layer drops CONSOLE_API on top of that.
+  for (const files of [['apps/console/src/**/*.{ts,tsx}'], CONSOLE_DATA]) {
+    if (files === CONSOLE_DATA) blocks.push({ files, rules: imports(consoleBans([CONSOLE_API])) });
+    for (const [folder, motionBan] of [
+      ['motion', MOTION_DIRECT],
+      ['{builder,graph}', MOTION_REACT],
+    ]) {
+      const scoped = files.map((f) =>
+        f.replace('apps/console/src/', `apps/console/src/${folder}/`),
+      );
+      const omit = files === CONSOLE_DATA ? [motionBan, CONSOLE_API] : [motionBan];
+      blocks.push({ files: scoped, rules: imports(consoleBans(omit)) });
+    }
+  }
   // The composition root sees every layer, and only the api's compile files and main.ts see
   // the compiler (CODING_STANDARDS §4).
   for (const [dir, row] of Object.entries(ROWS)) {
@@ -443,6 +472,14 @@ function boundaryBlocks() {
   for (const entry of LAYER_BASELINE) {
     const app = Object.keys(ROWS).find((dir) => entry.file.startsWith(`${dir}/`));
     if (app === undefined) throw new Error(`LAYER_BASELINE: no row for ${entry.file}`);
+    if (app === 'apps/console') {
+      const motion = /\/src\/(builder|graph)\//.test(entry.file) ? [MOTION_REACT] : [];
+      blocks.push({
+        files: [entry.file],
+        rules: imports(consoleBans([...motion, ...entry.waive])),
+      });
+      continue;
+    }
     const kept = LAYERS[entry.layer].filter((b) => !entry.waive.includes(b));
     const domain = entry.layer === 'domain' ? [NO_ADAPTERS] : [];
     blocks.push({

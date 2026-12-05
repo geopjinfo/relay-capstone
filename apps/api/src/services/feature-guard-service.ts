@@ -20,6 +20,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   connection_refs: 'RELAY_CONNECTIONS',
   ai_input_guard: 'RELAY_AI_INPUT_GUARD',
   ai_input_guard_approval: 'RELAY_AI_INPUT_GUARD',
+  http_request_params: 'RELAY_CONNECTIONS',
 };
 
 export interface FeatureRefusal {

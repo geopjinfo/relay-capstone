@@ -1,7 +1,7 @@
 import type pg from 'pg';
 import { z } from 'zod';
 import { ESCALATION_REASONS, type Escalation, type ReplyDraft } from '../domain/desk.js';
-import type { DeskRepository } from '../services/ports.js';
+import type { DeskRepository } from '../domain/ports.js';
 
 const DRAFT_COLS = `'drf_' || draft_id AS draft_id, ticket_id, status, text, citations,
   to_json(created_at) #>> '{}' AS created_at, to_json(sent_at) #>> '{}' AS sent_at`;

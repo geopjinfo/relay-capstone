@@ -1,13 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  InviteCreated,
-  InviteWrite,
-  WorkspaceMember,
-  WorkspaceMembers,
-  WorkspaceRole,
-} from '@relay/contract';
+import type { InviteCreated, WorkspaceMember, WorkspaceRole } from '@relay/contract';
 import { useEffect, useRef, useState, type JSX, type SubmitEvent } from 'react';
-import { useApi } from '../api/api-context.js';
 import { ApiError } from '../api/api-fetch.js';
 import { Button } from '../components/button.js';
 import { ConfirmDialog } from '../components/confirm-dialog.js';
@@ -15,9 +7,13 @@ import { CopyButton } from '../components/copy-button.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Loading } from '../components/loading.js';
 import { Time } from '../components/time.js';
-import { queryKeys } from '../hooks/query-keys.js';
+import {
+  useInviteMember,
+  useMemberChange,
+  useMembers,
+  type MemberChange,
+} from '../hooks/use-members.js';
 
-const MEMBERS = '/workspace/members';
 const ROLES: readonly WorkspaceRole[] = ['viewer', 'approver', 'editor', 'admin', 'owner'];
 const CONTROL = 'min-h-8 rounded-control border border-border-strong bg-surface px-2';
 
@@ -45,17 +41,8 @@ function selectedRole(fields: FormData): WorkspaceRole | undefined {
   return ROLES.find((role) => role === fields.get('role'));
 }
 
-type MemberChange = { member: WorkspaceMember; role: WorkspaceRole | null };
-
 export function MembersPage(): JSX.Element {
-  const { client } = useApi();
-  const cache = useQueryClient();
-  const queryKey = queryKeys.members();
-  const roster = useQuery({
-    queryKey,
-    queryFn: async ({ signal }) =>
-      (await client.request<WorkspaceMembers>(MEMBERS, { signal, cookieOnly: true })).body,
-  });
+  const roster = useMembers();
   const [confirm, setConfirm] = useState<WorkspaceMember | null>(null);
   const [issued, setIssued] = useState<InviteCreated | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -79,36 +66,16 @@ export function MembersPage(): JSX.Element {
     };
   }, []);
 
-  const change = useMutation({
-    mutationFn: async ({ member, role }: MemberChange) => {
-      const path = `${MEMBERS}/${encodeURIComponent(member.user_id)}`;
-      await client.request(
-        path,
-        role === null
-          ? { method: 'DELETE', cookieOnly: true }
-          : { method: 'PATCH', body: { role }, cookieOnly: true },
-      );
-    },
-    onSuccess: async (_data, { role }) => {
-      await Promise.all([
-        cache.invalidateQueries({ queryKey }),
-        cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-      ]);
-      setNotice(role === null ? 'Member removed.' : 'Role saved.');
-    },
+  const change = useMemberChange(({ role }) => {
+    setNotice(role === null ? 'Member removed.' : 'Role saved.');
   });
-  const issue = useMutation({
-    mutationFn: async (body: InviteWrite) => {
-      const startedDuring = visit.current;
-      const { body: invite } = await client.request<InviteCreated>('/workspace/invites', {
-        method: 'POST',
-        body,
-        cookieOnly: true,
-      });
-      if (startedDuring !== null && startedDuring === visit.current) setIssued(invite);
+  // The token shows only if the person is still on the visit that sent the invitation.
+  const issue = useInviteMember(
+    () => visit.current,
+    (invite, sentDuring) => {
+      if (sentDuring !== null && sentDuring === visit.current) setIssued(invite);
     },
-    onSuccess: () => cache.invalidateQueries({ queryKey: queryKeys.audit() }),
-  });
+  );
 
   function submitInvite(event: SubmitEvent<HTMLFormElement>): void {
     event.preventDefault();

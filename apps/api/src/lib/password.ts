@@ -5,7 +5,7 @@ import { hash, verify } from '@node-rs/argon2';
 
 export interface PasswordHasher {
   hash(password: string): Promise<string>;
-  /** False for a wrong password and for a malformed hash; never throws for either. */
+  /** False for a wrong password and for a malformed hash; throws for any other failure. */
   verify(passwordHash: string, password: string): Promise<boolean>;
 }
 
@@ -18,8 +18,11 @@ export function createArgon2Hasher(): PasswordHasher {
     async verify(passwordHash, password) {
       try {
         return await verify(passwordHash, password);
-      } catch {
-        return false;
+      } catch (err) {
+        // The binding answers InvalidArg for a hash it can't decode; anything else is a real
+        // failure and must not pass as a wrong password.
+        if (err instanceof Error && 'code' in err && err.code === 'InvalidArg') return false;
+        throw err;
       }
     },
   };

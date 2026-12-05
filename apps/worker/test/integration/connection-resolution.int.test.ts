@@ -32,7 +32,7 @@ import {
 } from '@relay/engine';
 import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import type { RunHandlerContext } from '../../src/runner/run-handler.js';
+import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createConnectionResolver } from '../../src/services/connection-resolver.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
@@ -238,7 +238,7 @@ beforeAll(async () => {
       leaseMs: 30_000,
       heartbeatMs: 5_000,
       maxReclaims: 10,
-      features: ['secret_refs', 'connection_refs'],
+      features: ['secret_refs', 'connection_refs', 'http_request_params'],
     },
     { log },
   );
@@ -713,6 +713,83 @@ describe('authenticated http_request (REQ-465)', () => {
     } finally {
       await close(allowed.server);
       await close(elsewhere.server);
+    }
+  });
+
+  it('REQ-465: query, response fields and a per-step timeout work end to end with a connection', async () => {
+    const api = await listen(() => ({ status: 200 }));
+    try {
+      const v = await put('params_conn', {
+        type: 'bearer',
+        secrets: { token: 'tok' },
+        origins: [api.origin],
+      });
+      seq += 1;
+      const def: WorkflowDefinition = {
+        id: `wf_params_${String(seq)}`,
+        name: 'Params call',
+        trigger: { type: 'manual' },
+        entry: 'call',
+        limits: { max_steps: 5 },
+        nodes: [
+          {
+            id: 'call',
+            type: 'http_request',
+            params: {
+              method: 'GET',
+              url: `${api.origin}/search`,
+              headers: { Authorization: { $connection: 'params_conn' } },
+              query: { q: 'a b&c', page: 2 },
+              response: { found: '', missing: '/nope' },
+              timeout_ms: 2_000,
+              max_response_bytes: 1_024,
+            },
+            next: null,
+          },
+        ],
+      };
+      const checked = validateDefinition(def, catalog, {
+        secrets: true,
+        connections: true,
+        httpRequestParams: true,
+      });
+      expect(checked.ok).toBe(true);
+      const runId = await trigger(def, { params_conn: v });
+      const { run } = await runOnce(runId, createLocalSecretCipher(KEK), http);
+      expect(run?.status).toBe('succeeded');
+      expect(api.got.map((g) => g.url)).toEqual(['/search?q=a+b%26c&page=2']);
+      expect(api.got[0]?.headers.authorization).toBe('Bearer tok');
+      const out = await db.pool.query<{ output: unknown }>(
+        'SELECT output FROM steps WHERE run_id = $1',
+        [runId],
+      );
+      expect(out.rows[0]?.output).toEqual({
+        status: 200,
+        body: {},
+        fields: { found: {}, missing: null },
+      });
+      const needs = await db.pool.query<{ required_features: string[] }>(
+        'SELECT required_features FROM runs WHERE id = $1',
+        [runId],
+      );
+      expect(needs.rows[0]?.required_features).toEqual(['connection_refs', 'http_request_params']);
+      // A worker that would drop the params never claims such a run.
+      const older = createLeaseService(
+        uow,
+        {
+          owner: 'w-no-params',
+          leaseMs: 30_000,
+          heartbeatMs: 5_000,
+          maxReclaims: 10,
+          features: ['secret_refs', 'connection_refs'],
+        },
+        { log },
+      );
+      const again = await trigger({ ...def, id: `${def.id}_again` }, { params_conn: v });
+      expect(await older.claim()).toBeNull();
+      expect((await claim(again)).runId).toBe(again);
+    } finally {
+      await close(api.server);
     }
   });
 });
