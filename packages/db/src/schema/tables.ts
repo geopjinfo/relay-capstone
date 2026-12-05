@@ -333,7 +333,10 @@ export interface ConnectionsTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+export type ConnectionIdempotencyColumn = 'honoured' | 'not_honoured' | 'unknown';
+
 /** One version of a connection; `ciphertext` is set only where `secrets_from = version`. */
+
 export interface ConnectionVersionsTable {
   workspace_id: string;
   name: string;
@@ -343,6 +346,12 @@ export interface ConnectionVersionsTable {
   allowed_origins: ColumnType<string[], string[], never>;
   secrets_from: number;
   ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  /** What the target does with a repeated Idempotency-Key, as declared (REQ-480). */
+  idempotency: ColumnType<
+    ConnectionIdempotencyColumn,
+    ConnectionIdempotencyColumn | undefined,
+    never
+  >;
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;
@@ -591,6 +600,7 @@ export interface ApprovalPoliciesTable {
   created_by: string;
   created_at: Generated<Date>;
   form_schema: ColumnType<unknown, string | null | undefined, never>;
+  expires_after_seconds: ColumnType<number | null, number | null | undefined, never>;
 }
 
 /** One decider's form answers on a gate whose policy has a form (REQ-287 part two). */

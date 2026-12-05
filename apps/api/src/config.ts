@@ -151,6 +151,14 @@ export const API_ENV_SCHEMA = z
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_PREVIOUS: z.string().optional(),
+    // What System health shows as the instance version (REQ-433): an image tag or commit, set at deploy.
+    RELAY_VERSION: z
+      .string()
+      .regex(
+        /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/,
+        'must be 1 to 64 letters, digits, dots, dashes, plus or underscores',
+      )
+      .optional(),
     // The change feed (REQ-235, D-335): how often its relay polls run_events when caught up,
     // and how long an event every cursor has passed is kept.
     RELAY_CHANGE_FEED_POLL_MS: int(50, 60_000).default(1_000),
@@ -262,6 +270,12 @@ export interface ApiConfig {
   } | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** What System health reports about this process (REQ-433). Never a key, only where it came from. */
+  readonly instance: {
+    readonly version: string | null;
+    readonly secretsKek: 'env' | 'file' | 'off';
+    readonly previousKeks: number;
+  };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
   readonly nlCompilerEnabled: boolean;
@@ -512,6 +526,16 @@ export function loadApiConfig(
           }
         : null,
     secrets: keks?.ok === true ? keks.keks : null,
+    instance: {
+      version: e.RELAY_VERSION ?? null,
+      secretsKek:
+        keks?.ok !== true
+          ? ('off' as const)
+          : e.RELAY_SECRETS_KEK_FILE === undefined
+            ? ('env' as const)
+            : ('file' as const),
+      previousKeks: keks?.ok === true ? keks.keks.previous.length : 0,
+    },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,
     compilerAi:

@@ -224,7 +224,9 @@ export {
   ApprovalPolicyParams,
   ApprovalVote,
   ApprovalVotes,
+  MAX_APPROVAL_EXPIRY_SECONDS,
   MAX_POLICY_APPROVERS,
+  MIN_APPROVAL_EXPIRY_SECONDS,
   MAX_REQUIRED_APPROVALS,
   PutApprovalPolicyRequest,
 } from './approval-policies.js';
@@ -236,12 +238,26 @@ export {
 } from './compile.js';
 export { FeatureFlagsResponse } from './feature-flags.js';
 export {
+  IDEMPOTENCY_SOURCES,
+  IDEMPOTENCY_SUPPORT,
+  idempotencyLabel,
+  isIdempotencySupport,
+  SIDE_EFFECT_NODE_TYPES,
+  stepIdempotency,
+  VENDOR_PRESETS,
+  type IdempotencySource,
+  type IdempotencySupport,
+  type StepIdempotency,
+} from './idempotency.js';
+export {
   HEALTH_CHECKS,
   HEALTH_STATUSES,
   SystemHealthCheck,
   HealthCheckName,
   SystemHealth,
   HealthStatus,
+  HealthInstance,
+  KEK_SOURCES,
 } from './health.js';
 export {
   FLAG_NAMES,
@@ -340,6 +356,8 @@ export {
   type SettingSource,
   WorkspaceSetting,
 } from './settings.js';
+export { SettingHistory, SettingHistoryEntry, WorkspaceSettingsList } from './settings-history.js';
+export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './settings-rollback.js';
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export {
   InputGuard,
@@ -372,10 +390,12 @@ export {
   CONNECTION_ORIGINS_MAX,
   CONNECTION_SECRET_MAX,
   CONNECTION_SHAPES,
+  CatalogConnections,
   CONNECTION_STATUSES,
   CONNECTION_TYPES,
   Connection,
   ConnectionCheck,
+  ConnectionIdempotency,
   ConnectionList,
   ConnectionName,
   ConnectionOrigin,

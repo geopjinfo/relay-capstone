@@ -292,6 +292,57 @@ describe('approval repository', () => {
     expect(gates.atFour).toMatchObject({ id: second.approvalId, stepSeq: 3, status: 'pending' });
     expect(gates.atOne).toBeNull();
   });
+  it("REQ-499: a guarded ai step's approval is never a gate, and atStep reads it by its own step (D-1197)", async () => {
+    const lease = await claimedRun();
+    const gate = await pause(lease, 1);
+    await decide(gate.approvalId, 'approved');
+    const again = await claim(lease.runId);
+    const guardId = apr();
+    await uow.transaction(async (r) => {
+      await r.jobs.fence(again);
+      await r.steps.write(again, {
+        stepSeq: 1,
+        nodeId: 'gate',
+        nodeType: 'approval',
+        status: 'succeeded',
+        attempt: 1,
+      });
+      await r.steps.write(again, {
+        stepSeq: 2,
+        nodeId: 'classify',
+        nodeType: 'ai',
+        status: 'waiting',
+        attempt: 1,
+      });
+      await r.approvals.insertPending(again, {
+        id: guardId,
+        nodeId: 'classify',
+        stepSeq: 2,
+        message: 'The input guard matched secret_request',
+      });
+      await r.runs.advance(again, { countStep: true, status: 'waiting_approval' });
+      await r.jobs.park(again);
+      return { ok: true };
+    });
+    await decide(guardId, 'approved');
+    const reads = await uow.transaction(async (r) => ({
+      ok: true,
+      gate: await r.approvals.latestGateBefore(lease.runId, 3),
+      guard: await r.approvals.atStep(lease.runId, 2),
+      none: await r.approvals.atStep(lease.runId, 3),
+    }));
+    // The newer approved row is the guard's; the gate a sensitive step may use is still step 1's.
+    expect(reads.gate).toMatchObject({ id: gate.approvalId, stepSeq: 1, nodeId: 'gate' });
+    expect(reads.guard).toEqual({
+      id: guardId,
+      runId: lease.runId,
+      nodeId: 'classify',
+      stepSeq: 2,
+      status: 'approved',
+    });
+    expect(reads.none).toBeNull();
+  });
+
   it('REQ-017: the latest sensitive step before a seq tells the gate its approval was already used', async () => {
     const lease = await claimedRun();
     const first = await pause(lease, 1);

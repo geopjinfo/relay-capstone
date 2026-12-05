@@ -179,3 +179,54 @@ describe('graph view', () => {
     );
   });
 });
+
+describe('edge semantics on the graph (REQ-512)', () => {
+  const triage = workflowFor('wf_support_triage').definition;
+
+  it('REQ-512: the approval reads Approved on its way on and Rejected to a Run stops pill', async () => {
+    const { container } = render(<WorkflowGraph definition={triage} />);
+    const region = screen.getByRole('group', { name: 'Workflow graph' });
+    expect(await within(region).findByText('Approved')).toBeInTheDocument();
+    expect(within(region).getByText('Rejected')).toBeInTheDocument();
+    expect(within(region).getByText('Run stops')).toBeInTheDocument();
+    expect(container.querySelector('[data-id="refund_gate"]')).toHaveAttribute(
+      'aria-label',
+      'refund_gate, approval step, goes to issue_refund if approved; the run stops if rejected',
+    );
+    // The pill is a marker, not a stop on the way through the cards.
+    const pill = element(region, '.graph-stop').closest('.react-flow__node');
+    expect(pill).not.toHaveAttribute('tabindex', '0');
+    expect(pill).toHaveAttribute('aria-label', 'Run stops, if refund_gate is rejected');
+    expect(await axeViolations(region)).toEqual([]);
+  });
+
+  it('REQ-512: failure routing is a workflow-level card, never an edge', async () => {
+    const routed = { ...triage, on_failure: { workflow_id: 'wf_failure_alert' } };
+    const { container } = render(<WorkflowGraph definition={routed} />);
+    const region = screen.getByRole('group', { name: 'Workflow graph' });
+    const card = await within(region).findByRole('note', { name: 'If the run fails' });
+    expect(card).toHaveTextContent('If the run fails');
+    expect(card).toHaveTextContent('Starts wf_failure_alert');
+    // No edge or node stands for it.
+    expect(container.querySelector('[data-id*="wf_failure_alert"]')).toBeNull();
+    expect(await axeViolations(region)).toEqual([]);
+  });
+
+  it('REQ-512: without on_failure there is no failure card', async () => {
+    render(<WorkflowGraph definition={triage} />);
+    const region = screen.getByRole('group', { name: 'Workflow graph' });
+    await within(region).findByText('classify');
+    expect(within(region).queryByRole('note', { name: 'If the run fails' })).toBeNull();
+  });
+
+  it('REQ-512: a run graph shows the failure card from its snapshot', async () => {
+    const routed = { ...triage, on_failure: { workflow_id: 'wf_failure_alert' } };
+    render(
+      <RunGraph run={{ definition: routed, steps: [] }} selectedStep={null} stepHref={href} />,
+    );
+    const region = screen.getByRole('group', { name: 'Run graph' });
+    expect(await within(region).findByRole('note', { name: 'If the run fails' })).toHaveTextContent(
+      'Starts wf_failure_alert',
+    );
+  });
+});

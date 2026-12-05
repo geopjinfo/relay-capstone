@@ -35,13 +35,15 @@ export const RecoveryConflict = ErrorBody.extend({
 
 /** The input guard's verdict on an ai step's latest attempt (REQ-499); it never quotes the input. */
 export const InputGuard = z.strictObject({
-  policy: z.enum(['record', 'block']),
+  policy: z.enum(['record', 'block', 'require_approval']),
   flagged: z.boolean(),
   /** How many rules matched. */
   score: z.int().nonnegative(),
   rules: z.array(
     z.enum(['hidden_instructions', 'instruction_override', 'secret_request', 'template_injection']),
   ),
+  /** require_approval: the approval that let a flagged input reach the model. */
+  approval_id: z.string().optional(),
 });
 
 export const ProductionStep = Step.extend({

@@ -10,6 +10,7 @@ import {
   signedHeaders,
   signingKey,
   ResendTransport,
+  SmtpTransport,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -50,6 +51,7 @@ import {
   recoveryCeilingFeature,
   waitEventExecutor,
   type AiProvider,
+  type EmailTransport,
   type SideEffectClient,
 } from '@relay/engine';
 import type { WorkerConfig } from './config.js';
@@ -115,6 +117,7 @@ export function declaredFeatures(on: {
     'priority_credit',
     'failure_routing',
     'ai_input_guard',
+    'ai_input_guard_approval',
     ...(on.recoveryStepCeiling === undefined
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
@@ -166,10 +169,7 @@ export function workerExecutors(
     ...(deps.extensionNodeTypes?.includes('send_email') === true
       ? {
           send_email: sendEmailExecutor({
-            transport:
-              config.email.transport === 'resend'
-                ? new ResendTransport({ client, baseUrl: config.email.resendUrl })
-                : null,
+            transport: emailTransport(config, client),
             from: config.email.from,
             allowedDomains: config.email.allowedDomains,
           }),
@@ -417,4 +417,24 @@ function startWebhooks(
       await loop.stop();
     },
   };
+}
+
+/** RELAY_EMAIL_TRANSPORT as an EmailTransport (REQ-626, REQ-627); null for none. */
+function emailTransport(
+  config: Pick<WorkerConfig, 'email'>,
+  client: SideEffectClient,
+): EmailTransport | null {
+  switch (config.email.transport) {
+    case 'resend':
+      return new ResendTransport({ client, baseUrl: config.email.resendUrl });
+    case 'smtp':
+      if (config.email.smtp.url === null) throw new Error('RELAY_SMTP_URL is required for smtp');
+      return new SmtpTransport({
+        url: config.email.smtp.url,
+        requireTls: config.email.smtp.requireTls,
+        timeoutMs: config.email.smtp.timeoutMs,
+      });
+    case 'none':
+      return null;
+  }
 }

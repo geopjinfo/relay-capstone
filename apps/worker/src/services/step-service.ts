@@ -26,6 +26,7 @@ import {
   type StepType,
   type OpenStep,
   type PlannedStep,
+  type RequestSigning,
   type RetryPolicy,
   type StepError,
   type StepResult,
@@ -361,6 +362,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     };
   }
 
+  /**
+   * The approval bound to the guarded ai step being resumed, read only under
+   * `guards.ai_input: require_approval` (REQ-499 part two, D-1197). A step with no open row
+   * can't have one yet, so a fresh step skips the read.
+   */
+  async function guardApprovalRead(p: Progress): Promise<{ guardApproval?: GateRow | null }> {
+    const open = p.openStep;
+    if (p.run.snapshot.guards?.ai_input !== 'require_approval' || open?.nodeType !== 'ai') {
+      return {};
+    }
+    const stepSeq = open.stepSeq;
+    const row = await uow.transaction(async (repos) => ({
+      ok: true,
+      row: await repos.approvals.atStep(p.run.id, stepSeq),
+    }));
+    return {
+      guardApproval:
+        row.row === null
+          ? null
+          : {
+              approvalId: row.row.id,
+              runId: row.row.runId,
+              nodeId: row.row.nodeId,
+              stepSeq: row.row.stepSeq,
+              status: row.row.status,
+            },
+    };
+  }
+
   /** The two gate reads, only when the next node needs them (D-081). */
   async function gateReads(
     p: Progress,
@@ -642,6 +672,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       };
     }
     // Connection credentials go in the same way, after any secrets (REQ-460).
+    let signing: RequestSigning | undefined;
     if (deps.connections !== undefined) {
       const materialized = await deps.connections.materialize(p.run, toRun);
       if (!materialized.ok)
@@ -651,6 +682,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           blockedBeforeExecutor: true,
         };
       toRun = { ...toRun, input: materialized.input };
+      signing = materialized.signing;
     } else if (
       Object.keys(p.run.connectionPins ?? {}).length > 0 &&
       nodeConnectionRefs(planned.node).length > 0
@@ -684,6 +716,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       ...trace,
       // A seeded code step's clock: fixed per run, so every attempt and reclaim reads the same.
       runCreatedAtMs: p.run.createdAt.getTime(),
+      ...(signing === undefined ? {} : { signing }),
     });
     return { result, elapsedMs: Math.max(0, now() - started) };
   }
@@ -728,6 +761,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       scope: scopeOf(p),
       stepCeiling,
       ...(await gateReads(p)),
+      ...(await guardApprovalRead(p)),
       ...(p.run.recoveryContinuation == null
         ? {}
         : { recoveryContinuation: p.run.recoveryContinuation }),
@@ -851,7 +885,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         null,
       );
     }
-    if (open?.status === 'waiting') {
+    // An approved guarded ai step goes on to call the model under the same row (REQ-499).
+    if (open?.status === 'waiting' && planned.nodeType !== 'ai') {
       // The job was due (delay) or requeued by approve: the row ends succeeded, uncounted.
       const result = await resumeWaiting(planned);
       const continuation = p.run.recoveryContinuation;
@@ -1068,9 +1103,11 @@ function resultUsage(result: StepResult): {
   attempts: readonly unknown[];
   tokens: TokenUsage | null;
 } {
-  return result.kind === 'succeeded' || result.kind === 'failed'
-    ? { attempts: result.attempts ?? [], tokens: result.tokens ?? null }
-    : { attempts: [], tokens: null };
+  if (result.kind === 'succeeded' || result.kind === 'failed') {
+    return { attempts: result.attempts ?? [], tokens: result.tokens ?? null };
+  }
+  // A guarded ai step parks with its verdict (REQ-499); a gate parks with none.
+  return { attempts: result.kind === 'wait_approval' ? (result.attempts ?? []) : [], tokens: null };
 }
 
 function tokenTotal(result: StepResult): number {

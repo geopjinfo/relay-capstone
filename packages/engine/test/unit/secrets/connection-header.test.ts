@@ -3,6 +3,7 @@ import {
   parseCredentials,
   renderHeader,
   requestOrigin,
+  signBody,
 } from '../../../src/secrets/connection-header.js';
 
 describe('connection header rendering (REQ-460)', () => {
@@ -76,5 +77,32 @@ describe('connection header rendering (REQ-460)', () => {
     expect(parseCredentials('{"token":"t","other":"o"}')).toEqual({ token: 't', other: 'o' });
     for (const bad of ['not json', '[]', 'null', '"t"', '{"token":1}', '{"a":{"b":"c"}}'])
       expect(parseCredentials(bad), bad).toBeNull();
+  });
+});
+
+describe('hmac body signing (REQ-465)', () => {
+  it('REQ-465: signs the UTF-8 body with the RFC 4231 vectors, in hex or base64', async () => {
+    const data = 'what do ya want for nothing?';
+    expect(await signBody(data, 'Jefe', 'sha256', 'hex')).toBe(
+      '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+    );
+    expect(await signBody(data, 'Jefe', 'sha512', 'hex')).toBe(
+      '164b7a7bfcf819e2e395fbe73b56e0a387bd64222e831fd610270cd7ea2505549758bf75c05a994a6d034f65f8f0e6fdcaeab1a34d4a6b4b636e070a38bce737',
+    );
+    expect(await signBody(data, 'Jefe', 'sha256', 'base64')).toBe(
+      Buffer.from(
+        '5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843',
+        'hex',
+      ).toString('base64'),
+    );
+  });
+
+  it('REQ-465: a non-ASCII body and key are signed as their UTF-8 bytes', async () => {
+    const { createHmac } = await import('node:crypto');
+    expect(await signBody('{"name":"Zoë"}', 'clé', 'sha256', 'hex')).toBe(
+      createHmac('sha256', Buffer.from('clé', 'utf8'))
+        .update('{"name":"Zoë"}', 'utf8')
+        .digest('hex'),
+    );
   });
 });

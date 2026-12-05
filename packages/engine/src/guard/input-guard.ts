@@ -10,7 +10,7 @@ export const INPUT_GUARD_RULES = [
 ] as const;
 export type InputGuardRule = (typeof INPUT_GUARD_RULES)[number];
 
-export const INPUT_GUARD_POLICIES = ['record', 'block'] as const;
+export const INPUT_GUARD_POLICIES = ['record', 'block', 'require_approval'] as const;
 export type InputGuardPolicy = (typeof INPUT_GUARD_POLICIES)[number];
 
 export interface InputGuardVerdict {

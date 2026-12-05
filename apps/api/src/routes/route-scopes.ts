@@ -50,6 +50,7 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /sandbox/simulate': on('workflows:read'),
   'GET /catalog': on('workflows:read'),
   'GET /catalog/workflows': on('workflows:read'),
+  'GET /catalog/connections': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
@@ -112,6 +113,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /settings/runtime': on('settings:manage'),
   'GET /settings/runtime/:key': on('settings:manage'),
   'PUT /settings/runtime/:key': on('settings:manage'),
+  'GET /settings/runtime/:key/history': on('settings:manage'),
+  'POST /settings/runtime/:key/rollback': on('settings:manage'),
+  'POST /settings/runtime/rollback': on('settings:manage'),
   // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
   'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),

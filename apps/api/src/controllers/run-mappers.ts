@@ -34,11 +34,12 @@ const storedAttempt = z.discriminatedUnion('kind', [
   // REQ-499: written only for workflows with guards.ai_input, which graded refuses.
   z.object({
     kind: z.literal('input_guard'),
-    policy: z.enum(['record', 'block']),
+    policy: z.enum(['record', 'block', 'require_approval']),
     flagged: z.boolean(),
     score: z.int().nonnegative(),
     // The response schema checks the rule ids; this only reads the stored row.
     rules: z.array(z.string()),
+    approval_id: z.string().optional(),
   }),
 ]);
 const storedAttempts = z.array(storedAttempt).nullable();
@@ -137,6 +138,7 @@ export function toStep(s: StepView, approvalId: string | null): Step {
             flagged: guard.flagged,
             score: guard.score,
             rules: guard.rules,
+            ...(guard.approval_id === undefined ? {} : { approval_id: guard.approval_id }),
           },
         }),
   };

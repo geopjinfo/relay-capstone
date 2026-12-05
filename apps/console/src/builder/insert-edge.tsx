@@ -15,7 +15,7 @@ export function edgeRefOf(
   edge: Pick<GraphEdge, 'source' | 'data'>,
   isNode: (id: string) => boolean,
 ): EdgeRef | null {
-  if (edge.data?.back === true) return null;
+  if (edge.data?.back === true || edge.data?.stub === true) return null;
   if (edge.source === TRIGGER_ID) return { trigger: true };
   if (!isNode(edge.source)) return null;
   const branch = edge.data?.branch;

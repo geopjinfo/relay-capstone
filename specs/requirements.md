@@ -1153,6 +1153,7 @@ Depends on REQ-237. Decision D-1140.
 - Code only some routes need is in lazy groups. The builder group holds React Flow, dagre, `src/builder/` and `src/graph/`, with its own 200 KB budget. The charts group holds uPlot and `src/charts/`. The build puts each group's modules in chunks named after it.
 - `pnpm check:bundle` fails when the first load is over budget, when any chunk of a lazy group is in the first load, or when the builder group is over its own budget. It also fails when a file `index.html` names is missing. The console's build test runs it on every build.
 - A route whose page needs a lazy group loads it with `lazyRouteComponent` and shows the skeleton while it loads. The v1 pages stay in the first load, because they render on the first paint.
+- The signed-in user menu (Base UI's menu and its positioning code) is a lazy chunk. While it loads, the header shows the person's name in the button's place, so nothing moves when the menu arrives (D-872).
 - Raising a budget needs a D-entry with the measurements.
 
 ## v2 G4b console screens
@@ -1443,6 +1444,12 @@ Depends on REQ-237. Decision D-1140.
 - While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
 
+### REQ-650 Layer rows block upward imports in every layered app (v2 Should, G14)
+Decision D-1310. Follows the 2026-12-05 standards audit.
+- In each layered app (api, worker, Prism-lite, TrustDesk), lint rejects an import from a layer above the file's own, types included: controllers from routes; services from routes, controllers or the runner; repositories from those or services; clients and data files from repositories or above; the domain from any layer or `lib/`.
+- `lib/` imports no layer and no data source or client by value (`@relay/db`, `@relay/clients`, fastify, pg, kysely, undici); types are allowed.
+- Files that broke a row when it landed are listed in `LAYER_BASELINE` in `eslint.config.js`, each with the row it may still break and its audit finding. A test fails when an entry no longer breaks its row, and another caps the list at its first length, so it only shrinks.
+
 ### REQ-651 Comment rules checked on every lint run (v2 Should, G14)
 Decision D-1311. Follows the 2026-12-05 standards audit.
 - `pnpm lint` runs `scripts/comment-check.mjs` over the tracked sources in `apps`, `packages`, `scripts`, `examples` and `test`, and fails on a banner or divider comment, a comment that opens with "This function" (or method, class, file and the like), a FIXME, XXX or HACK, and a TODO that isn't written `TODO(REQ-nnn): why` or `TODO(D-nnn): why`.
@@ -1463,6 +1470,19 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 - Instance-wide numbers come from one owner function, `relay_health_snapshot`, which returns counts, worker rows and migration names only, so the api role gets no new table grant. The retention count reads the api's own workspace under its usual row security.
 - `relay doctor` prints each check on one line and exits 0 when the top status is `ok` or `warn`, 1 on `fail`; `--strict` exits 1 on `warn` too, and `--json` prints the answer as it came. A refused or unreachable api exits as other commands do.
 - `node scripts/release-notes.mjs --gate-log <file>` prints release notes from `CHANGELOG.md` `[Unreleased]` and a saved `pnpm gate:graded` log: the drill lines with their duplicate counts and the commit. It refuses (exit 1) when the log has no `gate:graded passed`, when a drill line is missing or when any duplicate count is above 0.
+
+### REQ-433 Overview and system health (v2 Must, G9)
+
+Decisions D-1188 onward. Built in parts: this one shows the instance and REQ-375's checks in the console; the last backup comes in part two, since Relay records no backup today.
+
+Part one, the System health panel (D-1188):
+
+- `GET /ops/health` (REQ-375) also answers `instance`: `version` (`RELAY_VERSION` as the deployment set it: 1 to 64 letters, digits, dots, dashes, plus signs or underscores, starting with a letter or digit, else the api refuses to start; null when unset), `profile`, `started_at` and `uptime_seconds` of the answering api process (uptime from the process's monotonic clock), `secrets_kek` (`env`, `file` or `off`, never the key) and `previous_keks`, the count of older KEKs still accepted. The field is optional in the contract, so a client reads an api from before it. The graded OpenAPI document is unchanged.
+- In production, Settings > Admin > System shows a Health panel to owners and admins: the overall status with its check time, the instance facts, each check with its status and summary (lease reclaims and queue depth among them), and the live workers with their versions and features. Under graded there is no panel and no call.
+- A check that warns or fails links to the RUNBOOK section that fixes it; an `ok` or `off` check has no link. The last backup reads "not recorded" with a link to Backup and restore. With older KEKs still accepted, the panel says to remove `RELAY_SECRETS_KEK_PREVIOUS` after `secrets-rewrap`.
+- A member who isn't an owner or admin sees the flags and a line saying health is for admins, and no health call is made. A 403 says the same; any other failure shows the api's error. The call never sends a stored bearer token.
+- The panel reads once per visit and on "Check again", never polled or refetched on focus or reconnect, since each read counts jobs and leases in the database.
+- An answer without `instance` shows the checks with the instance facts as unknown; a check name or status the console doesn't know is shown as sent, with no fix link.
 
 ## v2 G7a brand and design system
 
@@ -1729,6 +1749,17 @@ Depends on REQ-430 and REQ-448. Decision D-1080.
 - Org values live in `org_settings`, under RLS that shows the api only the org owning its transaction's workspace; the api gets no DELETE and the worker no access.
 - Credentials: `pickByProvider` keeps one connection per provider, and a workspace's own connection replaces the org's for the same provider. REQ-460 uses it when connections land.
 
+### REQ-444 Settings history and rollback (v2 Should, G9, size S)
+
+Depends on REQ-430 and REQ-215. Decision D-1251.
+
+- `GET /settings/runtime/{key}/history` lists the workspace value's versions, newest first, at most 100: each `version`, `before` and `after` (null means unset, so the org value or default applied), the actor, the time and, for a rollback, what it rolled back to. `truncated` says older versions exist. It needs the same access as reading settings; a boot setting or unknown key is a 400, as on the org route.
+- History is the audit trail: every workspace write already appends `setting_changed` with before, after and version in its own transaction (REQ-430), so no second store can drift from it. Versions older than audit retention are gone from history and can't be rolled back to.
+- `POST /settings/runtime/{key}/rollback` with `{to_version, version}` sets the workspace value back to what `to_version` set, at the observed `version`. It goes through the normal write path, so validation, the org binding (403), the graded refusal, the 409 on a stale `version` and, for the session settings, REQ-436's policy lock, idle-under-absolute check, session-only rule and expiry cleanup all apply, and it is audited as `setting_changed` with `rollback_to`. A version not in the history is a 404. Rolling back to the value already in place writes nothing.
+- `POST /settings/runtime/rollback` with `{section, before, versions}` puts every runtime setting in one section (`limits` or `security`) back to the workspace value it had just before the time `before`, in one transaction, with the observed version of each of that section's keys (all must be named). Only keys whose value differs are written, each audited with `rollback_before`. If any write is refused, none land. When a key's value just before `before` can't be read from kept history (no version before it survives and the oldest kept one since is not the first, or more than 100 changed since), the whole call is a 422 `range_too_large` rather than a guess.
+- Org values are not covered: their history sits in the acting workspace's audit trail, and an org rollback waits on the org admin screens (REQ-449).
+- Settings → Admin → Limits and Security give each setting a Show history button that loads its history on first open and lists each version as before, after, who and when. Every version but the newest has "Roll back to version N", and each has "Restore this section to before version N", which sends the observed version of every key in that section. A rollback is disabled while the organization binds the value; a section restore stays available, since it covers the section's other keys. A 409 says the value changed first and reloads; a 403 or 422 shows the API's message.
+
 ### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
 
 Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
@@ -1750,6 +1781,18 @@ Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.
 - `pnpm notices` writes `THIRD_PARTY_NOTICES.md` from the installed production dependencies: one entry per name and licence, sorted, with its versions, source and each installed version's licence and `NOTICE` files (an Apache-2.0 package shows its `NOTICE` and only what its licence file adds to `LICENSE`). Relay's own packages are left out, and per-platform binaries are checked but not listed. A licence Apache-2.0 can't ship beside, alone or in an SPDX expression, stops it by name, and `pnpm test` fails while the file is stale.
 - `CONTRIBUTING.md` asks for a DCO 1.1 sign-off on every commit and sets the header policy: no per-file headers; a copied file keeps its own and is listed in `NOTICE`.
 - The README shows the licence, `relay --version` prints the version, licence and where the licence files are without calling the api, and the api, worker and TrustDesk images carry `LICENSE`, `NOTICE` and `THIRD_PARTY_NOTICES.md`. The landing-page footer comes with `apps/site`.
+
+### REQ-480 Idempotency support badge (v2 Must, G11)
+Decisions D-1264 onward. REQ-482, REQ-494, REQ-507, REQ-517, REQ-582 and REQ-601 read this badge.
+
+- Every side-effect step has an idempotency support value, `honoured`, `not_honoured` or `unknown`, and a source, `node_type`, `vendor`, `connection` or `default`. One pure function, `stepIdempotency` in `@relay/contract/idempotency`, decides it from the step and the connections' declarations, so every surface agrees. A step with no side effect has no badge.
+- `notify` and `order_action` are `honoured` (`node_type`): they call Relay's own targets on the pack's mock-world contract, which replays a repeated `Idempotency-Key` instead of acting twice.
+- An `http_request` whose `url` is a literal on a vendor preset host takes the preset (`vendor`): `api.stripe.com` and `api.resend.com` are `honoured`; `slack.com` and `hooks.slack.com` are `not_honoured`. A preset needs the literal URL: a templated host can't be checked before the run.
+- Otherwise an `http_request` whose headers use `{"$connection": NAME}` takes what that connection's current version declares (`connection`). `PUT /connections/{name}` takes an optional `idempotency`; omitted, a new version keeps the current version's value, and a first version is `unknown`. The value is shown on each version and in the summary, and the existing `connection_version_added` audit row records it.
+- A connection nobody declared, or one declared `unknown`, gives `unknown` with source `connection`, so the inspector can name it. Anything else, such as a templated URL with no connection, is `unknown` (`default`).
+- `GET /catalog/connections` (production profile with `RELAY_CONNECTIONS` on, `workflows:read`) lists each connection's name and declared support and nothing else, so the builder can show badges to an editor without secrets access. Graded serves neither field nor route, and its OpenAPI document is unchanged.
+- In the builder, each side-effect step card shows its badge. The step inspector shows the badge, its source and what it means for a retried or resumed step. The publish dialog lists the side-effect steps by badge. Only `honoured` uses the words "sent once"; `not_honoured` says "may repeat" and `unknown` says "may repeat, not known". The badge code loads with the builder chunk, never in the first load.
+- The template card arrives with REQ-342's gallery and calls the same function; nothing in this REQ draws one.
 
 ## v2 integration and input routing
 
@@ -1805,6 +1848,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `to` and `reply_to` must each be one plain address, or the step fails permanently with `invalid_email` and nothing is sent. Line breaks in `subject` become spaces. With `RELAY_EMAIL_ALLOWED_DOMAINS` set, any other recipient domain fails permanently with `recipient_not_allowed`.
 - A 429, a 5xx, a timeout or Resend's 409 `concurrent_idempotent_requests` is transient and retried with the same key; any other 4xx is permanent. `RELAY_RESEND_URL` must be https unless its host is loopback. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
 - The worker registers the `send_email` executor only when its extension catalog lists it, and only then declares the engine feature `send_email_step`, which a run holding a `send_email` node needs (D-1193); the api's start guard maps it to `RELAY_EXT_CATALOG`. The builder's simulator runs the step's checks for real and records the email it would send as an outbound request, sending nothing.
+
+### REQ-627 SMTP transport and Mailpit (v2 Should, G2)
+- `RELAY_EMAIL_TRANSPORT=smtp` sends `send_email` steps through an SMTP server named by `RELAY_SMTP_URL` (`smtp://[user@]host[:port]` or `smtps://…`, never a password). With a user in the URL, the password is the node's `credential` secret, and a step without one fails permanently with `invalid_request` before connecting.
+- `smtp://` requires STARTTLS unless `RELAY_SMTP_REQUIRE_TLS=false`; `smtps://` uses TLS from the start (port 465 by default, 587 for `smtp://`). A user in an `smtp://` URL with `RELAY_SMTP_REQUIRE_TLS=false` stops the worker at startup, so a password never crosses an unencrypted connection.
+- Each wait gives up after `RELAY_SMTP_TIMEOUT_MS`, and the whole send after three times that. The step's abort (a drain or a lost lease) ends the send at once and records nothing; the run is picked up again. The deadline is a transient `upstream_timeout`.
+- The Message-ID is `<{run_id}.{step_seq}@{sender domain}>`, with an internationalized domain in its punycode form. A 4yz or 503 reply, a timeout or a lost connection is transient; any other 5yz reply, and a TLS certificate the worker can't verify, is permanent. A reply's error names the server's own text, stripped of control characters and capped at 200 characters.
+- SMTP can't promise one delivery: a worker killed, or a timeout or dropped connection after DATA, can leave a message the server accepted but the step never recorded, and the next attempt sends it again with the same Message-ID. A worker integration test runs that drill against Mailpit and records the duplicate.
+- Mailpit (pinned by digest) runs in the `email` compose profile, outside the core stack, with its inbox on `127.0.0.1:8025` and SMTP on `127.0.0.1:1025`. The core api and worker services stay as pinned (REQ-520), so a local try runs them from source (D-1201).
 
 ## v2 G13 add-on showcases
 
@@ -2135,6 +2186,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
 - Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
+### REQ-512 Edge semantics (v2 Must, G7b)
+- A condition's edges carry its branch names, or Yes and No (REQ-320, already built).
+- An approval's way on, to its next step or its End pill, is labelled "Approved", and its accessible name ends ", approved".
+- Each approval card also has a "Rejected" link to a "Run stops" pill. The stub is display-only: it takes no step (no "+"), can't be selected, moved or focused, is never marked taken on a run, and folds away with the branch it sits in. The approval card's accessible name says "goes to <next> if approved; the run stops if rejected".
+- A workflow with `on_failure` (REQ-238) shows an "If the run fails" card on the canvas naming the workflow it starts. It is a card, never an edge or a node, and shows in the builder, the workflow graph and the run graph (from the run's snapshot).
+- Edge labels, the pills and the failure card keep 4.5:1 text contrast in both themes.
+- The engine, the api and publish are unchanged (D-1247).
+
 ### REQ-516 Inline validation with fixes (v2 Must, G7b)
 - Builds on REQ-323: count pills on cards stay, and only errors block publish.
 - With one step selected, the inspector lists every finding of the last check on that step under "Issues on this step", errors first, each marked "To fix" or "To check". A param's finding also stays under its field.
@@ -2354,7 +2413,7 @@ Part two:
 - With `RELAY_CONNECTIONS` on, a definition can name a connection as `{"$connection": "NAME"}`, only as an `http_request` header value and only in a node whose `url` has a literal scheme and host. Anything else holding a `$connection` key (a body, a URL, another node type, a reference with another key or a bad name) fails publish with 422 `invalid_connection_ref` naming its path. With the flag off such an object is ordinary data, as in v1.
 - A trigger pins the current version of every connection the definition names into `runs.connection_pins`, in the transaction that inserts the run. A name with no connection, or a disabled one, is 422 `connection_missing` and no run is made. A run that pins any connection needs the engine feature `connection_refs`, so only a worker with connections on claims it, and the api refuses to start with the flag on while a live worker lacks it.
 - Just before the call the worker reads the pinned version and the connection's status now, checks that the step goes to the origin its definition names, and that the version's `allowed_origins` hold it, then opens the credentials and sets the header: `Bearer <token>` and `Basic base64(user:password)` only in `Authorization`, an API key only in the header its connection names. The value lives only in the executor's input: `resolved_input`, the trace and the logs keep the reference.
-- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill or an `hmac` connection (which signs a body, REQ-465), `connection_unusable`. All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
+- Step failures, none of which sends anything: disabled now, `connection_disabled`; origin not allowed, `destination_blocked`, checked before any credential opens; no pin, a version no longer stored, a header the type doesn't fill, `connection_unusable`. An `hmac` connection signs the body instead (REQ-465). All are permanent. A KEK outage is a transient `secret_unavailable`, and bytes that don't authenticate a permanent one, as for secrets.
 - Recovery (REQ-581) carries the failed run's pins to the child; a run that names a connection but has no pin can't be recovered.
 
 Part three:
@@ -2375,6 +2434,14 @@ Depends on REQ-432 and REQ-460 part one. Decision D-1276.
 - A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
 - The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
 - Showing which templates need a connection waits on the template manifest (REQ-340).
+### REQ-465 Authenticated HTTP step, part one (v2 Must, G10, size M)
+
+Depends on REQ-207, REQ-268 and REQ-460. Decision D-1277. Part two adds `query`, response fields mapped into the output, and a per-step timeout and size cap; OAuth2 connections are REQ-466.
+
+- An `hmac` connection referenced in the header its config names signs the request: the header carries the HMAC (`sha256` or `sha512`, `hex` or `base64`, no prefix) of the UTF-8 body under the UTF-8 secret, and the body sent is exactly the bytes signed. A GET signs the empty string and sends no body. In any other header it fails `connection_unusable`, as does a step that names two `hmac` connections. Neither the key nor the signature is stored, logged or traced.
+- A step can't override a connection's header: publish refuses, as `invalid_connection_ref`, a second spelling of a header a connection fills (`Authorization` and `authorization`), and the worker drops such a lookalike from a snapshot publish never checked. A signature replaces any header of its name.
+- The credential goes only to the connection's allowed origins: an editor who points an admin's connection at a host they control gets `destination_blocked` before the credential opens and the host receives nothing; a template in the path is URL-encoded, so it can't move the request to another host; a redirect is never followed, so the credential reaches no other origin.
+- With connections off nothing changes, and the graded `http_request` is unchanged.
 
 ## v2 G12 developer experience
 
@@ -2585,7 +2652,7 @@ Part two, delivery over the api (D-1192):
 
 ### REQ-287 Approval extensions in the decision transaction (v2 Should, G6, GR)
 
-Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Expiry is part three.
+Part one: versioned policies, N-of-M and named approvers (D-1280, D-1281). Part two: approval forms (D-1282, D-1283). Part three: expiry (D-1284, D-1285).
 
 - The v2 flag `RELAY_APPROVAL_POLICIES` (off by default, refused under `graded`, hidden from graded `/ops/flags`) adds `GET /workflows/{workflowId}/approval-policies` (`workflows:read`), `PUT /workflows/{workflowId}/approval-policies/{nodeId}` (`workflows:publish`) and `GET /approvals/{approvalId}/votes` (`approvals:read`). With the flag off those routes don't exist, a stored policy is ignored, and every gate decides as before.
 - A policy names a gate node and holds `required_approvals` (1 to 10) and `approver_user_ids` (at most 50, unique; empty means anyone the workflow's permissions let decide; never fewer than `required_approvals` when given). Migration `0056_approval_policies.sql` stores each write as a new version; nothing changes or deletes a version. A write names the version it read (0 for none) and gets 409 `revision_conflict` if another landed first; an unknown workflow is 404; each write is audited as `policy_changed`.
@@ -2610,3 +2677,17 @@ Depends on REQ-238's engine-feature pattern and REQ-546's rules. Decision D-1195
 - In production, the run trace shows the verdict as the step's `guard` and leaves it out of `attempts`. The graded OpenAPI document is unchanged: `guards` and `invalid_guards` appear only in the production document. Graded create and edit refuse a `guards` key with the v1 `invalid_request` 400, as v1 refused any unknown key. Graded `/ops/flags` lists the flag as forced off.
 - With REQ-571 redaction on the same step, the guard checks the raw looked-up text before masking, and the model still gets the masked prompt (D-1196).
 - Later parts: `require_approval`, which parks the step until a person decides; an optional classifier through the gateway; and the run trace badge in the console.
+- Part three: a policy version can set `expires_after_seconds` (60 to 2,592,000; anything else is 400). Migration `0060_approval_expiry.sql` adds the column. The api sweeps every 15 s: a pending gate whose pinned version sets a wait, and which opened longer ago than that, is rejected as the system (`decided_by` `approval-expiry`, no `decided_via`) through the same transaction as a reject, rechecked under the job lock. Its run ends `cancelled` with error code `approval_expired`, audited as `expired` with a system actor. A gate decided first is left alone, and an expiry and a decision at once settle the gate once.
+- Under `graded`, routes, responses and the graded OpenAPI document are unchanged, and the sweep never runs.
+- Later parts: an optional classifier through the gateway, and the run trace badge in the console.
+
+### REQ-499 part two: `require_approval` (v2 Should, G12, size M)
+
+Decision D-1197; SQL sign-off D-1198.
+
+- `guards.ai_input` also takes `require_approval`. A flagged `ai` step then parks the run in `waiting_approval` on a `pending` approval bound to that step's `(run_id, node_id, step_seq)`, with the verdict on the waiting row's attempts. The model is not called. The approval's message names the matched rules and never quotes the input.
+- Reject cancels the run with `approval_rejected`, as for any approval. Approve requeues it, and the worker calls the model under the same step row and `step_seq`; the verdict of that attempt carries the approval's id as `approval_id`, and the trace's `guard` shows it.
+- Only an approved row at exactly that run and `step_seq` lets the input through. A transient model failure after approval retries without parking again, and a worker that dies after approval re-runs the call under the same row.
+- An input the guard passes runs straight through with no approval.
+- The approval gate in front of a `requires_approval` node counts only an `approval` node's row (D-021), so an approved guard never opens a sensitive step.
+- A run whose snapshot declares `require_approval` also needs the `ai_input_guard_approval` engine feature, which every worker of this version declares, so a part-one worker never runs it.

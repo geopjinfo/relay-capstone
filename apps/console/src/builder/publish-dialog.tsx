@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type JSX } from 'react';
 import type { Workflow, WorkflowDefinition } from '@relay/contract';
+import type { StepIdempotency } from '@relay/contract/idempotency';
 import { useApi } from '../api/api-context.js';
 import { updateWorkflow } from '../api/endpoints.js';
 import { ErrorBanner } from '../components/error-banner.js';
@@ -10,6 +11,7 @@ import { queryKeys } from '../hooks/query-keys.js';
 import { useVersionAction } from '../hooks/use-workflow-console.js';
 import { Narration } from '../narrator/narration.js';
 import type { StepNames } from '../narrator/narrate.js';
+import { IdempotencySummary } from './idempotency-badge.js';
 import { whereOf } from './issues-panel.js';
 import type { Checks } from './use-validation.js';
 
@@ -43,6 +45,10 @@ export function PublishDialog(props: {
   definition: WorkflowDefinition;
   checks: Checks;
   names: StepNames;
+  /** Each side-effect step's badge (REQ-480); left out, the list isn't shown. */
+  badges?: ReadonlyMap<string, StepIdempotency>;
+  /** Plain step names by node id, where the person gave one. */
+  stepNames?: Readonly<Record<string, string>>;
   onCancel: () => void;
   onSaved: (definition: WorkflowDefinition) => void;
   onPublished: (workflow: Workflow) => void;
@@ -148,6 +154,15 @@ export function PublishDialog(props: {
             afterLabel="This edit"
           />
         </div>
+      )}
+      {props.badges !== undefined && (
+        <IdempotencySummary
+          badges={props.badges}
+          nameOf={(id) => {
+            const name = props.stepNames?.[id];
+            return name === undefined || name === '' ? id : `${name} (${id})`;
+          }}
+        />
       )}
       <Narration
         definition={definition}

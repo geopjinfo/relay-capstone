@@ -129,6 +129,39 @@ const IO = [
 const NODE_BUILTINS = [...builtinModules, 'node:*'];
 const IO_CLIENTS = ['fastify', '@fastify/*', 'pg', 'kysely', 'undici'];
 
+// Dependencies point down only (CODING_STANDARDS §1): no file imports a layer above its own.
+// Types included, so a port lives with the layer that owns it rather than the one that calls it.
+const ABOVE = {
+  controllers: ['**/routes/**'],
+  services: ['**/routes/**', '**/controllers/**', '**/runner/**'],
+  repositories: ['**/routes/**', '**/controllers/**', '**/runner/**', '**/services/**'],
+};
+const LIB_IO = ban(
+  ['@relay/db', '@relay/clients', 'fastify', '@fastify/*', 'pg', 'kysely', 'undici'],
+  'lib holds pure helpers; a data source or client goes in its own layer.',
+  true,
+);
+const UP = {
+  controllers: ban(
+    [...ABOVE.controllers, '**/repositories/**', '**/clients/**', '**/datasource/**'],
+    'Controllers call services only; nothing above them.',
+  ),
+  services: ban(ABOVE.services, 'Services never import the layers above them.'),
+  repositories: ban(ABOVE.repositories, 'Repositories never import the layers above them.'),
+  dataSources: ban(
+    [...ABOVE.repositories, '**/repositories/**'],
+    'Data sources never import the layers above them.',
+  ),
+  domain: ban(
+    [...ABOVE.repositories, '**/lib/**'],
+    'The domain imports no layer; ports live in the domain.',
+  ),
+  lib: ban(
+    [...ABOVE.repositories, '**/repositories/**', '**/clients/**', '**/data/**'],
+    'lib holds pure helpers and imports no layer.',
+  ),
+};
+
 // Layers inside the api and worker (and any app built the same way).
 const LAYERS = {
   routes: [
@@ -143,6 +176,7 @@ const LAYERS = {
       true,
     ),
     ban(['@relay/db', '@relay/clients'], 'Controllers call services only.'),
+    UP.controllers,
   ],
   // The worker's controller role (CODING_STANDARDS §1.2): drives services handed in by the
   // composition root, and reaches no data source or client itself (D-191).
@@ -167,8 +201,60 @@ const LAYERS = {
       ['fastify', '@fastify/*', 'pg', 'kysely', 'undici', '@relay/clients'],
       'Services reach I/O through ports and repositories.',
     ),
+    UP.services,
   ],
+  repositories: [
+    ban(['fastify', '@fastify/*'], 'Repositories only reach Postgres.'),
+    UP.repositories,
+  ],
+  // Outbound clients and file readers: data sources, the bottom layer.
+  clients: [UP.dataSources],
+  data: [UP.dataSources],
+  domain: [UP.domain],
+  // Pure helpers used inside one app (CODING_STANDARDS §1.4).
+  lib: [UP.lib, LIB_IO],
 };
+
+// Files that broke a row above when it was added, each with the row it may still break and the
+// audit finding that fixes it. The list only shrinks: a test fails once an entry is no longer
+// needed, and another caps its length (REQ-650, D-1310).
+export const LAYER_BASELINE = [
+  { file: 'apps/api/src/lib/rate-limiter.ts', layer: 'lib', waive: [UP.lib, LIB_IO], fix: 'A1' },
+  { file: 'apps/api/src/lib/catalog-files.ts', layer: 'lib', waive: [UP.lib], fix: 'A1' },
+  { file: 'apps/api/src/lib/totp-vault.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
+  { file: 'apps/api/src/lib/standard-webhooks.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
+  { file: 'apps/api/src/lib/gateway-admin-client.ts', layer: 'lib', waive: [LIB_IO], fix: 'A2' },
+  {
+    file: 'apps/worker/src/services/step-service.ts',
+    layer: 'services',
+    waive: [UP.services],
+    fix: 'A4',
+  },
+  ...[
+    'apps/prism-lite/src/repositories/cache-repository.ts',
+    'apps/prism-lite/src/repositories/capture-repository.ts',
+    'apps/prism-lite/src/repositories/catalog-repository.ts',
+    'apps/prism-lite/src/repositories/key-repository.ts',
+    'apps/prism-lite/src/repositories/meter-repository.ts',
+    'apps/prism-lite/src/repositories/request-repository.ts',
+    'apps/trustdesk/src/repositories/desk-repository.ts',
+    'apps/trustdesk/src/repositories/kb-repository.ts',
+    'apps/trustdesk/src/repositories/policy-repository.ts',
+    'apps/trustdesk/src/repositories/ticket-repository.ts',
+    'apps/trustdesk/src/repositories/tool-repository.ts',
+  ].map((file) => ({ file, layer: 'repositories', waive: [UP.repositories], fix: 'A5' })),
+  ...[
+    'apps/prism-lite/src/clients/upstream-client.ts',
+    'apps/prism-lite/src/clients/upstream-stream.ts',
+    'apps/trustdesk/src/clients/relay-auth-client.ts',
+  ].map((file) => ({ file, layer: 'clients', waive: [UP.dataSources], fix: 'A5' })),
+  ...['apps/prism-lite/src/domain/errors.ts', 'apps/trustdesk/src/domain/pii.ts'].map((file) => ({
+    file,
+    layer: 'domain',
+    waive: [UP.domain],
+    fix: 'A5',
+  })),
+];
 
 // One row per workspace: the bans that apply to every file in its src.
 const ROWS = {
@@ -354,6 +440,16 @@ function boundaryBlocks() {
       rules: imports([...BASE, ...bans]),
     })),
   );
+  for (const entry of LAYER_BASELINE) {
+    const app = Object.keys(ROWS).find((dir) => entry.file.startsWith(`${dir}/`));
+    if (app === undefined) throw new Error(`LAYER_BASELINE: no row for ${entry.file}`);
+    const kept = LAYERS[entry.layer].filter((b) => !entry.waive.includes(b));
+    const domain = entry.layer === 'domain' ? [NO_ADAPTERS] : [];
+    blocks.push({
+      files: [entry.file],
+      rules: imports([...BASE, NO_NL, ...ROWS[app].bans, ...kept, ...domain]),
+    });
+  }
   // Each import block also has a version for nested domain files so a later layer block
   // preserves the domain ban when it replaces the previous rule's options.
   return blocks.flatMap((block) => {

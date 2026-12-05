@@ -166,7 +166,13 @@ describe('feature guard for limits (REQ-234)', () => {
       },
     ];
     const refusals = await featureRefusals(guardOn, p);
-    expect(p.asked).toEqual([['ai_input_guard', PRESENCE_FRESH_SECONDS]]);
-    expect(refusals).toMatchObject([{ feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' }]);
+    expect(p.asked).toEqual([
+      ['ai_input_guard', PRESENCE_FRESH_SECONDS],
+      ['ai_input_guard_approval', PRESENCE_FRESH_SECONDS],
+    ]);
+    expect(refusals).toMatchObject([
+      { feature: 'ai_input_guard', flag: 'RELAY_AI_INPUT_GUARD' },
+      { feature: 'ai_input_guard_approval', flag: 'RELAY_AI_INPUT_GUARD' },
+    ]);
   });
 });

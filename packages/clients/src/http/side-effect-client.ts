@@ -32,7 +32,13 @@ export class HttpSideEffectClient implements SideEffectClient {
         method: req.method,
         url: req.url,
         headers,
-        ...(req.method === 'GET' || req.body === undefined ? {} : { json: req.body }),
+        ...(req.method === 'GET'
+          ? {}
+          : req.rawBody !== undefined
+            ? { rawJson: req.rawBody }
+            : req.body === undefined
+              ? {}
+              : { json: req.body }),
       },
       {
         timeoutMs: this.config.timeoutMs,
