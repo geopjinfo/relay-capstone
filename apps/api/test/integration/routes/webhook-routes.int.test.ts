@@ -9,6 +9,8 @@ import {
   WebhookDeliveryList,
   WebhookList,
   WebhookPayload,
+  WebhookTestPayload,
+  OutboundWebhookBody,
   WebhookWithSecret,
 } from '@relay/contract';
 import {
@@ -647,7 +649,12 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
     });
     expect(downgrade.statusCode).toBe(400);
     // Saving the read-back form must not overwrite the real URL, in either spelling.
-    for (const url of [read.url, 'https://hooks.slack.com/%E2%80%A6']) {
+    for (const url of [
+      read.url,
+      'https://hooks.slack.com/%E2%80%A6',
+      'https://hooks.slack.com/%e2%80%a6',
+      'https://hooks.slack.com/%E2%80%A6/',
+    ]) {
       const masked = await h.app.inject({
         method: 'PATCH',
         url: `/webhooks/${slack.id}`,
@@ -658,6 +665,14 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       expect(errorOf(masked.body).code).toBe('invalid_request');
     }
     expect((await create({ url: read.url, event_types: ['run.failed'] })).statusCode).toBe(400);
+    // An unknown endpoint is a 404 whatever the body says.
+    const missing = await h.app.inject({
+      method: 'PATCH',
+      url: `/webhooks/whk_${'f'.repeat(24)}`,
+      headers: JSON_AUTH,
+      payload: JSON.stringify({ url: read.url }),
+    });
+    expect(missing.statusCode).toBe(404);
     const stored = await h.tdb.pool.query<{ kind: string; url: string }>(
       'SELECT kind, url FROM webhook_endpoints WHERE id = $1',
       [slack.id],
@@ -705,7 +720,9 @@ describe('/webhooks (production profile, RELAY_WEBHOOKS on)', () => {
       'SELECT payload FROM webhook_deliveries WHERE id = $1',
       [delivery.id],
     );
-    expect(payload.rows[0]?.payload).toMatchObject({
+    // A receiver validating against the published body type accepts the test too.
+    expect(OutboundWebhookBody.safeParse(payload.rows[0]?.payload).success).toBe(true);
+    expect(WebhookTestPayload.parse(payload.rows[0]?.payload)).toMatchObject({
       type: 'notification.test',
       data: { webhook_id: teams.id },
     });

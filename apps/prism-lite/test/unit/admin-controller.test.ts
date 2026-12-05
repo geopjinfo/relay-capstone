@@ -16,6 +16,7 @@ function recorder() {
       seen.push(q);
       return Promise.resolve({ requests: [], next_cursor: null });
     },
+    usage: () => Promise.reject(new Error('not called')),
   };
   return { seen, controller: createAdminController(TOKEN, service) };
 }

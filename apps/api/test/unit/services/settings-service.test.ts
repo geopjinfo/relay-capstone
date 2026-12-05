@@ -244,10 +244,21 @@ describe('runtime settings', () => {
 
   it('REQ-450: a workspace inherits the org value, overrides it where allowed and clears back to it', async () => {
     const f = fixture();
-    await expect(f.putOrg('api_key', 0, 900)).resolves.toMatchObject({
+    const first = await f.putOrg('api_key', 0, 900);
+    expect(first).toMatchObject({
       ok: true,
-      value: { value: 900, source: 'org', org_value: 900, org_version: 1, version: 0 },
+      value: {
+        value: 900,
+        source: 'org',
+        org_value: 900,
+        org_version: 1,
+        version: 0,
+        org_changed_by: 'admin',
+        changed_by: null,
+      },
     });
+    // The org row's own time, not the workspace row's (which doesn't exist yet).
+    expect(first.ok && first.value.org_changed_at).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(f.append).toHaveBeenLastCalledWith(
       expect.objectContaining({
         action: 'org_setting_changed',

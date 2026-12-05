@@ -13,6 +13,7 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   priority_credit: 'RELAY_PRIORITY',
   failure_routing: 'RELAY_FAILURE_ROUTING',
   failed_run_recovery: 'RELAY_RECOVERY',
+  code_step: 'RELAY_EXT_CATALOG',
 };
 
 export interface FeatureRefusal {

@@ -28,6 +28,8 @@ const put = vi.fn<SettingsController['put']>().mockResolvedValue({
     changed_at: null,
     org_value: null,
     org_version: 0,
+    org_changed_by: null,
+    org_changed_at: null,
   },
 });
 

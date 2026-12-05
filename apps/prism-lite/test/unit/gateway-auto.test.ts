@@ -104,6 +104,16 @@ describe('REQ-527: model auto in the gateway', () => {
     expect(JSON.stringify(infos)).not.toContain('coordinator');
   });
 
+  it('REQ-529: the log row keeps the route reason, and a named alias logs none', async () => {
+    const auto = setup(SHOWCASE);
+    const reply = await auto.gateway.chat(request(HARD));
+    expect(auto.requests.rows[0]?.routeReason).toBe(reply.headers['x-prism-route-reason']);
+    expect(auto.requests.rows[0]?.routeReason).toEqual(expect.any(String));
+    const named = setup(SHOWCASE);
+    await named.gateway.chat({ ...request(HARD), model: 'fast' });
+    expect(named.requests.rows[0]?.routeReason).toBeNull();
+  });
+
   it('REQ-527: a relay key is refused auto even if it lists it, before any hold or call', async () => {
     const { gateway, upstream, meter, infos } = setup({
       ...VKEY,
