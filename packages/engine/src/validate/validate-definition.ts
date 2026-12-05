@@ -21,6 +21,7 @@ import { compileInputSchema, compileOutputSchema, errorFieldPath } from '../sche
 import { redactionIssues } from '../templates/redaction.js';
 import { templateReferences } from '../templates/resolve.js';
 import {
+  FIXED_DESTINATION_TYPES,
   isSecretRef,
   literalOrigin,
   nodeSecretRefs,
@@ -520,7 +521,11 @@ function checkTemplates(
 // as written.
 function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   // A secret goes only to the host the author wrote: no template may reach the URL's origin.
-  if (nodeSecretRefs(node).length > 0 && literalOrigin(node.params?.['url']) === null) {
+  if (
+    nodeSecretRefs(node).length > 0 &&
+    !FIXED_DESTINATION_TYPES.has(node.type) &&
+    literalOrigin(node.params?.['url']) === null
+  ) {
     issues.error(
       'invalid_secret_ref',
       `${base}.params.url`,
@@ -862,6 +867,23 @@ export function validateDefinition(
             issues.error(problem.code, `${base}.params.${problem.path}`, problem.message);
           }
         }
+      }
+      // REQ-626: a credential is only ever a secret reference, so a key never sits in a
+      // definition, and with the store off there is nothing it could be. A non-object is
+      // checkParams' to report, and a malformed `$secret` object checkSecretRefs'.
+      const credential = node.params?.['credential'];
+      if (
+        spec.type === 'send_email' &&
+        isJsonObject(credential) &&
+        (options.secrets !== true || !(SECRET_REF_KEY in credential))
+      ) {
+        issues.error(
+          'invalid_secret_ref',
+          `${base}.params.credential`,
+          options.secrets === true
+            ? `credential is a secret reference, {"${SECRET_REF_KEY}": "NAME"}`
+            : 'credential is a secret reference, which needs RELAY_SECRETS',
+        );
       }
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);

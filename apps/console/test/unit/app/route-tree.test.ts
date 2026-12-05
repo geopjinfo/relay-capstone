@@ -3,6 +3,7 @@ import { createMemoryHistory } from '@tanstack/react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { routeFromState } from '../../../src/app/current-route.js';
 import { createConsoleRouter, parseSearch, stringifySearch } from '../../../src/app/route-tree.js';
+import { sectionOf, titleFor } from '../../../src/app/page-title.js';
 import { hrefFor, parseHash, type Route } from '../../../src/app/router.js';
 
 /** The route the console router resolves an address to, as the shell sees it. */
@@ -122,6 +123,21 @@ describe('console router', () => {
     expect(at('/approve', true).name).toBe('not_found');
     expect(at('/approve/apr_1/x', true).name).toBe('not_found');
     expect(at('/approvals/x', true).name).toBe('not_found');
+  });
+
+  it('REQ-476: #/integrations is the catalog for a session and not found for a token tab', () => {
+    const at = (path: string, signedIn: boolean) => {
+      const router = createConsoleRouter(createMemoryHistory({ initialEntries: [path] }));
+      return routeFromState(router.state, signedIn);
+    };
+    const route = { name: 'integrations' } as const;
+    expect(hrefFor(route)).toBe('#/integrations');
+    expect(at('/integrations', true)).toEqual(route);
+    expect(at('/integrations', false)).toEqual({ name: 'not_found', hash: '#/integrations' });
+    expect(parseHash('#/integrations')).toEqual({ name: 'not_found', hash: '#/integrations' });
+    expect(at('/integrations/x', true).name).toBe('not_found');
+    expect(titleFor(route)).toBe('Integrations · Relay');
+    expect(sectionOf(route)).toBe('integrations');
   });
 
   it('REQ-243: search params stay plain text, never JSON', () => {

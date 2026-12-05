@@ -9,6 +9,7 @@ import {
   OpenAiCompatibleProvider,
   signedHeaders,
   signingKey,
+  ResendTransport,
 } from '@relay/clients';
 import { flagOn } from '@relay/contract';
 import {
@@ -41,6 +42,7 @@ import {
   delayExecutor,
   httpRequestExecutor,
   loadCatalogs,
+  sendEmailExecutor,
   notifyExecutor,
   orderActionExecutor,
   PRESENCE_INTERVAL_MS,
@@ -123,7 +125,7 @@ export function declaredFeatures(on: {
 
 // Shared with the test stacks so they run this wiring; only order_action gets the token (REQ-545).
 export function workerExecutors(
-  config: Pick<WorkerConfig, 'mockWorld' | 'ai'>,
+  config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
   deps: {
     readonly client: SideEffectClient;
     readonly provider: AiProvider;
@@ -160,6 +162,19 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
+    ...(deps.extensionNodeTypes?.includes('send_email') === true
+      ? {
+          send_email: sendEmailExecutor({
+            transport:
+              config.email.transport === 'resend'
+                ? new ResendTransport({ client, baseUrl: config.email.resendUrl })
+                : null,
+            from: config.email.from,
+            allowedDomains: config.email.allowedDomains,
+          }),
+        }
       : {}),
   };
 }

@@ -29,6 +29,8 @@ export function titleFor(route: Route): string {
       return `Audit log · ${PRODUCT}`;
     case 'ai_requests':
       return `AI requests · ${PRODUCT}`;
+    case 'integrations':
+      return `Integrations · ${PRODUCT}`;
     case 'support_desk':
       return `Support desk · ${PRODUCT}`;
     case 'settings':
@@ -39,7 +41,8 @@ export function titleFor(route: Route): string {
 }
 
 /** Which main-nav section a route belongs to, so its link shows as current. */
-export type NavSection = 'overview' | 'workflows' | 'runs' | 'approvals' | 'audit' | 'ai';
+export type NavSection =
+  'overview' | 'workflows' | 'runs' | 'approvals' | 'audit' | 'ai' | 'integrations';
 
 export function sectionOf(route: Route): NavSection | null {
   switch (route.name) {
@@ -60,6 +63,8 @@ export function sectionOf(route: Route): NavSection | null {
       return 'audit';
     case 'ai_requests':
       return 'ai';
+    case 'integrations':
+      return 'integrations';
     case 'support_desk':
     case 'settings':
     case 'not_found':

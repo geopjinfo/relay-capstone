@@ -1,5 +1,6 @@
 import type { RunState, SecretReader, UnitOfWork } from '@relay/db';
 import {
+  FIXED_DESTINATION_TYPES,
   literalOrigin,
   materializeSecrets,
   nodeSecretRefs,
@@ -47,12 +48,14 @@ export function createSecretResolver(deps: {
       const sites = nodeSecretRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
       // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
+      // A type whose destination is the worker's own config (send_email) has no url to check.
       const published = literalOrigin(planned.node.params?.['url']);
       const sending = planned.input['url'];
       if (
-        published === null ||
-        typeof sending !== 'string' ||
-        URL.parse(sending)?.origin !== published
+        !FIXED_DESTINATION_TYPES.has(planned.node.type) &&
+        (published === null ||
+          typeof sending !== 'string' ||
+          URL.parse(sending)?.origin !== published)
       ) {
         return {
           ok: false,

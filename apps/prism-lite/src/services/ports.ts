@@ -264,3 +264,30 @@ export interface CaptureStore {
   /** Deletes up to `limit` bodies past the retention or without a log row; returns how many. */
   purge(limit: number): Promise<number>;
 }
+
+/** The capture row as an admin sees it (REQ-424); `updatedAt` is UTC with microseconds. */
+export interface CaptureSettingsView extends CaptureSettings {
+  readonly updatedAt: string;
+}
+
+export interface CaptureChange {
+  readonly enabled?: boolean;
+  readonly retentionDays?: number;
+}
+
+/** One call's stored text, for an admin who asked for it by id (REQ-424). */
+export interface StoredBody extends CapturedBody {
+  readonly createdAt: string;
+}
+
+/** The admin side of capture; the Relay api is its one caller (ADR-0006). */
+export interface CaptureAdmin {
+  view(): Promise<CaptureSettingsView>;
+  /** Applies the change under a row lock and returns the row before and after it. */
+  update(change: CaptureChange): Promise<{
+    readonly before: CaptureSettingsView;
+    readonly after: CaptureSettingsView;
+  }>;
+  /** The stored text for one call, or undefined when none was kept or it has been purged. */
+  content(requestId: string): Promise<StoredBody | undefined>;
+}

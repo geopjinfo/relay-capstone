@@ -73,21 +73,39 @@ export const APPEARANCE = {
 
 export type Preference = keyof typeof APPEARANCE;
 const PREFERENCES: readonly Preference[] = ['theme', 'motion', 'view'];
-const DEFAULTS = { theme: 'system', motion: 'system', view: 'developer' } as const;
+// Mutable for the view only: a signed-in member's role picks its default (REQ-359).
+const DEFAULTS: Record<Preference, string> = {
+  theme: 'system',
+  motion: 'system',
+  view: 'developer',
+};
 
 const storageKey = (name: Preference): string => `relay.appearance.${name}`;
 
 const valid = (name: Preference, value: string | null): value is string =>
   value !== null && Object.hasOwn(APPEARANCE[name], value);
 
-export function readPreference(name: Preference): string {
+function savedPreference(name: Preference): string | null {
   try {
     const value = window.localStorage.getItem(storageKey(name));
     if (valid(name, value)) return value;
   } catch {
     // Storage may be unavailable in a restricted browser.
   }
-  return DEFAULTS[name];
+  return null;
+}
+
+export function readPreference(name: Preference): string {
+  return savedPreference(name) ?? DEFAULTS[name];
+}
+
+/**
+ * The view to use when this browser has no saved choice (REQ-359). It applies at once unless a
+ * choice is saved, and is never saved itself, so a later role change still moves it.
+ */
+export function setDefaultView(view: 'simple' | 'developer'): void {
+  DEFAULTS.view = view;
+  if (savedPreference('view') === null) applyPreference('view', view);
 }
 
 /**

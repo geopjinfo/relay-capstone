@@ -1,6 +1,14 @@
 import { Outlet, useRouter } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+  type JSX,
+} from 'react';
 import { useApi } from '../api/api-context.js';
 import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
@@ -19,12 +27,14 @@ import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
 import { ViewShortcut } from './view-shortcut.js';
+import { defaultViewFor } from './view.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
 import {
   confirmLeavingDuringKeyCreation,
   confirmLeavingDuringWebhookIssuance,
+  setDefaultView,
 } from './settings.js';
 
 /** The session store the shell gates on, provided by `App`. */
@@ -54,6 +64,13 @@ export function Shell(): JSX.Element {
   const signedIn = token === null && session.status === 'signed_in';
   const route = useCurrentRoute(signedIn);
   const aiNav = useAiRequestsNav(signedIn);
+  const role =
+    token === null && session.status === 'signed_in' ? session.session.workspace_role : undefined;
+  // Before paint, so a viewer's first page never flashes in the Developer view. A token tab has
+  // no role and stays on the brand default (REQ-359).
+  useLayoutEffect(() => {
+    setDefaultView(defaultViewFor(role));
+  }, [role]);
   // A token that disappears without a sign-out was refused by the api (401).
   const [previous, setPrevious] = useState(token);
   const [expired, setExpired] = useState(false);
@@ -230,6 +247,11 @@ export function Shell(): JSX.Element {
                 },
               ]
             : []),
+          {
+            label: 'Integrations',
+            href: hrefFor({ name: 'integrations' }),
+            current: section === 'integrations',
+          },
           {
             label: 'Settings',
             href: hrefFor({ name: 'settings', page: 'admin' }),

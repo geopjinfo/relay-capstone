@@ -1579,13 +1579,17 @@ Decisions D-1262 onward. The console's System health page is REQ-433's, which re
 ## v2 G7f help and onboarding
 
 ### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
-Part one: the switch, the shortcut and the run pages. The role default and the approvals inbox come in part two, once the signed-in session says the member's role.
+Part one is the switch, the shortcut and the run pages. Part two adds the role default and the approvals pane.
 - The console reads the view from `<html data-view>` through one hook, so every open screen follows a change at once: from Appearance, from `Shift+D`, or from another tab.
 - `Shift+D` switches between Simple and Developer in a signed-in session and saves the choice like Appearance does; the polite announcer says "Simple view" or "Developer view". It does nothing while focus is in a text field, select or editable area, or with Ctrl, Alt or Meta held, and a token tab never listens for it.
 - One `TechnicalDetails` component holds what the Simple view hides: in the Developer view it renders its content in place, in the Simple view inside a closed "Technical details" disclosure, so nothing is removed, only tucked away.
 - On the signed-in run page, the Simple view tucks away the run id, the workflow id, the trigger input and the definition snapshot. The heading reads "Run".
 - In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
 - The v1 token pages keep their markup in both views.
+- `GET /auth/session` and a successful `POST /auth/login` carry `workspace_role`, the member's role in the workspace this api serves, read when the answer is made. A signed-in person who isn't a member gets no `workspace_role`. The field is informational: every platform request still checks the role itself. The graded profile has no auth routes, so its OpenAPI document doesn't change.
+- With no view saved in this browser, a signed-in approver or viewer starts in the Simple view, and an owner, admin or editor starts in the Developer view. A session with no role, and the demo token, start in the Developer view. The default is applied before the first paint and is never saved, so a role change moves it on the next sign-in or reload. A saved choice, from Appearance or `Shift+D`, always wins. Clearing storage in another tab falls back to the role default.
+- Appearance's View select explains the two views, the role default and `Shift+D`.
+- In the approvals pane, the Simple view heads it "Approval", links the run as "Open the run", shows the trigger input and the previous step's output as fields instead of JSON, and tucks the approval id, the run id and the gate's node and step behind Technical details. The Developer view keeps the ids and JSON in place.
 
 ### REQ-360 Fields view (v2 Must, G7f, size M)
 - One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
@@ -1787,6 +1791,14 @@ How callers find, feed and integrate with workflows: a usage contract on each wo
 - `docs/integrations.md` covers declaring a `usage` block, discovery, the input check, routing with `condition` or `match_input`, and when a retry is safe.
 - `examples/form-webhook` (`wf_contact_form`) is a website form posted from a server: `input_schema` refuses a bad submission before any run, and a `condition` routes on the required `topic` field. No extension node and no model.
 - `relay discover` lists every published workflow with its start path, approval and side-effect flags; `relay discover <id>` shows when to use it, its input fields, examples and what it returns. It pages through `next_cursor` and exits 1 with the api's error or when the workflow is not published.
+
+### REQ-626 send_email node and Resend transport (v2 Should, G2, GR)
+- With `RELAY_EXT_CATALOG` on, the extension catalog adds `send_email`: `to`, `subject` and `text` (required, templatable), `reply_to` (optional, templatable) and `credential` (optional, a `{"$secret": "NAME"}` reference only). It is a side effect, so each step carries the key `{run_id}:{step_seq}`. Output: `{delivered: true, message_id, transport}`.
+- Publish refuses a `credential` that is not a secret reference, or any credential with `RELAY_SECRETS` off, as 422 `invalid_secret_ref` at `nodes.<i>.params.credential`. `send_email` needs no literal `url`, since the worker's transport is its only destination.
+- The worker's `RELAY_EMAIL_TRANSPORT` picks the transport: `none` (default) fails every `send_email` step permanently with `email_unavailable`; `resend` posts to `RELAY_RESEND_URL/emails` with the credential as a bearer token and the step key as `Idempotency-Key`. `RELAY_EMAIL_FROM` is the sender and is required with a transport.
+- `to` and `reply_to` must each be one plain address, or the step fails permanently with `invalid_email` and nothing is sent. Line breaks in `subject` become spaces. With `RELAY_EMAIL_ALLOWED_DOMAINS` set, any other recipient domain fails permanently with `recipient_not_allowed`.
+- A 429, a 5xx, a timeout or Resend's 409 `concurrent_idempotent_requests` is transient and retried with the same key; any other 4xx is permanent. `RELAY_RESEND_URL` must be https unless its host is loopback. Every send leaves an `http_call` attempt record. The stored `resolved_input` keeps the reference, never the key.
+- The worker registers the `send_email` executor only when its extension catalog lists it, and only then declares the engine feature `send_email_step`, which a run holding a `send_email` node needs (D-1193); the api's start guard maps it to `RELAY_EXT_CATALOG`. The builder's simulator runs the step's checks for real and records the email it would send as an outbound request, sending nothing.
 
 ## v2 G13 add-on showcases
 
@@ -2347,6 +2359,17 @@ Part three:
 - Every check that gets past the refusals writes one audit row, `connection_checked`, with the version, the origin, the outcome, the response status and the error code; never the credential, the url's path or the body. A refused check sends nothing and writes no row. A check url with user info is a 400.
 - `GET /connections/{name}/usage` lists the published workflows whose serving version names the connection in an `http_request` header, by id, at most 200, with `truncated` when there are more.
 
+### REQ-476 Integrations catalog page (v2 Must, G10, size S)
+
+Depends on REQ-432 and REQ-460 part one. Decision D-1276.
+
+- A signed-in session has an Integrations item in the main nav that opens `#/integrations`. A token tab has no such item, and the address is not found there, as with every v2 page.
+- The page lists every integration Relay ships: inbound webhooks, schedules, outbound webhooks, secrets, connections, API keys, live run updates (the event stream), single sign-on and the AI gateway. Each card has a plain summary, a status and a docs link to its runbook section that opens in a new tab.
+- The status comes from the boot flags the shell already reads, so the page makes no request of its own. An integration is Ready when every flag it needs is on; connections need `RELAY_CONNECTIONS` and `RELAY_SECRETS`, and outbound webhooks need `RELAY_WEBHOOKS` and `RELAY_SECRETS`. Otherwise it is Off and says in plain words what an operator turns on. Under the graded profile an integration whose flags graded can't set reads Not in this deployment. Inbound webhooks need no flag and read Ready everywhere. A flag the api doesn't report counts as off. A failed flags read shows the error with a retry, not a status.
+- A Ready integration with an Admin page links to it (inbound and outbound webhooks, schedules, secrets, API keys). Connections, the event stream, single sign-on and the AI gateway have no console page yet, so their cards carry only the docs link.
+- The Developer view shows the flag names each card needs and the ones still off. The Simple view keeps them behind Technical details (REQ-359).
+- Showing which templates need a connection waits on the template manifest (REQ-340).
+
 ## v2 G12 developer experience
 
 ### REQ-502 `relay` CLI for workflows kept in files (v2 Must, G12)
@@ -2473,6 +2496,19 @@ Part five, the console page (D-1187):
 - A 403 says the sign-in can't read the log; any other failure shows the api's error.
 
 The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
+
+### REQ-424 Audit and permissions (v2 Must, G8, size S)
+
+Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.
+
+Part one, capture and call content (D-1261):
+
+- The gateway serves `GET /admin/capture` (`{enabled, retention_days, updated_at}`), `PUT /admin/capture` and `GET /admin/requests/{id}/content` beside `GET /admin/requests`, under the same admin token. `PUT` takes `{enabled?, retention_days?}` (at least one; retention 1 to 90; anything else 400 `invalid_request`) and answers `{before, after}` from one transaction that locks the row first, so two writers can't both report the same `before`. Content is `{request_id, created_at, messages, answer}` with secret references already masked; an id that isn't a UUID is 400, an uppercase id finds the same call (ids are minted lowercase), and a call with no stored content is 404 `not_found`.
+- A new action, `ai:manage`, needs owner or admin, and no API key can hold it whatever its scopes (`NO_KEY`); the demo token keeps its v1 reach, as for every action (REQ-213). A per-workflow grant never raises it, since the resource is the workspace. With `RELAY_AI_GATEWAY` on, the api serves `GET /ai/capture`, `PUT /ai/capture` and `GET /ai/requests/{id}/content` behind it; an editor or viewer is 403, no credential 401. With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged.
+- `PUT /ai/capture` writes one `audit_events` row, area `platform`, action `ai_capture_changed`, target `ai_capture` / `default`, with the gateway's `before` and `after`, after the gateway answers. If the row can't be written, the api puts the gateway's `before` back and answers 500, so a change is never left in place without its record; a failed put-back is logged as `ai capture change unaudited`. When the gateway's answer is lost (timeout, a 5xx, an unexpected shape), the api reads the setting back and, if it now holds what was asked, writes the row with `before: null` and `answer_lost: true`; it still answers 500. A failed read-back is logged as `ai capture change outcome unknown`.
+- `GET /ai/requests/{id}/content` writes one row, area `platform`, action `ai_content_read`, target `ai_request` / the id, before it answers. If the row can't be written, the content is not returned (500). The row carries no prompt or answer text, and the reply is `cache-control: no-store`.
+- The gateway's answers pass through only when they match the contract's shapes; a gateway 400 is the caller's 400, the gateway's own `not_found` on a content lookup the caller's 404, and anything else (a bare 404 from a gateway without the route included) 500 `internal_error` with the api's generic message, as in REQ-419 part four.
+- No migration: the rows use the existing `platform` area, so the audit log's area filter needs no change and `action` tells them apart.
 
 ### REQ-497 Sandboxed code step (v2 Must, G12, size M)
 
