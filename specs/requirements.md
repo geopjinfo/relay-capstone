@@ -1525,12 +1525,40 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 
 ## v2 G7f help and onboarding
 
+### REQ-359 Simple and Developer view (v2 Must, G7f, size M)
+Part one: the switch, the shortcut and the run pages. The role default and the approvals inbox come in part two, once the signed-in session says the member's role.
+- The console reads the view from `<html data-view>` through one hook, so every open screen follows a change at once: from Appearance, from `Shift+D`, or from another tab.
+- `Shift+D` switches between Simple and Developer in a signed-in session and saves the choice like Appearance does; the polite announcer says "Simple view" or "Developer view". It does nothing while focus is in a text field, select or editable area, or with Ctrl, Alt or Meta held, and a token tab never listens for it.
+- One `TechnicalDetails` component holds what the Simple view hides: in the Developer view it renders its content in place, in the Simple view inside a closed "Technical details" disclosure, so nothing is removed, only tucked away.
+- On the signed-in run page, the Simple view tucks away the run id, the workflow id, the trigger input and the definition snapshot. The heading reads "Run".
+- In the step inspector, the Simple view tucks away the attempt number, the idempotency key, the approval id, the error code, the raw input, output and error JSON, the attempts table and comparison, and each model call's raw messages. The error's plain message stays in view, and the heading drops the node type.
+- The v1 token pages keep their markup in both views.
+
+### REQ-360 Fields view (v2 Must, G7f, size M)
+- One `FieldsView` shows any JSON value as labelled rows: an object as a definition list, nested objects as indented groups, arrays as numbered lists, and a scalar on its own.
+- A field's label is its schema `title` when the value has a schema, read only from the schema's own `properties` and `items` (never inherited keys), trimmed and cut at 200 characters. Otherwise it is the key in sentence case, split on `_`, `-`, `.` and camelCase, with known acronyms upper-cased ("order_id" reads "Order ID"). The key as sent is the label's hover text.
+- Values are typed: null as "None", an empty string as "Empty", booleans as Yes or No, numbers grouped in the browser's locale without rounding, ISO dates (`YYYY-MM-DD`, real calendar days only) as a medium date in UTC, full ISO date-times with a zone as a local medium date and time, emails (schema `format: email` or the shape) as text. A number that needs exponent form or more than 20 fraction digits is shown exactly as JavaScript writes it, so nothing is rounded. A number is currency only when its key ends in a money word (amount, price, total, fee and the like) and sits beside a `currency` or `currency_code` field holding an ISO 4217 code, or when its key ends in a money word followed by a common code (`amount_usd`); codes that are also English words (`total_all`) stay numbers. An email longer than 254 characters is text.
+- Everything is escaped text: no HTML, markdown or links, an email is not a `mailto:` link, and keys and titles from the data are text too.
+- Caps keep a large body cheap: 5 nested levels ("More levels than this view shows" below that), 50 entries per group or list, 500 rows in the whole tree and 2,000 characters per text value, each cut said with its count.
+- On the signed-in run page the step inspector's "Input and output" tab shows the resolved input and the output as fields; an `ai` step's output takes its titles from the node's `output_schema`. The trigger input shows fields titled by the workflow's `usage.input_schema`: a collapsed section in the Developer view, an open "Trigger input" section in the Simple view. In the Simple view the fields stay in plain sight, replacing REQ-359's hidden raw JSON there. A date-time's hover shows the value as sent.
+- The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
+- The v1 token pages keep their JSON markup.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
 - The action is the next step from that screen: workflows opens the API reference at `/docs`, where they are created today, runs goes to the workflows list, pending approvals goes to the runs list, decided approvals goes back to the pending tab.
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
+
+### REQ-363 Mobile approver flow (v2 Must, G7f, size M)
+- `#/approve/{approvalId}` opens one approval as a card, for a phone first. It is the address a notification or a shared link points at. The inbox's detail pane links to it ("Card view"). `#/approvals/{id}` stays not found, as REQ-243 pins it.
+- The card shows the question (the approval's message, marked as written by whoever started the run), then the key facts: workflow, the run's status, the gate and how long it has waited. A decided or closed approval shows its outcome and no decision buttons; a closed one says it closed with its run, undecided.
+- Approve and Reject sit in a bar that ends the card. The card is at least the screen's height, so on a phone the bar rests at the bottom, within thumb reach, while staying in the page flow: nothing is sticky or fixed (D-390), so it never covers a focused control. Each button is at least 48 px tall and half the width.
+- A decision takes two steps. The first tap swaps the bar for a confirm (“Confirm approve” or “Confirm reject”) and Back. The swap is announced through a polite live region and focus moves to the confirm, or to the reason field for a reject. Back returns focus to the button that opened it. Nothing is sent before the confirm.
+- Reject needs a reason, sent as the decision comment (REQ-214, at most 1,000 characters). An empty or blank reason sends nothing, marks the field invalid with “Give a reason to reject.” and keeps focus on it. Approve sends no body.
+- The confirm is disabled while the request is out, so it is sent once. The decision API is called exactly as the inbox calls it, and nothing about its semantics changes.
+- After an answer, the outcome is announced (the inbox's wording, REQ-247) and the card opens the oldest pending approval left, moving focus to its heading. With none left it says “All caught up” with a link to the inbox, and focus moves there. A 409 is announced as already decided and moves on the same way. A failure shows the error on the card, returns the bar to its first step and focuses Approve, so the person can try again, even when re-reading the approval also fails. An answer that lands after the person has left the card moves nothing.
 
 ## v2 G7g operator safety
 
@@ -1753,8 +1781,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - The canvas offers these as: "+" on every forward edge (a loop is changed from its source's actions), a palette of the catalog's steps (`GET /catalog`), a step actions panel for the selection with Connect to… and "Add a step" for each way out, Set as entry, and Delete with the branch choice, Shift+click or Shift+Enter multi-select, Ctrl/Cmd+C and V (pasting after the one selected step, or at the start when none is), Ctrl/Cmd+Z, Shift+Z and Y, and Undo and Redo buttons, all by keyboard. Shortcuts act only with focus on the canvas, and each result or refusal is announced in a status line.
 - An edit that empties or removes a collapsed branch forgets that it was collapsed, so a branch filled again later comes back open.
 
+### REQ-317 Steps list editor (v2 Must, G7b)
+- The builder has a Steps pane listing every step in run order from the entry, one row per step with its category, plain name, id, type, what it does (the narrator's sentence) and where each way out goes (Then, or Yes and No; End; a step already listed by its id). A condition's branch steps are nested under it, Yes before No. A step already listed isn't listed again. Steps the trigger never reaches follow under "Never runs", and a second step with a repeated id is flagged.
+- Every canvas operation works from the list without dragging (WCAG 2.5.7). Selecting a row selects its card and selecting a card selects its row; Shift+click or Shift+Enter adds or removes a row. Each row opens the step picker (REQ-513) on each of its ways out, and "Add a step at the start" opens it on the trigger's edge. Delete, Connect to…, Set as entry, copy, paste, undo and redo act on the shared selection through the step actions panel and the same keys. Moving a card only changes where it's drawn, which the list doesn't show, so the canvas's arrow keys stay the way to move one.
+- Keyboard map, with focus on a row: Up and Down move between rows, Home and End go to the first and last, Enter or Space selects the row alone, Shift+Enter adds or removes it, Delete or Backspace deletes the selection (asking for a condition's branch), Escape clears the selection, and Ctrl/Cmd+C, V, Z, Shift+Z and Y work as on the canvas. A "Keys" disclosure in the pane lists them.
+- Under 768 px the Steps list is the editor: it comes first and the canvas stays hidden until "Show the canvas" opens it. From 768 px up the canvas and the pane sit side by side.
+- Every button in the pane is at least 24 by 24 CSS pixels (2.5.8). A row reached by a key is scrolled into view at the nearest edge and nothing in the pane is sticky, so focus is never covered (2.4.11). Selections and edits made from the list are announced in the builder's status line (4.1.3).
+- The "Step categories" legend (REQ-510) sits in the Steps pane.
+
 ### REQ-513 Step picker (v2 Must, G7b)
-- Every way to add a step opens the same picker: the "+" on each forward edge, including the trigger's and each End pill's (after the last step), and "Add a first step" and "Add a step on …" in the step actions panel. The Steps list (REQ-317) opens it from each of its rows when it lands.
+- Every way to add a step opens the same picker: the "+" on each forward edge, including the trigger's and each End pill's (after the last step), and "Add a first step" and "Add a step on …" in the step actions panel. The Steps list (REQ-317) opens it from each of its rows.
 - Search matches a step's plain name, type and description. A category filter lists only the categories the catalog's steps have, in the contract's order, plus Other for a type with no overlay; search and category combine.
 - Recent steps: the last five types picked in this browser, newest first, listed above the rest and never twice. They live in localStorage under `relay.builder.recent-steps`, hold only type names, and a type the catalog no longer has is left out. Malformed or blocked storage reads as none and never stops a pick.
 - Keyboard: the search box has focus on open; Down moves into the list, the arrow keys move between steps, Enter on a step adds it, and Enter in the search box adds the only match (and does nothing while several match). Cancel and Escape return focus to what opened the picker; after a pick, focus goes to the step actions heading (REQ-316).
@@ -1765,7 +1801,7 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Ultraviolet stays reserved for selection and the run trace: no category token reuses an accent, link, focus or secondary colour, and every category hue sits at least 30 degrees from the accent's.
 - Colour is never the only signal: wherever a category's hue shows, its icon and its label show too.
 - In the builder each step card shows its type's category, the trigger card shows the Trigger icon beside its word, and each row of the step picker shows its step's category (Other for a type with no overlay). A card's accessible name carries its category too, so the words on it are all in its name. The read-only graph view doesn't, since it loads no catalog.
-- The builder page has a "Step categories" legend listing all eight with icon, label and what each does. It moves into the Steps pane when REQ-317 lands.
+- The builder has a "Step categories" legend listing all eight with icon, label and what each does, in the Steps pane (REQ-317).
 
 ### REQ-318 Generated form panel (v2 Must, G7b)
 - Selecting one step in the builder shows its settings, generated in the console from the step type's `params_schema` and `ui` overlay on `GET /catalog` (REQ-311): one field per schema property in schema order, labelled by the overlay (else the param name), with the overlay's help (else the schema's `description`) and placeholder, and required fields marked.
@@ -1782,6 +1818,16 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 - Notes close it: the step cap, and the steps that never run.
 - Definition text is untrusted: control and bidi characters become spaces, each value is capped at 80 characters, and the console renders it as text only.
 - Each seed has a test with its exact narration. The builder shows the narration of the definition being edited and updates it on every edit; the gallery (REQ-342) and the publish dialog (REQ-323) reuse the same component when they land.
+
+### REQ-323 Inline validation and publish dialog (v2 Must, G7b)
+- The builder sends the definition being edited to `POST /workflows/validate` 400 ms after the last edit. A newer edit aborts the check in flight, and a definition already checked (after an undo, say) reads the cached answer.
+- A 404 from validate (the graded profile has no such route) says the server offers no checks while editing, and publish isn't blocked by it. Any other failure says the check didn't run, offers "Check again", and holds publish.
+- Each step card with findings shows a count pill ("1 to fix", "2 to check": errors to fix, warnings and lint to check), and the card's accessible name carries the same words. A finding on a param shows under that field in the settings form, and an error marks the field `aria-invalid`. Other findings on the step are listed under the form.
+- An Issues panel summarises the last check and, behind "Show issues (N)", lists every finding grouped as "Blocks publish" (errors), "Publish allows these, but check them" (warnings) and "Suggestions" (lint), each with where it points and "Show step" for a step still in the definition.
+- An `approval_path_missing` or `approval_already_used` warning offers "Show the path", which outlines the cards on its `path_node_ids` run (dashed, so it never reads as the selection), and "Add an approval before X", which inserts an `approval` step with a message on that run's last edge as one undo step. When the run no longer matches the definition, the fix isn't offered.
+- "Publish…" opens the publish dialog: the errors that block it (Publish stays disabled while any stand, or while the latest edit isn't checked yet), the warnings publish allows, the number of suggestions, the changes since the saved definition (steps keyed by id), and the narration of what the published workflow will do (REQ-327).
+- Publishing an edited definition saves it with `PUT /workflows/{id}`, then publishes; an unchanged one only publishes. If publish refuses after the save, the dialog says the edits are kept as the draft, and the saved definition becomes the baseline for the next try.
+- Publish validation stays structural: the dialog blocks only on publish's own errors, never on a warning or lint finding.
 
 ### REQ-314 Builder drafts and autosave (v2 Must, G7b)
 - Migration `0034_workflow_builder_drafts` adds one draft row per workflow (`definition`, `ui`, `revision`, `base_sha256`, `updated_by`, `updated_at`), FK to the workflow that cascades, RLS on `workspace_id`, and select, insert, update and delete for the api role only.
