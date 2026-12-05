@@ -28,7 +28,7 @@ let session = '';
 declare global {
   interface Window {
     __pointers?: number;
-    __csp?: string[];
+    __cspViolations?: string[];
   }
 }
 
@@ -137,7 +137,7 @@ async function openBuilder(
   });
   await page.addInitScript(() => {
     window.__pointers = 0;
-    window.__csp = [];
+    window.__cspViolations = [];
     // Trusted pointer input only: a key press that clicks a button fires no pointerdown.
     document.addEventListener(
       'pointerdown',
@@ -147,7 +147,7 @@ async function openBuilder(
       true,
     );
     document.addEventListener('securitypolicyviolation', (e) => {
-      window.__csp?.push(`${e.violatedDirective} ${e.blockedURI}`);
+      window.__cspViolations?.push(`${e.violatedDirective} ${e.blockedURI}`);
     });
   });
   await page.emulateMedia({
@@ -166,6 +166,14 @@ async function openBuilder(
   await page.goto(`${origin}/console/#/workflows/${id}/builder`);
   await page.getByRole('heading', { level: 1, name: /^Builder:/ }).waitFor();
   await page.locator('[data-step-row]').first().waitFor();
+  // Motion is on unless asked otherwise: neither the system nor the in-app setting cuts it.
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.dataset.motion !== 'reduced' &&
+        !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    ),
+  ).toBe(options.motion !== 'reduce');
   return { page, problems };
 }
 
@@ -200,7 +208,9 @@ async function typeText(page: Page, text: string): Promise<void> {
 
 async function expectClean(opened: Opened): Promise<void> {
   const { page, problems } = opened;
-  expect(await page.evaluate(() => window.__csp ?? [])).toEqual([]);
+  expect(
+    await page.evaluate(() => window.__cspViolations ?? ['the CSP listener never ran']),
+  ).toEqual([]);
   expect(problems).toEqual([]);
 }
 
@@ -213,15 +223,6 @@ describe('builder keyboard flows (REQ-332)', () => {
     const opened = await openBuilder('wf_builder_blank');
     const { page } = opened;
     try {
-      // Motion is on: neither the system nor the in-app setting cuts it.
-      expect(
-        await page.evaluate(
-          () =>
-            document.documentElement.dataset.motion !== 'reduced' &&
-            !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-        ),
-      ).toBe(true);
-
       await tabTo(page, /^button "Add step after done"/);
       await press(page, 'Enter');
       await page.getByRole('alertdialog', { name: 'Add a step' }).waitFor();
@@ -412,6 +413,7 @@ describe('builder accessibility (REQ-332)', () => {
         await press(page, 'Enter');
         await tabTo(page, /^button "Show the path"/);
         await press(page, 'Enter');
+        await expect.poll(() => focused(page)).toBe('button "Show the path" [pressed]');
         await check('issues with the approval path shown');
 
         await tabTo(page, /^button "App or API refund order_action"/, 200);
@@ -433,11 +435,10 @@ describe('builder accessibility (REQ-332)', () => {
 
         await tabTo(page, /^button "Publish…"/, 200);
         await press(page, 'Enter');
-        await page
-          .getByRole('alertdialog', { name: 'Publish workflow' })
-          .getByText(/Changes|No changes|definition/i)
-          .first()
-          .waitFor();
+        const dialog = page.getByRole('alertdialog', { name: 'Publish workflow' });
+        await expect
+          .poll(() => dialog.getByRole('button', { name: 'Publish', exact: true }).isEnabled())
+          .toBe(true);
         await check('publish dialog');
         await press(page, 'Escape');
 
@@ -469,9 +470,10 @@ async function slowest(page: Page, act: () => Promise<void>): Promise<number> {
     window.__events = [];
   });
   await act();
-  // Event timing entries arrive after the frame that paints the result.
-  await page.waitForTimeout(300);
-  return page.evaluate(() => Math.max(0, ...(window.__events ?? [])));
+  // Entries arrive after the frame that paints the result; an interaction that records none
+  // would read as 0 ms and pass any ceiling, so wait for one.
+  await expect.poll(() => page.evaluate(() => window.__events?.length ?? 0)).toBeGreaterThan(0);
+  return page.evaluate(() => Math.max(...(window.__events ?? [])));
 }
 
 describe('a 200-step workflow in the builder (REQ-332)', () => {
@@ -481,12 +483,18 @@ describe('a 200-step workflow in the builder (REQ-332)', () => {
     try {
       const started = Date.now();
       await page.reload();
+      // A warm reload: the bundle is cached, so this times the builder, not the network.
       await expect
-        .poll(() => page.locator('[data-step-row]').count(), { timeout: OPEN_MS * 2 })
-        .toBe(LARGE);
+        .poll(
+          async () => [
+            await page.locator('[data-step-row]').count(),
+            await page.locator('.react-flow__node').count(),
+          ],
+          { timeout: OPEN_MS * 2 },
+        )
+        // The trigger and End cards make 202; nothing is left off the canvas yet (REQ-326).
+        .toEqual([LARGE, LARGE + 2]);
       const openMs = Date.now() - started;
-      // The trigger and End cards make 202; nothing is left off the canvas yet (REQ-326).
-      expect(await page.locator('.react-flow__node').count()).toBe(LARGE + 2);
       expect(openMs).toBeLessThanOrEqual(OPEN_MS);
 
       await page.evaluate(() => {

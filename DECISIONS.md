@@ -2671,7 +2671,7 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Date:** 2026-12-05
 - **Decision:** REQ-332 part one covers the keyboard flows that exist on main: building out a one-step workflow ("from blank", created through the api because the console has no new-workflow button yet) and fixing the approval warning. Starting from a template and from plain English join the same suite as acceptance criteria of the gallery (REQ-342) and the describe flow (REQ-328), which don't exist yet.
 - **Why:** the plan row lists four flows, but two have no entry point to test. Waiting would hold back the axe, CSP and size checks the builder already needs.
-- **Trade-off:** REQ-332 stays partly open until REQ-342 and REQ-328 land, and those items carry the extra tests.
+- **Trade-off:** REQ-332 part two stays open until REQ-342 and REQ-328 land; the traceability row names what it holds, and those items carry the extra tests.
 
 ## D-1161 Builder size checks are regression ceilings with the measured numbers recorded
 - **Date:** 2026-12-05
