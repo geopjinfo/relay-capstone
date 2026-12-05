@@ -15,6 +15,8 @@ export type Route =
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
   | { name: 'approvals' }
+  /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
+  | { name: 'approval_card'; approvalId: string }
   | { name: 'audit' }
   | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
@@ -95,6 +97,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/runs/${encodeURIComponent(route.runId)}`;
     case 'approvals':
       return '#/approvals';
+    case 'approval_card':
+      return `#/approve/${encodeURIComponent(route.approvalId)}`;
     case 'settings':
       return route.page === 'appearance' || route.page === 'admin'
         ? `#/settings/${route.page}`

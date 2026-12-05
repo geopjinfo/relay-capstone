@@ -1532,6 +1532,15 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
 
+### REQ-363 Mobile approver flow (v2 Must, G7f, size M)
+- `#/approve/{approvalId}` opens one approval as a card, for a phone first. It is the address a notification or a shared link points at. The inbox's detail pane links to it ("Card view"). `#/approvals/{id}` stays not found, as REQ-243 pins it.
+- The card shows the question (the approval's message, marked as written by whoever started the run), then the key facts: workflow, the run's status, the gate and how long it has waited. A decided or closed approval shows its outcome and no decision buttons; a closed one says it closed with its run, undecided.
+- Approve and Reject sit in a bar that ends the card. The card is at least the screen's height, so on a phone the bar rests at the bottom, within thumb reach, while staying in the page flow: nothing is sticky or fixed (D-390), so it never covers a focused control. Each button is at least 48 px tall and half the width.
+- A decision takes two steps. The first tap swaps the bar for a confirm (“Confirm approve” or “Confirm reject”) and Back. The swap is announced through a polite live region and focus moves to the confirm, or to the reason field for a reject. Back returns focus to the button that opened it. Nothing is sent before the confirm.
+- Reject needs a reason, sent as the decision comment (REQ-214, at most 1,000 characters). An empty or blank reason sends nothing, marks the field invalid with “Give a reason to reject.” and keeps focus on it. Approve sends no body.
+- The confirm is disabled while the request is out, so it is sent once. The decision API is called exactly as the inbox calls it, and nothing about its semantics changes.
+- After an answer, the outcome is announced (the inbox's wording, REQ-247) and the card opens the oldest pending approval left, moving focus to its heading. With none left it says “All caught up” with a link to the inbox, and focus moves there. A 409 is announced as already decided and moves on the same way. A failure shows the error on the card, returns the bar to its first step and focuses Approve, so the person can try again, even when re-reading the approval also fails. An answer that lands after the person has left the card moves nothing.
+
 ## v2 G7g operator safety
 
 ### REQ-368 Read-only re-run impact preview (v2 Must, G7, size S)
