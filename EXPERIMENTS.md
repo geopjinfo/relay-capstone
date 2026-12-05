@@ -68,7 +68,74 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Watch:** the claim visits every due job (the 50 seeded, about 0.17 ms in the nested loop) and sorts them before `LIMIT 1`, because the OR across two partial indexes can't return rows in `run_at` order. The cost grows with the number of due jobs, not the size of the history. Load scenario 2 (500 queued runs) measures it; a miss there would be a `fix/` task, splitting the claim into two ordered probes (D-180). Done in v2: E-012 measured the growth (16 ms at 5,000 due jobs) and REQ-263 split the claim (D-401).
 - **Decision:** keep the indexes and the claim as they are. The test asserts no sequential scan, both `jobs_ready_run_at_idx` and `jobs_leased_expiry_idx` on the claim, `runs_pkey` and `steps_run_seq_key` on the trace read, `approvals_pending_idx` on the pending list, and the 10 ms execution budget. Swapping the partial indexes for a plain `jobs (state)` index fails it, so a migration that loses them fails `pnpm test` (D-180).
 
+## E-016 Scale-determinism drill (REQ-641)
+
+- **Question:** Does the same seeded workload produce identical side effects when worker replicas scale 1 → 3 → 10 → 1 through a SIGKILL and SIGTERM drains?
+- **Setup:** branch `feature/scale-drill` at `f569fce`, core compose (graded profile) built from that commit, Docker 29.10, Kubuntu laptop with 8 cores and 15 GB RAM, seed 641, 32 runs per pass.
+- **Command:** `docker compose up -d --build --wait`, then `pnpm drill:scale --seed 641 --runs 32 --timeout-ms 420000`.
+- **Result:** `PASS REQ-641 seed=641 runs=32 per pass workers=1→3→10→1 hash=06c4c049…d069e0 duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=10`. About 10 minutes end to end, including the image build.
+- **Against target:** met. The scaled pass's ledger hash equals the one-worker pass, `duplication_check.py` found no duplicates, the killed worker's lease was reclaimed once, and the drain wave reclaimed nothing: all 10 leases the stopped workers held went back to the ready queue.
+
+## E-017 Wake-up jitter and batch claims (REQ-645)
+
+- **Question:** How do claim p95, completed runs per second, and duplicate side effects change with wake-up jitter and batch claims?
+- **Setup:** `feature/claim-batch` at c0d04e3 (main with 0037 merged in). 2 apis (`RELAY_PROFILE=production`, limits off as in E-013) and 3 workers at `WORKER_CONCURRENCY=4`, lease 20 s, poll 500 ms, `RELAY_NOTIFY_WAKE=true`, run from source on the same 8-core, 15 GB laptop as Postgres 16 and the mock world in Docker. Each arm starts from a fresh, fully migrated and seeded database. Claim p95 is taken from Postgres statement durations of the worker claim SQL inside the stage windows, empty polls included, with `log_min_duration_statement = 0` on the arm's database only.
+- **Command:** for each arm, `pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 --stages 20,35,50,65 --stage-seconds 60 --latency-ms 200`.
+- **Result:**
+
+  | Batch | Jitter | Claim p95 | Claims logged | Sustained | Peak completed | Schedule-to-start p95 at 20 / 35 / 50 runs/s | Duplication check |
+  |---|---|---|---|---|---|---|---|
+  | 1 | 0 ms | 0.41 ms | 23,987 | 50 | 53.0 runs/s | 10 / 8 / 10 ms | PASS, 10,200 executed once |
+  | 4 | 0 ms | 0.48 ms | 23,866 | 50 | 52.7 runs/s | 9 / 8 / 11 ms | PASS, 10,200 executed once |
+  | 1 | 25 ms | 0.41 ms | 23,335 | 50 | 52.9 runs/s | 23 / 22 / 24 ms | PASS, 10,200 executed once |
+  | 4 | 25 ms | 0.47 ms | 23,016 | 50 | 52.8 runs/s | 23 / 22 / 25 ms | PASS, 10,200 executed once |
+
+  No arm kept up at 65 runs/s. Twelve slots against 200 ms of upstream latency cap throughput near 60 runs/s, so the upstream sets the ceiling, not the claim. Batching cut claim statements by about 0.5% and made each one slower. Jitter added its expected 12 to 15 ms to schedule-to-start and bought nothing, because claims never contended at this size. No arm duplicated a side effect.
+- **Decision:** keep `RELAY_CLAIM_BATCH=1` and `RELAY_WAKE_JITTER_MS=0`. Revisit when claim p95 nears the ADR-0008 20 ms trigger or many more workers share one NOTIFY, which this host can't reproduce.
+
+## E-018 Fault-injection suite (REQ-593)
+
+- **Question:** Do runs finish or fail cleanly, with no duplicate sends, within a stated time when Postgres restarts, PgBouncer connections drop, the network slows or partitions, the worker clock drifts by 5 minutes or the Postgres disk fills?
+- **Setup:** branch `feature/fault-injection-suite` at `22fc410`, the `relay-faults` Compose project (graded profile), 2 workers at `WORKER_CONCURRENCY=2`, lease 20 s, PgBouncer 1.24.1 in transaction mode, mock world latency 1.5 s, 8 runs per scenario. Toxiproxy 2.13.0 built from the release tag, because this host can't pull from ghcr.io (D-1000). Docker 29.9 on a 4 vCPU, 15 GB Linux cloud container.
+- **Command:** `docker compose build`, then `pnpm chaos:faults --out faults.json`. About 4.5 minutes.
+- **Result:**
+
+  | Scenario | Succeeded | Duplicates | Reclaims | Recovery | Bound |
+  |---|---:|---:|---:|---:|---:|
+  | `postgres-restart` | 8/8 | 0 | 2 | 20.1 s | 60 s |
+  | `pgbouncer-drop` | 8/8 | 0 | 2 | 18.7 s | 30 s |
+  | `latency` | 8/8 | 0 | 0 | 26.9 s from first submit | 60 s |
+  | `postgres-partition` (30 s) | 8/8 | 0 | 4 | 7.5 s | 60 s |
+  | `upstream-partition` (12 s) | 8/8 | 0 | 0 | 7.7 s | 60 s |
+  | `clock-skew-ahead` | 8/8 | 0 | 0 | 3.8 s from first submit | 60 s |
+  | `clock-skew-behind` | 8/8 | 0 | 0 | 3.8 s from first submit | 60 s |
+  | `disk-full` | 8/8 | 0 | 6 | 19.8 s | 90 s |
+
+  Two earlier full runs on the same host, before the review fixes, also passed every scenario with zero duplicates. Restart and connection-cut recovery stayed between 18.7 and 19.4 s.
+- **Against target:** met. Every run succeeded, `duplication_check.py` passed after every scenario, and every recovery is inside its bound.
+- **What the numbers say:** a restart, a cut connection or a full disk costs one lease. The checkpoint that loses its connection leaves the lease to expire, and the next claim resumes the run (RUNBOOK "Postgres failover and PgBouncer"). That is why those scenarios sit near 19 s whatever the outage length. A partition longer than the lease recovers faster after the heal, because the leases have already expired by then. The full disk showed as `could not extend file … No space left on device` errors, not a PANIC, since WAL segments were already allocated. The response-path partition produced replayed sends at the mock world, so the retried step reused its key. Skew in either direction caused no reclaim, because leases and retries run on the database clock.
+- **Decision:** keep the bounds in D-1001. A faster reconnect would need the worker to retry a failed checkpoint on a fresh connection before giving up its lease; that is a follow-up, not part of REQ-593.
+- **Follow-up, PgBouncer login retry (D-1004):** the overlay now sets `SERVER_LOGIN_RETRY=1`. On main at `7df3be8`, with images rebuilt from it, two runs each gave `postgres-restart` 19.2 and 19.4 s and `pgbouncer-drop` 18.4 and 18.9 s, all 8/8 with 0 duplicates. The lease still sets those times, so the setting changes nothing on its own yet. With the worker from REQ-646 (E-019) on the same overlay, three runs gave `postgres-restart` 3.8 to 4.3 s and `pgbouncer-drop` 5.1 to 5.4 s, all 8/8 with 0 duplicates.
+
+## E-019 Early lease hand-back after a database failure (REQ-646)
+
+- **Question:** How much faster do runs recover from database faults once a checkpoint lost to a database error hands its lease back instead of waiting it out?
+- **Setup:** `fix/checkpoint-reconnect` at `2f53b0a` (worker image built from it) under the REQ-593 fault suite from `feature/fault-injection-suite`, on the same host and settings as E-018: 2 workers at concurrency 2, lease 20 s, PgBouncer 1.24.1 in transaction mode, 8 runs per scenario. The last row adds `SERVER_LOGIN_RETRY: "1"` to PgBouncer in a local copy of the overlay.
+- **Command:** `pnpm chaos:faults --only postgres-restart,pgbouncer-drop,postgres-partition,disk-full`.
+- **Result:** recovery from the heal, every scenario 8/8 succeeded with 0 duplicates.
+
+  | Scenario | Before (E-018, REQ-593) | After | After, PgBouncer `server_login_retry` 1 s |
+  |---|---:|---:|---:|
+  | `postgres-restart` | 20.1 s | 18.4 s | 6.2 s |
+  | `pgbouncer-drop` | 18.7 s | 6.2 s | 5.1 s |
+  | `postgres-partition` | 7.5 s | 4.5 s | not run |
+  | `disk-full` | 19.8 s | 3.9 s | not run |
+
+- **What the numbers say:** a dropped connection or a full disk now costs the outage plus the reclaim backoff, not a lease. After a restart the worker logged its hand-backs 15 s after the failure: PgBouncer's `server_login_retry` (15 s by default) kept returning the last login error that long, so the release waited on it. With 1 s the restart recovers like the others.
+- **Decision:** keep the hand-back on (REQ-646) and recommend `server_login_retry = 1` in the RUNBOOK's PgBouncer settings. The fault drill overlay takes the same setting once REQ-593 is merged.
+
 ## E-014 Point-in-time recovery and rollback drills
+
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
 - **Result:**
@@ -202,6 +269,52 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 
 - **Against target:** no numeric target in the SAD for schedule-to-start under light load; the RUNBOOK alerts at a p95 over 5 s. Wake-up takes the p95 from one poll interval to a few milliseconds, and makes it independent of the poll.
 - **Decision:** turn it on by default under `production` (D-338); graded keeps the poll. `WORKER_POLL_MS` stays 500 so jobs due later and lapsed leases are found as before.
+
+## E-015 Jobs table churn under saturation (REQ-644)
+
+- **Question** — How does migration 0037 affect dead tuples, the HOT update ratio and claim statement p95 while workers renew leases under load?
+- **Setup** — Start both arms from identical freshly seeded test databases at migration 0036, applying 0037 only to the after arm. Use the same PostgreSQL version, 2 API replicas, 3 workers at concurrency 4 and a 5-second heartbeat. Set `HTTP_TIMEOUT_MS=10000` on workers and use 6 seconds of upstream latency so successful calls span a heartbeat. Use the same API demo-token and limit settings as E-013. Keep retention, pool settings and autovacuum defaults identical across arms apart from the migration's settings.
+- **Command** — With `RELAY_DEMO_TOKEN` set for the test stack, run the same stages for each arm.
+
+  ```sh
+  pnpm load --scenario 5 --url http://127.0.0.1:8080,http://127.0.0.1:8081 \
+    --stages 1,2,3,4 --stage-seconds 60 --latency-ms 6000
+  ```
+
+- **Dead tuples and HOT ratio** — Sample every 5 seconds during the stages and immediately before and after them. Use the largest sampled `n_dead_tup` and compute HOT update percentage as 100 × Δ`n_tup_hot_upd` ÷ Δ`n_tup_upd` over the stages. Both update counters cover all job updates. Confirm that PostgreSQL logs show heartbeat UPDATEs from workers in both arms. Record completed rates from the load summary to check that the arms did comparable work.
+
+  ```sql
+  SELECT clock_timestamp(), n_live_tup, n_dead_tup, n_tup_hot_upd, n_tup_upd, autovacuum_count
+  FROM pg_stat_user_tables WHERE relid = 'jobs'::regclass;
+  ```
+
+- **Claim p95** — On the dedicated test instance, enable PostgreSQL CSV logging with `log_min_duration_statement = 0` for both arms. From the worker sessions (`application_name` starts with `relay-worker:`), take the logged statement or execute durations for the claim SQL containing `WITH expired AS` and `FOR UPDATE OF j SKIP LOCKED` during the offered stages. Include empty polls and exclude parse and bind records. Sort the durations in milliseconds and take the sample at rank ceil(0.95 × count). The load script's schedule-to-start metric measures queue wait.
+
+  | Metric | Before, 0036 | After, 0037 |
+  |---|---:|---:|
+  | Peak sampled dead tuples in `jobs` | 705 | 279 |
+  | Jobs HOT update ratio during load (%) | 0 | 66.7 |
+  | Claim statement p95 (ms) | 0.365 (827 claims) | 0.385 (823 claims) |
+
+- **Run** — branch `feature/jobs-hygiene` at `44ab09b`, Postgres 16 from the shared compose stack, apis and workers as Node 22.23 processes on a Kubuntu laptop (8 cores, 15 GB RAM). Each arm saw 407 heartbeat UPDATEs and 49 samples. Both arms completed 0.9, 1.9, 2 and 2 runs/s at the four stages: 12 worker slots at 6 s per call cap the work at 2 runs/s, so the arms did the same work.
+- **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
+- **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
+
+## E-020 Code step start-up cost (REQ-497)
+- **Question:** what does a fresh worker thread and QuickJS module per code call (D-951) cost, before the `code` node puts it on the step path?
+- **Setup:** branch `feature/code-step-sandbox`, compiled `packages/code-sandbox/dist`, Node 22.23.5, a 4-core cloud VM. The step body is `return input.n * 2;` with default limits.
+- **Command:** `pnpm typecheck`, then a Node script that calls `runCode` 30 times in a row and then 20 times at once from `packages/code-sandbox/dist/index.js`.
+- **Result:** sequential p50 59 ms, p95 73 ms, max 81 ms; 20 parallel calls finish in 425 ms in total.
+- **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
+- **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
+
+## E-021 Prism `auto` router against a length-only baseline (REQ-528)
+
+- **Question:** Does the `auto` router beat a length-only router on prompts that include short-but-hard and long-but-trivial traps?
+- **Setup:** `feature/prism-routing-eval` on the REQ-527 router at `abbb6036`, router weights fitted on `apps/prism-lite/data/routing/train.jsonl` (114 cases, sha256 `9d278d9bd2cb2313…`), held-out `apps/prism-lite/data/routing/heldout.jsonl` (56 cases: 28 plain, 15 short-but-hard, 13 long-but-trivial; sha256 `bff15469…3e90d`, hashed before the first fit). Offline, no model calls; the scores are deterministic.
+- **Command:** `pnpm prism:eval:routing`
+- **Result:** `auto` 47 of 56 (83.9%): plain 26/28, short-but-hard 10/15, long-but-trivial 11/13. Length baseline (smart above 59 characters, best on the training set at 65.8%) 34 of 56 (60.7%): plain 26/28, short-but-hard 8/15, long-but-trivial 0/13.
+- **Against target:** met: `auto` beats the baseline overall and on both trap kinds. Misses: two long pastes under a one-line ask, two plain fast prompts (a sentiment label and a prime example), five short hard prompts. Both sets have one author, so this flatters the router (D-1101).
 
 ## Planned
 

@@ -17,7 +17,7 @@ export function currentGradedIds(root = process.cwd()) {
     const vitest = join(root, 'node_modules', 'vitest', 'vitest.mjs');
     execFileSync(process.execPath, [vitest, 'list', '--mode', 'graded', `--json=${out}`], {
       cwd: root,
-      stdio: 'pipe',
+      stdio: ['ignore', 'ignore', 'inherit'],
       timeout: 120_000,
     });
     const tests = JSON.parse(readFileSync(out, 'utf8'));

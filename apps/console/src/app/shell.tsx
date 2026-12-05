@@ -2,21 +2,30 @@ import { Outlet, useRouter } from '@tanstack/react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, use, useEffect, useState, useSyncExternalStore, type JSX } from 'react';
 import { useApi } from '../api/api-context.js';
+import { notifyRunEventSignOut } from '../api/run-events.js';
 import { probeSession } from '../api/session-probe.js';
 import type { SessionStore } from '../api/session-store.js';
 import { AppShell, EnvironmentBadge } from '../components/app-shell.js';
+import { UserMenu } from '../components/user-menu.js';
 import { Button } from '../components/button.js';
 import { PageErrorBoundary } from '../components/error-boundary.js';
 import { useProfile } from '../hooks/use-profile.js';
 import { useToken } from '../hooks/use-token.js';
+import { clearRunLink, handleSkippedTransitions, nameRunLink } from '../motion/transitions.js';
 import { SignInPage } from '../routes/sign-in-page.js';
+import { SetupGate } from '../routes/setup-context.js';
 import { TokenPage } from '../routes/token-page.js';
 import { LiveIndicator } from '../components/live-indicator.js';
 import { AnnouncerProvider } from './announcer.js';
 import { useCurrentRoute } from './current-route.js';
+import { ViewShortcut } from './view-shortcut.js';
 import { LiveProvider } from './live.js';
 import { sectionOf, titleFor } from './page-title.js';
 import { hrefFor } from './router.js';
+import {
+  confirmLeavingDuringKeyCreation,
+  confirmLeavingDuringWebhookIssuance,
+} from './settings.js';
 
 /** The session store the shell gates on, provided by `App`. */
 export const SessionsContext = createContext<SessionStore | null>(null);
@@ -80,6 +89,17 @@ export function Shell(): JSX.Element {
     const outside = session.status === 'signed_out' ? 'Sign in · Relay' : 'API token · Relay';
     document.title = inConsole ? titleFor(route) : outside;
   }, [inConsole, route, session.status]);
+  // The clicked run link carries the run's id into the run page's heading (REQ-351).
+  useEffect(() => {
+    document.addEventListener('click', nameRunLink, true);
+    const unsubscribe = router.subscribe('onResolved', clearRunLink);
+    const restore = handleSkippedTransitions();
+    return () => {
+      document.removeEventListener('click', nameRunLink, true);
+      unsubscribe();
+      restore();
+    };
+  }, [router]);
   useEffect(() => {
     if (inConsole && route.name === 'sign_in') {
       // A session lands on its overview (REQ-248); a token tab on v1's list.
@@ -106,8 +126,13 @@ export function Shell(): JSX.Element {
           methods={session.methods}
           ended={session.ended}
           error={route.name === 'sign_in' ? route.error : null}
-          onSignedIn={(view) => {
-            sessions.set({ status: 'signed_in', methods: session.methods, session: view });
+          onSignedIn={(view, runEventSession) => {
+            sessions.set({
+              status: 'signed_in',
+              methods: session.methods,
+              session: view,
+              runEventSession,
+            });
             if (route.name === 'sign_in') void router.navigate({ to: '/', replace: true });
           }}
           onUseToken={() => {
@@ -135,40 +160,38 @@ export function Shell(): JSX.Element {
         </Button>
       </>
     ) : session.status === 'signed_in' ? (
-      <>
-        <span className="text-sm text-fg-muted">
-          {session.session.user.display_name ?? session.session.user.email}
-        </span>
-        <Button
-          variant="secondary"
-          disabled={signingOut}
-          onClick={() => {
-            const methods = session.methods;
-            setSigningOut(true);
-            setSignOutFailed(false);
-            // Polls stop first, so a late 401 can't read as the session having ended.
-            void queryClient.cancelQueries();
-            // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
-            // or the next person at this browser would be let back in on a reload.
-            client
-              .request('/auth/logout', { method: 'POST', cookieOnly: true })
-              .then(() => {
-                sessions.set({ status: 'signed_out', methods, ended: false });
-              })
-              .catch(() => {
-                setSignOutFailed(true);
-              })
-              .finally(() => {
-                setSigningOut(false);
-              });
-          }}
-        >
-          Sign out{' '}
-          <span className="visually-hidden">
-            {session.session.user.display_name ?? session.session.user.email}
-          </span>
-        </Button>
-      </>
+      <UserMenu
+        name={session.session.user.display_name?.trim() || session.session.user.email}
+        signingOut={signingOut}
+        onSignOut={() => {
+          if (
+            route.name === 'settings' &&
+            ((route.page === 'api-keys' && !confirmLeavingDuringKeyCreation(queryClient)) ||
+              (route.page === 'outbound-webhooks' &&
+                !confirmLeavingDuringWebhookIssuance(queryClient)))
+          )
+            return;
+          const methods = session.methods;
+          setSigningOut(true);
+          setSignOutFailed(false);
+          // Polls stop first, so a late 401 can't read as the session having ended.
+          void queryClient.cancelQueries();
+          // The cookie is HttpOnly, so only the api can end it: signed out only once it has,
+          // or the next person at this browser would be let back in on a reload.
+          client
+            .request('/auth/logout', { method: 'POST', cookieOnly: true })
+            .then(() => {
+              sessions.set({ status: 'signed_out', methods, ended: false });
+              notifyRunEventSignOut(session.runEventSession);
+            })
+            .catch(() => {
+              setSignOutFailed(true);
+            })
+            .finally(() => {
+              setSigningOut(false);
+            });
+        }}
+      />
     ) : null;
 
   const section = sectionOf(route);
@@ -192,10 +215,23 @@ export function Shell(): JSX.Element {
     { label: 'Approvals', href: hrefFor({ name: 'approvals' }), current: section === 'approvals' },
     // v2 pages only for a signed-in session, so a token tab's nav stays v1's (REQ-257).
     ...(signedIn
-      ? [{ label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' }]
+      ? [
+          { label: 'Audit log', href: hrefFor({ name: 'audit' }), current: section === 'audit' },
+          {
+            label: 'Settings',
+            href: hrefFor({ name: 'settings', page: 'admin' }),
+            current: route.name === 'settings' && route.page !== 'appearance',
+          },
+        ]
       : []),
   ];
 
+  // Keyed by route, so moving to another page clears a caught error.
+  const page = (
+    <PageErrorBoundary key={JSON.stringify(route)}>
+      <Outlet />
+    </PageErrorBoundary>
+  );
   const shell = (
     <AppShell
       nav={nav}
@@ -211,16 +247,26 @@ export function Shell(): JSX.Element {
       user={user}
     >
       {signOutFailed && <p role="alert">Couldn&apos;t sign out. Try again.</p>}
-      {/* Keyed by route, so moving to another page clears a caught error. */}
-      <PageErrorBoundary key={JSON.stringify(route)}>
-        <Outlet />
-      </PageErrorBoundary>
+      {signedIn ? (
+        <SetupGate methods={session.methods} session={session.session}>
+          {page}
+        </SetupGate>
+      ) : (
+        page
+      )}
     </AppShell>
   );
   // Adaptive polling, the pause and the announcer are v2's; a token tab polls exactly like v1.
   return signedIn ? (
-    <LiveProvider>
-      <AnnouncerProvider>{shell}</AnnouncerProvider>
+    <LiveProvider
+      key={session.runEventSession}
+      session={session.runEventSession}
+      onSessionEnded={sessions.ended}
+    >
+      <AnnouncerProvider>
+        <ViewShortcut />
+        {shell}
+      </AnnouncerProvider>
     </LiveProvider>
   ) : (
     shell

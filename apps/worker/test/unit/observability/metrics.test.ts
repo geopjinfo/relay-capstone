@@ -1,5 +1,5 @@
 import { pino } from 'pino';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createWorkerMetrics, type WorkerMetrics } from '../../../src/observability/metrics.js';
 import {
   startMetricsServer,
@@ -8,9 +8,13 @@ import {
 
 const log = pino({ level: 'silent' });
 
-function metrics(queueDepth = () => Promise.resolve({ ready: 2, leased: 1, parked: 3 })) {
+function metrics(
+  queueDepth = () => Promise.resolve({ ready: 2, leased: 1, parked: 3 }),
+  jobsDueOrLeased = () => Promise.resolve(2),
+) {
   return createWorkerMetrics({
     queueDepth,
+    jobsDueOrLeased,
     pool: () => ({ total: 4, idle: 3, waiting: 0 }),
     log,
   });
@@ -40,6 +44,7 @@ describe('worker metrics', () => {
           waiting -= 1;
         });
       },
+      jobsDueOrLeased: () => Promise.resolve(0),
       pool: () => ({ total: 1, idle: 1, waiting }),
       log,
     });
@@ -99,6 +104,15 @@ describe('worker metrics', () => {
     expect(await sample(m, 'relay_lease_lost_total')).toBe(1);
   });
 
+  it('REQ-646: a hand-back after a database failure counts as a reclaim for the reclaim-storm alert', async () => {
+    const m = metrics();
+    m.claimed({ reclaimed: true, waitedMs: 0 });
+    m.leaseHandedBack();
+    // The claim after a hand-back is not an expired lease, so the run counts once.
+    m.claimed({ reclaimed: false, waitedMs: 0 });
+    expect(await sample(m, 'relay_lease_reclaims_total')).toBe(2);
+  });
+
   it('REQ-082: exposes the pool gauge, the runner error counter and default process metrics', async () => {
     const m = metrics();
     m.runnerError();
@@ -113,6 +127,24 @@ describe('worker metrics', () => {
     const text = await m.registry.metrics();
     expect(text).toContain('# TYPE relay_queue_depth gauge');
     expect(text).not.toContain('relay_queue_depth{');
+  });
+
+  it('REQ-643: the due-work gauge refreshes each scrape and omits its sample on query failure', async () => {
+    const count = vi
+      .fn<() => Promise<number>>()
+      .mockResolvedValueOnce(4)
+      .mockRejectedValueOnce(new Error('connection refused'))
+      .mockResolvedValueOnce(0);
+    const m = metrics(undefined, count);
+    expect(count).not.toHaveBeenCalled();
+    const firstScrape = await m.registry.metrics();
+    expect(firstScrape).toContain('# TYPE relay_jobs_due_or_leased gauge');
+    expect(firstScrape).toContain('relay_jobs_due_or_leased 4');
+    const failedScrape = await m.registry.metrics();
+    expect(failedScrape).not.toMatch(/^relay_jobs_due_or_leased /m);
+    expect(failedScrape).toContain('relay_queue_depth{state="ready"} 2');
+    expect(await sample(m, 'relay_jobs_due_or_leased')).toBe(0);
+    expect(count).toHaveBeenCalledTimes(3);
   });
 
   it('REQ-061: two registries never share samples', async () => {

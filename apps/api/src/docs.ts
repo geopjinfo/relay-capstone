@@ -2,7 +2,12 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { createJsonSchemaTransform } from 'fastify-type-provider-zod';
-import { API_ERROR_CODES, JsonObject } from '@relay/contract';
+import {
+  API_ERROR_CODES,
+  JsonObject,
+  PRODUCTION_ONLY_ERROR_CODES,
+  SESSION_COOKIE,
+} from '@relay/contract';
 import type { RelayFastify } from './app.js';
 import { ERROR_DESCRIPTIONS, ERROR_STATUS } from './controllers/error-map.js';
 
@@ -14,11 +19,35 @@ const WEBHOOK_PREFIX = '/hooks/';
  * The error catalogue as a Markdown table, generated from `error-map.ts` (SAD 13.1.8, REQ-085).
  * It goes into the OpenAPI description, so the docs and the code can't disagree on a code.
  */
-export function errorCatalogueMarkdown(): string {
-  const rows = API_ERROR_CODES.map(
+export function errorCatalogueMarkdown(production = true): string {
+  const codes = production ? API_ERROR_CODES : API_ERROR_CODES.filter(gradedCode);
+  const rows = codes.map(
     (code) => `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${ERROR_DESCRIPTIONS[code]} |`,
   );
   return ['| `error.code` | Status | Meaning |', '|---|---|---|', ...rows].join('\n');
+}
+
+const PRODUCTION_ONLY: ReadonlySet<string> = new Set(PRODUCTION_ONLY_ERROR_CODES);
+const gradedCode = (code: string): boolean => !PRODUCTION_ONLY.has(code);
+
+/** Drops production-only values from every error-code enum, so the graded document stays v1's. */
+function withoutProductionCodes(node: unknown): void {
+  if (Array.isArray(node)) {
+    for (const item of node) withoutProductionCodes(item);
+    return;
+  }
+  if (typeof node !== 'object' || node === null) return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'enum' && Array.isArray(value) && value.includes('internal_error')) {
+      Reflect.set(
+        node,
+        key,
+        value.filter((v: unknown) => typeof v !== 'string' || gradedCode(v)),
+      );
+    } else {
+      withoutProductionCodes(value);
+    }
+  }
 }
 
 const UNREPRESENTABLE: ReadonlySet<string> = new Set([
@@ -93,6 +122,19 @@ const zodTransform = createJsonSchemaTransform({
 type TransformInput = Parameters<typeof zodTransform>[0];
 
 function securityFor(url: string): Record<string, string[]>[] {
+  if (
+    url === '/admin/features' ||
+    url === '/organization' ||
+    url === '/workspace' ||
+    url.startsWith('/workspace/') ||
+    url === '/projects' ||
+    url.startsWith('/projects/') ||
+    url === '/workflows/:workflowId/project'
+  )
+    return [{ session: [] }];
+  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
+    return [{ session: [] }, { bearer: [] }];
+  }
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];
   if (PUBLIC_PREFIXES.some((p) => url === p || url.startsWith(`${p}/`))) return [];
   return [{ bearer: [] }];
@@ -102,17 +144,19 @@ function securityFor(url: string): Record<string, string[]>[] {
  * Routes whose success body is text, not JSON: the route schema says string, and this names
  * the media types the client gets instead of application/json (REQ-215b's export).
  */
-const TEXT_RESPONSES: Readonly<Record<string, readonly string[]>> = {
-  '/audit-events/export': ['application/x-ndjson', 'text/csv'],
-};
+const TEXT_RESPONSES: readonly (readonly [string, 'get' | 'post', readonly string[]])[] = [
+  ['/audit-events/export', 'get', ['application/x-ndjson', 'text/csv']],
+  ['/sandbox/simulate', 'post', ['application/x-ndjson']],
+];
 
 function textResponses<T extends { paths?: Record<string, unknown> }>(doc: T): T {
-  for (const [path, types] of Object.entries(TEXT_RESPONSES)) {
+  for (const [path, method, types] of TEXT_RESPONSES) {
     const op: unknown = doc.paths?.[path];
-    if (typeof op !== 'object' || op === null || !('get' in op)) continue;
-    const get: unknown = op.get;
-    if (typeof get !== 'object' || get === null || !('responses' in get)) continue;
-    const responses: unknown = get.responses;
+    if (typeof op !== 'object' || op === null || !(method in op)) continue;
+    const operation: unknown = Reflect.get(op, method);
+    if (typeof operation !== 'object' || operation === null || !('responses' in operation))
+      continue;
+    const responses: unknown = operation.responses;
     if (typeof responses !== 'object' || responses === null || !('200' in responses)) continue;
     const ok: unknown = responses['200'];
     if (typeof ok !== 'object' || ok === null || !('content' in ok)) continue;
@@ -136,6 +180,7 @@ export function registerDocs(
   opts: {
     readonly guard: ((req: FastifyRequest, reply: FastifyReply) => Promise<void>) | null;
     readonly strictCsp?: boolean;
+    readonly production?: boolean;
   },
 ): void {
   void app.register(swagger, {
@@ -149,11 +194,14 @@ export function registerDocs(
           'webhooks take the workflow secret in `X-Relay-Secret`. Every error is ' +
           '`{"error": {"code", "message", "details?"}}`.\n\n' +
           '## Error catalogue\n\n' +
-          errorCatalogueMarkdown(),
+          errorCatalogueMarkdown(opts.production === true),
       },
       components: {
         securitySchemes: {
           bearer: { type: 'http', scheme: 'bearer' },
+          ...(opts.production === true
+            ? { session: { type: 'apiKey' as const, in: 'cookie', name: SESSION_COOKIE } }
+            : {}),
           relaySecret: { type: 'apiKey', in: 'header', name: 'X-Relay-Secret' },
         },
       },
@@ -162,8 +210,14 @@ export function registerDocs(
       const out = zodTransform(input);
       return { ...out, schema: { ...out.schema, security: securityFor(input.url) } };
     },
-    transformObject: (doc) =>
-      'openapiObject' in doc ? textResponses(doc.openapiObject) : doc.swaggerObject,
+    transformObject: (doc) => {
+      if (!('openapiObject' in doc)) return doc.swaggerObject;
+      if (opts.production === true) return textResponses(doc.openapiObject);
+      // A copy: the route schemas' JSON may be shared with a production app in the same process.
+      const graded = structuredClone(doc.openapiObject);
+      withoutProductionCodes(graded);
+      return textResponses(graded);
+    },
   });
   void app.register(swaggerUi, {
     routePrefix: '/docs',

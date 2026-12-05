@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   NODE_TYPES,
-  TRIGGER_TYPES,
+  PACK_TRIGGER_TYPES,
   type Catalog,
   type NodeSpec,
   type TriggerSpec,
@@ -118,15 +118,16 @@ describe('catalog overlay', () => {
     });
     expect(packSpecs(on.pack)).toEqual(fileSpecs(raw));
     for (const t of NODE_TYPES) expect(on.pack.node(t)).toEqual(loadCatalog(raw).node(t));
-    for (const t of TRIGGER_TYPES) expect(on.pack.trigger(t)).toEqual(loadCatalog(raw).trigger(t));
+    for (const t of PACK_TRIGGER_TYPES)
+      expect(on.pack.trigger(t)).toEqual(loadCatalog(raw).trigger(t));
     expect(on.pack.nodeTypes).not.toContain('wait_event');
     expect(on.extension?.nodeTypes).toEqual(['wait_event']);
   });
 
-  it('REQ-207: the shipped extension catalog is empty until the first extension node lands, and loads', () => {
-    expect(EXTENSION_CATALOG_FILE).toEqual({ triggers: [], nodes: [] });
+  it('REQ-207: the shipped extension catalog holds the code node (REQ-497) and loads', () => {
+    expect(EXTENSION_CATALOG_FILE.triggers).toEqual([]);
     const on = loadCatalogs(readPackJson('node_catalog.json'), { extension: true });
-    expect(on.extension?.nodeTypes).toEqual([]);
+    expect(on.extension?.nodeTypes).toEqual(['code']);
     expect(on.extension?.triggerTypes).toEqual([]);
   });
 

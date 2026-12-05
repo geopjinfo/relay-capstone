@@ -11,10 +11,12 @@ import {
   loadSeeds,
   type Database,
 } from '@relay/db';
-import { loadCatalog } from '@relay/engine';
+import { loadCatalogs } from '@relay/engine';
+import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
+import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
 import { createOidcProvider, type OidcProvider } from '../../src/lib/oidc-client.js';
 import type { Logger } from '../../src/observability/logger.js';
 import { createApiMetrics, type ApiMetrics } from '../../src/observability/metrics.js';
@@ -23,7 +25,12 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
-import { wireApi, wireRetentionJob, type EventStreamTuning } from '../../src/wiring.js';
+import {
+  wireApi,
+  wireRetentionJob,
+  type EventStreamTuning,
+  type WiredApi,
+} from '../../src/wiring.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 
 export const TOKEN = 'test-token-'.padEnd(43, 'x');
@@ -46,6 +53,8 @@ export interface ApiHarness {
   seed(): Promise<void>;
   /** The scheduler main.ts would start, with RELAY_SCHEDULES on (REQ-233); tests fire it by hand. */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** The failure router main.ts hands the change feed with RELAY_FAILURE_ROUTING on (REQ-238). */
+  readonly failureRouter?: NonNullable<WiredApi['failureRouter']>;
   /** The bulk processor main.ts would start under production (REQ-232); tests tick it by hand. */
   readonly bulkProcessor?: BulkProcessor;
   /** The retention job main.ts would start with RELAY_RETENTION on (REQ-267); tests pass it by hand. */
@@ -75,6 +84,8 @@ export async function startApi(
     readonly oidc?: OidcProvider;
     /** Another harness's database, so a second api (a restart, a rotated KEK) shares it. */
     readonly database?: TestDatabase;
+    /** The built console to serve under /console/ in browser tests. */
+    readonly consoleDir?: string;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
@@ -107,10 +118,15 @@ export async function startApi(
       ? null
       : createPool(purgeDatabase, { onIdleClientError: () => undefined });
   const purgeDb = purgePool === null ? undefined : createDb(purgePool);
+  const catalogs = loadCatalogs(catalogJson, {
+    extension: flagOn(config.flags, 'RELAY_EXT_CATALOG'),
+  });
   const wired = wireApi({
     db,
-    catalog: loadCatalog(catalogJson),
-    catalogFiles: catalogFilesFor(catalogJson, false),
+    catalog: catalogs.pack,
+    extension: catalogs.extension,
+    stepCeiling: config.stepCeiling,
+    catalogFiles: catalogFilesFor(catalogJson, catalogs.extension !== null),
     logger: opts.logger ?? pino({ level: 'silent' }),
     state: { draining: false },
     metrics,
@@ -121,6 +137,7 @@ export async function startApi(
     },
     loginThrottle: config.auth.loginThrottle,
     rateLimits: config.rateLimits,
+    settingsEnv: config.settingsEnv,
     maxReadyJobs: config.maxReadyJobs,
     priorityOffsetMs: config.priorityOffsetMs,
     bulk: config.bulk,
@@ -130,6 +147,7 @@ export async function startApi(
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
+    ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
     ...(config.secrets === null
       ? {}
       : {
@@ -141,6 +159,7 @@ export async function startApi(
     ...wired,
     metrics,
     version: readApiVersion(),
+    ...(opts.consoleDir === undefined ? {} : { consoleDir: opts.consoleDir }),
   });
   await app.ready();
   const retentionJob =
@@ -160,6 +179,7 @@ export async function startApi(
     metrics,
     ...(wired.scheduler === undefined ? {} : { scheduler: wired.scheduler }),
     ...(wired.bulkProcessor === undefined ? {} : { bulkProcessor: wired.bulkProcessor }),
+    ...(wired.failureRouter === undefined ? {} : { failureRouter: wired.failureRouter }),
     ...(retentionJob === undefined ? {} : { retentionJob }),
     seed: async () => {
       await loadSeeds(createUnitOfWork(db, createRepositories), {

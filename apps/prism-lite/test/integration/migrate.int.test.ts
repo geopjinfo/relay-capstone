@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDb, createPurgeRepository } from '@relay/db';
+import pg from 'pg';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
-import { hashKey } from '../../src/domain/keys.js';
+import { hashKey, RELAY_KEY_POLICY, type KeyPolicy } from '../../src/domain/keys.js';
 import { DEMO_KEY_ID, migratePrism } from '../../src/migrate.js';
 import { createKeyRepository } from '../../src/repositories/key-repository.js';
 
@@ -12,6 +14,19 @@ afterAll(async () => {
   await db.drop();
 });
 
+const MIGRATIONS = [
+  '0001_prism',
+  '0002_cache',
+  '0003_retention',
+  '0004_database_role',
+  '0005_retention_owner',
+  '0006_rate_retention',
+  '0007_validate_retention',
+  '0008_request_search',
+  '0009_prompt_capture',
+  '0010_key_origin',
+  '0011_pack_data',
+];
 const DEMO = 'pk_demo_' + 'a'.repeat(32);
 
 describe('prism migrate', () => {
@@ -20,25 +35,244 @@ describe('prism migrate', () => {
       'SELECT name FROM public.pgmigrations ORDER BY id',
     );
     const applied = await migratePrism({ databaseUrl: db.url });
-    expect(applied).toEqual(['0001_prism', '0002_cache']);
+    expect(applied).toEqual(MIGRATIONS);
     const relayAfter = await db.pool.query<{ name: string }>(
       'SELECT name FROM public.pgmigrations ORDER BY id',
     );
     expect(relayAfter.rows).toEqual(relayBefore.rows);
-    const prism = await db.pool.query<{ name: string }>('SELECT name FROM prism.pgmigrations');
-    expect(prism.rows.map((r) => r.name)).toEqual(['0001_prism', '0002_cache']);
+    const prism = await db.pool.query<{ name: string }>(
+      'SELECT name FROM prism.pgmigrations ORDER BY id',
+    );
+    expect(prism.rows.map((r) => r.name)).toEqual(MIGRATIONS);
     const tables = await db.pool.query<{ t: string }>(
       "SELECT table_name AS t FROM information_schema.tables WHERE table_schema = 'prism' ORDER BY 1",
     );
     expect(tables.rows.map((r) => r.t)).toEqual([
       'cache',
+      'capture_settings',
       'keys',
+      'model_prices',
       'pgmigrations',
       'rate',
+      'request_bodies',
       'requests',
       'reservations',
+      'routes',
       'usage',
     ]);
+  }, 60_000);
+
+  it('REQ-596: installs the retention index alongside the admission rate index', async () => {
+    const indexes = await db.pool.query(`
+      SELECT indexname FROM pg_indexes WHERE schemaname = 'prism' AND tablename = 'rate'
+      ORDER BY indexname
+    `);
+    expect(indexes.rows).toEqual([{ indexname: 'rate_pkey' }, { indexname: 'rate_retention' }]);
+  });
+
+  it('REQ-419: indexes the request log by step key and trace id for search', async () => {
+    const indexes = await db.pool.query<{ indexdef: string }>(`
+      SELECT indexdef FROM pg_indexes
+      WHERE schemaname = 'prism' AND indexname IN ('requests_step_key', 'requests_trace')
+      ORDER BY indexname
+    `);
+    expect(indexes.rows.map((r) => r.indexdef)).toEqual([
+      'CREATE INDEX requests_step_key ON prism.requests USING btree (idempotency_key text_pattern_ops)',
+      'CREATE INDEX requests_trace ON prism.requests USING btree (trace_id)',
+    ]);
+  });
+
+  it('REQ-419: 0008 refuses a prebuilt search index with another definition', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0008_request_search';
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP INDEX prism.requests_step_key;
+        CREATE INDEX requests_step_key ON prism.requests (idempotency_key);
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/requests_step_key/);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-596: commits the constraint replacement before checking prebuilt retention indexes', async () => {
+    const upgrade = await createTestDatabase();
+    try {
+      await migratePrism({ databaseUrl: upgrade.url });
+      await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0003_retention';
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
+        ALTER TABLE prism.reservations
+          DROP CONSTRAINT reservations_status_check,
+          ADD CONSTRAINT reservations_status_check CHECK (status IN ('held', 'settled', 'expired'));
+        DROP INDEX prism.reservations_retention, prism.requests_retention;
+        CREATE INDEX requests_retention ON prism.requests (id);
+      `);
+      await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(
+        /requests_retention/,
+      );
+      const constraint = () =>
+        upgrade.pool.query(`
+          SELECT convalidated FROM pg_constraint
+          WHERE conrelid = 'prism.reservations'::regclass AND conname = 'reservations_status_check'
+        `);
+      expect((await constraint()).rows).toEqual([{ convalidated: false }]);
+      await upgrade.pool.query('DROP INDEX prism.requests_retention');
+      await upgrade.pool.query(`
+        CREATE INDEX CONCURRENTLY reservations_retention
+          ON prism.reservations ((coalesce(settled_at, created_at)), id)
+          WHERE status IN ('settled', 'released', 'expired')
+      `);
+      await upgrade.pool.query(
+        'CREATE INDEX CONCURRENTLY requests_retention ON prism.requests (created_at, id)',
+      );
+      // 0008's search indexes survive from the first run, so they count as prebuilt too.
+      // Hold the locks used by live writes while validation accepts the prebuilds.
+      const writer = await upgrade.pool.connect();
+      try {
+        await writer.query('BEGIN');
+        await writer.query('LOCK prism.reservations, prism.requests IN ROW EXCLUSIVE MODE');
+        expect(await migratePrism({ databaseUrl: upgrade.url })).toEqual([
+          '0007_validate_retention',
+          '0008_request_search',
+          '0009_prompt_capture',
+          '0010_key_origin',
+          '0011_pack_data',
+        ]);
+      } finally {
+        await writer.query('ROLLBACK');
+        writer.release();
+      }
+      expect((await constraint()).rows).toEqual([{ convalidated: true }]);
+    } finally {
+      await upgrade.drop();
+    }
+  }, 60_000);
+
+  it('REQ-597: the migration owner controls the purge routine and its dependencies', async () => {
+    const ownership = await db.pool.query(`
+      SELECT nspowner = current_user::regrole AS trusted,
+             has_schema_privilege('prism_gateway', oid, 'CREATE') AS gateway_can_create
+      FROM pg_namespace WHERE nspname = 'prism'
+    `);
+    expect(ownership.rows).toEqual([{ trusted: true, gateway_can_create: false }]);
+    const grants = await db.pool.query(`
+      SELECT table_name FROM information_schema.role_table_grants
+      WHERE grantee = 'prism_gateway' AND table_schema = 'public'
+    `);
+    expect(grants.rows).toEqual([]);
+    const definition = await db.pool.query(`
+      SELECT proowner = current_user::regrole AS trusted,
+             has_function_privilege('relay_purge', oid, 'EXECUTE') AS purge_can_execute
+      FROM pg_proc
+      WHERE oid = 'prism.purge_retention_batch(integer,integer)'::regprocedure
+    `);
+    expect(definition.rows).toEqual([{ trusted: true, purge_can_execute: true }]);
+    const dependencies = await db.pool.query(`
+      SELECT relname, has_table_privilege('prism_gateway', oid, 'TRIGGER') AS gateway_can_add_trigger
+      FROM pg_class WHERE relnamespace = 'prism'::regnamespace
+        AND relname IN ('reservations', 'requests', 'rate')
+        AND relowner = current_user::regrole AND relkind = 'r' ORDER BY relname
+    `);
+    expect(dependencies.rows).toEqual([
+      { relname: 'rate', gateway_can_add_trigger: false },
+      { relname: 'requests', gateway_can_add_trigger: false },
+      { relname: 'reservations', gateway_can_add_trigger: false },
+    ]);
+  });
+
+  it('REQ-597: an upgrade skips the gateway-owned routine and restores trusted ownership', async () => {
+    const legacy = await createTestDatabase();
+    const url = new URL(legacy.url);
+    url.searchParams.set('options', '-c role=relay_purge');
+    const purgePool = new pg.Pool({ connectionString: url.toString() });
+    // DROP DATABASE WITH (FORCE) at teardown ends idle clients with 57P01; don't let it surface.
+    purgePool.on('error', () => undefined);
+    const purgeDb = createDb(purgePool);
+    try {
+      await migratePrism({ databaseUrl: legacy.url });
+      await legacy.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
+        ALTER SCHEMA prism OWNER TO prism_gateway;
+        ALTER FUNCTION prism.purge_retention_batch(integer, integer) OWNER TO prism_gateway;
+        INSERT INTO prism.requests (id, status, latency_ms, created_at)
+        VALUES ('old', 200, 0, now() - interval '31 days');
+      `);
+      const purge = createPurgeRepository(purgeDb);
+      expect(await purge.purgePrismBatch(30, 1)).toBe(false);
+      expect(await migratePrism({ databaseUrl: legacy.url })).toEqual(MIGRATIONS.slice(4));
+      expect(await purge.purgePrismBatch(30, 1)).toBe(true);
+      const privileges = await legacy.pool.query(`
+        SELECT has_schema_privilege('prism_gateway', 'prism', 'USAGE') AS can_use,
+               has_schema_privilege('prism_gateway', 'prism', 'CREATE') AS can_create
+      `);
+      expect(privileges.rows).toEqual([{ can_use: true, can_create: false }]);
+    } finally {
+      await purgeDb.destroy();
+      await legacy.drop();
+    }
+  }, 60_000);
+
+  it.each([
+    ['reservations', 'prism_gateway'],
+    ['requests', 'PUBLIC'],
+    ['rate', 'prism_gateway'],
+  ])(
+    'REQ-597: rejects TRIGGER on prism.%s granted to %s before enabling purge',
+    async (table, grantee) => {
+      const upgrade = await createTestDatabase();
+      try {
+        await migratePrism({ databaseUrl: upgrade.url });
+        await upgrade.pool.query(`
+        DELETE FROM prism.pgmigrations WHERE name >= '0005_retention_owner';
+        DROP TABLE prism.request_bodies, prism.capture_settings, prism.model_prices, prism.routes;
+        ALTER TABLE prism.keys DROP COLUMN origin, DROP COLUMN max_retries,
+          DROP COLUMN semantic_cache, DROP COLUMN stream;
+        DROP FUNCTION prism.purge_retention_batch(integer, integer);
+        GRANT TRIGGER ON prism.${table} TO ${grantee};
+      `);
+        await expect(migratePrism({ databaseUrl: upgrade.url })).rejects.toThrow(/TRIGGER/);
+        const result = await upgrade.pool.query(
+          "SELECT to_regprocedure('prism.purge_retention_batch(integer, integer)') AS purge",
+        );
+        expect(result.rows).toEqual([{ purge: null }]);
+      } finally {
+        await upgrade.drop();
+      }
+    },
+    60_000,
+  );
+
+  it('REQ-597: a managed migrator uses a precreated role without membership in it', async () => {
+    const managed = await createTestDatabase();
+    const migrator = `${managed.name}_migrator`;
+    await db.pool.query(`CREATE ROLE ${migrator} NOLOGIN NOCREATEROLE`);
+    try {
+      await managed.pool.query(`GRANT CREATE ON DATABASE ${managed.name} TO ${migrator}`);
+      const url = new URL(managed.url);
+      url.searchParams.set('options', `-c role=${migrator}`);
+      expect(await migratePrism({ databaseUrl: url.toString() })).toEqual(MIGRATIONS);
+      expect(
+        (
+          await managed.pool.query(
+            "SELECT nspowner::regrole::text AS owner FROM pg_namespace WHERE nspname = 'prism'",
+          )
+        ).rows,
+      ).toEqual([{ owner: migrator }]);
+    } finally {
+      await managed.drop();
+      await db.pool.query(`DROP ROLE ${migrator}`);
+    }
   }, 60_000);
 
   it('REQ-122: seeds the demo key by hash, again idempotently, and a rerun applies nothing', async () => {
@@ -52,6 +286,7 @@ describe('prism migrate', () => {
       allowedModels: ['fast', 'smart'],
       rpmLimit: 5,
       monthlyBudgetMicros: 5_000_000n,
+      policy: RELAY_KEY_POLICY,
     });
     const raw = await db.pool.query<{ n: number }>(
       'SELECT count(*)::int AS n FROM prism.keys WHERE key_hash = $1',
@@ -59,4 +294,69 @@ describe('prism migrate', () => {
     );
     expect(raw.rows[0]?.n).toBe(0);
   }, 60_000);
+});
+
+describe('key origins', () => {
+  const insert = (id: string, cols: string, values: string) =>
+    db.pool.query(
+      `INSERT INTO prism.keys (id, key_hash, allowed_models, rpm_limit, monthly_budget_micros${cols})
+       VALUES ($1, $2, '{fast}', 1, 0${values})`,
+      [id, hashKey(id)],
+    );
+
+  it('REQ-520: a key with no origin is a relay key: one pass, no semantic cache, no stream', async () => {
+    await insert('origin-default', '', '');
+    const found = await createKeyRepository(db.pool).findByHash(hashKey('origin-default'));
+    expect(found?.policy).toEqual(RELAY_KEY_POLICY);
+  });
+
+  it.each([
+    ['retries', ', max_retries', ', 1'],
+    ['the semantic cache', ', semantic_cache', ', true'],
+    ['streaming', ', stream', ', true'],
+  ])('REQ-520: the database refuses a relay key with %s', async (_name, cols, values) => {
+    const id = `relay-${cols.slice(2)}`;
+    await expect(insert(id, `, origin${cols}`, `, 'relay'${values}`)).rejects.toMatchObject({
+      code: '23514',
+      constraint: 'keys_relay_one_pass',
+    });
+    // No path around it: an update is held to the same rule.
+    await insert(`${id}-ok`, '', '');
+    await expect(
+      db.pool.query(`UPDATE prism.keys SET ${cols.slice(2)} = ${values.slice(2)} WHERE id = $1`, [
+        `${id}-ok`,
+      ]),
+    ).rejects.toMatchObject({ code: '23514', constraint: 'keys_relay_one_pass' });
+  });
+
+  it('REQ-520: refuses an unknown origin and more than 5 retries', async () => {
+    await expect(insert('origin-other', ', origin', ", 'other'")).rejects.toMatchObject({
+      code: '23514',
+    });
+    await expect(
+      insert('showcase-many', ', origin, max_retries', ", 'showcase', 6"),
+    ).rejects.toMatchObject({ code: '23514' });
+  });
+
+  it('REQ-520: a showcase key keeps its retries, semantic cache and stream through the repository', async () => {
+    const keys = createKeyRepository(db.pool);
+    const policy: KeyPolicy = {
+      origin: 'showcase',
+      maxRetries: 3,
+      semanticCache: true,
+      stream: true,
+    };
+    const base = {
+      id: 'showcase-1',
+      keyHash: hashKey('showcase-1'),
+      allowedModels: ['fast'],
+      rpmLimit: 10,
+      monthlyBudgetMicros: 100n,
+    };
+    await keys.upsert({ ...base, policy });
+    expect((await keys.findByHash(base.keyHash))?.policy).toEqual(policy);
+    // An upsert with no policy puts the key back on Relay's rules, never half of each.
+    await keys.upsert(base);
+    expect((await keys.findByHash(base.keyHash))?.policy).toEqual(RELAY_KEY_POLICY);
+  });
 });

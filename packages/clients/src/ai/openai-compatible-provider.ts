@@ -27,6 +27,11 @@ export interface OpenAiCompatibleConfig {
    * Off, the body is exactly v1's, which the graded profile depends on.
    */
   readonly structuredOutput?: boolean;
+  /**
+   * RELAY_AI_GATEWAY (REQ-419): send the request's step key as `Idempotency-Key` and its trace id
+   * as `X-Relay-Trace-Id`, so the gateway's log links each call to its step. Off, the headers are v1's.
+   */
+  readonly stepHeaders?: boolean;
   /** AI_PROVIDER_ROUTING (REQ-288): OpenRouter's `provider` object, sent only when set. */
   readonly routing?: Readonly<Record<string, unknown>>;
   /** AI_REASONING_EFFORT (REQ-288, D-590): sent as `reasoning_effort` only when set. */
@@ -159,6 +164,13 @@ function decimal(n: number): string {
   return fixed.includes('.') ? fixed.replace(/0+$/, '').replace(/\.$/, '') : fixed;
 }
 
+function stepHeaders(req: AiRequest): Record<string, string> {
+  return {
+    ...(req.stepKey === undefined ? {} : { 'idempotency-key': req.stepKey }),
+    ...(req.traceId === undefined ? {} : { 'x-relay-trace-id': req.traceId }),
+  };
+}
+
 function gatewayMeta(headers: Readonly<Record<string, string>>): Record<string, string> {
   return Object.fromEntries(Object.entries(headers).filter(([k]) => k.startsWith('x-prism-')));
 }
@@ -184,6 +196,7 @@ export class OpenAiCompatibleProvider implements AiProvider {
           authorization: `Bearer ${this.config.apiKey}`,
           // The timer starts with this call, so all of the deadline is still left as it goes out.
           [DEADLINE_HEADER]: String(Math.max(0, req.deadlineMs - DEADLINE_MARGIN_MS)),
+          ...(this.config.stepHeaders === true ? stepHeaders(req) : {}),
         },
         json: {
           model: req.model,

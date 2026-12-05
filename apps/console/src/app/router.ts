@@ -1,3 +1,5 @@
+import { isAdminSection, isLegacySettingsPage, type SettingsPageId } from './settings.js';
+
 /**
  * The console routes (SAD 5.3), as the view model the shell titles and marks the nav by.
  * TanStack Router matches the address (`route-tree.tsx`, REQ-243); `parseHash` and `hrefFor`
@@ -13,7 +15,10 @@ export type Route =
   | { name: 'runs'; workflowId: string | null }
   | { name: 'run'; runId: string }
   | { name: 'approvals' }
+  /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
+  | { name: 'approval_card'; approvalId: string }
   | { name: 'audit' }
+  | { name: 'settings'; page: SettingsPageId }
   | { name: 'not_found'; hash: string };
 
 function decode(segment: string): string | null {
@@ -32,9 +37,10 @@ export function parseHash(hash: string): Route {
   const notFound: Route = { name: 'not_found', hash };
   if (parts.length === 0) return { name: 'workflows' };
   const [head, id, ...rest] = parts;
-  // `#/workflows/:id/builder` (REQ-315) is the only address with a third segment.
+  // Only the builder and Admin subsections have a third segment.
   const builder = head === 'workflows' && rest.length === 1 && rest[0] === 'builder';
-  if (rest.length > 0 && !builder) return notFound;
+  const admin = head === 'settings' && id === 'admin';
+  if (rest.length > 0 && !builder && !(admin && rest.length === 1)) return notFound;
   switch (head) {
     case 'workflows': {
       if (id === undefined) return { name: 'workflows' };
@@ -54,7 +60,13 @@ export function parseHash(hash: string): Route {
       return id === undefined ? { name: 'approvals' } : notFound;
     case 'settings':
       // The audit log (REQ-257); its filters are page state, not part of the route.
-      return id === 'audit' ? { name: 'audit' } : notFound;
+      if (id === 'audit') return { name: 'audit' };
+      if (admin) {
+        const [page] = rest;
+        if (page === undefined) return { name: 'settings', page: 'admin' };
+        return isAdminSection(page) ? { name: 'settings', page } : notFound;
+      }
+      return isLegacySettingsPage(id) ? { name: 'settings', page: id } : notFound;
     case 'sign-in': {
       if (id !== undefined) return notFound;
       const error = new URLSearchParams(query).get('error');
@@ -85,6 +97,12 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return `#/runs/${encodeURIComponent(route.runId)}`;
     case 'approvals':
       return '#/approvals';
+    case 'approval_card':
+      return `#/approve/${encodeURIComponent(route.approvalId)}`;
+    case 'settings':
+      return route.page === 'appearance' || route.page === 'admin'
+        ? `#/settings/${route.page}`
+        : `#/settings/admin/${route.page}`;
     case 'audit':
       return '#/settings/audit';
     case 'sign_in':

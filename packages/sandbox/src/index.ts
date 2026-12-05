@@ -1,0 +1,17 @@
+export {
+  budgetError,
+  DEFAULT_BUDGET,
+  DEFAULT_STEP_CEILING,
+  secretMark,
+  simulate,
+  SIMULATED_RETRY,
+  SIMULATED_WORLD_URL,
+  simulationEnd,
+  type SimulationBudget,
+  type SimulationEnd,
+  type SimulationEvent,
+  type SimulatedCode,
+  type SimulationInput,
+} from './simulator.js';
+export { synthesize } from './synthesize.js';
+export { simulateRequest, type SimulateRequestOptions, type SimulationRefusal } from './request.js';

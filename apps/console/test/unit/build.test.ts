@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import {
   existsSync,
   mkdirSync,
@@ -17,6 +18,7 @@ import { build } from 'vite';
 import { checkBundle } from '../../../../scripts/check-bundle-size.mjs';
 import { CONTRACT_ROUTES, consoleConfig } from '../../vite.config.js';
 
+const buildInChild = promisify(execFile);
 const consoleDir = fileURLToPath(new URL('../..', import.meta.url));
 const outDir = mkdtempSync(join(tmpdir(), 'relay-console-'));
 const fixtures: string[] = [];
@@ -41,12 +43,11 @@ describe('console build', () => {
     expect(foreignStyleCreates('createElement(`div`);createElement("styles")')).toEqual([]);
   });
 
-  it('REQ-042: vite build emits the console', () => {
+  it('REQ-042: vite build emits the console', async () => {
     const vite = join(consoleDir, 'node_modules', 'vite', 'bin', 'vite.js');
     // Vitest sets NODE_ENV=test, which would give React's development build; ship what ships.
-    execFileSync(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
+    await buildInChild(process.execPath, [vite, 'build', '--outDir', outDir, '--emptyOutDir'], {
       cwd: consoleDir,
-      stdio: 'pipe',
       env: { ...process.env, NODE_ENV: 'production' },
     });
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
@@ -112,11 +113,24 @@ describe('console build', () => {
   it('REQ-042: dev server proxies the contract routes to the api unchanged', () => {
     const proxy: Record<string, string | ProxyOptions> = consoleConfig.server?.proxy ?? {};
     expect(Object.keys(proxy).sort()).toEqual([
+      '/admin/features',
+      '/api-keys',
       '/approvals',
+      '/audit-events',
       '/auth',
+      '/catalog',
+      '/data/erasure',
+      '/events',
       '/hooks',
+      '/ops/flags',
       '/runs',
+      '/sandbox',
+      '/secrets',
+      '/settings/retention',
+      '/settings/runtime',
+      '/webhooks',
       '/workflows',
+      '/workspace',
     ]);
     for (const route of CONTRACT_ROUTES) {
       const entry = proxy[route];
@@ -125,6 +139,31 @@ describe('console build', () => {
     }
     expect(consoleConfig.server?.port).toBe(5173);
   });
+
+  it('REQ-432: dev server proxies the Admin boot settings route to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/ops/flags'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
+  it('REQ-443: dev server proxies the production Features route to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/admin/features'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
+  it('REQ-434: dev server proxies runtime settings reads and writes to the api unchanged', () => {
+    const entry = (consoleConfig.server?.proxy ?? {})['/settings/runtime'];
+    expect(typeof entry === 'object' ? entry.target : entry).toBe('http://localhost:8080');
+    expect(typeof entry === 'object' ? entry.rewrite : undefined).toBeUndefined();
+  });
+
+  it('REQ-441: dev server proxies retention and subject erasure unchanged', () => {
+    const proxy = consoleConfig.server?.proxy ?? {};
+    expect(proxy['/settings/retention']).toBe('http://localhost:8080');
+    expect(proxy['/data/erasure']).toBe('http://localhost:8080');
+  });
+
   it('REQ-083: the built index.html has no inline script, style or event handler', () => {
     const html = readFileSync(join(outDir, 'index.html'), 'utf8');
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)];
@@ -142,6 +181,17 @@ describe('console build', () => {
     for (const [, url] of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
       expect(url).toMatch(/^\/console\//);
     }
+  });
+
+  it('REQ-362: the confirm dialog is a lazy chunk the first load never fetches', () => {
+    const html = readFileSync(join(outDir, 'index.html'), 'utf8');
+    const loaded = [...html.matchAll(/(?:src|href)="\/console\/assets\/([^"]+)"/g)].map(
+      ([, file]) => file ?? '',
+    );
+    expect(readdirSync(join(outDir, 'assets')).some((f) => /^confirm-dialog-.+\.js$/.test(f))).toBe(
+      true,
+    );
+    expect(loaded.filter((f) => f.startsWith('confirm-dialog-'))).toEqual([]);
   });
 
   it('REQ-083: the bundle needs no eval and injects no style tag', () => {

@@ -1,4 +1,13 @@
-import { useMemo, useState, type JSX } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from 'react';
 import {
   applyNodeChanges,
   Background,
@@ -12,10 +21,19 @@ import {
 import '@xyflow/react/dist/base.css';
 import './canvas.css';
 import { BackEdge } from './back-edge.js';
+import { CategoryContext, categoryLabel, type CategoryLookup } from './categories.js';
 import { CanvasToolbar } from './canvas-toolbar.js';
-import { TRIGGER_ID, type Graph, type StepNode } from './graph-model.js';
+import { collapse, pruneCollapsed } from './collapse.js';
+import { edgeRefOf, InsertEdge } from './insert-edge.js';
+import {
+  countLabel,
+  TRIGGER_ID,
+  type Graph,
+  type GraphEdge,
+  type StepNode,
+} from './graph-model.js';
 import { layoutGraph, withLanes } from './layout.js';
-import { StepCard, StepHrefContext } from './step-card.js';
+import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './step-card.js';
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
 
@@ -26,24 +44,54 @@ const READ_ONLY_HELP = {
   'edge.a11yDescription.default': '',
 };
 
-// In the builder a card can be selected and moved with the arrow keys; nothing is deleted
-// until REQ-316's commands.
+// In the builder a card can be selected and moved with the arrow keys; the step actions beside
+// the canvas change what's selected (REQ-316).
+const EDIT_HELP_TEXT =
+  'Press Enter or Space to select the card, with Shift to add it to the selection, then the arrow keys to move it. Press Tab to move to the next card.';
 const EDIT_HELP = {
-  'node.a11yDescription.default':
-    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
-  'node.a11yDescription.keyboardDisabled':
-    'Press Enter or Space to select the card, then the arrow keys to move it. Press Tab to move to the next card.',
+  'node.a11yDescription.default': EDIT_HELP_TEXT,
+  'node.a11yDescription.keyboardDisabled': EDIT_HELP_TEXT,
   'edge.a11yDescription.default': '',
 };
-const EDGE_TYPES: EdgeTypes = { back: BackEdge };
+const EDGE_TYPES: EdgeTypes = { back: BackEdge, insert: InsertEdge };
+const MULTI_SELECT = ['Shift', 'Meta', 'Control'];
 
-function ariaLabelOf(node: StepNode): string {
+/** Forward edges out of a node or the trigger get the "+" that inserts a step (REQ-316). */
+function insertable(nodes: readonly StepNode[], edges: GraphEdge[]): GraphEdge[] {
+  const steps = new Set(
+    nodes.filter((n) => n.data.kind === 'step' && n.data.duplicate !== true).map((n) => n.id),
+  );
+  // A step added into a collapsed branch would land out of sight, inside the chip.
+  const chips = new Set(nodes.filter((n) => n.data.kind === 'collapsed').map((n) => n.id));
+  return edges.map((e) =>
+    e.type === 'smoothstep' && !chips.has(e.target) && edgeRefOf(e, (id) => steps.has(id)) !== null
+      ? {
+          ...e,
+          type: 'insert',
+          ariaRole: 'group' as const,
+          // Selecting the edge would clear the step selection the "+" is meant to act beside.
+          selectable: false,
+          data: { back: false, taken: false, ...e.data, name: e.ariaLabel ?? e.id },
+        }
+      : e,
+  );
+}
+
+function ariaLabelOf(node: StepNode, categoryOf: CategoryLookup | null): string {
   const { data } = node;
   if (node.id === TRIGGER_ID) return `${data.label}, starts at ${data.goesTo}`;
   if (data.kind === 'missing') return `Missing node ${data.label}`;
   if (data.kind === 'end') return `End, after ${data.after ?? ''}`;
-  const name = `${data.label}${data.type === null ? '' : `, ${data.type} step`}, goes to ${data.goesTo}`;
-  return data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name;
+  if (data.kind === 'collapsed')
+    return `${data.branch ?? ''} branch of ${data.after ?? ''}, collapsed: ${data.label}`;
+  // A plain name leads, so the words on the card are in its accessible name (WCAG 2.5.3).
+  const named = data.name === undefined ? '' : `${data.name}, `;
+  const category = data.type === null ? null : (categoryOf?.(data.type) ?? null);
+  const kind = category === null ? '' : `, ${categoryLabel(category)}`;
+  const name = `${named}${data.label}${data.type === null ? '' : `, ${data.type} step`}${kind}, goes to ${data.goesTo}`;
+  const issues = data.issues === undefined ? '' : `, ${countLabel(data.issues)}`;
+  const onPath = data.onPath === true ? ', on the shown path' : '';
+  return `${data.duplicate === true ? `${name}, duplicate id, publish refuses this` : name}${issues}${onPath}`;
 }
 
 export interface CanvasProps {
@@ -61,31 +109,53 @@ export interface CanvasProps {
   readonly developer?: boolean;
   /** A height utility for the canvas box. */
   readonly heightClass?: string;
+  /** In edit mode: the selected step ids whenever they change (REQ-316). */
+  readonly onSelectionChange?: (ids: readonly string[]) => void;
+  /** In edit mode: the steps to show selected when the graph changes after an edit. */
+  readonly selected?: ReadonlySet<string>;
 }
 
 function placed(
   laid: readonly StepNode[],
   stepHref: CanvasProps['stepHref'],
   editing: boolean,
+  categoryOf: CategoryLookup | null,
 ): StepNode[] {
   return laid.map((n) => {
     const linked = stepHref !== undefined && n.data.visit != null;
+    // An End pill and a collapsed branch's chip are markers, not steps: they don't move, and
+    // the chip's tab stop is its Expand button.
+    const marker = n.data.kind === 'end' || n.data.kind === 'collapsed';
     return {
       ...n,
-      draggable: editing && n.data.kind !== 'end',
+      draggable: editing && !marker,
       connectable: false,
       deletable: false,
+      // A chip stays selectable only so React Flow lets the pointer reach its Expand button.
       selectable: editing && n.data.kind !== 'end',
-      // A linked card's tab stop is its link, and an End pill is only a marker: neither needs
-      // a stop of its own.
-      focusable: !linked && n.data.kind !== 'end',
+      // A linked card's tab stop is its link.
+      focusable: !linked && !marker,
       // React Flow drops the group role with focus; the card still needs its name read.
       ariaRole: 'group' as const,
-      ariaLabel: ariaLabelOf(n),
-      // React Flow describes every node with the move help; a pill can't be moved.
-      ...(n.data.kind === 'end' ? { domAttributes: { 'aria-describedby': undefined } } : {}),
+      ariaLabel: ariaLabelOf(n, categoryOf),
+      // React Flow describes every node with the move help; a marker can't be moved.
+      ...(marker ? { domAttributes: { 'aria-describedby': undefined } } : {}),
     };
   });
+}
+
+// Step cards only, and the same array when nothing changes, so React Flow's own selection
+// events can't loop back.
+function syncSelection(nodes: StepNode[], selected: ReadonlySet<string>): StepNode[] {
+  const off = (n: StepNode): boolean =>
+    n.data.kind === 'step' && (n.selected === true) !== selected.has(n.id);
+  if (!nodes.some(off)) return nodes;
+  return nodes.map((n) => (off(n) ? { ...n, selected: selected.has(n.id) } : n));
+}
+
+function withSelection(nodes: StepNode[], selected: ReadonlySet<string> | undefined): StepNode[] {
+  if (selected === undefined || selected.size === 0) return nodes;
+  return nodes.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n));
 }
 
 /**
@@ -94,60 +164,181 @@ function placed(
  * them; Tidy puts every card back where the layout wants it.
  */
 export function Canvas(props: CanvasProps): JSX.Element {
-  const { graph, label, stepHref, mode = 'view', developer = false } = props;
+  const { graph, label, stepHref, mode = 'view', developer = false, onSelectionChange } = props;
   const editing = mode === 'edit';
-  const laid = useMemo(() => layoutGraph(graph), [graph]);
-  const initial = useMemo(() => placed(laid.nodes, stepHref, editing), [laid, stepHref, editing]);
+  const pressedPointers = useRef(new Set<number>());
+  useEffect(() => {
+    if (!editing) return;
+    const pointers = pressedPointers.current;
+    const release = (event: PointerEvent): void => {
+      pointers.delete(event.pointerId);
+    };
+    const clear = (): void => {
+      pointers.clear();
+    };
+    // A press that started on the canvas can end outside it.
+    window.addEventListener('pointerup', release, true);
+    window.addEventListener('pointercancel', release, true);
+    window.addEventListener('blur', clear);
+    return () => {
+      window.removeEventListener('pointerup', release, true);
+      window.removeEventListener('pointercancel', release, true);
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [editing]);
+  // Collapsed branches are page state, like positions, until REQ-313's sidecar keeps them. An
+  // edit drops the keys of branches it emptied or removed.
+  const [folds, setFolds] = useState<{ from: Graph; keys: ReadonlySet<string> }>({
+    from: graph,
+    keys: new Set(),
+  });
+  const collapsed = folds.from === graph ? folds.keys : pruneCollapsed(folds.keys, graph);
+  if (folds.from !== graph) setFolds({ from: graph, keys: collapsed });
+  // React Flow renders the replacement card separately. Its button ref completes the handoff.
+  const pendingFocus = useRef<{ key: string; previousAction: 'Collapse' | 'Expand' } | null>(null);
+  const fold = useMemo<FoldControls>(
+    () => ({
+      isPointerPressed: () => pressedPointers.current.size > 0,
+      toggle(key, action, keyboard) {
+        pendingFocus.current = keyboard ? { key, previousAction: action } : null;
+        setFolds((prev) => {
+          const next = new Set(prev.keys);
+          if (!next.delete(key)) next.add(key);
+          return { from: prev.from, keys: next };
+        });
+      },
+      restoreFocus(key, action, button) {
+        const pending = pendingFocus.current;
+        if (button === null || pending?.key !== key || pending.previousAction === action) return;
+        pendingFocus.current = null;
+        button.focus({ preventScroll: true });
+      },
+    }),
+    [],
+  );
+  const shown = useMemo(
+    () => (editing ? collapse(graph, collapsed) : graph),
+    [graph, collapsed, editing],
+  );
+  const laid = useMemo(() => layoutGraph(shown), [shown]);
+  const categoryOf = useContext(CategoryContext);
+  const initial = useMemo(
+    () => placed(laid.nodes, stepHref, editing, categoryOf),
+    [laid, stepHref, editing, categoryOf],
+  );
+  const selectedIds = editing ? props.selected : undefined;
   // Reset to the layout when the graph changes; React's documented way to derive state.
-  const [state, setState] = useState({ from: initial, nodes: initial });
-  const nodes = state.from === initial ? state.nodes : initial;
-  if (state.from !== initial) setState({ from: initial, nodes: initial });
+  const [state, setState] = useState({ from: initial, nodes: initial, sel: selectedIds });
+  // After an edit the new graph keeps the editor's selection, so the step actions stay put; a
+  // selection made outside the canvas (the Steps list, REQ-317) is shown on the cards too.
+  const nodes =
+    state.from !== initial
+      ? withSelection(initial, selectedIds)
+      : state.sel !== selectedIds && selectedIds !== undefined
+        ? syncSelection(state.nodes, selectedIds)
+        : state.nodes;
+  if (state.from !== initial || state.sel !== selectedIds) {
+    setState({ from: initial, nodes, sel: selectedIds });
+  }
 
-  const edges = useMemo(() => withLanes(nodes, laid.edges), [nodes, laid]);
+  const edges = useMemo(() => {
+    const laned = withLanes(nodes, laid.edges);
+    return editing ? insertable(nodes, laned) : laned;
+  }, [nodes, laid, editing]);
+
+  // What the editor chose and which cards are drawn, for the handler below. A layout effect, so
+  // it's current before React Flow's passive effect reports a selection.
+  const chosen = useRef<{ ids: ReadonlySet<string> | undefined; cards: readonly StepNode[] }>({
+    ids: undefined,
+    cards: [],
+  });
+  useLayoutEffect(() => {
+    chosen.current = { ids: selectedIds, cards: nodes };
+  }, [selectedIds, nodes]);
+  // React Flow re-subscribes whenever this changes, and a fresh one each render loops.
+  const onSelect = useCallback(
+    ({ nodes: picked }: { nodes: StepNode[] }): void => {
+      const ids = picked
+        .filter((n) => n.data.kind === 'step' && n.data.duplicate !== true)
+        .map((n) => n.id);
+      // A selection made in the Steps list can name a step a collapsed branch hides. React Flow
+      // only reports the cards it draws, so when those match what the editor chose, it's the
+      // echo of that choice and must not drop the hidden steps (REQ-317).
+      const { ids: wanted, cards } = chosen.current;
+      if (wanted !== undefined) {
+        const drawn = new Set(cards.filter((n) => n.data.kind === 'step').map((n) => n.id));
+        const shown = [...wanted].filter((w) => drawn.has(w));
+        if (shown.length === ids.length && shown.every((w) => ids.includes(w))) return;
+      }
+      onSelectionChange?.(ids);
+    },
+    [onSelectionChange],
+  );
 
   const onNodesChange = (changes: NodeChange<StepNode>[]): void => {
-    setState((s) => ({ from: s.from, nodes: applyNodeChanges(changes, s.nodes) }));
+    setState((s) => ({ ...s, nodes: applyNodeChanges(changes, s.nodes) }));
   };
 
   return (
     <StepHrefContext.Provider value={stepHref ?? null}>
-      <div
-        className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
-        role="group"
-        aria-label={label}
-      >
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={NODE_TYPES}
-          edgeTypes={EDGE_TYPES}
-          onNodesChange={onNodesChange}
-          nodesDraggable={editing}
-          nodesConnectable={false}
-          elementsSelectable={editing}
-          edgesFocusable={false}
-          zoomOnScroll={false}
-          preventScrolling={false}
-          ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
-          fitView
-          minZoom={0.2}
-          maxZoom={1.5}
-        >
-          {developer && <Background variant={BackgroundVariant.Dots} gap={16} size={1} />}
-          <CanvasToolbar
-            {...(editing
-              ? {
-                  onTidy: () => {
-                    setState({ from: initial, nodes: initial });
-                  },
+      <FoldContext.Provider value={editing ? fold : null}>
+        <div
+          className={`graph-canvas rounded-control border ${props.heightClass ?? 'h-96'}`}
+          role="group"
+          aria-label={label}
+          onPointerDownCapture={
+            editing
+              ? (event) => {
+                  pressedPointers.current.add(event.pointerId);
                 }
-              : {})}
-          />
-          {editing && (
-            <MiniMap position="bottom-left" pannable ariaLabel="Map of the whole workflow" />
-          )}
-        </ReactFlow>
-      </div>
+              : undefined
+          }
+        >
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onNodesChange={onNodesChange}
+            nodesDraggable={editing}
+            nodesConnectable={false}
+            elementsSelectable={editing}
+            selectionKeyCode={null}
+            multiSelectionKeyCode={editing ? MULTI_SELECT : null}
+            deleteKeyCode={null}
+            {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
+            edgesFocusable={false}
+            zoomOnScroll={false}
+            preventScrolling={false}
+            ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
+            fitView
+            minZoom={0.2}
+            maxZoom={1.5}
+          >
+            {developer && (
+              <Background
+                className="developer-grid"
+                variant={BackgroundVariant.Dots}
+                gap={16}
+                size={1}
+              />
+            )}
+            <CanvasToolbar
+              {...(editing
+                ? {
+                    onTidy: () => {
+                      setState({ from: initial, nodes: initial, sel: selectedIds });
+                    },
+                  }
+                : {})}
+            />
+            {editing && (
+              <MiniMap position="bottom-left" pannable ariaLabel="Map of the whole workflow" />
+            )}
+          </ReactFlow>
+        </div>
+      </FoldContext.Provider>
     </StepHrefContext.Provider>
   );
 }

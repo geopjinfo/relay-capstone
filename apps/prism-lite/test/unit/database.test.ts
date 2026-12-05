@@ -1,0 +1,43 @@
+import pg from 'pg';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createPrismPool, PRISM_POOL_MAX } from '../../src/database.js';
+
+const { query, end } = vi.hoisted(() => ({
+  query: vi.fn<() => Promise<{ rows: { ready: boolean }[] }>>(),
+  end: vi.fn<() => Promise<void>>(),
+}));
+
+vi.mock('pg', () => ({
+  default: {
+    Pool: vi.fn(function () {
+      return { query, end };
+    }),
+  },
+}));
+
+const url = 'postgres://prism_gateway@localhost/prism';
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  query.mockResolvedValue({ rows: [{ ready: true }] });
+  end.mockResolvedValue(undefined);
+});
+
+it('REQ-597: sets client deadlines for connecting and executing the startup query', async () => {
+  await createPrismPool(url);
+  expect(pg.Pool).toHaveBeenCalledWith(
+    expect.objectContaining({
+      connectionString: url,
+      max: PRISM_POOL_MAX,
+      connectionTimeoutMillis: 2_000,
+      query_timeout: 6_000,
+    }),
+  );
+});
+
+it('REQ-597: closes the pool and fails startup if the database check times out', async () => {
+  const error = new Error('Query read timeout');
+  query.mockRejectedValueOnce(error);
+  await expect(createPrismPool(url)).rejects.toBe(error);
+  expect(end).toHaveBeenCalledOnce();
+});

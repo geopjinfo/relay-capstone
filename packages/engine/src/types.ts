@@ -1,6 +1,9 @@
 export type ErrorClass = 'transient' | 'permanent';
 
-/** Codes a step or run can end with (SAD 13.1.8, run and step codes). */
+/**
+ * Codes a step or run can end with (SAD 13.1.8, run and step codes). `code_error`: a code step's
+ * program threw, hit a sandbox limit or returned the wrong shape (REQ-497).
+ */
 export type StepErrorCode =
   | 'max_steps_exceeded'
   | 'max_reclaims_exceeded'
@@ -19,7 +22,8 @@ export type StepErrorCode =
   | 'invalid_request'
   | 'destination_blocked'
   | 'secret_unavailable'
-  | 'secret_revoked';
+  | 'secret_revoked'
+  | 'code_error';
 
 export interface StepError {
   readonly code: StepErrorCode;

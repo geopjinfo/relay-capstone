@@ -2,9 +2,13 @@ import { createHash } from 'node:crypto';
 import { chainFor, type Target } from '../domain/aliases.js';
 import { PrismError, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
+import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
 import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
+import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
+  CaptureStore,
+  Catalog,
   ChatBody,
   GatewayLog,
   KeyStore,
@@ -19,7 +23,7 @@ import type {
 export interface ChatRequest {
   readonly apiKey: string | undefined;
   readonly model: string;
-  readonly messages: readonly { readonly content: string }[];
+  readonly messages: readonly { readonly role?: string; readonly content: string }[];
   readonly maxTokens: number | undefined;
   /** The optional fields the controller allows (D-237), forwarded unchanged. */
   readonly body: ChatBody;
@@ -55,6 +59,10 @@ export interface GatewayDeps {
   readonly upstream: Upstream;
   readonly requests: RequestLog;
   readonly cache?: ResponseCache;
+  /** Prompt capture (REQ-419); absent, nothing is ever captured. */
+  readonly capture?: CaptureStore;
+  /** The loaded pack; absent, the built-in chains and prices. */
+  readonly catalog?: Catalog;
   readonly log: GatewayLog;
   readonly newId: () => string;
   readonly now: () => number;
@@ -86,6 +94,21 @@ function cacheKey(keyId: string, alias: string, maxTokens: number, body: ChatBod
   return createHash('sha256').update(canonical({ keyId, alias, maxTokens, body })).digest('hex');
 }
 
+// How long a read of the capture toggle is reused, so a call doesn't pay a query for it.
+export const CAPTURE_CHECK_MS = 5_000;
+
+/** The first choice's message text in an OpenAI-shaped body, or null. */
+function answerOf(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null || !('choices' in body)) return null;
+  const choices = body.choices;
+  if (!Array.isArray(choices)) return null;
+  const first: unknown = choices[0];
+  if (typeof first !== 'object' || first === null || !('message' in first)) return null;
+  const message = first.message;
+  if (typeof message !== 'object' || message === null || !('content' in message)) return null;
+  return typeof message.content === 'string' ? message.content : null;
+}
+
 function errorReply(err: PrismError): ChatReply {
   return {
     status: err.status,
@@ -101,6 +124,41 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     // A missing, unknown and disabled key look the same to the caller.
     if (key?.enabled !== true) throw new PrismError('invalid_api_key', 'invalid API key');
     return key;
+  }
+
+  let captureOn: { readonly value: boolean; readonly at: number } | undefined;
+  /** A failed read counts as off: capture stores content, so it must never start by accident. */
+  async function capturing(): Promise<boolean> {
+    if (deps.capture === undefined) return false;
+    const now = deps.now();
+    if (captureOn !== undefined && now - captureOn.at < CAPTURE_CHECK_MS) return captureOn.value;
+    try {
+      captureOn = { value: (await deps.capture.settings()).enabled, at: now };
+    } catch (err) {
+      deps.log.warn({ err }, 'capture settings read failed; not capturing');
+      captureOn = { value: false, at: now };
+    }
+    return captureOn.value;
+  }
+
+  /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
+  async function capture(row: RequestRow, req: ChatRequest, reply: ChatReply): Promise<void> {
+    if (row.keyId === null || !(await capturing())) return;
+    const answer = reply.status === 200 ? answerOf(reply.body) : null;
+    try {
+      await deps.capture?.write({
+        requestId: row.id,
+        messages: req.messages.map((m) => ({
+          role: m.role ?? 'user',
+          content: captureText(m.content),
+        })),
+        answer: answer === null ? null : captureText(answer),
+      });
+    } catch (err) {
+      // The code only: a database error's context can quote the text it refused.
+      const code = typeof err === 'object' && err !== null && 'code' in err ? err.code : undefined;
+      deps.log.warn({ code, request_id: row.id }, 'prompt capture write failed');
+    }
   }
 
   return {
@@ -125,9 +183,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         otelTraceId: req.otelTraceId ?? null,
         cacheHit: false,
       };
+      const routed: { reason?: string } = {};
       let reply: ChatReply;
       try {
-        reply = await run(req, row, started, id);
+        reply = await run(req, row, started, id, routed);
       } catch (err) {
         if (!(err instanceof PrismError)) {
           // A bug or a lost database: the row still records the call, then the 500 goes back.
@@ -140,9 +199,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         reply = errorReply(err);
         row.errorCode = err.code;
       }
+      // Every reply after an `auto` decision names it, a refusal included, so a caller can see why.
+      if (routed.reason !== undefined) {
+        reply = { ...reply, headers: { ...reply.headers, 'x-prism-route-reason': routed.reason } };
+      }
       row.status = reply.status;
       row.latencyMs = Math.max(0, Math.round(deps.now() - started));
-      await writeRow(row);
+      if (await writeRow(row)) await capture(row, req, reply);
       return reply;
     },
   };
@@ -151,11 +214,13 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
    * A lost log row is logged, never turned into an error: the reply may already carry a paid
    * answer, and a 500 would make Relay call upstream again.
    */
-  async function writeRow(row: RequestRow): Promise<void> {
+  async function writeRow(row: RequestRow): Promise<boolean> {
     try {
       await deps.requests.write(row);
+      return true;
     } catch (err) {
       deps.log.warn({ err, request_id: row.id }, 'request log write failed');
+      return false;
     }
   }
 
@@ -178,17 +243,58 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
   }
 
+  /**
+   * `auto` is a showcase feature (PLAN-v2 G13): a `relay` key's model choice stays the one its
+   * workflow made, so Relay runs never change tier on a classifier's call.
+   */
+  function resolveAlias(
+    req: ChatRequest,
+    key: VirtualKey,
+    requestId: string,
+    routed: { reason?: string },
+  ): string {
+    if (req.model !== AUTO_MODEL) return req.model;
+    // A key that may use both tiers may let the router pick between them; the pack's seed keys
+    // name only real aliases, so `auto` can't be required on the list (REQ-521).
+    const allowed = key.allowedModels;
+    const mayRoute =
+      allowed.includes(AUTO_MODEL) || (allowed.includes('fast') && allowed.includes('smart'));
+    if (key.policy.origin !== 'showcase' || !mayRoute) {
+      throw new PrismError('model_not_allowed', `model ${AUTO_MODEL} is not allowed for this key`);
+    }
+    const route = routeAuto(req.messages);
+    routed.reason = route.reason;
+    // The decision and its features only: never the prompt.
+    deps.log.info(
+      {
+        request_id: requestId,
+        key_id: key.id,
+        route_alias: route.alias,
+        route_score: Number(route.score.toFixed(4)),
+        route_reason: route.reason,
+      },
+      'auto route',
+    );
+    return route.alias;
+  }
+
   async function run(
     req: ChatRequest,
     row: MutableRow,
     started: number,
     reservationId: string,
+    routed: { reason?: string },
   ): Promise<ChatReply> {
     const key = await authenticate(req.apiKey);
     row.keyId = key.id;
-    const chain = chainFor(req.model);
-    if (chain === undefined || !key.allowedModels.includes(req.model)) {
-      throw new PrismError('model_not_allowed', `model ${req.model} is not allowed for this key`);
+    const alias = resolveAlias(req, key, row.id, routed);
+    const chain = chainFor(alias, deps.catalog?.routes);
+    if (chain === undefined || !key.allowedModels.includes(alias)) {
+      const asked = alias === req.model ? '' : ` (${req.model} chose it)`;
+      throw new PrismError(
+        'model_not_allowed',
+        `model ${alias}${asked} is not allowed for this key`,
+      );
     }
     const maxTokens = req.maxTokens ?? config.defaultMaxTokens;
     // Only a caller that opted in, and only deterministic calls: an answer at temperature above 0
@@ -199,7 +305,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       ttlMs > 0 &&
       req.cacheAllowed === true &&
       req.body['temperature'] === 0
-        ? cacheKey(key.id, req.model, maxTokens, req.body)
+        ? cacheKey(key.id, alias, maxTokens, req.body)
         : undefined;
     if (cacheHash !== undefined) {
       const hit = await lookup(cacheHash, key.id);
@@ -224,7 +330,12 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     if (budgetMs < config.minAttemptMs) {
       throw new PrismError('deadline_exceeded', 'no time left for an attempt');
     }
-    const hold = holdMicros(chain, estimatePromptTokens(req.messages), maxTokens);
+    const hold = holdMicros(
+      chain,
+      estimatePromptTokens(req.messages),
+      maxTokens,
+      deps.catalog?.prices,
+    );
     const admission = await deps.meter.admit({
       key,
       reservationId,
@@ -257,7 +368,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
           const usage = result.usage;
           // No usable usage from the provider: charge the whole hold rather than nothing.
           charged =
-            usage === undefined ? hold : costMicros(target.model, usage.prompt, usage.completion);
+            usage === undefined
+              ? hold
+              : costMicros(target.model, usage.prompt, usage.completion, deps.catalog?.prices);
           row.provider = target.provider;
           row.model = target.model;
           row.promptTokens = usage?.prompt ?? null;

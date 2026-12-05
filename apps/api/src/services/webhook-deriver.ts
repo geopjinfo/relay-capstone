@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { eventTypeOf, type WebhookPayload } from '@relay/contract';
 import type { DerivedDelivery, RunEvent, WebhookDeriveRepository } from '@relay/db';
 import type { ChangeFeedConsumer } from './change-feed-service.js';
@@ -7,7 +7,10 @@ import { eventIdOf, toMessage } from './event-stream-service.js';
 /** The deriver's cursor name in run_event_cursors. */
 export const WEBHOOK_CONSUMER = 'webhooks';
 
-const newDeliveryId = (): string => `msg_${randomBytes(12).toString('hex')}`;
+function deliveryIdOf(endpointId: string, eventId: string): string {
+  const hash = createHash('sha256').update(`${endpointId}:${eventId}`).digest('hex');
+  return `msg_${hash.slice(0, 24)}`;
+}
 
 /** The body a delivery sends for one run event (Standard Webhooks: type, timestamp, data). */
 export function payloadOf(e: RunEvent): WebhookPayload {
@@ -19,10 +22,8 @@ export function payloadOf(e: RunEvent): WebhookPayload {
 }
 
 /**
- * REQ-237, D-339: turns run events into delivery rows, one per enabled endpoint whose types and
- * workflow match, in the relay's cursor transaction. So a delivery is derived exactly once per
- * endpoint and event across restarts and api replicas, and an endpoint added later gets only
- * what happens after it. The worker sends them; nothing here does I/O beyond SQL.
+ * REQ-237, REQ-467: derives one delivery per matching enabled endpoint and committed run event.
+ * The pair has a stable delivery ID and is inserted in the relay's cursor transaction.
  */
 export function createWebhookDeriver(): ChangeFeedConsumer<{
   readonly webhookDerive: WebhookDeriveRepository;
@@ -42,15 +43,16 @@ export function createWebhookDeriver(): ChangeFeedConsumer<{
         const out: DerivedDelivery[] = [];
         for (const e of list) {
           const type = eventTypeOf(e.toStatus);
+          const eventId = eventIdOf(e.position);
           for (const ep of endpoints) {
             if (!ep.eventTypes.includes(type)) continue;
             if (ep.workflowId !== null && ep.workflowId !== e.workflowId) continue;
             // A relay that lags must not hand a new endpoint what happened before it existed.
             if (e.createdAt < ep.createdAt) continue;
             out.push({
-              id: newDeliveryId(),
+              id: deliveryIdOf(ep.id, eventId),
               endpointId: ep.id,
-              eventId: eventIdOf(e.position),
+              eventId,
               eventType: type,
               payload: payloadOf(e),
             });

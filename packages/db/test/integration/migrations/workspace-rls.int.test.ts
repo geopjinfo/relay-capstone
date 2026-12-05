@@ -30,6 +30,7 @@ const TENANT_TABLES = [
   'projects',
   'api_keys',
   'workspace_memberships',
+  'workspace_invites',
   'workflow_grants',
   'workspace_keys',
   'secrets',
@@ -41,8 +42,13 @@ const TENANT_TABLES = [
   'bulk_actions',
   'bulk_action_runs',
   'workspace_retention',
+  'workspace_settings',
+  'workflow_ui',
+  'workflow_builder_drafts',
+  'workflow_samples',
   // The change feed outbox (REQ-235): policy only, no grant; the api reads it through functions.
   'run_events',
+  'run_recoveries',
   // Outbound webhooks (REQ-237).
   'webhook_endpoints',
   'webhook_deliveries',
@@ -133,6 +139,11 @@ beforeAll(async () => {
   const homeWf = await insertWorkflow(db.pool);
   homeRun = await insertQueuedRun(db.pool, { workflowId: homeWf });
   await gate(homeRun, 'apr_home', 'ws_default');
+  await db.pool.query(
+    `INSERT INTO run_recoveries (workspace_id, source_run_id, child_run_id, boundary_seq)
+     VALUES ('ws_default', $1, $2, 1)`,
+    [homeRun, newRunId()],
+  );
   otherWf = await insertWorkflow(db.pool, { workspaceId: 'ws_other' });
   otherRun = newRunId();
   await db.pool.query(
@@ -173,6 +184,28 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO workspace_retention (workspace_id, run_retention_days)
      VALUES ('ws_default', 30), ('ws_other', 7)`,
+  );
+  await db.pool.query(
+    `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+     VALUES ('ws_default', 'hook_ip', '1', 1, 'admin'), ('ws_other', 'hook_ip', '2', 1, 'admin')`,
+  );
+  // Builder metadata in each workspace (REQ-313), so the editor reads and saves only its own.
+  await db.pool.query(
+    `INSERT INTO workflow_ui (workspace_id, workflow_id, ui) VALUES ('ws_default', $1, '{}'), ('ws_other', $2, '{}')`,
+    [homeWf, otherWf],
+  );
+  // And a builder sample in each (REQ-334).
+  await db.pool.query(
+    `INSERT INTO workflow_samples (workspace_id, workflow_id, id, kind, name, data, expires_at)
+     VALUES ('ws_default', $1, 'smp_home', 'trigger', 'home', '{}', now() + interval '1 day'),
+            ('ws_other', $2, 'smp_other', 'trigger', 'other', '{}', now() + interval '1 day')`,
+    [homeWf, otherWf],
+  );
+  // And a builder draft in each (REQ-314).
+  await db.pool.query(
+    `INSERT INTO workflow_builder_drafts (workspace_id, workflow_id, definition, ui, base_sha256)
+     VALUES ('ws_default', $1, '{}', '{}', repeat('0', 64)), ('ws_other', $2, '{}', '{}', repeat('0', 64))`,
+    [homeWf, otherWf],
   );
   // A home workflow with no runs, so it may be written and moved; the api can write workflows.
   freeWf = await insertWorkflow(db.pool, { status: 'draft' });
@@ -215,6 +248,11 @@ beforeAll(async () => {
     );
   }
   // A member of each workspace, each raised on a workflow of their own workspace (REQ-213).
+  await db.pool.query(
+    `INSERT INTO workspace_invites (workspace_id, id, email, role, token_sha256, expires_at)
+     VALUES ('ws_other', 'inv_other', 'other@example.com', 'viewer', $1, now() + interval '1 day')`,
+    [Buffer.alloc(32, 1)],
+  );
   await db.pool.query(
     `INSERT INTO users (id, email) VALUES ('usr_rls_home', 'home@example.com'),
        ('usr_rls_other', 'other@example.com')`,
@@ -301,6 +339,24 @@ describe('workspace row-level security', () => {
         ),
       ),
     );
+  });
+
+  it('REQ-430: runtime settings are invisible without scope and cannot cross workspaces', async () => {
+    expect(await asApi(null, (c) => count(c, 'workspace_settings'))).toBe(0);
+    await asApi('ws_default', async (c) => {
+      const own = await c.query('SELECT value FROM workspace_settings');
+      expect(own.rows).toEqual([{ value: 1 }]);
+      const update = await c.query(
+        "UPDATE workspace_settings SET value = '3' WHERE workspace_id = 'ws_other'",
+      );
+      expect(update.rowCount).toBe(0);
+      await expectRlsDenied(
+        c.query(
+          `INSERT INTO workspace_settings (workspace_id, key, value, version, changed_by)
+         VALUES ('ws_other', 'api_key', '3', 1, 'admin')`,
+        ),
+      );
+    });
   });
 
   it("REQ-219: in one workspace, the api can't read, change or write another's rows", async () => {
@@ -475,5 +531,24 @@ describe('workspace row-level security', () => {
         client.release();
       }
     }
+  });
+});
+
+it('REQ-435: the API database role cannot mutate members or read invites in another workspace', async () => {
+  await asApi('ws_default', async (c) => {
+    expect((await c.query('SELECT id FROM workspace_invites')).rows).toEqual([]);
+    expect(
+      (
+        await c.query(
+          `UPDATE workspace_memberships SET role = 'admin' WHERE workspace_id = 'ws_other'`,
+        )
+      ).rowCount,
+    ).toBe(0);
+    expect(
+      (await c.query(`DELETE FROM workspace_memberships WHERE workspace_id = 'ws_other'`)).rowCount,
+    ).toBe(0);
+    expect(
+      (await c.query(`DELETE FROM workspace_invites WHERE workspace_id = 'ws_other'`)).rowCount,
+    ).toBe(0);
   });
 });

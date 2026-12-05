@@ -65,6 +65,22 @@
   --color-status-cancelled-dot: var(--status-cancelled-dot);
   --color-chart-other: var(--chart-other);
   --color-chart-failed: var(--chart-failed);
+  --color-cat-trigger-fg: var(--cat-trigger-fg);
+  --color-cat-trigger-bg: var(--cat-trigger-bg);
+  --color-cat-ai-fg: var(--cat-ai-fg);
+  --color-cat-ai-bg: var(--cat-ai-bg);
+  --color-cat-condition-fg: var(--cat-condition-fg);
+  --color-cat-condition-bg: var(--cat-condition-bg);
+  --color-cat-approval-fg: var(--cat-approval-fg);
+  --color-cat-approval-bg: var(--cat-approval-bg);
+  --color-cat-app-fg: var(--cat-app-fg);
+  --color-cat-app-bg: var(--cat-app-bg);
+  --color-cat-code-fg: var(--cat-code-fg);
+  --color-cat-code-bg: var(--cat-code-bg);
+  --color-cat-wait-fg: var(--cat-wait-fg);
+  --color-cat-wait-bg: var(--cat-wait-bg);
+  --color-cat-end-fg: var(--cat-end-fg);
+  --color-cat-end-bg: var(--cat-end-bg);
 
   --font-sans: 'IBM Plex Sans Variable', system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
@@ -185,6 +201,10 @@
     cursor: not-allowed;
   }
 
+  summary {
+    min-height: 24px;
+  }
+
   /* The sign-in form: one field per line, label above. */
   form[aria-label='Sign in with email'] {
     display: grid;
@@ -224,6 +244,9 @@
   }
 
   pre {
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
     padding: 0.5rem;
     overflow: auto;
     color: var(--fg);
@@ -335,6 +358,13 @@
   }
 }
 
+/* Wide tables scroll within the page, with room for the focus ring on their controls. */
+@utility table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 0.3125rem;
+}
+
 /*
  * Section and field labels (REQ-302, brand C): UPPERCASE 11/16 mono at +6% tracking in the
  * Developer view. The Simple view (REQ-359 sets data-view="simple" on <html>) gets a
@@ -354,6 +384,13 @@
     letter-spacing: 0;
     text-transform: none;
   }
+}
+
+/* A hidden tab holds every CSS animation, even one that starts while hidden (REQ-356). */
+:root[data-visibility='hidden'] *,
+:root[data-visibility='hidden'] *::before,
+:root[data-visibility='hidden'] *::after {
+  animation-play-state: paused;
 }
 
 /*
@@ -381,6 +418,10 @@
  * Brand C's signature 16 px dotted grid, behind graphs and empty states (REQ-303). The Simple
  * view drops it (REQ-359), so non-technical screens stay plain.
  */
+:root[data-view='simple'] .developer-grid {
+  display: none;
+}
+
 @utility dot-grid {
   background-image: radial-gradient(var(--border) 1px, transparent 1px);
   background-size: 16px 16px;
@@ -388,4 +429,49 @@
   :where(:root[data-view='simple']) & {
     background-image: none;
   }
+}
+
+/*
+ * Route and shared-element transitions (REQ-351, ADR-0005). Only the page and an opened run's
+ * id take part: the shell stays put, so the document root is not captured. The router starts
+ * the transition; the run link gets its name when clicked (src/motion/transitions.ts).
+ * Everything finishes within --dur-base, and the old page leaves at the exit factor.
+ */
+:root {
+  view-transition-name: none;
+}
+
+#main {
+  view-transition-name: page;
+}
+
+#run-title {
+  view-transition-name: run-id;
+}
+
+::view-transition-group(*),
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease);
+}
+
+/* The browser's own cross-fade (and its plus-lighter blend), with the old page out sooner. */
+::view-transition-old(page) {
+  animation-duration: calc(var(--dur-base) * var(--dur-exit-factor));
+}
+
+/* Rule 6: under reduced motion view transitions skip; the in-app setting (REQ-348) wins. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion='full'])::view-transition-group(*),
+  :root:not([data-motion='full'])::view-transition-old(*),
+  :root:not([data-motion='full'])::view-transition-new(*) {
+    animation: none;
+  }
+}
+
+:root[data-motion='reduced']::view-transition-group(*),
+:root[data-motion='reduced']::view-transition-old(*),
+:root[data-motion='reduced']::view-transition-new(*) {
+  animation: none;
 }

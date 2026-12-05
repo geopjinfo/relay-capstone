@@ -1,6 +1,8 @@
 import { isIP } from 'node:net';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { isDatabaseFailure, type RateLimitRepository, type RateScope } from '@relay/db';
+import { RUNTIME_SETTINGS } from '@relay/contract';
+import { isDatabaseFailure } from '@relay/db';
+import type { RateLimitBuckets, RateLimiter, RateScope } from '@relay/platform';
 import { DatabaseFailureError } from '@relay/engine';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { errorBody } from '../controllers/http-result.js';
@@ -17,7 +19,11 @@ export interface RateLimitPolicy {
 
 export const DEFAULT_RATE_LIMITS: RateLimitPolicy = {
   windowSeconds: 60,
-  limits: { hook_ip: 300, hook_workflow: 600, api_key: 600 },
+  limits: {
+    hook_ip: RUNTIME_SETTINGS.hook_ip.default,
+    hook_workflow: RUNTIME_SETTINGS.hook_workflow.default,
+    api_key: RUNTIME_SETTINGS.api_key.default,
+  },
 };
 
 /** Every this many checks on one api process starts a sweep of idle buckets. */
@@ -26,17 +32,12 @@ export const DEFAULT_SWEEP_EVERY = 500;
 export const SWEEP_BATCH = 500;
 const SWEEP_MAX_BATCHES = 20;
 
-export type RateVerdict =
-  { readonly allowed: true } | { readonly allowed: false; readonly retryAfterSeconds: number };
-
-export interface RateLimiter {
-  /** Counts one request on the bucket and says whether it may go ahead. */
-  check(scope: RateScope, id: string): Promise<RateVerdict>;
-}
+export type { RateLimiter, RateVerdict } from '@relay/platform';
 
 export interface RateLimiterDeps {
-  readonly repo: RateLimitRepository;
+  readonly repo: RateLimitBuckets;
   readonly policy: RateLimitPolicy;
+  readonly limitFor?: (scope: RateScope) => Promise<number>;
   /** Called once per refused request; the label set is the scope list. */
   readonly onLimited?: (scope: RateScope) => void;
   /** DEFAULT_SWEEP_EVERY when absent; 0 turns the sweep off (tests). */
@@ -77,10 +78,11 @@ export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
   };
   return {
     async check(scope, id) {
+      const limit = deps.limitFor === undefined ? policy.limits[scope] : await deps.limitFor(scope);
       const hit = await repo.hit(scope, id, policy.windowSeconds);
       checks += 1;
       if (sweepEvery > 0 && checks % sweepEvery === 0) sweep();
-      if (hit.hits <= policy.limits[scope]) return { allowed: true };
+      if (hit.hits <= limit) return { allowed: true };
       deps.onLimited?.(scope);
       return { allowed: false, retryAfterSeconds: hit.windowLeftSeconds };
     },
@@ -91,7 +93,7 @@ export function createRateLimiter(deps: RateLimiterDeps): RateLimiter {
  * The limiter runs outside a unit of work, so a lost database is mapped here: the request answers
  * 503 database_unavailable, as a failed key lookup does (SAD 9g), not 500.
  */
-export function mapDatabaseFailures(repo: RateLimitRepository): RateLimitRepository {
+export function mapDatabaseFailures(repo: RateLimitBuckets): RateLimitBuckets {
   const mapped = async <T>(what: string, fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn();

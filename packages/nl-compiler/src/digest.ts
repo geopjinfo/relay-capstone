@@ -1,4 +1,5 @@
-import type { Catalog, NodeType, ParamSpec, TriggerType } from '@relay/engine';
+import { isNodeType, type Catalog, type NodeType, type ParamSpec } from '@relay/engine';
+import { asActive, type CatalogInput } from './active-catalog.js';
 
 // Short notes a model needs that the catalog's shape doesn't carry. Kept next to the digest so a
 // new node type fails here first (the Record is exhaustive over NodeType).
@@ -15,7 +16,10 @@ const NODE_NOTES: Record<NodeType, string> = {
   order_action: 'Refunds or replaces an order. Needs an approval node before it on every path.',
 };
 
-const TRIGGER_NOTES: Record<TriggerType, string> = {
+// An extension spec carries no prose, so its flags, params and edges have to speak for it.
+const EXTENSION_NOTE = 'An extension operation.';
+
+const TRIGGER_NOTES: Record<Catalog['triggerTypes'][number], string> = {
   webhook:
     'An HTTP POST starts the run; its JSON body is {{trigger.body}}. The server sets the secret.',
   schedule: 'Starts on a 5-field cron expression in trigger.cron.',
@@ -29,23 +33,32 @@ function param(p: ParamSpec): string {
   return `${p.name} (${bits.join(', ')})`;
 }
 
-/** The catalog as plain text for the prompt: every type, its params and the rules attached. */
-export function catalogDigest(catalog: Catalog): string {
+/**
+ * The active catalog as plain text for the prompt: every type, its params and the rules attached.
+ * Triggers come from the pack only, since the referee stamps only pack trigger types.
+ */
+export function catalogDigest(input: CatalogInput): string {
+  const active = asActive(input);
+  const catalog = active.pack;
   const triggers = catalog.triggerTypes.map((t) => {
     const config = [...catalog.trigger(t).config.values()]
       .filter((p) => p.name !== 'secret')
       .map(param);
     return `- ${t}: ${TRIGGER_NOTES[t]}${config.length > 0 ? ` Config: ${config.join('; ')}.` : ''}`;
   });
-  const nodes = catalog.nodeTypes.map((t) => {
-    const spec = catalog.node(t);
+  const nodes = active.nodeTypes.flatMap((t) => {
+    const spec = active.nodeSpec(t);
+    if (spec === undefined) return [];
     const flags = [
       spec.sideEffect ? 'side effect' : null,
       spec.requiresApproval ? 'requires approval' : null,
     ].filter((f): f is string => f !== null);
-    const params = [...spec.params.values()].map(param).join('; ');
+    const params = spec.params.size > 0 ? [...spec.params.values()].map(param).join('; ') : 'none';
     const edges = spec.branches.length > 0 ? spec.branches.join(' and ') : 'next';
-    return `- ${t}${flags.length > 0 ? ` [${flags.join(', ')}]` : ''}: ${NODE_NOTES[t]} Params: ${params}. Edges: ${edges}.`;
+    const note = isNodeType(t) ? NODE_NOTES[t] : EXTENSION_NOTE;
+    return [
+      `- ${t}${flags.length > 0 ? ` [${flags.join(', ')}]` : ''}: ${note} Params: ${params}. Edges: ${edges}.`,
+    ];
   });
   return ['Triggers:', ...triggers, '', 'Node types (the only ones that exist):', ...nodes].join(
     '\n',

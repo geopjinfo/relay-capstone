@@ -1,3 +1,5 @@
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The event-stream entry point uses Zod Mini under the console CSP.
+import { RUN_EVENT_SESSION_HEADER, RunEventSession } from '@relay/contract/event-stream';
 import type { TokenStore } from './token-store.js';
 
 /** One constant, not env: the console has no config surface (SAD 5.3). */
@@ -44,22 +46,26 @@ export interface ApiClientDeps {
 }
 
 export interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   signal?: AbortSignal;
-  /** Sends no bearer token, so the call is the cookie's alone and its 401 can't clear one. */
+  /** Sends no bearer token. A 401 on a data call still ends the cookie session. */
   cookieOnly?: boolean;
   /** Sent as `Idempotency-Key`, so a retried trigger starts one run (REQ-251, D-317). */
   idempotencyKey?: string;
+  /** The answer is NDJSON (`POST /sandbox/simulate`): the body is one parsed value per line. */
+  ndjson?: boolean;
 }
 
 /** The answer and its status; cancel tells 200 from 202 by it (REQ-035). */
 export interface ApiResponse<T> {
   status: number;
   body: T;
+  runEventSession?: string;
 }
 
 export interface ApiClient {
+  openRunEvents(lastEventId: string, signal: AbortSignal, session?: string): Promise<Response>;
   request<T>(path: string, options?: RequestOptions): Promise<ApiResponse<T>>;
 }
 
@@ -82,6 +88,17 @@ function retryAfterMs(header: string | null): number | null {
 
 type Parsed = { kind: 'empty' } | { kind: 'json'; value: unknown } | { kind: 'not_json' };
 
+function parseNdjson(text: string): Parsed {
+  const values: unknown[] = [];
+  for (const line of text.split('\n')) {
+    if (line.trim() === '') continue;
+    const one = parseBody(line);
+    if (one.kind !== 'json') return { kind: 'not_json' };
+    values.push(one.value);
+  }
+  return { kind: 'json', value: values };
+}
+
 function parseBody(text: string): Parsed {
   if (text === '') return { kind: 'empty' };
   try {
@@ -96,10 +113,32 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
   const timeoutMs = deps.timeoutMs ?? API_TIMEOUT_MS;
 
   return {
+    async openRunEvents(lastEventId, signal, session) {
+      const response = await deps.fetch('/events', {
+        credentials: 'same-origin',
+        headers: {
+          accept: 'text/event-stream',
+          'x-request-id': newRequestId(),
+          'x-relay-csrf': '1',
+          ...(lastEventId === '' ? {} : { 'last-event-id': lastEventId }),
+          ...(session === undefined ? {} : { [RUN_EVENT_SESSION_HEADER]: session }),
+        },
+        signal,
+      });
+      if (response.status === 401) {
+        // A proxy can return its own 401. Only Relay's auth error ends the session.
+        const body: unknown = await response.json().catch(() => undefined);
+        if (!signal.aborted && contractError(body)?.code === 'unauthorized') {
+          deps.onSessionEnded?.();
+        }
+      }
+      return response;
+    },
     async request<T>(path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
       const requestId = newRequestId();
       const headers: Record<string, string> = {
-        accept: 'application/json',
+        accept:
+          options.ndjson === true ? 'application/x-ndjson, application/json' : 'application/json',
         'x-request-id': requestId,
         // A signed-in change must carry it (REQ-217); only script on this origin can add it.
         'x-relay-csrf': '1',
@@ -141,11 +180,19 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
       }
 
       const shownId = response.headers.get('x-request-id') ?? requestId;
-      const body = parseBody(text);
+      // Errors are contract JSON whatever was asked for.
+      const body = response.ok && options.ndjson === true ? parseNdjson(text) : parseBody(text);
       if (response.ok && body.kind !== 'not_json') {
         const value = body.kind === 'json' ? body.value : undefined;
+        const header = response.headers.get(RUN_EVENT_SESSION_HEADER);
+        const session = header === null ? undefined : RunEventSession.safeParse(header);
         // eslint-disable-next-line @typescript-eslint/consistent-type-assertions -- the console imports contract types only, so this is the one place a body takes its contract type; the api's contract tests (REQ-085) hold the shape.
-        return { status: response.status, body: value as T };
+        const result = value as T;
+        return {
+          status: response.status,
+          body: result,
+          ...(session?.success === true ? { runEventSession: session.data } : {}),
+        };
       }
 
       // Only the token this request sent is cleared; a late 401 mustn't wipe a newer one.
@@ -153,12 +200,7 @@ export function createApiClient(deps: ApiClientDeps): ApiClient {
         deps.tokens.clear();
       }
       // With no token, a 401 on a data call means the session cookie stopped working.
-      if (
-        response.status === 401 &&
-        token === null &&
-        options.cookieOnly !== true &&
-        !path.startsWith('/auth/')
-      ) {
+      if (response.status === 401 && token === null && !path.startsWith('/auth/')) {
         deps.onSessionEnded?.();
       }
       const parsed = body.kind === 'json' ? contractError(body.value) : null;

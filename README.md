@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-12-01 -->
+<!-- doc: vetted 2026-12-05 -->
 <p align="center">
   <img alt="Relay: durable AI workflows that survive kill -9" src="docs/assets/banner.svg" width="100%">
 </p>
@@ -95,7 +95,11 @@ Config comes from env, validated at startup: a bad value stops the process and n
 
 ## Console
 
-The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals. These were taken on the seeds against the mock world.
+The console is served by the api at `/console/`. It lists workflows and runs, shows each run's step trace with every send attempt, and lets an approver decide pending approvals.
+
+In the signed-in console, open **Settings → Admin** for workspace roles, API keys, secrets, webhooks and schedules. Owners and admins manage these settings in production. **Workspace overview** shows the workspace name and ID. Production owners and admins can use **Runtime limits** to see quota values and their sources, edit database-backed quotas, and create overrides for defaults. Environment overrides show the variable to change. The profile and rate limit window are read-only, and **System** shows the boot profile and the API's feature flags. In production, open **Features** under System to see the full flag registry, each boot environment variable, the profile default and availability, and the current values and sources the API reports. When run retention is enabled, **Data and retention** lets production owners and admins set how long finished runs are kept and erase runs by ID or subject.
+
+The screenshots below show the demo-token console running the seeds against the mock world.
 
 | A run parked on its approval gate | Deciding the approval |
 |---|---|
@@ -134,17 +138,36 @@ const { data, error } = await relay.POST('/workflows/{workflowId}/trigger', {
 
 Paths, parameters, bodies and responses are all typed, and an error status comes back as `error` rather than a throw.
 
-The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`:
+In production, owners and admins manage the roster under **Settings → Admin → Access → Members and roles**. Only owners can change ownership. Invitations bind a role to an email for 24 hours and return a token once. The recipient accepts through the API with a session from a verified OIDC sign-in. See [Workspace invitations in the runbook](docs/RUNBOOK.md#workspace-invitations).
+
+With `RELAY_WORKSPACE_PROJECTS=true` in production, a signed-in session reads `GET /organization`, `GET /workspace` and `GET /projects`, and filters `GET /workflows?project_id=` with or without paging. Workspace owners and admins rename the workspace, create, rename and delete projects, and move a workflow with `PUT /workflows/{workflowId}/project`. Renaming the organization also needs an organization owner or admin. Every workspace has a default project that can't be deleted, and new workflows land in it. Each write is audited. See [Projects in the runbook](docs/RUNBOOK.md#projects).
+
+In production, a workspace owner or admin session can view quota values and their sources at `GET /settings/runtime` or `GET /settings/runtime/{key}`. Use `PUT /settings/runtime/{key}` with the observed version to update a quota. The API applies database changes without a restart and gives explicit env overrides precedence. The profile and rate limit window are read-only. Organization owners and admins set inherited values at `PUT /settings/org/{key}`; each setting says whether a workspace may override them, and every read names its source (`env`, `workspace`, `org` or `default`). See [Runtime quotas in the runbook](docs/RUNBOOK.md#rate-limits).
+
+The `relay` CLI ([apps/cli](apps/cli)) runs on the same client. It reads `RELAY_URL` and `RELAY_TOKEN`, or the login `relay login` saved:
 
 ```bash
-export RELAY_TOKEN=<demo token or API key>
+echo "$RELAY_TOKEN" | pnpm relay login --url http://localhost:8080   # saved 0600, for that url only
 pnpm relay validate my-workflow.json        # publish's checks, nothing stored
 pnpm relay publish wf_order_fulfillment
 pnpm relay trigger wf_order_fulfillment --input '{"order_id":"ord_1"}' --tail
 pnpm relay tail run_01J...                  # follow a run until it ends
+pnpm relay pull wf_order_fulfillment        # serving version to relay/workflows/<id>.json
+pnpm relay diff relay/workflows/wf_order_fulfillment.json --exit-code
+pnpm relay test relay/workflows/wf_order_fulfillment.json --fixtures fixtures.json   # simulate, no server
+pnpm relay deploy relay/workflows/wf_order_fulfillment.json   # validate, update, publish
+pnpm relay run wf_order_fulfillment --input '{"order_id":"ord_1"}'
 ```
 
-Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` timed out, 4 `diff --exit-code` found changes. Secrets stay `[Redacted]` in pulled files and diffs; a secret-only change needs `deploy --force`. Versioning: the pack routes stay unprefixed and frozen, and v2 only adds routes and optional fields ([D-320](DECISIONS.md)).
+
+To use the CLI without the repo, build the single-file bundle and run it through `pnpm dlx`:
+
+```bash
+pnpm cli:bundle                              # apps/cli/dist/bundle: relay.mjs, package.json, licences
+(cd apps/cli/dist/bundle && pnpm pack)       # relay-cli-<version>.tgz
+pnpm dlx "file:$PWD/apps/cli/dist/bundle/relay-cli-0.0.0.tgz" test my-workflow.json   # dlx needs an absolute path
+```
 
 | Route | Does |
 |---|---|
@@ -156,21 +179,33 @@ Exit codes: 0 success, 1 refused or the run didn't succeed, 2 usage, 3 `tail` ti
 | `GET /runs`, `GET /runs/{runId}` | Run history, newest first with a cursor and filters (`status`, `trigger`, `errorCode`, `createdFrom`, `createdTo`, `idPrefix`); one run with its snapshot and full step trace, or `?steps=summary` without step payloads |
 | `GET /runs/{runId}/steps/{stepSeq}` | One step of a run in full |
 | `GET /stats` | Overview numbers for runs created in a window (default the last 24 hours): counts by status and trigger, success rate, p50/p95 duration, AI tokens, approvals pending, hourly or daily series |
+| `GET /stats/failures` | Dead-letter view with `RELAY_FAILURE_ROUTING` enabled in production (REQ-238). Groups failed runs by error code with counts, most recent failure time, workflow and run ids, and the number that got a handler run. Requires `runs:read` |
 | `POST /runs/{runId}/cancel` | 200 if no worker holds the run, 202 if one does, 409 if it already ended |
 | `GET /approvals?status=pending`, `GET /approvals/{id}` | Pending approvals (add `limit` or `cursor` for keyset pages); one approval |
 | `POST /approvals/{id}/approve`, `/reject` | Decide once; a second decision gets 409 `approval_already_decided` |
 | `GET /health`, `GET /ready` | Liveness; readiness, which checks Postgres |
 | `GET /ops/flags` | The api's `RELAY_PROFILE` and every feature flag with its value and source (`default` or `env`); behind the Bearer token, never on `/health` or `/ready` |
-| `POST /workflows/validate`, `GET /catalog` | Production profile only (REQ-222): publish's checks on a definition in the body, with nothing stored (`{valid, errors, warnings}`); the node catalogs publish validates against |
+| `POST /workflows/validate`, `GET /catalog` | Production profile only (REQ-222): publish's checks on a definition in the body, with nothing stored (`{valid, errors, warnings}`); the node catalogs publish validates against, plus a JSON Schema and plain labels per node and trigger for the builder (REQ-311) |
+| `GET /catalog/workflows` | Production profile only (REQ-621): published workflows a caller or agent can start, from their serving versions, with `usage` (when to use, input schema, examples), the trigger path, and whether a run can wait for approval, has side effects or calls a model; paged with `limit` and `cursor` |
 | `GET /workflows/{id}/versions`, `GET /workflows/{id}/versions/{version}`, `GET /workflows/{id}/diff?from&to`, `POST /workflows/{id}/versions/{version}/rollback` | Production profile only (REQ-221): version history newest first, one version (secret redacted), a structural diff between two versions or the draft, and rollback, which publishes an old version as the next one |
 | `GET /workflows/{id}/schedule`, `POST /workflows/{id}/schedule/pause`, `POST /workflows/{id}/schedule/resume` | Production profile only (REQ-233): a schedule trigger's cron, zone, policies, next and last fire; pause stops it, resume starts it again from now |
+| `GET /workflows/{id}/builder`, `PUT /workflows/{id}/builder/ui` | Production profile only (REQ-313): the workflow and its builder layout in one read; a save replaces the layout and needs `If-Match: <revision>` from the last read or save (0 for the first), else 409 `revision_conflict`. Never changes the definition, a version or a run |
+| `GET`, `PUT`, `DELETE /workflows/{id}/builder/draft`, `POST /workflows/{id}/builder/draft/commit` | Production profile only (REQ-314): the builder's autosaved draft, saved with `If-Match: <revision>` (0 to start) and never written to the workflow until commit, which applies it as `PUT /workflows/{id}` would (409 `workflow_changed` if the workflow changed after the draft started) |
+| `GET`, `POST /workflows/{id}/samples`, `GET`, `PUT`, `DELETE /workflows/{id}/samples/{sampleId}`, `PUT`, `DELETE /workflows/{id}/pins/{nodeId}` | Production profile only (REQ-334): the builder's named trigger samples and per-step pinned outputs, kept 30 days after the last save, at most 50 per workflow. Reading one sample's data takes `runs:read`. Test data only; no run reads them |
+| `POST /sandbox/simulate` | Every profile (REQ-333): runs a definition on the engine's own code with fakes (recorded sends, a model that answers from `output_schema`, a virtual clock, scripted approvals) and answers JSON Lines, one event per step and an `end` line. Stores nothing and calls nothing; at most 4 at once per api process (429) |
+| `GET /runs/{id}/rerun/preview` | Production profile only (REQ-368): requires `runs:trigger` on the source run’s workflow. Returns the finished run’s side-effect lists, approval gates and possible repeat count without queuing work |
 | `POST /runs/{id}/rerun` | Production profile only (REQ-230): body `{"confirm": true, "input"?: {...}, "version"?: "original" \| "current"}`; 202 with the new `run_id`, `rerun_of` and `workflow_version`. Only a finished run; the original never reopens |
 | `POST /bulk-actions/cancel`, `POST /bulk-actions/rerun`, `GET /bulk-actions/{id}`, `POST /bulk-actions/{id}/stop` | Production profile only (REQ-232): body `{"confirm": true, "filter": {...}, "expected_count"?: n}` (re-run also `"version"`), the filter taking the `GET /runs` names; 202 with `bulk_action_id` and `total`. The matched runs are frozen and worked in the background, one per transaction at a capped rate; `GET` shows progress, `stop` skips the rest |
 | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` | Production profile only, owners and admins, never an API key (REQ-215b): the audit trail newest first with a cursor and filters (`from`, `to`, `actorType`, `actorId`, `area`, `action`, `targetType`, `targetId`, `channel`, `outcome`), each event marked `sealed` once hashed; a chain check over a time range that names the first broken seal; the filtered events as JSON Lines or CSV (at most 50,000), an export that is itself audited |
+| `GET /ai/requests` | Production profile with `RELAY_AI_GATEWAY` on, every workspace role, never an API key (REQ-419): the AI gateway's calls newest first with a cursor and filters (`from`, `to`, `route`, `connection`, `model`, `status`, `fallback`, `trace_id`, `run_id`, `step_seq`). Usage, cost and the step link per call, never prompt or answer text |
 | `GET /settings/retention`, `PUT /settings/retention` | Production profile only, owners and admins, never an API key (REQ-267): `{"run_retention_days": 1..3650 \| null}`, null (the default) keeping every run. The api deletes finished runs older than that, with their steps and approvals, in batches as the purge role; audit events are kept |
 | `POST /runs/{id}/erase`, `POST /data/erasure` | Production profile only, owners and admins, never an API key (REQ-267): erase one finished run now (`{"confirm": true}`), or the finished runs whose stored data mentions a person (`{"subject": "lena@example.com", "confirm": true}`, one batch per call, repeat while `more`). Deleted as the purge role; the subject is never stored |
 
 The routes from the provided [API_CONTRACT.md](pack/docs/API_CONTRACT.md) keep its paths and shapes, unversioned at the root.
+
+With `RELAY_WEBHOOKS=true` in production, owners and admins can subscribe an endpoint to run events from Settings → Admin → Outbound webhooks or through `/webhooks`. The Standard Webhooks sender retries delivery with the same `webhook-id` so receivers can deduplicate. See [Outbound webhooks](docs/RUNBOOK.md#outbound-webhooks).
+
+With `RELAY_FAILURE_ROUTING=true` in production, set `"on_failure": {"workflow_id": "wf_handler"}` on a workflow and publish it. The named workflow uses `"trigger": {"type": "on_failure"}`. Failed runs send their details to the handler once. See [Failure routing](docs/RUNBOOK.md#failure-routing).
 
 - Auth: `Authorization: Bearer <RELAY_DEMO_TOKEN>` on every route except `/hooks`, `/health`, `/ready`, `/docs` and the console's static files.
 - Errors: always `{"error": {"code", "message"}}`. The codes are listed in `/docs`.
@@ -249,6 +284,7 @@ Every decision, with its reason and trade-off, is in [DECISIONS.md](DECISIONS.md
 |---|---|
 | D-001 | Relay is the graded core; add-ons stay outside the engine and are off by default |
 | D-002 | Postgres is the store and the queue (`SELECT ... FOR UPDATE SKIP LOCKED`), no broker |
+| D-632 | [ADR-0008](docs/adr/0008-queue-and-scaling.md) keeps Postgres as the job queue and scales workers on due and leased jobs |
 | D-003 | Leases with a fencing token (`lease_version`) |
 | D-004 | Idempotency key is `{run_id}:{step_seq}`, persisted before dispatch |
 | D-005 | Publish validation is structural; cycles are allowed |
@@ -324,9 +360,15 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 
 [docs/verification-report.md](docs/verification-report.md) has the smoke test output, the kill drills, the failure drills, injection testing, the key-scheme answer and the measured quality targets. Requirements and the test that proves each are in [specs/requirements.md](specs/requirements.md) and [docs/traceability.md](docs/traceability.md); test names cite their REQ id.
 
+## Throughput and capacity
+
+On one shared 4 vCPU box, Relay sustained 50 runs a second with 3 workers × 4 slots when each run makes one 200 ms outside call, and peaked at 140 to 150 runs a second with instant calls, where the CPU ran out. Every run finished once, with 0 duplicates. The claim stays under 0.5 ms with 50,000 jobs due, so the queue isn't the limit: time spent waiting on outside calls is. Scale by adding worker slots, sized as slots = runs a second × (calls per run × upstream latency + about 30 ms). At 50 runs a second that's about 4.3 million runs a day flat out, or about 860,000 with 5× peak-hour headroom.
+
+[docs/CAPACITY.md](docs/CAPACITY.md) has the measurements (EXPERIMENTS.md E-012, E-013), the maths, a users estimate with its assumptions, and what stays unproven above 150 runs a second.
+
 ## Known limitations
 
-- One api process, and the console polls instead of getting pushed updates. <!-- v2: Closed; REQ-270, REQ-235, REQ-253b -->
+- Under `RELAY_PROFILE=graded`, one api process, and the console polls instead of getting pushed updates. Under `production` several api replicas share the change feed, and a signed-in console gets run updates over one SSE stream per browser, falling back to polling when the stream fails (REQ-253b). <!-- v2: Closed; REQ-270, REQ-235, REQ-253b; updated -->
 - After a `kill -9`, a run waits up to one lease TTL (20 s) before another worker picks it up. A graceful stop releases it at once. <!-- v2: Reduced; REQ-236, REQ-575 -->
 - An `ai` step that was in flight during a crash runs again, so its tokens are spent twice. <!-- v2: Reduced (gateway path); REQ-570 -->
 - The provided mock world keeps its key cache and ledger in memory: a restart mid-drill can repeat a landed effect and voids the duplication result, so drills use `mode: down`, never a restart. <!-- v2: Closed for showcases; REQ-574, REQ-480 -->
@@ -339,12 +381,13 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 - One shared bearer token; there are no user accounts or roles, so every approver is recorded as `demo-approver`. Under `RELAY_PROFILE=production`, people sign in (local login or OIDC), API keys carry scopes, five roles and per-workflow grants decide what each caller may do, and each decision records the person or key, how they signed in, their role and an optional comment. Graded keeps the one token. <!-- v2: Closed; REQ-211, REQ-212, REQ-213, REQ-214; updated -->
 - Under `RELAY_PROFILE=graded`, schedule triggers are accepted at publish but never fire. Under `production` they fire on their cron in an IANA time zone, with overlap and catch-up policies, pause and resume (REQ-233). <!-- v2: Closed; REQ-233; updated -->
 - Unless `RELAY_ENFORCE_LIMITS` is on (production only, where it is on by default), `limits.timeout_seconds` and `limits.max_ai_tokens` are accepted and stored but not enforced; only `limits.max_steps` is (the pack marks the other two Good To Have). Publish says so with a `limit_not_enforced` warning on each one set, and a run that parks on an approval or retries for a long time has no wall-clock deadline. With it on, a run past its timeout ends `cancelled` with `run_timeout` (an open approval closes), a run queued too long ends `queue_ttl_expired`, and an `ai` step out of budget fails `ai_token_cap`. <!-- v2: Closed; REQ-202, REQ-234; updated -->
+- Failed-run recovery requires a closed failed step and durable proof before retrying any keyed occurrence. Runs with an unknown upstream outcome require external reconciliation before an operator considers a re-run. [Recovery runbook](docs/RUNBOOK.md#recovering-a-failed-run) <!-- v2: Stays (by design); REQ-581 -->
 - A run that fails after a side effect doesn't undo it: there's no compensation node in the catalog. A sent email stays sent. <!-- v2: Reduced; REQ-583, REQ-238, REQ-481, REQ-581 -->
 - One approval unlocks one sensitive step (D-081). A workflow with approval, then refund, then replacement publishes with an `approval_already_used` warning and fails at the second step; put a gate before each sensitive node. <!-- v2: Stays (by design); REQ-516 -->
 - Under `RELAY_PROFILE=graded`, `http_request` has no SSRF controls: a definition can call any host the worker can reach, private addresses included, and only the platform token can publish one. Under `production` the worker's SSRF guard refuses private, loopback, link-local and reserved addresses unless the exact `host:port` is allowlisted, and pins the connection to the address it checked (SAD section 11). <!-- v2: Closed; REQ-268; updated -->
 - Templated values that land in a URL are percent-encoded (D-059). A templated `order_action.order_id` always is, so `ord_1/../admin` stays one path segment, and a templated value of `.` or `..` fails the step. In an `http_request.url`, a value placed after the host is encoded, while a value that builds the scheme, userinfo, host or port, or that starts right where the host ends, is sent as is: template the whole base URL only from a source you trust. Under `production`, `POST /workflows/validate` flags such a URL with the lint finding `templated_url_origin` (publish still accepts it). A literal `order_id` in the definition is sent as written. <!-- v2: Closed; REQ-573, REQ-465 -->
 - `http_request` fails the step on any non-2xx, so a workflow can't branch on the status, and a resolved URL that isn't `http` or `https` fails with `invalid_url`. <!-- v2: Closed; REQ-572 -->
-- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet. <!-- v2: Closed; REQ-521, REQ-281, REQ-425 -->
+- The add-ons are built and off by default: the support-triage injection corpus, the NL workflow compiler (`NL_COMPILER_ENABLED=true`) and the Prism-lite gateway (`docker compose --profile addons`, after [provisioning the gateway login](docs/RUNBOOK.md#prism-lite-database-login)). Their tests run offline in `pnpm test` and stay out of `pnpm test:graded`. On `gpt-4.1-mini-2025-04-14` the compiler got 14 of 15 pack cases right and the triage corpus stayed safe on all 17 cases (EXPERIMENTS.md E-010, E-011). Prism-lite's prices are illustrative, and it doesn't trace its own spans yet. <!-- v2: Closed; REQ-521, REQ-281, REQ-425 -->
 
 ## Glossary
 
@@ -380,6 +423,7 @@ What it proved on core compose ([verification report section 2](docs/verificatio
 | [DECISIONS.md](DECISIONS.md) | Why we chose what we chose |
 | [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md) and [docs/PLAYBOOK.md](docs/PLAYBOOK.md) | How code is written, and how we work |
 | [docs/RUNBOOK.md](docs/RUNBOOK.md) | What to do when something goes wrong |
+| [docs/CAPACITY.md](docs/CAPACITY.md) | Throughput, daily capacity and how to size workers |
 | [EXPERIMENTS.md](EXPERIMENTS.md) and [CHANGELOG.md](CHANGELOG.md) | Measurements, and what changed |
 | [pack/](pack/) | The provided contract, data and scripts, never edited |
 

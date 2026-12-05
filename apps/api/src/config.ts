@@ -1,8 +1,16 @@
 import { isIP } from 'node:net';
 import { z } from 'zod';
-import { flagOn, resolveProfile, type RelayProfile, type ResolvedFlag } from '@relay/contract';
+import {
+  flagOn,
+  resolveProfile,
+  RUNTIME_SETTINGS,
+  type RelayProfile,
+  type ResolvedFlag,
+} from '@relay/contract';
 import type { DatabasePoolConfig, LoginThrottlePolicy } from '@relay/db';
 import type { RateLimitPolicy } from './lib/rate-limiter.js';
+import type { SettingsEnv } from './services/settings-service.js';
+import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import {
   loadLocalKeks,
   type KekConfigResult,
@@ -52,6 +60,7 @@ export const API_ENV_SCHEMA = z
     // Loopback unless compose sets 0.0.0.0 inside its network; the port is never published.
     METRICS_HOST: z.string().min(1).default('127.0.0.1'),
     API_DRAIN_MS: int().default(8_000),
+    ENGINE_MAX_STEPS_CEILING: int(51).default(DEFAULT_STEP_CEILING),
     // Required only while the demo token is accepted; production turns it off by default (REQ-276).
     RELAY_DEMO_TOKEN: z.preprocess(
       (v) => (typeof v === 'string' && v === '' ? undefined : v),
@@ -76,9 +85,18 @@ export const API_ENV_SCHEMA = z
     RELAY_LOGIN_LOCK_MINUTES: int(1, 1_440).default(15),
     // Request limits per fixed window (REQ-260, D-302); read only with RELAY_RATE_LIMITS on.
     RELAY_RATE_WINDOW_SECONDS: int(1, 3_600).default(60),
-    RELAY_RATE_HOOK_IP: int(1, 1_000_000).default(300),
-    RELAY_RATE_HOOK_WORKFLOW: int(1, 1_000_000).default(600),
-    RELAY_RATE_API_KEY: int(1, 1_000_000).default(600),
+    [RUNTIME_SETTINGS.hook_ip.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.hook_ip.schema)
+      .default(RUNTIME_SETTINGS.hook_ip.default),
+    [RUNTIME_SETTINGS.hook_workflow.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.hook_workflow.schema)
+      .default(RUNTIME_SETTINGS.hook_workflow.default),
+    [RUNTIME_SETTINGS.api_key.env]: z.coerce
+      .number()
+      .pipe(RUNTIME_SETTINGS.api_key.schema)
+      .default(RUNTIME_SETTINGS.api_key.default),
     // OIDC sign-in (REQ-211 part two, D-289); required and used only with RELAY_OIDC_LOGIN on.
     RELAY_OIDC_ISSUER: z.url().optional(),
     RELAY_OIDC_CLIENT_ID: z.string().min(1).max(255).optional(),
@@ -105,6 +123,18 @@ export const API_ENV_SCHEMA = z
         (list) => list.every(isAddressOrRange),
         'must be IP addresses or CIDR ranges, comma-separated',
       ),
+    // The AI gateway's admin API (REQ-419, ADR-0006); required and used only with RELAY_AI_GATEWAY on.
+    AI_GATEWAY_ADMIN_URL: z
+      .url({ protocol: /^https?$/ })
+      // The token goes in a header; credentials in the URL would be a second, logged secret.
+      .refine(
+        // Refinements run even after z.url() fails, and new URL() throws on a non-URL.
+        (v) => !URL.canParse(v) || (new URL(v).username === '' && new URL(v).password === ''),
+        'must not carry a user or password',
+      )
+      .optional(),
+    AI_GATEWAY_ADMIN_TOKEN: z.string().min(32).optional(),
+    AI_GATEWAY_TIMEOUT_MS: int(100, 60_000).default(5_000),
     // The secrets store's KEK (REQ-223, D-310); required and used only with RELAY_SECRETS on.
     RELAY_SECRETS_KEK: z.string().min(1).optional(),
     RELAY_SECRETS_KEK_FILE: z.string().min(1).optional(),
@@ -200,6 +230,7 @@ export interface ApiConfig {
   readonly flags: readonly ResolvedFlag[];
   readonly log: { readonly level: LogLevel };
   readonly database: DatabasePoolConfig;
+  readonly stepCeiling: number;
   readonly http: {
     readonly host: string;
     readonly port: number;
@@ -217,6 +248,13 @@ export interface ApiConfig {
   };
   /** Request limits (REQ-260); null with RELAY_RATE_LIMITS off, always under graded. */
   readonly rateLimits: RateLimitPolicy | null;
+  readonly settingsEnv: SettingsEnv;
+  /** The gateway's admin API, set only when RELAY_AI_GATEWAY is on (REQ-419). The token is never logged. */
+  readonly aiGateway: {
+    readonly adminUrl: string;
+    readonly adminToken: string;
+    readonly timeoutMs: number;
+  } | null;
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
@@ -289,6 +327,7 @@ export const API_SECRET_FILES = [
   'RELAY_DEMO_TOKEN',
   'RELAY_OIDC_CLIENT_SECRET',
   'AI_API_KEY',
+  'AI_GATEWAY_ADMIN_TOKEN',
 ] as const;
 
 /** Parses the api's env once at startup; a bad value throws naming the variable (REQ-070). */
@@ -362,6 +401,11 @@ export function loadApiConfig(
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SECRETS=true' }]
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_AI_GATEWAY')
+      ? (['AI_GATEWAY_ADMIN_URL', 'AI_GATEWAY_ADMIN_TOKEN'] as const)
+          .filter((name) => parsed.data[name] === undefined)
+          .map((name) => ({ path: name, message: 'is required with RELAY_AI_GATEWAY=true' }))
+      : []),
   ];
   if (!parsed.success || !profile.ok || issues.length > 0) {
     const lines = issues.map((i) => `${i.path}: ${i.message}`);
@@ -376,6 +420,7 @@ export function loadApiConfig(
     profile: profile.profile,
     flags: profile.flags,
     log: { level: e.LOG_LEVEL },
+    stepCeiling: e.ENGINE_MAX_STEPS_CEILING,
     database: {
       connectionString: e.DATABASE_URL,
       max: e.DATABASE_POOL_MAX,
@@ -402,6 +447,17 @@ export function loadApiConfig(
         lockSeconds: e.RELAY_LOGIN_LOCK_MINUTES * 60,
       },
     },
+    settingsEnv: {
+      profileFromEnv: Boolean(env['RELAY_PROFILE']),
+      ...(env['RELAY_RATE_WINDOW_SECONDS'] === undefined
+        ? {}
+        : { windowOverride: e.RELAY_RATE_WINDOW_SECONDS }),
+      overrides: Object.fromEntries(
+        Object.values(RUNTIME_SETTINGS)
+          .filter((setting) => env[setting.env] !== undefined)
+          .map((setting) => [setting.key, e[setting.env]]),
+      ),
+    },
     rateLimits: flagOn(profile.flags, 'RELAY_RATE_LIMITS')
       ? {
           windowSeconds: e.RELAY_RATE_WINDOW_SECONDS,
@@ -412,6 +468,16 @@ export function loadApiConfig(
           },
         }
       : null,
+    aiGateway:
+      flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
+      e.AI_GATEWAY_ADMIN_URL !== undefined &&
+      e.AI_GATEWAY_ADMIN_TOKEN !== undefined
+        ? {
+            adminUrl: e.AI_GATEWAY_ADMIN_URL,
+            adminToken: e.AI_GATEWAY_ADMIN_TOKEN,
+            timeoutMs: e.AI_GATEWAY_TIMEOUT_MS,
+          }
+        : null,
     secrets: keks?.ok === true ? keks.keks : null,
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
     nlCompilerEnabled: e.NL_COMPILER_ENABLED,

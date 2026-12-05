@@ -60,7 +60,7 @@ describe('compile (REQ-101)', () => {
     expect(result).toMatchObject({ kind: 'workflow', attempts: 2 });
     expect(ai.calls[1]?.messages[3]?.content).toContain('approval_required');
     if (result.kind !== 'workflow') throw new Error('expected a workflow');
-    expect(approvalDominates(result.definition)).toBe(true);
+    expect(approvalDominates(result.definition, catalog)).toBe(true);
   });
 
   it('REQ-101: passes a refusal through, and fails a refusal that sketches invented types', async () => {
@@ -254,7 +254,7 @@ describe('graph checks the eval scores on (REQ-101)', () => {
     const r = await compile(DESCRIPTION, deps(new ScriptedAi([answer(ORDER_FLOW)])));
     if (r.kind !== 'workflow') throw new Error('expected a workflow');
     expect(hasLiveBranching(r.definition)).toBe(true);
-    expect(approvalDominates(r.definition)).toBe(true);
+    expect(approvalDominates(r.definition, catalog)).toBe(true);
     const loop = {
       ...r.definition,
       entry: 'a',
@@ -263,7 +263,7 @@ describe('graph checks the eval scores on (REQ-101)', () => {
         { id: 'b', type: 'order_action', params: { action: 'refund', order_id: 'o' }, next: 'a' },
       ],
     };
-    expect(approvalDominates(loop)).toBe(false);
+    expect(approvalDominates(loop, catalog)).toBe(false);
     expect(hasLiveBranching(loop)).toBe(false);
   });
 

@@ -1,4 +1,9 @@
-import { onlineManager, useQueryClient, type QueryCache } from '@tanstack/react-query';
+import {
+  notifyManager,
+  onlineManager,
+  useQueryClient,
+  type QueryCache,
+} from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useSyncExternalStore, type JSX } from 'react';
 import { ApiError } from '../api/api-fetch.js';
 import { useAnnounce } from '../app/announcer.js';
@@ -74,8 +79,11 @@ function currentSecond(): number {
 export function LiveIndicator(): JSX.Element | null {
   const live = useLive();
   const cache = useQueryClient().getQueryCache();
-  // Stable callbacks, or every render (one a second) would unsubscribe and subscribe again.
-  const subscribeCache = useCallback((onChange: () => void) => cache.subscribe(onChange), [cache]);
+  // A query can add a cache entry during render. Defer the indicator update until after that render.
+  const subscribeCache = useCallback(
+    (onChange: () => void) => cache.subscribe(notifyManager.batchCalls(onChange)),
+    [cache],
+  );
   const readCache = useCallback(() => cacheSnapshot(cache), [cache]);
   const snapshot = useSyncExternalStore(subscribeCache, readCache);
   const online = useSyncExternalStore(subscribeOnline, isOnline);
@@ -98,6 +106,8 @@ export function LiveIndicator(): JSX.Element | null {
 
   if (live === null) return null;
   const line = connection === 'live' ? updatedText(Number(updated), now) : LINE[connection];
+  const usingFallback =
+    live.feed === 'polling' && (connection === 'live' || connection === 'failing');
   return (
     <div className="flex items-center gap-2 text-sm">
       <button
@@ -120,7 +130,15 @@ export function LiveIndicator(): JSX.Element | null {
         />
         Live <span className="visually-hidden">updates</span>
       </button>
-      <span className={connection === 'live' ? 'text-fg-muted' : 'text-fg'}>{line}</span>
+      <span className={connection === 'live' ? 'text-fg-muted' : 'text-fg'}>
+        <span>{line}</span>
+        {usingFallback && (
+          <>
+            {' '}
+            · <span>Polling for updates.</span>
+          </>
+        )}
+      </span>
     </div>
   );
 }

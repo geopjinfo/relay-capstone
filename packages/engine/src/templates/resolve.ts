@@ -48,8 +48,15 @@ function lookup(scope: TemplateScope, path: string): Lookup {
 }
 
 export type TemplateReference =
-  | { readonly kind: 'trigger'; readonly raw: string }
-  | { readonly kind: 'node'; readonly raw: string; readonly nodeId: string }
+  | { readonly kind: 'trigger'; readonly raw: string; readonly path: string }
+  | {
+      readonly kind: 'node';
+      readonly raw: string;
+      readonly path: string;
+      readonly nodeId: string;
+      /** The segments after `output`: `["category"]` for `nodes.classify.output.category`. */
+      readonly field: readonly string[];
+    }
   | { readonly kind: 'not_a_path' | 'bad_root'; readonly raw: string };
 
 /** Every `{{...}}` in a string, read the way renderTemplate reads it, for publish-time checks. */
@@ -62,8 +69,8 @@ export function templateReferences(template: string): TemplateReference[] {
     if (!isAllowedRoot(segments)) return { kind: 'bad_root', raw };
     const [root, nodeId] = segments;
     return root === 'nodes' && nodeId !== undefined
-      ? { kind: 'node', raw, nodeId }
-      : { kind: 'trigger', raw };
+      ? { kind: 'node', raw, path, nodeId, field: segments.slice(3) }
+      : { kind: 'trigger', raw, path };
   });
 }
 
@@ -121,12 +128,45 @@ export function renderTemplate(
   return { ok: true, value: out + template.slice(last) };
 }
 
-function resolveDeep(value: unknown, scope: TemplateScope, param: string): ResolveResult<unknown> {
-  if (typeof value === 'string') return renderTemplate(value, scope, param);
+// A string that is one template and nothing else, for params that keep a value's JSON type.
+const WHOLE_TEMPLATE = /^\{\{([^{}]*)\}\}$/s;
+
+/**
+ * A whole-string `{{path}}` gives the looked-up value itself, so a code step's input keeps its
+ * numbers, arrays and objects instead of their JSON text (D-955). Still a path lookup only.
+ */
+function resolveWhole(
+  template: string,
+  scope: TemplateScope,
+  param: string,
+): ResolveResult<unknown> | null {
+  const match = WHOLE_TEMPLATE.exec(template);
+  if (match === null) return null;
+  const path = (match[1] ?? '').trim();
+  if (!PATH.test(path)) return fail(`template {{${path}}} is not a path lookup`, param);
+  const hit = lookup(scope, path);
+  if (!hit.found) return fail(`template {{${path}}} did not resolve: no value at ${hit.at}`, param);
+  if (toText(hit.value) === undefined) {
+    return fail(`template {{${path}}} did not resolve: the value has no JSON form`, param);
+  }
+  return { ok: true, value: hit.value };
+}
+
+function resolveDeep(
+  value: unknown,
+  scope: TemplateScope,
+  param: string,
+  typed = false,
+): ResolveResult<unknown> {
+  if (typeof value === 'string') {
+    return (
+      (typed ? resolveWhole(value, scope, param) : null) ?? renderTemplate(value, scope, param)
+    );
+  }
   if (Array.isArray(value)) {
     const items: unknown[] = [];
     for (const item of value) {
-      const r = resolveDeep(item, scope, param);
+      const r = resolveDeep(item, scope, param, typed);
       if (!r.ok) return r;
       items.push(r.value);
     }
@@ -135,7 +175,7 @@ function resolveDeep(value: unknown, scope: TemplateScope, param: string): Resol
   if (typeof value === 'object' && value !== null) {
     const entries: [string, unknown][] = [];
     for (const [key, item] of Object.entries(value)) {
-      const r = resolveDeep(item, scope, param);
+      const r = resolveDeep(item, scope, param, typed);
       if (!r.ok) return r;
       entries.push([key, r.value]);
     }
@@ -152,9 +192,11 @@ function resolveDeep(value: unknown, scope: TemplateScope, param: string): Resol
  */
 export function resolveParams(
   params: Readonly<Record<string, unknown>>,
-  spec: NodeSpec,
+  spec: Pick<NodeSpec<string>, 'templatableParams'>,
   scope: TemplateScope,
   encoders: Readonly<Partial<Record<string, ValueEncoder>>> = {},
+  /** Params whose whole-string templates keep the looked-up value's type (D-955). */
+  typedParams: readonly string[] = [],
 ): ResolveResult<Record<string, unknown>> {
   const templatable = new Set(spec.templatableParams);
   const entries: [string, unknown][] = [];
@@ -167,7 +209,7 @@ export function resolveParams(
     const r =
       encode !== undefined && typeof value === 'string'
         ? renderTemplate(value, scope, name, encode)
-        : resolveDeep(value, scope, name);
+        : resolveDeep(value, scope, name, typedParams.includes(name));
     if (!r.ok) return r;
     entries.push([name, r.value]);
   }

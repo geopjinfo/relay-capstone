@@ -10,6 +10,7 @@ export {
   type ApiKeyEnv,
 } from './api-keys.js';
 export { EVENT_ID_PATTERN, EVENT_TYPES, EventId, EventsQuery, RunEventMessage } from './events.js';
+export { RUN_EVENT_SESSION_HEADER } from './event-stream.js';
 export {
   AuthMethods,
   CSRF_HEADER,
@@ -19,6 +20,13 @@ export {
   SessionView,
   type SignInError,
 } from './auth.js';
+export {
+  AI_REQUEST_PAGE_DEFAULT,
+  AI_REQUEST_PAGE_MAX,
+  AiRequestEntry,
+  AiRequestList,
+  AiRequestListQuery,
+} from './ai-requests.js';
 export {
   AUDIT_ACTOR_TYPES,
   AUDIT_AREAS,
@@ -49,6 +57,15 @@ export {
   SecretVersion,
   SecretVersionParams,
 } from './secrets.js';
+export {
+  InviteAccept,
+  InviteCreated,
+  InviteWrite,
+  MemberParams,
+  MemberRoleWrite,
+  WorkspaceMember,
+  WorkspaceMembers,
+} from './members.js';
 export { GRANT_ROLES, GrantRole, WORKSPACE_ROLES, WorkspaceRole } from './roles.js';
 export {
   CREDENTIAL_HEADER,
@@ -61,6 +78,7 @@ export {
 } from './common.js';
 export {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ErrorBody,
   ErrorDetail,
   PUBLISH_ERROR_CODES,
@@ -68,7 +86,10 @@ export {
   type PublishErrorCode,
 } from './errors.js';
 export {
-  CatalogResponse,
+  DiscoveredWorkflow,
+  DiscoveryPage,
+  UsageExample,
+  WorkflowUsage,
   Limits,
   NodeDefinition,
   PublishWarning,
@@ -76,7 +97,9 @@ export {
   TriggerDefinition,
   TriggerRequest,
   TriggerResponse,
+  ValidateError,
   ValidateResponse,
+  ValidateWarning,
   WebhookBody,
   Workflow,
   WorkflowDefinition,
@@ -91,11 +114,21 @@ export {
   INPUT_SCHEMA_MAX_BYTES,
   jsonBytesUpTo,
   jsonDepthWithin,
-  UsageExample,
   USAGE_EXAMPLE_MAX_BYTES,
   USAGE_JSON_MAX_DEPTH,
-  WorkflowUsage,
 } from './workflows.js';
+export {
+  CatalogEntryUi,
+  CatalogFieldUi,
+  CatalogNode,
+  CatalogResponse,
+  CatalogTrigger,
+  CatalogUi,
+  FIELD_WIDGETS,
+  FieldWidget,
+  STEP_CATEGORIES,
+  StepCategory,
+} from './catalog.js';
 export {
   DIFF_KINDS,
   DiffChange,
@@ -123,6 +156,7 @@ export {
   RunParams,
   RunQuery,
   RunResponse,
+  RerunPreview,
   RerunRequest,
   RerunResponse,
   RUN_STATUSES,
@@ -174,6 +208,7 @@ export {
   CompileRefusalResponse,
   CompileRequest,
 } from './compile.js';
+export { FeatureFlagsResponse } from './feature-flags.js';
 export {
   FLAG_NAMES,
   FLAG_REGISTRY,
@@ -189,6 +224,11 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  FailureGroup,
+  FailureStats,
+  FailureStatsQuery,
+  GradedStats,
+  ProductionStats,
   Stats,
   STATS_BUCKETS,
   STATS_MAX_WINDOW_DAYS,
@@ -198,23 +238,89 @@ export {
   WorkflowStatsRow,
 } from './stats.js';
 export { Schedule } from './schedules.js';
+export { SimulateRequest, SimulationEvent } from './sandbox.js';
+export {
+  BuilderDraft,
+  BuilderDraftRequest,
+  BuilderDraftResponse,
+  BuilderView,
+  WorkflowUi,
+  WorkflowUiGroup,
+  WorkflowUiNode,
+  WorkflowUiNote,
+  WorkflowUiRequest,
+  WorkflowUiResponse,
+} from './builder.js';
+export {
+  PinParams,
+  PinRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  SampleParams,
+  SampleSummary,
+  SampleUpdateRequest,
+} from './samples.js';
 export {
   CreateWebhookRequest,
   eventTypeOf,
+  isChatKind,
+  TEST_EVENT_TYPE,
   UpdateWebhookRequest,
   Webhook,
   WEBHOOK_DELIVERY_ID_PATTERN,
   WEBHOOK_DELIVERY_STATES,
   WEBHOOK_EVENT_TYPES,
   WEBHOOK_ID_PATTERN,
+  WEBHOOK_KINDS,
   WebhookDeliveriesQuery,
   WebhookDelivery,
   WebhookDeliveryList,
   WebhookDeliveryParams,
   WebhookEventType,
+  WebhookKind,
   WebhookList,
   WebhookParams,
   WebhookPayload,
   WebhookUrl,
   WebhookWithSecret,
 } from './webhooks.js';
+export {
+  pickByProvider,
+  resolveSetting,
+  RUNTIME_SETTINGS,
+  RuntimeSettingKey,
+  OrgSettingParams,
+  Setting,
+  SETTING_LEVELS,
+  SETTING_SOURCES,
+  SettingKey,
+  SettingParams,
+  SettingsList,
+  SettingWrite,
+  type BootSetting,
+  type SettingInheritance,
+  type SettingLevel,
+  type SettingSource,
+  WorkspaceSetting,
+} from './settings.js';
+export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
+export {
+  ProductionRunResponse,
+  ProductionStep,
+  RecoverRequest,
+  RecoveryChild,
+  RecoveryCreated,
+  RecoveryConflict,
+  RecoveryPreview,
+} from './recovery.js';
+export {
+  HierarchyNameWrite,
+  Organization,
+  Project,
+  ProjectId,
+  ProjectParams,
+  Projects,
+  WorkflowProjectWrite,
+  Workspace,
+} from './hierarchy.js';

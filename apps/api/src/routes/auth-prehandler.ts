@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { API_KEY_SCOPES, CSRF_HEADER, type ApiKeyScope } from '@relay/contract';
+import type { Cache } from '@relay/platform';
 import { errorBody } from '../controllers/http-result.js';
 import { ERROR_STATUS } from '../controllers/error-map.js';
 import { looksLikeApiKey, parseApiKey, type ApiKeyVerifier } from '../lib/api-key.js';
@@ -14,10 +15,10 @@ import { sendRateLimited, type RateLimiter } from '../lib/rate-limiter.js';
 import type { SecurityEventSink } from '../observability/security-events.js';
 import {
   decide,
+  denialMessage,
   grantCouldAllow,
   type AccessResolver,
   type Actor,
-  type Decision,
   type Resource,
 } from '../lib/permissions.js';
 import { permissionFor, type RoutePermission } from './route-scopes.js';
@@ -39,6 +40,8 @@ export interface PlatformAuthOptions {
   readonly events?: SecurityEventSink | null;
   /** Counts each API key's requests, production only (REQ-260); null is no limit. */
   readonly rateLimiter?: RateLimiter | null;
+  /** Metadata for registered routes. Access checks still use the current actor. */
+  readonly routePermissions?: Cache<RoutePermission>;
 }
 
 const actors = new WeakMap<FastifyRequest, Actor>();
@@ -111,7 +114,7 @@ export function createPlatformAuth(
     const header = req.headers.authorization;
     // A bearer credential wins over a cookie; without one, the session cookie is tried.
     if (header === undefined && sessions !== null && access !== null) {
-      return sessionAuth(sessions, access, events, req, reply);
+      return sessionAuth(sessions, access, events, req, reply, opts.routePermissions);
     }
     // No credential at all is a plain 401, not an event: every unauthenticated probe sends that.
     if (header === undefined) return unauthorized(reply);
@@ -173,7 +176,7 @@ export function createPlatformAuth(
       denied('other_workspace');
       return forbidden(reply, "This API key's workspace is not served by this api yet");
     }
-    const route = permissionFor(req.method, req.routeOptions.url);
+    const route = permissionFor(req.method, req.routeOptions.url, opts.routePermissions);
     if (route === null) {
       denied('no_key_route');
       return forbidden(reply, 'API keys can not call this route');
@@ -181,7 +184,7 @@ export function createPlatformAuth(
     const verdict = decide(actor, route.action, { workspaceId: keys.servedWorkspaceId });
     if (!verdict.allowed) {
       denied(verdict.reason);
-      return forbidden(reply, denialMessage(verdict, route));
+      return forbidden(reply, denialMessage(verdict, route.action));
     }
     actors.set(req, actor);
     rechecks.set(req, async () => {
@@ -191,22 +194,6 @@ export function createPlatformAuth(
       return decide(fresh, route.action, { workspaceId: keys.servedWorkspaceId }).allowed;
     });
   };
-}
-
-function denialMessage(
-  verdict: Exclude<Decision, { allowed: true }>,
-  route: RoutePermission,
-): string {
-  switch (verdict.reason) {
-    case 'other_workspace':
-      return "This API key's workspace is not served by this api yet";
-    case 'no_key_route':
-      return 'API keys can not call this route';
-    case 'missing_scope':
-      return `This API key lacks the ${verdict.scope} scope`;
-    case 'role':
-      return `The ${verdict.role} role does not allow ${route.action}`;
-  }
 }
 
 /**
@@ -221,6 +208,7 @@ async function sessionAuth(
   events: SecurityEventSink | null,
   req: FastifyRequest,
   reply: FastifyReply,
+  routePermissions: Cache<RoutePermission> | undefined,
 ): Promise<void> {
   const token = sessionTokenFrom(req.headers.cookie);
   if (token === null) {
@@ -258,7 +246,7 @@ async function sessionAuth(
     role: member.role,
     grants: member.grants,
   };
-  const route = permissionFor(req.method, req.routeOptions.url);
+  const route = permissionFor(req.method, req.routeOptions.url, routePermissions);
   if (route === null) {
     events?.record(req, 'session_forbidden', { reason: 'no_session_route' });
     return forbidden(reply, 'Signed-in users can not call this route');
@@ -276,7 +264,7 @@ async function sessionAuth(
   if (!verdict.allowed) {
     // The role and action, not the target: enough to spot a probing account (REQ-216).
     events?.record(req, 'session_forbidden', { reason: `${verdict.reason}:${route.action}` });
-    return forbidden(reply, denialMessage(verdict, route));
+    return forbidden(reply, denialMessage(verdict, route.action));
   }
   // Only an allowed request counts as use, so a removed member's polling tab still idles out.
   sessions.touch(found.sessionId);

@@ -4,29 +4,27 @@ import { OpenAiCompatibleProvider } from '@relay/clients';
 import {
   createDb,
   createPool,
-  createRepositories,
   createRunEventRepository,
   createUnitOfWork,
-  createWebhookDeriveRepository,
   createWorkerPresenceRepository,
   pendingApprovalCount,
   weakDatabaseCredential,
 } from '@relay/db';
 import { flagOn } from '@relay/contract';
-import { loadCatalogs, type Catalog } from '@relay/engine';
-import { compile } from '@relay/nl-compiler';
+import { loadCatalogs } from '@relay/engine';
 import { buildApi } from './app.js';
+import { bindCompiler } from './services/compile-binding.js';
 import { apiKeyEnvFor } from './lib/api-key.js';
 import { catalogFilesFor } from './lib/catalog-files.js';
 import { CONSOLE_DIST } from './console.js';
 import { ConfigError, loadApiConfigFromProcess, type ApiConfig } from './config.js';
+import { createGatewayAdmin } from './lib/gateway-admin-client.js';
 import { createOidcProvider } from './lib/oidc-client.js';
 import { createLocalKekSealer, createLocalSecretCipher } from '@relay/clients';
 import { createLogger } from './observability/logger.js';
 import { createApiMetrics } from './observability/metrics.js';
 import { startMetricsServer } from './observability/metrics-server.js';
 import { startTracing, traceDbQuery } from './observability/tracing.js';
-import type { CompileFn } from './services/compile-service.js';
 import type { DrainState } from './services/readiness-service.js';
 import { createChangeFeedRelay } from './services/change-feed-service.js';
 import { createWebhookDeriver } from './services/webhook-deriver.js';
@@ -34,7 +32,7 @@ import { createShutdown } from './shutdown.js';
 import { readApiVersion } from './version.js';
 import { describeRefusals, featureRefusals } from './services/feature-guard-service.js';
 import { SCHEDULER_POLL_MS, startScheduler } from './services/schedule-service.js';
-import { wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
+import { changeFeedRepositories, wireApi, wireLimitsSweeper, wireRetentionJob } from './wiring.js';
 
 // Same depth from src/ and dist/, so dev and the built image both find the pack.
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
@@ -52,27 +50,6 @@ function configOrExit(): ApiConfig {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);
   }
-}
-
-/** The NL compiler bound to its model, or nothing when NL_COMPILER_ENABLED is off (REQ-107). */
-function compilerFor(ai: ApiConfig['compilerAi'], catalog: Catalog): { compile?: CompileFn } {
-  if (ai === null) return {};
-  const provider = new OpenAiCompatibleProvider({
-    baseUrl: ai.baseUrl,
-    apiKey: ai.apiKey,
-    maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
-  });
-  return {
-    compile: (description, identity) =>
-      compile(description, {
-        ai: provider,
-        catalog,
-        model: ai.model,
-        maxTokens: ai.maxTokens,
-        timeoutMs: ai.timeoutMs,
-        identity,
-      }),
-  };
 }
 
 const config = configOrExit();
@@ -166,6 +143,8 @@ const purgeDb = purgePool === null ? null : createDb(purgePool, dbOptions);
 const wired = wireApi({
   db,
   catalog,
+  extension: catalogs.extension,
+  stepCeiling: config.stepCeiling,
   logger,
   state,
   metrics,
@@ -177,6 +156,7 @@ const wired = wireApi({
   },
   loginThrottle: config.auth.loginThrottle,
   rateLimits: config.rateLimits,
+  settingsEnv: config.settingsEnv,
   maxReadyJobs: config.maxReadyJobs,
   priorityOffsetMs: config.priorityOffsetMs,
   bulk: config.bulk,
@@ -185,6 +165,7 @@ const wired = wireApi({
   ...(config.oidc === null
     ? {}
     : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
+  ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.secrets === null
     ? {}
     : {
@@ -193,7 +174,16 @@ const wired = wireApi({
       }),
   catalogFiles: catalogFilesFor(packCatalog, catalogs.extension !== null),
   eventStream: { pollMs: config.changeFeed.pollMs, maxStreams: config.changeFeed.maxStreams },
-  ...compilerFor(config.compilerAi, catalog),
+  ...bindCompiler(
+    config.compilerAi,
+    catalogs,
+    (ai) =>
+      new OpenAiCompatibleProvider({
+        baseUrl: ai.baseUrl,
+        apiKey: ai.apiKey,
+        maxResponseBytes: COMPILER_MAX_RESPONSE_BYTES,
+      }),
+  ),
 });
 const app = buildApi(config, {
   ...wired,
@@ -201,13 +191,14 @@ const app = buildApi(config, {
   version: readApiVersion(),
   consoleDir: fileURLToPath(CONSOLE_DIST),
 });
-// The change feed relay (REQ-235, D-335). Its one consumer is the webhook deriver (REQ-237,
-// D-339), with RELAY_WEBHOOKS on; without it the relay only runs retention. Retention runs in
-// both profiles, since the trigger writes run_events in both.
-const feedRepositories = (ex: Parameters<typeof createRepositories>[0]) => ({
-  ...createRepositories(ex),
-  webhookDerive: createWebhookDeriveRepository(ex),
+// The change feed relay (REQ-235, D-335). Its consumers are the webhook deriver (REQ-237,
+// D-339), with RELAY_WEBHOOKS on, and the failure router (REQ-238, D-511), with
+// RELAY_FAILURE_ROUTING on; without either the relay only runs retention. Retention runs in both
+// profiles, since the trigger writes run_events in both.
+const feedRepositories = changeFeedRepositories({
+  secrets: flagOn(config.flags, 'RELAY_SECRETS'),
 });
+const webhookDeriver = flagOn(config.flags, 'RELAY_WEBHOOKS') ? createWebhookDeriver() : undefined;
 const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
   uow: createUnitOfWork(db, feedRepositories, {
     onRollbackError: (err) => {
@@ -215,7 +206,10 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     },
   }),
   events: createRunEventRepository(db),
-  consumers: flagOn(config.flags, 'RELAY_WEBHOOKS') ? [createWebhookDeriver()] : [],
+  consumers: [
+    ...(webhookDeriver === undefined ? [] : [webhookDeriver]),
+    ...(wired.failureRouter === undefined ? [] : [wired.failureRouter]),
+  ],
   pollMs: config.changeFeed.pollMs,
   batchSize: 500,
   retention: {
@@ -228,6 +222,13 @@ const changeFeed = createChangeFeedRelay<ReturnType<typeof feedRepositories>>({
     metrics.changeFeedPass(consumer, count, lag);
   },
 });
+// Seed a missing cursor before accepting work. The relay validates stored cursors when it polls.
+if (webhookDeriver !== undefined) {
+  await changeFeed.initializeCursor(webhookDeriver.name);
+}
+if (wired.failureRouter !== undefined) {
+  await changeFeed.initializeCursor(wired.failureRouter.name);
+}
 // The limits sweeper (REQ-234, D-381): production with RELAY_ENFORCE_LIMITS on only, so graded
 // never runs it. It cancels through the same service as POST /runs/{id}/cancel.
 const limitsSweeper =

@@ -1,5 +1,6 @@
 import type { ErrorObject, ValidateFunction } from 'ajv';
 import { DomainError } from '../errors.js';
+import { keyFor } from '../idempotency/key-for.js';
 import type { PlannedStep } from '../planner/plan-next-step.js';
 import type { AiProvider, ChatMessage } from '../ports/ai-provider.js';
 import { compileOutputSchema } from '../schema/json-schema.js';
@@ -166,6 +167,7 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
       }
 
       const checker: ValidateFunction = validate;
+      const stepKey = keyFor(step.runId, step.stepSeq);
       const calls: AiCallRecord[] = [];
       // REQ-234: a call starts only while the run has budget left, so the run total passes the
       // cap by at most one call's usage. Nothing is spent on a budget of 0.
@@ -194,6 +196,8 @@ export function aiExecutor(deps: AiExecutorDeps): NodeExecutor {
             maxTokens: deps.maxTokens,
             deadlineMs: deps.timeoutMs,
             outputSchema,
+            stepKey,
+            ...(ctx.traceId === undefined ? {} : { traceId: ctx.traceId }),
           },
           ctx.signal,
         );

@@ -39,7 +39,7 @@ beforeAll(async () => {
         maxResponseBytes: 1_048_576,
       }),
       requests: createRequestRepository(db.wide),
-      log: { warn: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
       newId: randomUUID,
       now: () => performance.now(),
     },
@@ -93,6 +93,28 @@ describe('Relay through Prism-lite', () => {
       'x-prism-cache': 'miss',
     });
     expect(res.meta?.['x-prism-cost-usd']).toMatch(/^\d+\.\d{6}$/);
+  });
+
+  it('REQ-419: with step headers on, the log row carries the step key and the run trace id', async () => {
+    await Promise.all([alpha.setMode({}), beta.setMode({})]);
+    const key = `pk_${randomUUID()}`;
+    await db.seedKey(key);
+    const linked = new OpenAiCompatibleProvider({
+      baseUrl,
+      apiKey: key,
+      maxResponseBytes: 1_048_576,
+      stepHeaders: true,
+    });
+    const stepKey = `run_${randomUUID()}:2`;
+    await linked.complete(
+      { ...REQ, stepKey, traceId: 'b'.repeat(32) },
+      new AbortController().signal,
+    );
+    const rows = await db.wide.query<{ idempotency_key: string; trace_id: string }>(
+      'SELECT idempotency_key, trace_id FROM prism.requests WHERE idempotency_key = $1',
+      [stepKey],
+    );
+    expect(rows.rows).toEqual([{ idempotency_key: stepKey, trace_id: 'b'.repeat(32) }]);
   });
 
   it('REQ-125: with alpha down, beta answers and Relay sees x-prism-fallback true', async () => {

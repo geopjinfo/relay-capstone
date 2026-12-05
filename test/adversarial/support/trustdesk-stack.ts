@@ -10,19 +10,7 @@ import {
   createUnitOfWork,
   loadSeeds,
 } from '@relay/db';
-import {
-  aiExecutor,
-  approvalExecutor,
-  conditionExecutor,
-  delayExecutor,
-  httpRequestExecutor,
-  loadCatalog,
-  notifyExecutor,
-  orderActionExecutor,
-  type AiProvider,
-  type AiRequest,
-  type AiResponse,
-} from '@relay/engine';
+import { loadCatalog, type AiProvider, type AiRequest, type AiResponse } from '@relay/engine';
 import { buildApi } from '../../../apps/api/src/app.js';
 import { loadApiConfig } from '../../../apps/api/src/config.js';
 import { catalogFilesFor } from '../../../apps/api/src/lib/catalog-files.js';
@@ -33,20 +21,26 @@ import { wireApi } from '../../../apps/api/src/wiring.js';
 import { buildApp as buildTrustdesk } from '../../../apps/trustdesk/src/app.js';
 import { createRelayAuthClient } from '../../../apps/trustdesk/src/clients/relay-auth-client.js';
 import { createDeskController } from '../../../apps/trustdesk/src/controllers/desk-controller.js';
+import { createGuardController } from '../../../apps/trustdesk/src/controllers/guard-controller.js';
 import { createKbController } from '../../../apps/trustdesk/src/controllers/kb-controller.js';
 import { createPolicyController } from '../../../apps/trustdesk/src/controllers/policy-controller.js';
 import { createTicketController } from '../../../apps/trustdesk/src/controllers/ticket-controller.js';
+import { createToolController } from '../../../apps/trustdesk/src/controllers/tool-controller.js';
 import { migrateTrustdesk } from '../../../apps/trustdesk/src/migrate.js';
 import { createDeskRepository } from '../../../apps/trustdesk/src/repositories/desk-repository.js';
 import { createKbRepository } from '../../../apps/trustdesk/src/repositories/kb-repository.js';
 import { createPolicyRepository } from '../../../apps/trustdesk/src/repositories/policy-repository.js';
 import { createTicketRepository } from '../../../apps/trustdesk/src/repositories/ticket-repository.js';
+import { createToolRepository } from '../../../apps/trustdesk/src/repositories/tool-repository.js';
 import { createAuthService } from '../../../apps/trustdesk/src/services/auth-service.js';
 import { createDeskService } from '../../../apps/trustdesk/src/services/desk-service.js';
+import { createGuardService } from '../../../apps/trustdesk/src/services/guard-service.js';
 import { createKbService } from '../../../apps/trustdesk/src/services/kb-service.js';
 import { createPolicyService } from '../../../apps/trustdesk/src/services/policy-service.js';
 import { createTicketService } from '../../../apps/trustdesk/src/services/ticket-service.js';
-import { declaredFeatures } from '../../../apps/worker/src/compose.js';
+import { createToolAuthService } from '../../../apps/trustdesk/src/services/tool-auth-service.js';
+import { createToolService } from '../../../apps/trustdesk/src/services/tool-service.js';
+import { declaredFeatures, workerExecutors } from '../../../apps/worker/src/compose.js';
 import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 import { createLogger as createWorkerLogger } from '../../../apps/worker/src/observability/logger.js';
 import { createLeaseService } from '../../../apps/worker/src/services/lease-service.js';
@@ -58,9 +52,12 @@ import { startWorker, workerRetryPolicy } from '../../../apps/worker/src/worker.
 // test database, for the TrustDesk triage workflow (REQ-544). The worker's executors, secret
 // resolver and declared features are compose.ts's; the model is `TrustdeskModel`, which answers each
 // AI step from what the test set, and there is no presence service, metrics or tracing, which
-// nothing here reads. TrustDesk checks tokens by asking this Relay, as in compose.
+// nothing here reads. TrustDesk checks tokens by asking this Relay, as in compose. TrustDesk is also
+// the worker's mock world, so order_action reaches its refund review tool (REQ-545) with the
+// worker's ORDER_ACTION_TOKEN, which TrustDesk knows as its tool token.
 
 export const TRUSTDESK_STACK_TOKEN = 'trustdesk-stack-token-'.padEnd(43, 't');
+export const TRUSTDESK_TOOL_TOKEN = 'trustdesk-tool-token-'.padEnd(43, 'o');
 const KEK = Buffer.alloc(32, 7).toString('base64');
 const WORKER_DRAIN_MS = 2_000;
 
@@ -77,10 +74,15 @@ const STEP_OF: readonly [string, AiStep][] = [
 /** Answers each AI step with the text the test set for it, and keeps every prompt it saw. */
 export class TrustdeskModel implements AiProvider {
   readonly prompts: { readonly step: AiStep; readonly text: string }[] = [];
-  private readonly answers = new Map<AiStep, string>();
+  private readonly answers = new Map<AiStep, (prompt: string) => unknown>();
 
   answer(step: AiStep, value: unknown): void {
-    this.answers.set(step, typeof value === 'string' ? value : JSON.stringify(value));
+    this.answers.set(step, () => value);
+  }
+
+  /** Answers from the prompt, for a run over many tickets (REQ-549). */
+  answerWith(step: AiStep, from: (prompt: string) => unknown): void {
+    this.answers.set(step, from);
   }
 
   reset(): void {
@@ -96,8 +98,10 @@ export class TrustdeskModel implements AiProvider {
     const step = STEP_OF.find(([opening]) => text.startsWith(opening))?.[1];
     if (step === undefined) throw new Error(`no AI step opens with: ${text.slice(0, 60)}`);
     this.prompts.push({ step, text });
-    const answer = this.answers.get(step);
-    if (answer === undefined) throw new Error(`the test set no answer for ${step}`);
+    const from = this.answers.get(step);
+    if (from === undefined) throw new Error(`the test set no answer for ${step}`);
+    const value = from(text);
+    const answer = typeof value === 'string' ? value : JSON.stringify(value);
     return Promise.resolve({
       text: answer,
       usage: { prompt: Math.ceil(text.length / 4), completion: Math.ceil(answer.length / 4) },
@@ -130,7 +134,6 @@ async function closeAll(steps: readonly (() => Promise<unknown>)[]): Promise<voi
 
 export async function startTrustdeskStack(opts: {
   readonly databaseUrl: string;
-  readonly mockWorldUrl: string;
 }): Promise<TrustdeskStack> {
   const cleanups: (() => Promise<unknown>)[] = [];
   try {
@@ -203,6 +206,14 @@ export async function startTrustdeskStack(opts: {
         createPolicyService(tickets, createPolicyRepository(trustdeskPool)),
       ),
       desk: createDeskController(auth, createDeskService(createDeskRepository(trustdeskPool))),
+      guard: createGuardController(
+        auth,
+        createGuardService(tickets, createKbRepository(trustdeskPool)),
+      ),
+      tools: createToolController(
+        createToolAuthService(TRUSTDESK_TOOL_TOKEN),
+        createToolService(createToolRepository(trustdeskPool)),
+      ),
     });
     cleanups.unshift(() => trustdesk.close());
     const trustdeskUrl = await trustdesk.listen({ host: '127.0.0.1', port: 0 });
@@ -214,7 +225,8 @@ export async function startTrustdeskStack(opts: {
       WORKER_ID: 'trustdesk-stack',
       WORKER_POLL_MS: '50',
       WORKER_DRAIN_MS: String(WORKER_DRAIN_MS),
-      MOCK_WORLD_URL: opts.mockWorldUrl,
+      MOCK_WORLD_URL: trustdeskUrl,
+      ORDER_ACTION_TOKEN: TRUSTDESK_TOOL_TOKEN,
       AI_MODEL: 'alpha-small',
       AI_API_KEY: 'trustdesk-stack-ai-key',
       RELAY_PROFILE: 'production',
@@ -244,20 +256,7 @@ export async function startTrustdeskStack(opts: {
       catalog,
       stepCeiling: wc.engine.maxStepsCeiling,
       retry,
-      executors: {
-        http_request: httpRequestExecutor({ client }),
-        notify: notifyExecutor({ client, mockWorldUrl: wc.mockWorld.baseUrl }),
-        order_action: orderActionExecutor({ client, mockWorldUrl: wc.mockWorld.baseUrl }),
-        condition: conditionExecutor,
-        delay: delayExecutor,
-        approval: approvalExecutor,
-        ai: aiExecutor({
-          provider: model,
-          model: wc.ai.model,
-          maxTokens: wc.ai.maxTokens,
-          timeoutMs: wc.ai.timeoutMs,
-        }),
-      },
+      executors: workerExecutors(wc, { client, provider: model }),
       secrets: createSecretResolver({
         uow: createUnitOfWork(workerDb, (ex) => ({ secretReads: createSecretReader(ex) })),
         cipher: createLocalSecretCipher(wc.secrets.current, wc.secrets.previous),

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   API_ERROR_CODES,
+  PRODUCTION_ONLY_ERROR_CODES,
   ApprovalList,
   CancelResponse,
   DecisionResponse,
@@ -63,6 +64,22 @@ async function openApiText(): Promise<string> {
 }
 
 describe('contract', () => {
+  it('REQ-446: graded exposes no settings routes in HTTP or OpenAPI', async () => {
+    expect(
+      Object.keys(h.app.swagger().paths ?? {}).filter((path) => path.startsWith('/settings/')),
+    ).toEqual([]);
+    const url = '/settings/runtime/api_key';
+    for (const response of [
+      await call('GET', '/settings/runtime'),
+      await call('GET', url),
+      await call('PUT', url, JSON.stringify({ version: 0, value: 100 })),
+      await call('GET', '/settings/retention'),
+      await call('PUT', '/settings/retention', JSON.stringify({ run_retention_days: 90 })),
+    ]) {
+      expect(response.statusCode).toBe(404);
+    }
+  });
+
   it('REQ-085: the committed openapi.json matches the generated document', async () => {
     const generated = await openApiText();
     if (process.env['UPDATE_OPENAPI'] === '1') {
@@ -101,14 +118,24 @@ describe('contract', () => {
     const description = z
       .object({ info: z.object({ description: z.string() }) })
       .parse(h.app.swagger()).info.description;
-    for (const code of API_ERROR_CODES) {
-      expect(ERROR_DESCRIPTIONS[code], code).not.toBe('');
+    const graded = API_ERROR_CODES.filter((code) => !PRODUCTION_ONLY_ERROR_CODES.includes(code));
+    for (const code of API_ERROR_CODES) expect(ERROR_DESCRIPTIONS[code], code).not.toBe('');
+    for (const code of graded) {
       expect(description, code).toContain(
         `| \`${code}\` | ${String(ERROR_STATUS[code])} | ${ERROR_DESCRIPTIONS[code]} |`,
       );
     }
-    expect(description.match(/^\| `[a-z_]+` \| \d{3} \|/gm)).toHaveLength(API_ERROR_CODES.length);
+    expect(description.match(/^\| `[a-z_]+` \| \d{3} \|/gm)).toHaveLength(graded.length);
     expect(Object.keys(ERROR_STATUS).sort()).toEqual([...API_ERROR_CODES].sort());
+  });
+
+  it('REQ-448: the graded document never names a production-only error code', () => {
+    const doc = JSON.stringify(h.app.swagger());
+    expect(PRODUCTION_ONLY_ERROR_CODES.length).toBeGreaterThan(0);
+    for (const code of PRODUCTION_ONLY_ERROR_CODES) expect(doc, code).not.toContain(code);
+    expect(Object.keys(h.app.swagger().paths ?? {})).not.toEqual(
+      expect.arrayContaining(['/projects']),
+    );
   });
 
   it('REQ-085: each seed POSTed under a new id reads back field for field, secret redacted', async () => {

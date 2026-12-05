@@ -9,6 +9,8 @@
   },
   "include": ["src"],
   "references": [
+    { "path": "../../packages/platform" },
+    { "path": "../../packages/code-sandbox" },
     {
       "path": "../../packages/engine"
     },

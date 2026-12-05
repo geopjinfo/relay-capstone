@@ -5,9 +5,15 @@ const int = (min = 1, max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().
 // A provider base URL, up to and including /v1, as the client appends /chat/completions.
 const v1Url = z.url().refine((v) => /\/v1\/?$/.test(v), 'must end in /v1');
 
-// Prism-lite's own env schema; it shares no variable with Relay (D-235). Only this file reads env.
+// Prism-lite's own env schema; it shares no variable with Relay (D-235) except RELAY_PROFILE,
+// read only to refuse the graded profile (ADR-0006). Only this file reads env.
 export const PRISM_ENV_SCHEMA = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  // Compose passes an unset variable as '', which means the same as unset.
+  RELAY_PROFILE: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.enum(['graded', 'production']).optional(),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   PRISM_DATABASE_URL: z
     .url()
@@ -32,12 +38,19 @@ export const PRISM_ENV_SCHEMA = z.object({
   // Compose passes an unset variable as '', which means the same as unset.
   PRISM_DEMO_KEY: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_DEMO_RPM: int().default(60),
+  // The Relay api's bearer token for the admin routes (REQ-419); unset or '', none are served.
+  PRISM_ADMIN_TOKEN: z.union([z.literal(''), z.string().min(32)]).optional(),
   PRISM_DEMO_BUDGET_MICROS: int(0).default(5_000_000),
+  // The migrate step seeds the pack from this folder (REQ-521); unset or '', it seeds none.
+  PRISM_PACK_DIR: z.string().optional(),
 });
 
 export class ConfigError extends Error {
-  constructor(readonly variables: readonly string[]) {
-    super(`invalid prism-lite config: ${variables.join(', ')}`);
+  constructor(
+    readonly variables: readonly string[],
+    reason?: string,
+  ) {
+    super(`invalid prism-lite config: ${variables.join(', ')}${reason ? ` (${reason})` : ''}`);
     this.name = 'ConfigError';
   }
 }
@@ -48,8 +61,18 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
     throw new ConfigError([...new Set(parsed.error.issues.map((i) => String(i.path[0])))]);
   }
   const e = parsed.data;
+  // The graded stack stays on the mock LLM, so the gateway never runs as part of it (REQ-410).
+  if (e.RELAY_PROFILE === 'graded') {
+    throw new ConfigError(['RELAY_PROFILE'], 'the AI gateway never runs under graded');
+  }
+  const packDir = e.PRISM_PACK_DIR === '' ? undefined : e.PRISM_PACK_DIR;
+  // The pack's key values are public in the repo, so they never become live production keys.
+  if (packDir !== undefined && e.RELAY_PROFILE === 'production') {
+    throw new ConfigError(['PRISM_PACK_DIR'], 'the seed pack is never loaded under production');
+  }
   return Object.freeze({
     nodeEnv: e.NODE_ENV,
+    profile: e.RELAY_PROFILE,
     logLevel: e.LOG_LEVEL,
     databaseUrl: e.PRISM_DATABASE_URL,
     http: { host: e.PRISM_HOST, port: e.PRISM_PORT, drainMs: e.PRISM_DRAIN_MS },
@@ -66,6 +89,8 @@ export function loadPrismConfig(env: Readonly<Record<string, string | undefined>
       cacheTtlMs: e.PRISM_CACHE_TTL_SECONDS * 1_000,
     },
     sweepMs: e.PRISM_SWEEP_MS,
+    adminToken: e.PRISM_ADMIN_TOKEN === '' ? undefined : e.PRISM_ADMIN_TOKEN,
+    packDir,
     demoKey:
       e.PRISM_DEMO_KEY === undefined || e.PRISM_DEMO_KEY === ''
         ? undefined

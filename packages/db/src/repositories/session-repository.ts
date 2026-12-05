@@ -21,11 +21,13 @@ export interface NewSession {
   readonly method: SessionMethod;
   readonly expiresAt: Date;
   readonly userAgent: string | null;
+  readonly verifiedEmail?: string;
 }
 
 export interface ActiveSession {
   readonly session: SessionRecord;
   readonly user: UserRecord;
+  readonly verifiedEmail?: string;
 }
 
 export interface SessionRepository {
@@ -56,6 +58,7 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
           method: s.method,
           expires_at: s.expiresAt,
           user_agent: s.userAgent,
+          ...(s.verifiedEmail === undefined ? {} : { verified_email: s.verifiedEmail }),
         })
         .returning(['id', 'user_id', 'method', 'created_at', 'last_seen_at', 'expires_at'])
         .executeTakeFirstOrThrow();
@@ -80,6 +83,7 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
           's.created_at',
           's.last_seen_at',
           's.expires_at',
+          's.verified_email',
           'u.email',
           'u.display_name',
           'u.disabled_at',
@@ -99,6 +103,9 @@ export function createSessionRepository(db: Kysely<Database>): SessionRepository
           lastSeenAt: row.last_seen_at,
           expiresAt: row.expires_at,
         },
+        ...(row.method === 'oidc' && row.verified_email !== null
+          ? { verifiedEmail: row.verified_email }
+          : {}),
         user: {
           id: row.user_id,
           email: row.email,

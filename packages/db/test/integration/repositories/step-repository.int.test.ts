@@ -90,6 +90,45 @@ const notify = (lease: Lease, seq: number, rest: Partial<StepWrite>): StepWrite 
 });
 
 describe('step repository', () => {
+  it.each([
+    { firstProved: true, state: 'no_effect' },
+    { firstProved: false, state: 'unknown' },
+  ])(
+    'REQ-581: a keyed retry preserves dispatch evidence across attempts (%j)',
+    async ({ firstProved, state }) => {
+      const lease = await claimedRun();
+      const evidence = async () =>
+        (
+          await uow.transaction(async ({ steps }) => ({
+            ok: true,
+            rows: await steps.listSummariesForRun(lease.runId),
+          }))
+        ).rows[0]?.dispatchState;
+
+      await checkpoint(lease, notify(lease, 1, { status: 'dispatching' }));
+      await checkpoint(
+        lease,
+        notify(lease, 1, {
+          status: 'retry_wait',
+          nextAttemptAfterMs: 1_000,
+          dispatchProvedNoEffect: firstProved,
+        }),
+      );
+      expect(await evidence()).toBe(state);
+      await checkpoint(lease, notify(lease, 1, { status: 'dispatching', attempt: 2 }));
+      expect(await evidence()).toBe(firstProved ? 'pending' : 'unknown');
+      await checkpoint(
+        lease,
+        notify(lease, 1, {
+          status: 'failed',
+          attempt: 2,
+          dispatchProvedNoEffect: true,
+        }),
+      );
+      expect(await evidence()).toBe(state);
+    },
+  );
+
   it('REQ-051: a side effect commits its dispatching row and key, then its result on the same row', async () => {
     const lease = await claimedRun();
     const first = await checkpoint(

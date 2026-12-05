@@ -36,6 +36,10 @@ export interface StepRecord {
   readonly startedAt: Date;
   readonly finishedAt: Date | null;
   readonly durationMs: number | null;
+  readonly carriedFrom?: { readonly runId: string; readonly stepSeq: number };
+  readonly carriedSend?: true;
+  readonly approvalMessage?: string;
+  readonly dispatchState?: 'pending' | 'unknown' | 'no_effect';
 }
 
 /** The run's one open row, which a resume reuses with its step_seq and key (SAD 9b). */
@@ -70,6 +74,8 @@ export interface StepWrite {
   readonly resumeAfterMs?: number;
   /** How long the attempt ran before this checkpoint; backdates a new row's started_at. */
   readonly elapsedMs?: number;
+  /** The worker proved that this execution of the dispatch made no upstream send. */
+  readonly dispatchProvedNoEffect?: boolean;
 }
 
 export type StepWriteOutcome = 'inserted' | 'updated';
@@ -90,6 +96,8 @@ export interface StepRepository {
    * rewritten. `inserted` tells the caller to count the step once (D-023).
    */
   write(lease: Lease, step: StepWrite): Promise<StepWriteOutcome>;
+  /** Clears proof eligibility before a reclaimed dispatch is executed again. Call after fencing. */
+  markDispatchReclaimed(lease: Lease, stepSeq: number): Promise<void>;
   /**
    * The api's reject and cancel of a run no worker holds: `waiting` and `retry_wait` rows go
    * `cancelled`. A `dispatching` row is never touched, since its call may have landed and only a
@@ -136,6 +144,11 @@ const SUMMARY_COLUMNS = [
   'finished_at',
   'duration_ms',
   'workspace_id',
+  'carried_from_run_id',
+  'carried_from_step_seq',
+  'carried_send',
+  'approval_message',
+  'dispatch_state',
 ] as const;
 
 const toJson = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v));
@@ -161,6 +174,12 @@ function toStep(row: Selectable<StepsTable>): StepRecord {
     startedAt: row.started_at,
     finishedAt: row.finished_at,
     durationMs: row.duration_ms,
+    ...(row.carried_from_run_id == null || row.carried_from_step_seq == null
+      ? {}
+      : { carriedFrom: { runId: row.carried_from_run_id, stepSeq: row.carried_from_step_seq } }),
+    ...(row.carried_send ? { carriedSend: true } : {}),
+    ...(row.approval_message == null ? {} : { approvalMessage: row.approval_message }),
+    ...(row.dispatch_state == null ? {} : { dispatchState: row.dispatch_state }),
   };
 }
 
@@ -216,6 +235,16 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
         .orderBy('step_seq')
         .execute();
       return rows.map(toStep);
+    },
+
+    async markDispatchReclaimed(lease, stepSeq) {
+      await db
+        .updateTable('steps')
+        .set({ dispatch_state: 'unknown' })
+        .where('run_id', '=', lease.runId)
+        .where('step_seq', '=', stepSeq)
+        .where('status', '=', 'dispatching')
+        .execute();
     },
 
     async write(lease, step) {
@@ -290,6 +319,14 @@ export function createStepRepository(db: Kysely<Database>): StepRepository {
               idempotency_key: sql<
                 string | null
               >`coalesce(steps.idempotency_key, excluded.idempotency_key)`,
+              // Proof from a fresh dispatch survives a retry wait. Earlier uncertainty survives too.
+              ...(step.dispatchProvedNoEffect === true && (final || step.status === 'retry_wait')
+                ? {
+                    dispatch_state: sql<Selectable<StepsTable>['dispatch_state']>`
+                      CASE WHEN steps.dispatch_state = 'pending' THEN 'no_effect'
+                        ELSE steps.dispatch_state END`,
+                  }
+                : {}),
               resolved_input: sql<
                 string | null
               >`coalesce(excluded.resolved_input, steps.resolved_input)`,

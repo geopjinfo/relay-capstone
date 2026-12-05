@@ -1,10 +1,29 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig, type Plugin, type UserConfig } from 'vite';
+import { defaultClientConditions, defineConfig, type Plugin, type UserConfig } from 'vite';
 import { LAZY_GROUPS, lazyGroupOf } from './bundle-budget.js';
 
 // The contract has no /api prefix, so dev proxies these paths as they are (REQ-042).
-export const CONTRACT_ROUTES = ['/workflows', '/runs', '/approvals', '/hooks', '/auth'] as const;
+export const CONTRACT_ROUTES = [
+  '/workflows',
+  '/workspace',
+  '/runs',
+  '/approvals',
+  '/hooks',
+  '/ops/flags',
+  '/admin/features',
+  '/auth',
+  '/events',
+  '/api-keys',
+  '/audit-events',
+  '/catalog',
+  '/sandbox',
+  '/secrets',
+  '/settings/retention',
+  '/settings/runtime',
+  '/data/erasure',
+  '/webhooks',
+] as const;
 const API_ORIGIN = 'http://localhost:8080';
 const BASE = '/console/';
 
@@ -34,6 +53,7 @@ export function preloadSansFont(): Plugin {
 export const consoleConfig: UserConfig = {
   // The api serves the build under /console/ (SAD 5.9, REQ-048); dev uses the same base.
   base: BASE,
+  resolve: { conditions: ['@relay/source', ...defaultClientConditions] },
   // Tailwind runs at build time only and emits a static stylesheet (REQ-240, ADR-0002).
   plugins: [react(), tailwindcss(), preloadSansFont()],
   server: {

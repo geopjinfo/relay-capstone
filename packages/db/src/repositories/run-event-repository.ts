@@ -1,34 +1,15 @@
+import type { RunEvent as PlatformRunEvent, RunEventPosition } from '@relay/platform';
+import { z } from 'zod';
 import { sql, type Kysely } from 'kysely';
 import { RUN_STATUSES, type RunStatus } from '@relay/engine';
 import type { Database } from '../schema/tables.js';
 import { RepositoryError } from '../errors.js';
 
-/**
- * A place in the change feed (REQ-235, D-335): the writing transaction's id, then the row id.
- * Both are 64-bit, so they stay decimal strings.
- */
-export interface RunEventPosition {
-  readonly xactId: string;
-  readonly eventId: string;
-}
+export type { RunEventPosition } from '@relay/platform';
+export type RunEvent = PlatformRunEvent<RunStatus>;
 
 /** The feed's start: before every event. */
 export const FEED_START: RunEventPosition = { xactId: '0', eventId: '0' };
-
-/** One run status change, written by the trigger on `runs` in the transaction that made it. */
-export interface RunEvent {
-  readonly position: RunEventPosition;
-  readonly workspaceId: string;
-  readonly runId: string;
-  readonly workflowId: string;
-  /** 1 for the run's insert, then one more per change: orders one run's events. */
-  readonly seq: number;
-  readonly fromStatus: RunStatus | null;
-  readonly toStatus: RunStatus;
-  readonly currentNodeId: string | null;
-  readonly errorCode: string | null;
-  readonly createdAt: Date;
-}
 
 /**
  * Reads the run_events outbox through SECURITY DEFINER functions, so the api reads every
@@ -46,6 +27,8 @@ export interface RunEventRepository {
   existsInWorkspace(position: RunEventPosition): Promise<boolean>;
   /** The newest position a reader could have reached now. */
   head(): Promise<RunEventPosition>;
+  /** Inserts a missing consumer cursor at the head. Existing cursors are left alone. */
+  initializeCursor(name: string): Promise<void>;
   /**
    * In a transaction: the named consumer's stored position, locked until commit, created at
    * the head on first use. Null while another transaction holds it, so two api processes
@@ -76,9 +59,10 @@ function status(value: string, column: string): RunStatus {
 }
 
 /** A decimal string of at most 20 digits: what xid8 and bigint print as. */
-const DECIMAL = /^[0-9]{1,20}$/;
+const DECIMAL = z.string().regex(/^[0-9]{1,20}$/);
+const positionSchema = z.object({ xactId: DECIMAL, eventId: DECIMAL });
 function checked(position: RunEventPosition): RunEventPosition {
-  if (!DECIMAL.test(position.xactId) || !DECIMAL.test(position.eventId)) {
+  if (!positionSchema.safeParse(position).success) {
     throw new RepositoryError('unexpected_row', 'a run event position is two decimal numbers');
   }
   return position;
@@ -119,6 +103,13 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
     const row = res.rows[0];
     return row === undefined ? FEED_START : { xactId: row.xact_id, eventId: row.event_id };
   };
+  const initializeCursor = async (name: string): Promise<void> => {
+    await sql`
+      INSERT INTO run_event_cursors (name, xact_id, event_id)
+      SELECT ${name}, head.xact_id, head.event_id FROM relay_run_events_head() AS head
+       WHERE NOT EXISTS (SELECT 1 FROM run_event_cursors WHERE name = ${name})
+      ON CONFLICT (name) DO NOTHING`.execute(db);
+  };
   return {
     async after(position, limit) {
       const p = checked(position);
@@ -149,6 +140,7 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
       return res.rows[0]?.found === true;
     },
     head,
+    initializeCursor,
     async lockCursor(name) {
       const locked = async () => {
         const res = await sql<{ xact_id: string; event_id: string; ahead: boolean }>`
@@ -161,11 +153,7 @@ export function createRunEventRepository(db: Kysely<Database>): RunEventReposito
       // Read first, so an idle poll doesn't write: only a missing cursor is inserted.
       let row = await locked();
       if (row === undefined) {
-        const start = await head();
-        await sql`
-          INSERT INTO run_event_cursors (name, xact_id, event_id)
-          VALUES (${name}, ${start.xactId}::xid8, ${start.eventId}::bigint)
-          ON CONFLICT (name) DO NOTHING`.execute(db);
+        await initializeCursor(name);
         // If another process made it first and holds it now, SKIP LOCKED returns nothing.
         row = await locked();
       }

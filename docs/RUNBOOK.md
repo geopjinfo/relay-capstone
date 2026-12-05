@@ -1,4 +1,4 @@
-<!-- doc: vetted 2026-11-28 -->
+<!-- doc: vetted 2026-12-05 -->
 # Relay runbook
 
 What to check and what to do when Relay misbehaves. One entry per symptom: what you see, what to check, what to do. It doubles as the recovery notes for the demo.
@@ -38,12 +38,13 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If the job is `ready` with `run_at + priority_ms` in the future, then it's a delay or a retry wait, and it's working as designed: it runs then. `run_at` alone is the due time only when `priority_ms` is 0; a high-priority run's `run_at` is its credit earlier (REQ-265).
 - If the job is `ready` and due but nothing claims it, then no worker is running or polling. Start one: `docker compose up -d worker`.
 - If the job is `leased` and `lease_expires_at` has passed, then the worker died; the next poll of any worker reclaims it. If none does within one poll interval, check the worker is up.
-- If `jobs.last_error` is set, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `internal_error:`, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `database_failure:`, then a checkpoint failed on a database error and the worker handed the run back (REQ-646). Check the database first ("Postgres down"). The run resumes on its own; if the same error keeps coming back on every claim, for example a statement timeout, the reclaim cap ends it `failed` with that error.
 - To stop it now: `POST /runs/<run_id>/cancel`. A leased run gets 202 and ends at the next checkpoint.
 
 ## Lease churn (reclaim storm)
 
-**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` warnings.
+**You see.** `relay_lease_reclaims_total` climbing (more than 3 in 10 minutes), `relay_lease_lost_total` rising on the worker that lost the runs, or worker logs full of `lease lost` or `run released after a database failure` warnings.
 
 **Check.**
 1. Which runs: `SELECT id, reclaim_count, status FROM runs WHERE reclaim_count > 0 ORDER BY reclaim_count DESC LIMIT 20;`
@@ -52,6 +53,7 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 4. Lease numbers: `WORKER_HEARTBEAT_MS` must be under half of `WORKER_LEASE_MS` (config refuses otherwise).
 
 **Act.**
+- If the logs show `run released after a database failure`, then the database dropped connections or failed checkpoints and the worker handed those runs back (REQ-646). Go to "Postgres down" and the database's own logs; the runs resume without help.
 - If one run keeps coming back, then it's probably killing its worker or throwing in it. The reclaim cap ends it after 10. Capture its logs first.
 - If every run churns, then the heartbeat isn't landing: the database is slow or the worker is starved (laptop sleep, CPU). Fix that before touching lease numbers.
 - If the worker container keeps restarting, then read the first error in `docker compose logs worker`; a config error names the variable.
@@ -69,7 +71,13 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If `waiting` is 0 and every worker is busy, then add workers or raise `WORKER_CONCURRENCY`, and check the connection budget first (SAD 13.1.5).
 - If `waiting` is above 0, then the pool or the database is the limit, not the worker count. See "Database connections exhausted".
 - If the backlog is a flood of webhook runs from one caller, then under production the `/hooks` rate limits ("Rate limits") and queue admission ("Queue admission") bound it; cancel the unwanted runs. Under graded neither is on.
-- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots.
+- To size workers for a target rate: slots (workers × `WORKER_CONCURRENCY`) = runs a second × (upstream calls per run × upstream latency + about 30 ms) (E-013, measured at one call per run). Above that rate the backlog grows without end. The rule holds up to the box's own ceiling, about 140 to 150 runs a second on 4 vCPU in E-013; past that, add hosts, not slots. Worked numbers and estimates: [CAPACITY.md](CAPACITY.md).
+
+## Workers saturated
+
+`RelayWorkersSaturated` means the worker Deployment has been at the KEDA HPA ceiling for 15 minutes while the 15-minute trend in due and leased jobs has stayed positive.
+
+First raise `keda.maxReplicas` within the REQ-642 Postgres connection budget. If the budget prevents adding replicas or due work still grows at the new ceiling, follow the scale ladder. [Kubernetes (Helm)](#kubernetes-helm), [ADR-0008](adr/0008-queue-and-scaling.md).
 
 ## Mock world down
 
@@ -208,19 +216,68 @@ FROM pg_stat_user_tables WHERE relname IN ('jobs', 'steps', 'runs');
 ```
 
 **Act.**
-- Every heartbeat leaves a dead tuple in `jobs` (SAD 13.1.5), so some churn is normal. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, then that's the trigger for the deferred vacuum tuning. Record the numbers in a `fix/` task.
+- Migration 0037 lets heartbeats use HOT updates when the heap page has room. If `n_dead_tup` stays above ten times `n_live_tup` on `jobs` after autovacuum has run, record those counts and the HOT update ratio from EXPERIMENTS.md E-015 in a `fix/` task.
 - Right now, `VACUUM (VERBOSE) jobs;` is safe while the system runs. Don't run `VACUUM FULL` on a live stack: it locks the table and blocks every claim and heartbeat.
 
 ## Indexes on a large table
 
-**You see.** A deploy about to run a migration that adds an index to `runs` or `approvals` (for example `0010_run_list_filters`) while those tables hold millions of rows. A plain `CREATE INDEX` blocks every insert and status update on the table until it's built.
+**You see.** A deploy about to run a migration that adds an index to a large table. A plain `CREATE INDEX` blocks inserts and updates on the table until the build finishes.
 
-**Act.** Not run against a large table yet. Before the deploy, build each index from the migration file by hand with `CONCURRENTLY`, one at a time, outside a transaction:
+**Act.** Before the deploy, build each index from the migration file by hand with `CONCURRENTLY`, one at a time, outside a transaction. For example, use the second statement for migration 0037.
 ```sql
 CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (status, created_at DESC, id DESC);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_run_at_idx ON jobs (run_at) WHERE state = 'leased';
 ```
 - The migration uses `CREATE INDEX IF NOT EXISTS`, so it then finds them and finishes at once.
 - A failed concurrent build leaves an `INVALID` index under the same name, which the migration would skip. Check `SELECT indexrelid::regclass FROM pg_index WHERE NOT indisvalid;`, drop any it lists and build them again.
+- Apply 0037 in a quiet window even after the prebuild. It takes an exclusive lock on `jobs` for the whole migration, so claims and heartbeats wait until it commits (seconds after a prebuild, the full build time without one).
+- 0036 can't be prebuilt: it adds `runs.failure_of` and indexes it in one migration, and it validates two `runs` checks while holding the `ADD COLUMN` lock. On a large `runs` table every read and write of `runs` waits for those scans, so stop the workers and apis for the upgrade window, or measure the scan time on a restored copy first.
+
+### Undoing 0036 or 0037
+
+Migrations are forward-only, and the previous release runs on both new schemas, so rolling back the app doesn't need either undone. If one must go, do it as the schema owner with the workers stopped, then the migration's row leaves `pgmigrations` in the same transaction.
+
+0036: set `RELAY_FAILURE_ROUTING=false` on every api first, or the router can start a handler run mid-undo. Handler runs are relabelled `manual` so their history stays; delete them instead only if losing it is intended, since that cascades to their steps, approvals and jobs and can't be undone. The relabel locks `runs` without touching `jobs`, so with the workers stopped it can't cross a claim's lock order.
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+UPDATE runs SET trigger_type = 'manual', failure_of = NULL WHERE trigger_type = 'on_failure';
+DROP INDEX runs_failure_of_key;
+ALTER TABLE runs DROP CONSTRAINT runs_failure_of_check;
+ALTER TABLE runs DROP CONSTRAINT runs_trigger_type_check;
+ALTER TABLE runs ADD CONSTRAINT runs_trigger_type_check CHECK (trigger_type IN ('manual', 'webhook', 'schedule'));
+ALTER TABLE runs DROP COLUMN failure_of;
+DELETE FROM pgmigrations WHERE name = '0036_failure_routing';
+COMMIT;
+```
+
+0037: build the old index on its own first, outside a transaction, and check it is valid (`SELECT indisvalid FROM pg_index WHERE indexrelid = 'jobs_leased_expiry_idx'::regclass;`). The rest is one short transaction. The role resets are cluster-wide: every database sharing these roles loses the default, including a value an operator set on purpose.
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS jobs_leased_expiry_idx ON jobs (lease_expires_at) WHERE state = 'leased';
+```
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE jobs IN ACCESS EXCLUSIVE MODE;
+DROP INDEX jobs_leased_run_at_idx;
+ALTER TABLE jobs RESET (fillfactor, autovacuum_vacuum_scale_factor);
+ALTER ROLE relay_api RESET idle_in_transaction_session_timeout;
+ALTER ROLE relay_worker RESET idle_in_transaction_session_timeout;
+ALTER ROLE relay_purge RESET idle_in_transaction_session_timeout;
+DELETE FROM pgmigrations WHERE name = '0037_jobs_hygiene';
+COMMIT;
+```
+
+For a live Prism-lite upgrade with large retention tables, run these statements as the Prism migration owner before running `prism-migrate`. Run each statement outside a transaction.
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS reservations_retention ON prism.reservations ((coalesce(settled_at, created_at)), id)
+  WHERE status IN ('settled', 'released', 'expired');
+CREATE INDEX CONCURRENTLY IF NOT EXISTS requests_retention ON prism.requests (created_at, id);
+CREATE INDEX CONCURRENTLY IF NOT EXISTS rate_retention ON prism.rate (minute, key_id);
+```
+
+Migration 0003 replaces the reservation status constraint under a brief exclusive lock. Migration 0007 validates it while allowing writes and checks that all three indexes are valid and match these definitions. Drop and rebuild a failed or mismatched prebuild before retrying the migration.
 
 ## Change feed falling behind
 
@@ -233,6 +290,11 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 2. Read the cursors: `SELECT name, xact_id, event_id, updated_at FROM run_event_cursors;` A cursor whose consumer is gone for good (its feature turned off) holds retention: delete its row as the owner. It starts again at the head if the consumer comes back.
 3. A failing batch is retried every pass with backoff up to 30 s; fix what the log names. The batch is handled once it succeeds, never twice.
 4. `run event cursor … is ahead of this server's transaction ids` after a `pg_dump` restore or a move to a new cluster: transaction ids restarted lower, so every new event would sort behind the stored position. Set the cursor to the head as the owner, `UPDATE run_event_cursors SET (xact_id, event_id) = (SELECT xact_id, event_id FROM relay_run_events_head()) WHERE name = '<name>';`, accepting that events written before the restore and not yet handled are skipped.
+
+### Permanently disable failure routing
+
+1. Set `RELAY_FAILURE_ROUTING=false` on every API replica and roll out the change. Wait for every failure router running with the old setting to stop, including any batch in flight.
+2. As the database owner, retire the cursor with `DELETE FROM run_event_cursors WHERE name = 'failures';` This discards the failure routing backlog and lets event and finished-run retention proceed past that cursor. If failure routing is enabled again, its cursor starts at the head.
 
 ## Event streams (SSE)
 
@@ -256,14 +318,24 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS runs_status_created_id_idx ON runs (stat
 
 ## Outbound webhooks
 
-`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, D-339, D-340). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`.
+`/webhooks` (production, `RELAY_WEBHOOKS` on the api and the workers, which needs `RELAY_SECRETS`) sends run status changes to receivers' URLs (REQ-237, REQ-467, D-339, D-340, D-690). Workers send them through the SSRF guard, and refuse to start with `RELAY_SSRF_GUARD=false` and webhooks on, so a receiver on a private address needs its `host:port` in `RELAY_SSRF_ALLOWLIST`. A receiver verifies `webhook-signature` with any Standard Webhooks library and dedupes on `webhook-id`, which stays the same across retries and manual redelivery.
 
-- **Add an endpoint:** `POST /webhooks` with `url`, `event_types` (`run.succeeded`, `run.failed`, ...) and optionally `workflow_id`, as an owner or admin (no API key can). Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **Add an endpoint:** As an owner or admin, use Settings → Admin → Outbound webhooks or `POST /webhooks` with `url`, `event_types` and an optional `workflow_id`. Choose from `run.queued`, `run.running`, `run.waiting_approval`, `run.succeeded`, `run.failed` and `run.cancelled`. Copy `secret` from the answer into the receiver: it is never shown again. Lost it: `POST /webhooks/<id>/rotate-secret`, which also stops the old one at once, so update the receiver straight after.
+- **Notify a chat channel (REQ-440):** create the endpoint with `"kind": "slack"` and a Slack incoming webhook URL, or `"kind": "teams"` and the URL of a Teams workflow that posts webhook requests to a channel. Pick `run.failed` for failures and `run.waiting_approval` for approvals waiting, and add `workflow_id` to route one workflow's events to its own channel. The URL must be https and is the channel's credential, so reads show only its origin. `POST /webhooks/<id>/test` queues a `notification.test` delivery; check it under deliveries a few seconds later. A disabled endpoint refuses the test. The worker renders one plain line per event; ids are reduced to letters, digits and `_:-`, so nothing from a definition can mention a channel, add a link or form a bare domain. Edit a channel without retyping its URL: the masked `origin/…` form is refused if sent back.
 - **A receiver got nothing:** `GET /webhooks/<id>` shows `enabled`, and `GET /webhooks/<id>/deliveries?state=dead` what gave up, with `last_status` and `last_error` (`destination_blocked:` is the SSRF guard; allowlist the receiver if it is meant to be internal). `relay_webhook_deliveries_total{outcome="released"}` rising means the workers can't open the workspace key: see Secrets store. Nothing listed at all: check `relay_change_feed_lag_seconds{consumer="webhooks"}` and the section above, since deliveries wait for the feed. An endpoint gets nothing from before it was created.
 - **Send one again:** `POST /webhooks/<id>/deliveries/<delivery_id>/redeliver` puts it back to `pending`, due now, with the same `webhook-id`, so a receiver that already handled it can tell. A 409 `delivery_in_flight` means a worker is sending it right now; try again in a minute.
 - **Auto-disabled:** an endpoint whose every attempt failed for 5 days shows `disabled_reason: "failing"` and counts in `relay_webhook_endpoints_disabled_total`. Fix the receiver, then `PATCH` `{"enabled": true}`; deliveries derived before the disable go out again from where they stopped.
 - **Pause an endpoint:** `PATCH /webhooks/<id>` with `{"enabled": false}`; events while it is off are not queued for it. `{"enabled": true}` also clears an auto-disable.
 - **Turning the flag off:** the `webhooks` cursor then holds change feed retention. Delete its row as the owner (`DELETE FROM run_event_cursors WHERE name = 'webhooks'`) if it stays off.
+
+## Failure routing
+
+Enable `RELAY_FAILURE_ROUTING=true` on the production api after applying migration `0036_failure_routing.sql`. Publish a handler with `"trigger": {"type": "on_failure"}` and add `"on_failure": {"workflow_id": "wf_handler"}` to the source workflow before publishing it. Handler templates can read `{{trigger.body.failed_run.id}}`, `workflow_id`, `error_code`, `node_id` and `failed_at` under `trigger.body.failed_run`. Run detail shows `failure_of` on the handler run.
+
+- Use `GET /stats/failures` with `runs:read` to see failure groups in your workspace. The default window is 24 hours, up to 31 days with `from` and `to`. Use `workflowId` to narrow the view. `routed` counts failures with a handler run, including handlers that later failed.
+- Check `relay_change_feed_lag_seconds{consumer="failures"}` when routing is delayed. The `failures` cursor starts at the current feed head when first created.
+- Watch `relay_failure_routes_total{outcome="refused"}` and look for `failure handler refused` in the api log. Use `run_id`, `handler_id` and the logged reason to check the handler's serving version and its active secrets. The cursor passes these misses. Trigger a fresh source run or re-run a finished run after fixing the workflow.
+- A failed handler appears in the same view. Use `POST /runs/{runId}/rerun` to run it again, with `{"confirm": true}`.
 
 ## Cancel or reset
 
@@ -281,7 +353,38 @@ CREATE ROLE relay_api_login LOGIN PASSWORD '<from the secret store>' IN ROLE rel
 CREATE ROLE relay_worker_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_worker;
 ```
 
+Migration 0037 sets a 30-second idle transaction default on the group roles. PostgreSQL applies role defaults at login. For each deployment login, including the purge login, run `ALTER ROLE relay_api_login SET idle_in_transaction_session_timeout = '30s';` with its actual role name and reconnect. Relay pools set their own `DATABASE_IDLE_TX_TIMEOUT_MS` at connection startup, with a default of 15000. Set that variable to 30000 for a pool that should use 30 seconds. Behind PgBouncer the login setting wins, because PgBouncer drops the startup parameter: set each login to its pool's `DATABASE_IDLE_TX_TIMEOUT_MS` rather than 30 seconds, as the PgBouncer procedure below says. Where the group roles were precreated for a schema owner without `CREATEROLE` (D-285), the migration can't alter them: it logs `could not set idle_in_transaction_session_timeout on role …` and carries on. Run the same `ALTER ROLE` on each group role as its owner.
+
 Keep `DATABASE_URL` for the migrate step on the owner. Roles belong to the cluster, not the database, and every role can connect to every database by default: give each environment its own cluster, or run `REVOKE CONNECT ON DATABASE <db> FROM PUBLIC` and grant `CONNECT` to that environment's logins only, so a staging login can't reach production's tables. A `permission denied for table …` (SQLSTATE 42501) in a process's log means a migration added a table without granting it: add the grant in a new migration and the row in `db-roles.int.test.ts`. `new row violates row-level security policy for table "approvals"` from the worker means it tried to write a decided approval, which it must never do: treat it as a bug and keep the run's gate as it is. The api's role also sees only the workspace its transaction names (REQ-219): an api query that returns nothing it should, or fails with `new row violates row-level security policy "<table>_api_workspace" for table "<table>"`, ran without `set_config('relay.workspace_id', …)` or wrote another workspace's row. Treat it as a bug in that code path, not a grant to add. The graded compose stack connects every process as the owner, so none of this applies there.
+
+### Prism-lite database login
+
+Run `prism-migrate` after Relay's migrations with the Prism migration owner's URL. For Compose, set `PRISM_MIGRATION_DATABASE_URL` to override the local owner URL. When running the migration directly, pass the owner URL as `PRISM_DATABASE_URL`. Migration `0004_database_role` creates `prism_gateway` as `NOLOGIN` and grants access to the Prism tables it uses. Migration `0005_retention_owner` keeps the schema, purge function and its tables under the migration owner because Relay's purge login calls that function. Apply it with the same owner used to create the Prism tables. On an upgrade from a schema owned by `prism_gateway`, that owner also needs authority to reclaim the schema and replace the routine. As the role administrator, enable the gateway login and set a password through your secret provisioning process (for example, `\password prism_gateway` in psql).
+
+If migration 0005 rejects a `TRIGGER` privilege, revoke it on `prism.reservations`, `prism.requests` or `prism.rate` from the role that receives it, including `PUBLIC` if applicable. Correct the default table ACL if it supplied the grant, then rerun the migration.
+
+```sql
+ALTER ROLE prism_gateway LOGIN CONNECTION LIMIT 10;
+```
+
+Set the gateway's `PRISM_DATABASE_URL` to the `prism_gateway` login on the same database. For the add-on Compose profile, set this variable in `.env` or the environment and use `postgres` as the hostname for the bundled database. The gateway checks its identity, grants and limit before serving, with a 2-second connection deadline and a 6-second query deadline. Keep the gateway role out of other roles, and keep its credentials separate from migration and Relay credentials. Restore operators should precreate `prism_gateway` before restoring a database dump containing the Prism schema.
+
+On managed PostgreSQL, an operator can precreate `prism_gateway NOLOGIN CONNECTION LIMIT 10`. If the migration warns about missing authority, complete provisioning and reapply the grants in `0004_database_role.sql`, `0009_prompt_capture.sql` and `0011_pack_data.sql` in one transaction before starting the gateway. Keep `CONNECT` available to `prism_gateway` on the Prism database when it has been revoked from `PUBLIC`.
+
+The 10-connection limit is shared across the cluster by all processes using this login. Include those 10 connections alongside api, worker, purge, and administrative connections in the database connection budget. With a pooler, preserve database authentication as `prism_gateway`.
+
+### Prism showcase stack
+
+The showcase runs the gateway on its own, with no Relay service (REQ-520, D-1011). It is its own Compose project, `relay-prism`, so it can run beside the graded stack.
+
+1. Set `PRISM_GATEWAY_PASSWORD` (16 or more letters and digits, for example `openssl rand -hex 16`) and `PRISM_DEMO_KEY` (32+ characters) in `.env` or the environment.
+2. Start it: `docker compose -f compose.prism.yaml up -d --wait`. Postgres creates the `prism_gateway` login on its first start, `prism-migrate` applies Prism's migrations as the owner and seeds the `demo` key, then the gateway starts.
+3. Call it on `http://127.0.0.1:8091/v1/chat/completions` with `Authorization: Bearer $PRISM_DEMO_KEY`. The mocks are on 9101 (alpha) and 9102 (beta); `curl -X POST 127.0.0.1:9101/admin/config -d '{"mode":"down"}'` makes the next call fail over to beta.
+4. Stop it with `docker compose -f compose.prism.yaml down`, adding `-v` to drop its database.
+
+If Postgres exits on its first start with `PRISM_GATEWAY_PASSWORD must be 16+ letters and digits`, set the variable, then run `docker compose -f compose.prism.yaml down -v` before starting again: the database directory already exists, so Postgres won't rerun its init script. The login is created only with a new volume, so the same applies after changing the password. If the gateway exits naming `prism_gateway`, its password doesn't match the one the volume was created with, or the variable is unset.
+
+`prism-migrate` also loads the pack in `apps/prism-lite/data` (REQ-521): four `showcase` keys, the price table and the `fast` and `smart` chains. The keys are `prism-team-alpha` (both aliases), `prism-team-beta` (`fast` only, so `smart` is 403 `model_not_allowed`), `prism-team-throttled` (2 requests a minute, so the third is 429) and `prism-team-broke` (no budget, so every call is 402). The `demo` key stays a `relay` key, held by the database to one pass with no semantic cache and no streaming. The gateway reads the chains and prices when it starts. After editing a pack file, run `docker compose -f compose.prism.yaml up -d --force-recreate prism-migrate prism-lite`: a changed chain becomes a new version of its alias, and identical files change nothing. A file that fails its checks stops `prism-migrate` with every problem listed by file and path, and the database is left as it was.
 
 ## Local login
 
@@ -323,6 +426,23 @@ Under `RELAY_PROFILE=production` the worker refuses `http_request` calls (and `n
 - If the destination is public and still refused, the name has at least one private or reserved answer in DNS; the guard refuses the name whole. Fix the record rather than allowlisting it.
 - `RELAY_SSRF_GUARD=false` turns the guard off. Only do that on a worker whose network can't reach anything you'd mind a workflow author reaching.
 
+## AI gateway (production)
+
+The AI gateway is Prism-lite run as a product service under `RELAY_PROFILE=production` ([ADR-0006](adr/0006-ai-gateway.md), REQ-410). It is off by default. Graded can't turn it on as a product feature: the worker refuses `RELAY_AI_GATEWAY` under graded, the gateway refuses to start when given `RELAY_PROFILE=graded`, and core compose never starts it. The v1 add-on run (`--profile addons` plus a worker override with `AI_PROVIDER=prism`) still works under graded.
+
+1. **Provision the database login.** Run `prism-migrate` (the gateway image, `node dist/migrate-main.js`) after Relay's migrations, as the Prism migration owner, then enable the `prism_gateway` login as in [Prism-lite database login](#prism-lite-database-login).
+2. **Start the gateway** from the `relay-prism-lite` image with `RELAY_PROFILE=production`, `PRISM_DATABASE_URL` as `prism_gateway`, `PRISM_HOST=0.0.0.0` and its upstream settings (SAD section 13, Prism-lite env). Keep port 8090 on the private network; only the workers call it.
+3. **Point the workers at it.** Set `RELAY_AI_GATEWAY=true`, `AI_PROVIDER=prism`, `AI_BASE_URL=http://<gateway>:8090/v1`, `AI_MODEL` to an alias (`fast` or `smart`) and `AI_API_KEY` to a virtual key, then restart them.
+
+- **Search its request log.** Set `PRISM_ADMIN_TOKEN` (32+ random characters, `openssl rand -hex 32`) on the gateway and restart it; unset, it serves no admin route. `GET /admin/requests` with `Authorization: Bearer <token>` lists calls newest first and takes `from`, `to`, `route`, `connection`, `model`, `status`, `fallback`, `trace_id`, `run_id` and `step_seq` (REQ-419). A step's calls are found by `run_id` and `step_seq`, a run's log lines by the row's `trace_id`. On a large `prism.requests`, prebuild migration 0008's two indexes first, exactly as written (0008 refuses any other definition): `CREATE INDEX CONCURRENTLY requests_step_key ON prism.requests (idempotency_key text_pattern_ops);` and `CREATE INDEX CONCURRENTLY requests_trace ON prism.requests (trace_id);`.
+- **Show the request log in Relay.** Give the api the same token as `AI_GATEWAY_ADMIN_TOKEN` (or `AI_GATEWAY_ADMIN_TOKEN_FILE`) and the gateway's base URL as `AI_GATEWAY_ADMIN_URL`, with `RELAY_AI_GATEWAY=true`, and restart it. `GET /ai/requests` then takes the same filters for any signed-in member. A 500 `internal_error` (message `Internal error`) there with `ai gateway request log unavailable` in the api log means the gateway didn't answer: the log line's `reason` is `upstream_network` or `upstream_timeout` when it is down or slow, `status_401` when the two tokens differ, and `unexpected_shape` or `unparsed_json` when the gateway and api versions disagree.
+- **The worker exits with `AI_PROVIDER: prism needs RELAY_AI_GATEWAY=true under production`.** Production uses the gateway only as a deliberate switch. Set the flag, or move the worker to `direct` or `mock`.
+- **The worker exits with `RELAY_AI_GATEWAY: needs AI_PROVIDER=prism`.** With the flag on, every `ai` step must go through the gateway. Set `AI_PROVIDER=prism` and the gateway's URL.
+- **The gateway exits with `invalid prism-lite config: RELAY_PROFILE (the AI gateway never runs under graded)`.** It was given the graded profile. Set `RELAY_PROFILE=production`, or leave it unset for the local add-on run (`--profile addons`).
+- **The worker exits naming both `RELAY_AI_STRUCTURED_OUTPUT` and `RELAY_AI_GATEWAY`.** Structured output needs `AI_PROVIDER=direct` and the gateway needs `prism`, so the two can't be on together. Turn structured output off on a gateway worker.
+- **A host run of the gateway exits naming `RELAY_PROFILE`.** `.env.example` sets `RELAY_PROFILE=graded`. Start the local add-on with `RELAY_PROFILE= node --env-file=.env dist/main.js` (the same for `migrate-main.js`); an empty value counts as unset.
+- **Turning it off.** On every worker set `RELAY_AI_GATEWAY=false`, `AI_PROVIDER=direct` (or `mock`), and move `AI_BASE_URL`, `AI_MODEL` (a dated model id under `direct`) and `AI_API_KEY` off the gateway, then restart them and stop the gateway. `AI_PROVIDER` alone changes no URL. Steps waiting in `retry_wait` retry with the new settings and the same step key.
+
 ## Secrets store
 
 With `RELAY_SECRETS=true` (production profile only, on the api and the worker) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.
@@ -360,7 +480,7 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **409 `workflow_not_published`.** The workflow is a draft now. Publish it, then re-run.
 - **400 naming `"version": "current"`.** The run is from before workflow versions (REQ-220), so only the current version can run; send `"version": "current"`.
 - **422 `secret_missing`.** A secret the workflow references has no active version now; secrets are pinned at their current versions, as for a trigger. `PUT` it, then re-run.
-- **Side effects run again.** A re-run has new step keys, so an email or refund the original sent is sent again. Check the steps of the original first. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger seq from before the re-run.
+- **Preview side effects before confirming.** In the signed-in console, open Re-run or call `GET /runs/{id}/rerun/preview` with an API key that can trigger the run’s workflow. The read-only preview shows which sends already happened, may have happened, or could happen if reached. Gates ask again if reached. The possible repeat count covers recorded sends from the source run. Edited input and a different workflow version can change the execution path. Idempotency keys use `{run_id}:{step_seq}`, so re-run sends are not deduplicated against the original. To check a drill that re-runs on purpose, run `python3 pack/scripts/duplication_check.py --since <seq>` with the ledger sequence from before the re-run.
 - **Find re-runs of a run.** `SELECT id, status, created_at FROM runs WHERE rerun_of = '<run>' ORDER BY created_at;`
 
 ## Bulk cancel and re-run
@@ -378,19 +498,165 @@ Some v2 features change what a run needs from the worker that runs it: today, se
 - **Side effects.** A bulk re-run repeats each run's side effects under new keys, as a single re-run does (see Re-running a run). The new runs: `SELECT run_id, new_run_id FROM bulk_action_runs WHERE bulk_action_id = '<id>' AND outcome = 'done';`
 - **After a crash.** Nothing to do: an item and its run's change commit together, so a restarted api carries on where the last commit left off and never acts on a run twice.
 
+## Recovering a failed run
+
+Recovery is available in production after migrations 0044 and 0045. Deploy the feature-aware
+claim protocol, drain workers that predate it, and deploy production workers that announce
+`failed_run_recovery`. Set the same `ENGINE_MAX_STEPS_CEILING` on every API and worker
+(default 1000), then set `RELAY_RECOVERY=true` on the API. The startup presence check requires
+the recovery feature on every live worker. Preview and confirmation reject new recovery with
+`worker_step_ceiling_unverified` when no fresh worker announces all features the child needs
+or a live worker has a different or unknown ceiling. Each child records the admitted ceiling in
+its claim requirements. Before changing the ceiling or rolling back admission, turn off
+`RELAY_RECOVERY` and keep workers with the original ceiling until their recovery jobs finish.
+
+1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`. Review the
+   failed occurrence, carried steps, skipped sensitive effects, any gate to ask again and the
+   remaining step budget.
+2. Send `POST /runs/{id}/recover` with `{"confirm":true}`. A new child returns 202. Retrying
+   after a timeout returns 200 with the same child and its current status. A 503 `queue_full`
+   includes `Retry-After: 30`.
+3. Open the child trace. The original run stays failed and links to the child. The child uses
+   the original input, version and secret pins. A fresh approval belongs to the child, so the
+   configured self-approval policy applies to the operator who recovered it.
+
+A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove that no
+upstream effect landed. Reconcile that effect externally before considering a deliberate
+re-run. A missing boundary, exhausted step budget, missing pin, draft workflow or purged
+recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
+
 ## Run retention
 
 With `RELAY_RETENTION` on (production profile, on by default) a workspace keeps finished runs for the days its admins set, and every api replica purges older ones (REQ-267, D-328). Nothing is deleted until someone sets a retention.
 
-- **Set it.** As an owner or admin: `curl -X PUT .../settings/retention -H 'content-type: application/json' -d '{"run_retention_days": 90}'` with the session cookie, or the demo token. `null` turns it off. API keys can't. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
+- **Set it from the console.** As a production owner or admin, open **Settings → Admin → Data and retention**. Save 1–3650 retention days or select **Keep finished runs indefinitely**. To erase by run ID or subject, enter the target and type `ERASE`. Confirm each subject batch separately. When runs are held or live, wait until they can be erased before trying again.
+- **Set it through the API.** Use the owner or admin session example in [Admin API](#admin-api). Set `run_retention_days` to `null` to turn retention off. Each change is an audit row: `SELECT occurred_at, actor_id, summary FROM audit_events WHERE area = 'data' AND action = 'retention_changed' ORDER BY occurred_at DESC;`
 - **It can't be undone.** A purged run, its steps (prompts and model replies included) and its approvals are gone; only a backup brings them back (Backup and restore). Shorten a retention in steps, and take a backup first.
 - **The purge login.** The job deletes as `relay_purge`. Create a login for it as for the api (Database roles), `CREATE ROLE relay_purge_login LOGIN PASSWORD '<from the secret store>' IN ROLE relay_purge;`, and set `DATABASE_PURGE_URL` on the api. Never make the api's own login a member of `relay_purge`: every api session could then delete runs. On the compose stack, where everything connects as the owner, `postgres://relay:relay@postgres:5432/relay?options=-c%20role%3Drelay_purge` works. Without it the api logs `run retention is on but DATABASE_PURGE_URL is not set` at start, runs no purge, and answers `PUT` with a number 409 `retention_unavailable`.
-- **Watch it.** `relay_runs_purged_total` counts deleted runs. Each batch writes a `purge_batch` audit row with the counts deleted and held: `SELECT occurred_at, summary FROM audit_events WHERE area = 'data' AND action = 'purge_batch' ORDER BY occurred_at DESC LIMIT 20;`
+- **Watch it.** `relay_runs_purged_total` counts deleted runs. Each batch that deletes runs writes a `purge_batch` audit row with the counts deleted and held. The API has no timestamp or total for the latest complete pass, so the Data page omits that summary. To inspect individual batches: `SELECT occurred_at, summary FROM audit_events WHERE area = 'data' AND action = 'purge_batch' ORDER BY occurred_at DESC LIMIT 20;`
 - **Old runs that stay.** A run is held, not deleted, while a worker, a cancel or a bulk action holds its job or run row, while a re-run of it is still live, and while a change feed consumer hasn't read past its events. A run held pass after pass usually means a stalled consumer: check `relay_change_feed_lag_seconds` and the cursors (Change feed falling behind). Runs not yet finished are never purged, however old.
 - **Load.** A pass runs up to 20 batches of `RELAY_PURGE_BATCH` (500) runs, every `RELAY_PURGE_EVERY_SECONDS` (3600). The first pass after setting a short retention on a big workspace takes several passes to catch up; that is intended. Lower the batch if `pg_stat_activity` shows the delete holding locks or replication falls behind.
 - **On a large table.** Migration 0028 builds `runs_finished_idx` in the migration's transaction. On a big `runs` table, build it first with `CREATE INDEX CONCURRENTLY runs_finished_idx ON runs (workspace_id, finished_at, id) WHERE finished_at IS NOT NULL;` (Indexes on a large table); the migration then skips it.
 - **Audit events stay.** Run retention never deletes audit rows. Retire them as whole sealed months (Roles and grants, the audit trail paragraphs).
 - **Erase on request.** For one run: `POST /runs/{runId}/erase` with `{"confirm": true}`. For a person: `POST /data/erasure` with `{"subject": "<email or customer id>", "confirm": true}`, repeated until it answers `more: false`, `held: 0` and `live: 0`. A `live` run is still going: cancel it (`POST /runs/{id}/cancel`) or wait, then call again. Use the most specific subject you have; a short one such as a first name matches every run that mentions it. A call scans the workspace's runs, steps and approvals, so on a large workspace it can hit the statement timeout (503 `database_unavailable`); lower `RELAY_PURGE_BATCH` does not help there, so run it in a quiet period. Record the request: the audit row has the counts and who asked, never the subject. The subject is a bound query parameter, so a Postgres server with `log_min_duration_statement` or `log_statement = 'all'` can still write it to the server log: turn those off, or treat that log as personal data. Not erased: approval comments copied into `approvals` audit rows, which retire with their month (Roles and grants, the audit trail paragraphs), and anything already sent out (emails, webhooks, logs shipped elsewhere).
+
+## Console administration (REQ-432, REQ-434, REQ-435, REQ-437, REQ-443)
+
+Open **Settings → Admin** in a signed-in console. Production owners and admins can manage API keys, secrets, outbound webhooks and schedule pause or resume. **Data and retention** manages finished-run retention and erasure when the feature is enabled (REQ-441). Under graded it shows read-only guidance. Inbound URLs come from published workflows. Use **Members and roles** to manage the roster and issue invitations in production.
+
+API keys sit under **Access**. Secrets, Outbound webhooks and Schedules sit under **Automation**, and the old `#/settings/<section>` links redirect there. Other members can read schedules but get no pause or resume controls. Leaving a section while a new API key or signing secret is being issued asks first, and a one-time value that arrives after you leave is discarded. With `RELAY_ADMIN_INTEGRATIONS=true` in production, a section whose backing flag (`RELAY_API_KEYS`, `RELAY_SECRETS`, `RELAY_WEBHOOKS` or `RELAY_SCHEDULES`) is off names that flag and makes no calls to its routes. Set the named flag and its prerequisites, then restart: `RELAY_SECRETS` needs `RELAY_SECRETS_KEK`, and `RELAY_WEBHOOKS` needs `RELAY_SECRETS`. The api and the worker both read `RELAY_SECRETS` and `RELAY_WEBHOOKS`, so set them and `RELAY_SECRETS_KEK` on both. The worker also needs `RELAY_SSRF_GUARD` for webhooks. With the flag off, a disabled section shows the API's unavailable message as before.
+
+**Workspace overview** shows the name and ID of the workspace this deployment serves. In production, owners and admins can open **Runtime limits** to see the effective quotas, their sources, and the last database editor and timestamp. Save a database-backed quota or create an override for a default within the displayed range. If another administrator saved first, the console reloads the current settings. Review the new value before saving again.
+
+For an environment override, change the variable shown in **Runtime limits** and restart the API. The rate limit window and profile are read-only boot settings. Use **System** to see the API's boot profile and which feature flag values come from environment variables or profile defaults. To change boot configuration, update the deployment and restart the affected processes.
+
+In production, open **Features** under **System** for every registered flag, including its default for the active profile and which profiles allow it. Each flag's heading names the environment variable to change. The page shows the API's current values and sources. For a worker-only flag, check the worker's environment and startup log.
+
+### First-run setup (REQ-431)
+
+Set `RELAY_SETUP_WIZARD=true` in the production API's environment and restart it. Provision the first workspace owner and configure local or OIDC sign-in before opening the console. A workspace with no workflows opens setup for its owner on sign-in. The wizard saves the workspace name, confirms the current sign-in method, offers teammate invitations when OIDC is configured, and creates a showcase or blank workflow draft. The owner can skip and use **Settings → Admin → Workspace overview → Resume setup** later.
+
+## Admin API
+
+In production, runtime settings accept an owner or admin session or a bearer key with `settings:manage` (REQ-446). Apply migration 0039 before issuing a key with that scope. Key management, secrets, outbound webhooks, audit, retention and erasure remain session-only in the default production configuration. Routes controlled by feature flags require their flags to be enabled.
+
+Set `API_URL` to the API's HTTPS base URL, `SETTINGS_API_KEY` to the issued key and `COOKIE_JAR` to a curl cookie jar containing an active owner or admin session. Set the resource IDs used below from the corresponding list responses. Cookie-authenticated writes require `x-relay-csrf: 1`.
+
+### Runtime settings
+
+```sh
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" "$API_URL/settings/runtime/hook_ip"
+curl --fail-with-body -H "Authorization: Bearer $SETTINGS_API_KEY" -X PUT \
+  --json '{"version":0,"value":700}' "$API_URL/settings/runtime/hook_ip"
+```
+
+Use the current version from the read response. Version 0 creates the first stored value.
+
+Each setting resolves env first, then the workspace and organization values, then the default, and the response names the `source` (`env`, `workspace`, `org` or `default`). `levels` and `workspace_override` say where it can be set: a workspace value beats the organization's only where `workspace_override` is true. Otherwise an organization value binds the workspace, which gets 403 and `readonly: true`, and a workspace value only fills in while the organization has none. Today `hook_ip` is bound that way, because the per-address limit protects ingress every workspace shares. Send `"value": null` at the current version to clear a value so the next level applies.
+
+An organization owner or admin sets the value every workspace inherits with a workspace admin session; API keys are refused. Use `org_version` from the read response:
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"version":0,"value":250}' "$API_URL/settings/org/hook_ip"
+```
+
+### API keys
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"name":"quota automation","scopes":["settings:manage"]}' "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/api-keys/$KEY_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/api-keys/$KEY_ID/revoke"
+```
+
+### Secrets
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json @secret.json "$API_URL/secrets/$SECRET_NAME"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/secrets/$SECRET_NAME/versions/$SECRET_VERSION/revoke"
+```
+
+Provide the new secret in `secret.json` as a JSON object with a `value` string.
+
+### Outbound webhooks
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"url":"https://receiver.example.com/relay","event_types":["run.succeeded"]}' "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PATCH \
+  --json '{"description":"Run notifications"}' "$API_URL/webhooks/$WEBHOOK_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/rotate-secret"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/webhooks/$WEBHOOK_ID/deliveries"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X POST \
+  "$API_URL/webhooks/$WEBHOOK_ID/deliveries/$DELIVERY_ID/redeliver"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/webhooks/$WEBHOOK_ID"
+```
+
+### Audit
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/verify"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/audit-events/export?format=jsonl"
+```
+
+### Projects
+
+Apply migrations 0046 to 0049 first, then set `RELAY_WORKSPACE_PROJECTS=true` on the production api. 0046 gives every workspace a default project and 0047 moves unassigned workflows into it. 0048 adds the required-project check as `NOT VALID` and 0049 validates it, so the scan that checks existing rows doesn't block writes. Keys and the demo token get 403 on these routes; use a session.
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/projects"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' --json '{"name":"Ops"}' "$API_URL/projects"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json "{\"project_id\":\"$PROJECT_ID\"}" "$API_URL/workflows/$WORKFLOW_ID/project"
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/workflows?project_id=$PROJECT_ID"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X DELETE "$API_URL/projects/$PROJECT_ID"
+```
+
+Deleting returns 409 `project_not_deletable` while the project holds workflows or is the workspace default. Move the workflows out first. Turning the flag off hides the routes and the filter; assignments stay.
+
+### Retention and erasure
+
+```sh
+curl --fail-with-body -b "$COOKIE_JAR" "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' -X PUT \
+  --json '{"run_retention_days":90}' "$API_URL/settings/retention"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"confirm":true}' "$API_URL/runs/$RUN_ID/erase"
+curl --fail-with-body -b "$COOKIE_JAR" -H 'x-relay-csrf: 1' \
+  --json '{"subject":"person@example.com","confirm":true}' "$API_URL/data/erasure"
+```
 
 ## Schedules
 
@@ -450,9 +716,26 @@ The browser lands on the console (`/console/`) signed in, or on its sign-in page
 | `mfa_required` | `mfa_required` | The ID token's `amr` shows one factor or none. Turn on MFA at the provider for that person, or, if the provider enforces it without sending `amr`, set `RELAY_OIDC_MFA=idp` |
 | `no_account` | `no_account` | The account proved itself but no enabled user matches: no user with that email, the email isn't verified, the user is disabled, the user has local login (link by hand, above), or the user is already linked to another account at this provider |
 
+### Workspace invitations
+
+In production, open **Settings → Admin → Access → Members and roles** as an owner or admin. Enter the invitee's email and role, then copy the one-time token from the result and send it privately. Relay does not send email. Reissuing an invitation invalidates the previous token for that address. The token expires 24 hours after issuance.
+
+The recipient needs a provisioned Relay account and an OIDC session whose provider asserted the matching verified email during sign-in. For a new invitee, create an SSO account with no workspace membership:
+
+```sh
+DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
+  node dist/user-create.js --sso-only --no-workspace --email dev@example.com
+```
+
+The invitee gains workspace access when they redeem the invitation. Local sessions and OIDC sessions without the matching verified claim cannot redeem invites.
+
+From a client using the invitee's session cookie, send `POST /workspace/invites/accept` with `Content-Type: application/json`, `x-relay-csrf: 1` and the body `{"token":"<invitation token>"}`. A successful response returns the new membership. An invalid, expired or already redeemed token returns 404. A session without the matching verified email returns 403. Reload the console after acceptance to use the new access.
+
+For automation using an authorized owner or admin session, use `GET /workspace/members`, `PATCH /workspace/members/{userId}` with `{"role":"editor"}`, `DELETE /workspace/members/{userId}`, or `POST /workspace/invites` with `{"email":"dev@example.com","role":"editor"}`. Include `x-relay-csrf: 1` for writes. Removing a member invalidates any invitation for their email. Only an owner can grant ownership, change an owner's role, remove an owner, or replace or invalidate an active owner invitation. The last owner cannot be demoted or removed. **Member audit log** shows the changes.
+
 ## Roles and grants
 
-Every signed-in person acts in the workspace through one role (REQ-213): `viewer` reads, `approver` also approves and rejects, `editor` also creates, edits, publishes, triggers and cancels, `admin` also manages API keys, and `owner` holds what `admin` does. `user-create --role <role>` sets it when the person is created and defaults to `viewer`. Give the first person `--role owner`. Change roles and per-workflow grants with the owner's database URL, one change per run:
+Every signed-in person acts in the workspace through one role (REQ-213): `viewer` reads, `approver` also approves and rejects, `editor` also creates, edits, publishes, triggers and cancels, `admin` also manages API keys, and `owner` holds what `admin` does. `user-create --role <role>` sets it when the person is created and defaults to `viewer`. Give the first person `--role owner`. Use the owner's database URL for operator role changes and per-workflow grants, one change per run:
 
 ```sh
 DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
@@ -462,9 +745,9 @@ node dist/user-access.js --email dev@example.com --workflow wf_refunds --revoke 
 node dist/user-access.js --email dev@example.com --remove                                # remove from the workspace
 ```
 
-From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on every route. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
+From a checkout, `pnpm --filter @relay/api user:access` takes the same flags. A grant raises a member to `editor` or `approver` on that one workflow, its runs and its approvals; it never lowers their role and gives nothing workspace-wide. Each change applies at the person's next request, and they stay signed in. A person with no role gets 403 "You are not a member of this workspace" on platform routes. A verified invitee can still call the invitation acceptance endpoint. A 403 such as "The viewer role does not allow runs:trigger" means the role or a grant is missing, not a bug. The demo token and API keys are not affected by roles.
 
-**Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Keep at least one `owner` or `admin`: the tool lets you demote or remove the last one, and then nobody signed in can manage keys until you run it again.
+**Upgrading to migration 0009.** People created before it have no role, so after the migration each of them gets 403 on every route until given one. Give each existing person a role with `user-access --role` straight after migrating; the migration deliberately assigns none, since a default could hand out more than intended. Establish an `owner` when preparing a workspace. Once it has an owner, migration 0043 prevents demoting or removing its last owner.
 
 **Who decided an approval (REQ-214).** Each decision records how it was made in `decided_via`: `demo_token`, `api_key` (with the key id in `decided_by`) or `session` (with the user id in `decided_by` and `decided_by_user_id`, and the role they held on that workflow in `decided_role`). Approve and reject accept an optional `{"comment": "…"}` of up to 1000 characters under production. To find what someone decided:
 
@@ -513,7 +796,7 @@ DATABASE_URL="$OWNER_DATABASE_URL" docker compose exec -T -e DATABASE_URL api \
   node dist/key-create.js --name deploy --scope workflows:read,workflows:write,runs:read,runs:write --expires-in-days 90
 ```
 
-Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read` and `approvals:decide`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
+Scopes are `workflows:read`, `workflows:write`, `runs:read`, `runs:write`, `approvals:read`, `approvals:decide` and `settings:manage`. No key can manage keys. From a checkout, `NODE_ENV=production pnpm --filter @relay/api key:create` takes the same flags; without `NODE_ENV=production` it makes an `rly_test_` key, which a production api refuses. The tool says on stderr which kind it made. To keep the demo token on for a trusted lab setup, set `RELAY_DEMO_TOKEN_DISABLED=false` and a `RELAY_DEMO_TOKEN` of at least 43 characters; graded always uses it.
 
 ## Limits
 
@@ -534,6 +817,10 @@ docker compose exec -T postgres psql -U relay -c \
 ## Rate limits
 
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
+
+For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.
+
+Check `source` in the response. An explicit quota env variable wins even after a database write. To use the stored value, remove the env override and restart the API. The rate window and profile may only be set at startup.
 
 Behind a proxy, set `RELAY_TRUSTED_PROXIES` (see below) first: without it every hook seems to come from the proxy, and they all share one address's limit.
 
@@ -698,12 +985,25 @@ What changes with N replicas:
 - **Event streams.** `RELAY_EVENTS_MAX_STREAMS` (500) and the 20 streams per caller are per process, so the deployment holds up to N times each. A client whose replica stops reconnects to another with `Last-Event-ID` and misses nothing within the 10,000-event replay cap; past it the client gets `reset` and refetches.
 - **Bulk actions.** `RELAY_BULK_RATE_PER_SECOND` is per process: divide the rate you want by N.
 - **Scheduler, bulk processor, limits sweeper.** Every replica runs them; claims keep them apart. Nothing to elect or pin.
-- **Rate limits, login lockout, queue admission.** One shared count in Postgres; the numbers you set are deployment-wide.
+- **Rate limits, login lockout, queue admission.** Counts are shared in Postgres. Rate limit quotas can be stored per workspace, with deployment-wide env overrides.
 - **Auth audit sampling.** Up to 10 rows per kind per minute per replica. `relay_security_events_total` still counts every event.
 - **Database connections and load.** Each replica opens up to `DATABASE_POOL_MAX`; keep N times that plus the workers' pools under Postgres's `max_connections` (see "Database connections exhausted"). Each replica also polls `run_events` while it has streams open, and runs the scheduler, bulk and change-feed polls, so idle database load grows with N.
 - **Metrics.** Scrape every replica's `API_METRICS_PORT`. Sum counters such as `relay_security_events_total` across replicas, but take `max()` of gauges that count the whole database, such as `relay_approvals_pending`, which every replica reports.
 
 To check a new replica: `curl -s http://127.0.0.1:8081/ready` answers 200, and a run triggered through one replica reads back through the other.
+
+## Scale-determinism drill
+
+Run REQ-641 from the repository root against an idle, disposable core Compose stack with the graded profile and the pack workflows published. Export the stack's `RELAY_DEMO_TOKEN` in the shell. The drill resets the mock world's ledger, idempotency cache and orders before each pass, and it writes runs to the stack's database. It needs Docker Compose and Python 3 on the host.
+
+```sh
+docker compose up -d --build --wait
+pnpm drill:scale --seed 641 --runs 32 --timeout-ms 420000
+```
+
+Those flags show the defaults. `--runs` accepts 24–100 runs per pass. `--timeout-ms` sets the timeout for each wait for runs to succeed. The workload uses the pack's small auto-approved expense sample (`pay_102`) with distinct descriptions for each input. A 3 s mock latency keeps calls in flight for the seeded SIGKILL at three workers and for the SIGTERM drains at ten. A temporary Compose override sets the worker drain deadline to 500 ms so the drill exercises lease handback.
+
+A passing line shows the common SHA-256 ledger hash, zero duplicates, one reclaim for the killed worker, zero reclaims in the drain wave and how many observed leases returned to the ready queue. The drill checks the stopped workers' exit codes and reads `jobs` before restarting any worker. It reads the drain wave's `runs.reclaim_count` after completion. It restores one worker with the original Compose configuration and restores the mock world's fault settings on exit. The scaled-pass ledger remains available for inspection.
 
 ## Postgres failover and PgBouncer
 
@@ -725,7 +1025,7 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 
 - The api answers 503 `database_unavailable` and `/ready` turns 503, so a proxy using `health_uri /ready` holds traffic until the new primary answers.
 - A run whose worker was between checkpoints only sees its heartbeats fail (`heartbeat failed` in the log). If the switch takes less than `WORKER_LEASE_MS` (20 s by default) the next beat renews the lease and the run carries on; if it takes longer, the lease lapses on the database clock and the next claim resumes the run from its last committed step, exactly as after a worker crash.
-- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed; the worker stops handling the run without releasing it, so the run waits out its lease and the next claim resumes it from whatever committed.
+- A run whose checkpoint was in flight fails that checkpoint with a database error. Its commit may or may not have landed, so the worker never repeats it. It hands the lease back instead, with a fenced release that counts a reclaim (`run released after a database failure` in the log), as soon as the database answers again, and the next claim resumes the run from whatever committed. If the database stays down for longer than `WORKER_LEASE_MS`, the worker gives up (`release after a database failure gave up; the lease will lapse`) and the run waits out its lease as before (REQ-646).
 - Nothing needs restarting. Check: `SELECT count(*) FROM jobs WHERE state = 'leased' AND lease_expires_at < now();` falls to 0 within a lease period, and `relay_lease_reclaims_total` rises by at most the number of runs that were in flight.
 
 **PgBouncer.** Relay works through PgBouncer in **transaction** pooling mode, with these settings:
@@ -733,10 +1033,73 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 - Run every migrate step (`migrate`, and `trustdesk-migrate` and `prism-migrate` with the add-ons) against Postgres directly, on a second URL that bypasses the pooler. node-pg-migrate takes a session-level advisory lock that transaction pooling can't hold.
 - Each pool sets `statement_timeout`, `idle_in_transaction_session_timeout` and, on the api's and the purge job's pools, `lock_timeout` as startup parameters, which PgBouncer refuses unless told to ignore them. Add them to `ignore_startup_parameters`, then set the same values on each login role so they still apply, for example `ALTER ROLE relay_api_login SET statement_timeout = '5s';` (the values are the `DATABASE_STATEMENT_TIMEOUT_MS`, `DATABASE_IDLE_TX_TIMEOUT_MS` and `DATABASE_LOCK_TIMEOUT_MS` variables; see "Database roles"). Do it for `relay_api_login`, `relay_worker_login` and `relay_purge_login`, and keep those logins separate, since `lock_timeout` is the api's and purge's setting, not the worker's. Set them on the login role, not the group role: a role's settings don't pass to its members. The client-side query timeout stays in force either way.
 - Through PgBouncer the purge job needs its real `relay_purge_login`. The compose stack's `options=-c role=relay_purge` URL is a startup parameter too, and ignoring it would silently drop the role switch.
-- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Keep the defaults otherwise. Apart from the workers' wake-up `LISTEN` on `DATABASE_LISTEN_URL`, which goes straight to Postgres, Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
 - Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
 
-PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
+PgBouncer isn't part of the core compose stack. The fault drills below run the worker through PgBouncer 1.24 in transaction mode with the startup parameters above ignored. They connect as the `relay` superuser, so they don't check the per-login timeouts. Their restart and connection-cut scenarios check the behaviour described above: a run whose checkpoint loses its connection waits out its lease, then resumes from its last committed step (about 19 s in E-018, within bounds of 30 and 60 s).
+
+## Fault drills
+
+Run REQ-593 from the repository root with Docker, Docker Compose and Python 3 on the host and the images built (`docker compose build`). Export a `RELAY_DEMO_TOKEN` for the drill's own api. The drill starts its own Compose project, `relay-faults`, from `compose.yaml` and `compose.faults.yaml` on ports 25432, 28080, 28474 and 29210, so the dev stack can keep running, and removes it with its volumes at the end.
+
+```sh
+docker compose build
+pnpm chaos:faults --out faults.json
+```
+
+`--only postgres-restart,disk-full` picks scenarios, `--runs` sets the wave size (8 by default, 2 to 40) and `--keep` leaves the stack up for a look at the logs (`docker compose -p relay-faults logs worker`). Take it down afterwards with `docker compose -p relay-faults -f compose.yaml -f compose.faults.yaml down -v`.
+
+In the drill stack two workers reach Postgres through Toxiproxy, then PgBouncer, then Toxiproxy again, and open their `LISTEN` session through a proxy of its own; they reach the mock world through Toxiproxy. Postgres keeps its data on a 192 MB tmpfs and runs under a restart loop, so a restart or a full disk keeps the container and its data. PgBouncer retries a failed server login after 1 s (D-1004), not its 15 s default. Each scenario sends a wave of auto-approved expenses with a 1.5 s mock latency and lands the fault while sends are in flight:
+
+| Scenario | Fault | Bound from the heal |
+|---|---|---|
+| `postgres-restart` | `pg_ctl stop -m fast`; the loop starts Postgres 2 s later | 60 s |
+| `pgbouncer-drop` | every connection on both PgBouncer legs and the `LISTEN` session cut for 3 s | 30 s |
+| `latency` | 150 ms each way to Postgres, 700 ms each way to the mock world, for the whole wave | 60 s from the first submit |
+| `postgres-partition` | worker traffic to Postgres blackholed for 30 s, longer than the 20 s lease | 60 s |
+| `upstream-partition` | mock world responses blackholed for 12 s, so sends land but go unanswered | 60 s |
+| `clock-skew-ahead`, `clock-skew-behind` | worker wall clock 5 min ahead or behind (`RELAY_FAULT_CLOCK_SKEW_MS`, timers unchanged) | 60 s from the first submit |
+| `disk-full` | Postgres data disk filled to the last byte for 20 s | 90 s |
+
+A scenario passes when every run is terminal within the bound, a failed run has an error code, every succeeded run sent its email exactly once, the pack's `duplication_check.py` exits 0, no worker exited, and the fault left evidence (a new postmaster start time, a `DatabaseFailureError` from the worker's pool, the added latency in step durations, a reclaim after the partition, a replayed send, the skewed log clock, or `No space left on device` in the Postgres log). Latency, clock skew and the response-path partition must cause no reclaim. Record each release's lines in EXPERIMENTS.md, as E-018 does. Between scenarios the drill cancels any run the last one left open. If a scenario can't put the stack back afterwards, for example Postgres doesn't come back, the rest are reported `not run` with the reason.
+
+If a scenario fails, keep the stack with `--keep` and read the worker and Postgres logs from the injection time. A run left `running` past the bound usually holds an expired lease nobody claimed: check `SELECT run_id, lease_owner, lease_expires_at FROM jobs WHERE state = 'leased';` in the drill database.
+- Keep the defaults otherwise. Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
+- Set `server_login_retry` to 1 s. Its 15 s default keeps answering every new client with the last login error for 15 s after Postgres comes back, so a restart that took 2 s holds the worker's lease hand-back (REQ-646) and every new query for 15 s. In the REQ-593 drill, restart recovery fell from 18.4 s to 6.2 s with 1 s (EXPERIMENTS E-019).
+- Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
+
+PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
+
+## Kubernetes (Helm)
+
+`deploy/helm/relay` deploys the api and workers to Kubernetes 1.30 or later (REQ-270, D-415). Postgres isn't in the chart: bring a primary that fails over synchronously ("Postgres failover and PgBouncer").
+
+1. **Images.** Build and push the api and worker images, and set `image.api` and `image.worker` with each `digest` (`sha256:…`). A digest wins over the tag; a malformed one stops the render.
+2. **Secrets.** The chart never creates one. Make three from your secret store, each with at least `DATABASE_URL`:
+   - `secrets.migrate`: the schema owner, straight to Postgres, never through PgBouncer.
+   - `secrets.api`: `relay_api_login`, `RELAY_DEMO_TOKEN` (always required, 43 characters or more), and the OIDC, KEK and purge settings your flags need. The chart mounts no files, so the KEK goes in `RELAY_SECRETS_KEK`, not `RELAY_SECRETS_KEK_FILE`.
+   - `secrets.worker`: `relay_worker_login`, and `AI_PROVIDER`, `AI_MODEL` and `AI_API_KEY` (required even for the mock provider). If `DATABASE_URL` goes through PgBouncer, add `DATABASE_LISTEN_URL` straight to Postgres, since the production profile's wake-up `LISTEN` needs a session.
+   - Behind an ingress controller, set `RELAY_TRUSTED_PROXIES` on the api to the controller's pod range ("TLS and the reverse proxy"). Otherwise every webhook caller shares the controller's address and one rate-limit bucket.
+   Any other variable from SAD section 13 goes in the same Secret or under `api.env`, `worker.env` or `migrate.env`. A variable the chart sets itself (the profile, ports, `METRICS_HOST`, `WORKER_CONCURRENCY`, `DATABASE_POOL_MAX`, `WORKER_ID`) refuses to render there: use the chart's value.
+3. **Install.** `helm upgrade --install relay deploy/helm/relay -f my-values.yaml --timeout 11m`. The longer timeout outlasts the migrate Job's 10-minute deadline: at helm's default 5 minutes it would give up, and the next attempt would delete a Job that may still be migrating. The migrate Job runs first, on install and on every upgrade, and the api and workers roll only after it exits 0. If it fails, `kubectl logs job/relay-migrate` shows why and nothing else changed (with release name `relay`; names are `<release>-relay-…` for any release name not containing `relay`).
+4. **Check.** `kubectl rollout status deploy/relay-api` and `deploy/relay-worker`, then `pnpm verify:smoke` against the Service (`kubectl port-forward svc/relay-api 8080:80`).
+
+What the chart does for you:
+
+- **Probes.** The api: liveness `/health`, readiness `/ready` (503 while draining), a startup probe. The worker: liveness `/health` on its metrics port and no readiness, since it serves no traffic. Neither probe touches the database, so an outage restarts nothing.
+- **Stopping.** The api keeps serving for `api.preStopSeconds` (5) while endpoints drop it, then drains; workers get 40 s against their 30 s drain. A rollout surges one pod at a time and never goes below the replica count, and PodDisruptionBudgets keep one api up (only with two or more, so a single api never blocks a node drain) and take one worker at a time.
+- **Scaling guards.** Helm refuses to render if the worker pools and LISTEN connections plus the api's main pools exceed `postgres.maxConnections`, or if `worker.terminationGracePeriodSeconds` is at or below the worker drain interval plus 5 s (REQ-642). Set `postgres.maxConnections` (default 100) to the server's `max_connections` minus `superuser_reserved_connections`. The worker count comes from `keda.maxReplicas` with KEDA enabled and `worker.replicas` otherwise. Configure the api pool (10 by default) in `api.env.DATABASE_POOL_MAX` and the drain interval (30000 ms by default) in `worker.env.WORKER_DRAIN_MS`. These chart values take precedence over matching keys in Secrets. Allow room for the purge pool and other clients when sizing the deployment ("Database connections exhausted").
+- **Hardening.** Non-root, read-only root filesystem with an in-memory `/tmp`, no capabilities, no privilege escalation, RuntimeDefault seccomp, no service-account token.
+- **Metrics.** Pods carry `prometheus.io/scrape` and `prometheus.io/port` (9465 api, 9464 worker); the Service exposes only the api's HTTP port.
+- **`WORKER_ID`** stays unset, so each pod gets its own (D-414).
+
+**KEDA.** With KEDA 2.x installed, set `keda.enabled=true` and `keda.secret` to a Secret whose `connection` key is a `postgres://` URL for a login that can read `jobs` (`relay_worker_login` will do). KEDA then polls every `keda.pollingInterval` seconds and counts the runs workers hold plus the jobs due to be claimed (priority credit included; runs waiting on a delay or an approval don't count), and keeps one worker per `keda.jobsPerReplica` (default `worker.concurrency`), between `keda.minReplicas` and `keda.maxReplicas`. The floor is 1, never 0: a worker also seals the audit log. Scaling in waits until the load has stayed low for `keda.scaleDownStabilizationSeconds` (300), and a removed worker drains like any other. Turning KEDA on for a release that ran without it drops the Deployment's replica count from the manifest, so it can dip to one worker until the autoscaler's first poll: do it when the queue is quiet. KEDA's driver uses prepared statements, so give `keda.secret` a direct Postgres URL, or PgBouncer 1.21+ with `max_prepared_statements` set. If workers don't scale, `kubectl describe scaledobject relay-worker` shows the last query error; check the login and its network path to Postgres.
+
+To scale through Prometheus, set `keda.trigger=prometheus` and `keda.prometheus.serverAddress` to the Prometheus base URL KEDA can reach. This mode uses the maximum `relay_jobs_due_or_leased` across the release's workers, since each reports the same Postgres count, and needs no KEDA database Secret. Configure the worker scrape with `namespace` and `deployment` labels matching the worker Deployment, such as `default` and `relay-worker`. Check those labels and that the gauge has samples if the ScaledObject reports a query error.
+
+To install the saturation alert through Prometheus Operator, set `keda.prometheusRule.enabled=true` and configure the operator's Prometheus rule selectors to include it. Both copies of the alert require the same worker scrape labels and kube-state-metrics with the Kubernetes `namespace` preserved on `kube_deployment_spec_replicas` and `kube_horizontalpodautoscaler_spec_max_replicas`. Use one copy of the rule per release.
+
+**Checking the chart.** `pnpm helm:check` (Docker, python3 with PyYAML and jsonschema, network for the schemas) lints it with Helm, renders it with and without KEDA and digests, validates every object against the Kubernetes 1.30 and 1.35 schemas and KEDA's, checks the rules above, and checks that a missing secret, a bad digest, a port clash, a chart-owned variable in `env`, or a KEDA floor of 0 or ceiling below the floor refuses to render. It also checks that the migrate hook never names a ServiceAccount the release hasn't created yet (it runs on the namespace's default one, with no token). It isn't part of CI.
 
 ## Backup and restore
 
@@ -744,7 +1107,7 @@ The dump is the only backup (SAD section 7, Data governance). `pnpm db:backup [d
 
 1. Dump: `pnpm db:backup`, or by hand `docker compose exec -T postgres pg_dump -U relay -Fc relay > <backup dir>/relay-$(date -u +%Y%m%dT%H%M%SZ).dump`.
 2. Start Postgres alone on a fresh volume: `docker compose down -v`, then `docker compose up -d --wait postgres`. Only Postgres, because the `migrate` service would create the tables first and the restore would then conflict.
-3. Create the group roles first, because a dump's grants and policies name them but roles live outside the database (the SQL is in `scripts/db-restore.sh`, the same as migration 0005's). Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`.
+3. Use the SQL in `scripts/db-restore.sh` to create the three Relay group roles and `prism_gateway NOLOGIN CONNECTION LIMIT 10`. Grants and policies in the dump name these cluster roles. Then restore with no `--clean`, since a fresh database has nothing to drop: `docker compose exec -T postgres pg_restore -U relay --no-owner -d relay < <backup dir>/relay-<timestamp>.dump`. Restoring over a database that still has tables needs `--clean --if-exists`. To start the Prism add-on on the restored cluster, provision its login and credentials as described under [Prism-lite database login](#prism-lite-database-login).
 4. Start the rest: `docker compose up -d --wait`. `migrate` finds the migrations applied and the seeds present, and changes nothing.
 5. `curl -X POST localhost:9210/admin/reset`, then `pnpm verify:smoke`.
 

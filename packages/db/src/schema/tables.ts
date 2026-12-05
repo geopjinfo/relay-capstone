@@ -38,7 +38,7 @@ export interface WorkflowsTable {
   updated_at: Defaulted<Date>;
   published_at: Timestamp | null;
   workspace_id: Defaulted<string>;
-  project_id: string | null;
+  project_id: Defaulted<string>;
   /** The version that serves triggers; null exactly when the workflow is a draft (REQ-220). */
   published_version: number | null;
 }
@@ -48,7 +48,7 @@ export interface RunsTable {
   workflow_id: string;
   definition_snapshot: Json;
   status: Defaulted<RunStatusColumn>;
-  trigger_type: 'manual' | 'webhook' | 'schedule';
+  trigger_type: 'manual' | 'webhook' | 'schedule' | 'on_failure';
   input: ColumnType<unknown, string | undefined, string>;
   current_node_id: string | null;
   steps_executed: Defaulted<number>;
@@ -73,10 +73,15 @@ export interface RunsTable {
   /** The person who started a manual run (REQ-214); null for webhooks, tokens and keys. */
   triggered_by_user_id: Defaulted<string | null>;
   rerun_of: Defaulted<string | null>;
+  /** The source failure claimed by a run created by the failures consumer (REQ-238). */
+  failure_of: Defaulted<string | null>;
   /** The version the run started from; null for runs from before versions (REQ-220). */
   workflow_version: number | null;
   /** Bumped by the change feed trigger on each status change (REQ-235). */
   event_seq: Defaulted<number>;
+  recovery_of: Defaulted<string | null>;
+  recovery_failure_of: Defaulted<string | null>;
+  recovery_continuation: ColumnType<unknown, string | null | undefined, string | null>;
 }
 
 export interface StepsTable {
@@ -99,6 +104,11 @@ export interface StepsTable {
   started_at: Defaulted<Date>;
   finished_at: Timestamp | null;
   duration_ms: number | null;
+  carried_from_run_id: Defaulted<string | null>;
+  carried_from_step_seq: Defaulted<number | null>;
+  carried_send: Defaulted<boolean>;
+  approval_message: Defaulted<string | null>;
+  dispatch_state: Defaulted<'pending' | 'unknown' | 'no_effect' | null>;
   workspace_id: Defaulted<string>;
 }
 
@@ -155,6 +165,7 @@ export interface ProjectsTable {
   id: string;
   workspace_id: string;
   name: string;
+  is_default: Defaulted<boolean>;
   created_at: CreatedAt;
 }
 
@@ -210,6 +221,7 @@ export interface SessionsTable {
   last_seen_at: Defaulted<Date>;
   expires_at: Timestamp;
   user_agent: string | null;
+  verified_email: Defaulted<string | null>;
 }
 
 /** A user's link to an OpenID Connect account: the provider's issuer and `sub` (REQ-211). */
@@ -230,6 +242,15 @@ export interface WorkspaceMembershipsTable {
   role: WorkspaceRoleColumn;
   created_at: CreatedAt;
   updated_at: Defaulted<Date>;
+}
+
+export interface WorkspaceInvitesTable {
+  workspace_id: string;
+  id: string;
+  email: string;
+  role: WorkspaceRoleColumn;
+  token_sha256: Buffer;
+  expires_at: Timestamp;
 }
 
 /** A member raised to editor or approver on one workflow (REQ-213). */
@@ -358,6 +379,46 @@ export interface SchedulesTable {
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
+/** Builder metadata keyed by node id (REQ-313); version 0 is the editor's copy. */
+export interface WorkflowUiTable {
+  workspace_id: string;
+  workflow_id: string;
+  version: Defaulted<number>;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** The builder's autosave copy of a workflow (REQ-314, D-534); only a commit makes it real. */
+export interface WorkflowBuilderDraftsTable {
+  workspace_id: string;
+  workflow_id: string;
+  definition: Json;
+  ui: Json;
+  revision: ColumnType<string, string | number | undefined, string | number>;
+  base_sha256: string;
+  updated_by: ColumnType<string | null, string | null | undefined, string | null>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** Builder test data (REQ-334, D-535): trigger samples and pinned step outputs; never run. */
+export interface WorkflowSamplesTable {
+  workspace_id: string;
+  workflow_id: string;
+  id: string;
+  kind: 'trigger' | 'pin';
+  node_id: string | null;
+  name: string;
+  data: Json;
+  contains_personal_data: Defaulted<boolean>;
+  source_run_id: string | null;
+  created_by: string | null;
+  created_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+}
+
 /** One row per live worker process and what it declares (REQ-223b, D-313). */
 export interface WorkerPresenceTable {
   owner: string;
@@ -371,6 +432,8 @@ export interface WorkerPresenceTable {
 export interface WebhookEndpointsTable {
   id: string;
   workspace_id: string;
+  /** `standard`, `slack` or `teams` (REQ-440). */
+  kind: Defaulted<string>;
   url: string;
   description: Defaulted<string>;
   event_types: string[];
@@ -453,7 +516,28 @@ export interface WorkspaceRetentionTable {
   updated_at: Defaulted<Date>;
 }
 
+interface WorkspaceSettingsTable {
+  workspace_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
+/** Org-level runtime settings (REQ-450); a JSON null value means cleared. */
+interface OrgSettingsTable {
+  org_id: string;
+  key: string;
+  value: Json;
+  version: number;
+  changed_by: string;
+  changed_at: Generated<Date>;
+}
+
 export interface Database {
+  workspace_settings: WorkspaceSettingsTable;
+  org_settings: OrgSettingsTable;
   workflows: WorkflowsTable;
   runs: RunsTable;
   steps: StepsTable;
@@ -469,6 +553,7 @@ export interface Database {
   sessions: SessionsTable;
   user_identities: UserIdentitiesTable;
   workspace_memberships: WorkspaceMembershipsTable;
+  workspace_invites: WorkspaceInvitesTable;
   workspace_keys: WorkspaceKeysTable;
   secrets: SecretsTable;
   workflow_grants: WorkflowGrantsTable;
@@ -479,6 +564,9 @@ export interface Database {
   login_throttle: LoginThrottleTable;
   worker_presence: WorkerPresenceTable;
   schedules: SchedulesTable;
+  workflow_ui: WorkflowUiTable;
+  workflow_builder_drafts: WorkflowBuilderDraftsTable;
+  workflow_samples: WorkflowSamplesTable;
   rate_limit_buckets: RateLimitBucketsTable;
   bulk_actions: BulkActionsTable;
   bulk_action_runs: BulkActionRunsTable;

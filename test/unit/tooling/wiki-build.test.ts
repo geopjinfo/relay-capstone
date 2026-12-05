@@ -28,6 +28,7 @@ describe('wiki build', () => {
         'Run-state-machine-and-recovery',
         'Runbook',
         'Setup',
+        'Throughput-and-capacity',
         'Verification-and-limitations',
         'Verification-report',
         '_Sidebar',
@@ -41,6 +42,8 @@ describe('wiki build', () => {
     }
     expect(pages.get('Architecture')).toContain('## Design document map');
     expect(pages.get('Verification-and-limitations')).toContain('## Known limitations');
+    expect(pages.get('Verification-and-limitations')).toContain('## Throughput and capacity');
+    expect(pages.get('Throughput-and-capacity')).toContain('## Estimates past what was measured');
   });
 
   it('REQ-578: links to wiki pages stay wiki links; repo files go to blob, folders to tree, images to raw', () => {

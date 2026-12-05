@@ -1,5 +1,20 @@
+import type { RunStatus, WorkflowDefinition } from '@relay/contract';
+import type { RunListParams } from '../api/endpoints.js';
+
+export const ATTENTION_RUN_STATUSES = [
+  'failed',
+  'cancelled',
+] as const satisfies readonly RunStatus[];
+
 /** Every cache key in one place, so a mutation can invalidate by prefix (REQ-036). */
 export const queryKeys = {
+  catalog: () => ['catalog'] as const,
+  /** The builder's saved trigger samples and pins (REQ-334, REQ-335). */
+  testData: (workflowId: string) => ['test-data', workflowId] as const,
+  /** Under testData, so saving a sample or pin in the Test panel refreshes the picker's too. */
+  pickerSamples: (workflowId: string) => ['test-data', workflowId, 'picker'] as const,
+  /** Keyed by the definition itself, so undo back to a checked one reads the cache. */
+  validate: (definition: WorkflowDefinition) => ['workflow-validate', definition] as const,
   workflows: () => ['workflows'] as const,
   workflow: (workflowId: string) => ['workflows', workflowId] as const,
   workflowPages: () => ['workflow-pages'] as const,
@@ -10,12 +25,21 @@ export const queryKeys = {
   workflowDiff: (workflowId: string, from: string, to: string) =>
     ['workflow-diff', workflowId, from, to] as const,
   runs: () => ['runs'] as const,
-  runList: (workflowId: string | null, filters = '') =>
-    ['runs', 'list', workflowId, filters] as const,
+  runList: (workflowId: string | null, filters: Omit<RunListParams, 'workflowId' | 'cursor'>) =>
+    [
+      'runs',
+      'list',
+      workflowId,
+      filters.status ?? [],
+      filters.idPrefix ?? null,
+      filters.trigger ?? null,
+      filters.createdFrom ?? null,
+    ] as const,
   olderRuns: (workflowId: string | null, from: string | null, filters = '') =>
     ['runs', 'older', workflowId, from, filters] as const,
   runCounts: (from: string) => ['runs', 'counts', from] as const,
   run: (runId: string) => ['runs', 'detail', runId] as const,
+  rerunPreview: (runId: string) => ['runs', 'rerun-preview', runId] as const,
   overviewStats: (range: string) => ['runs', 'overview-stats', range] as const,
   overviewRuns: (filter: string) => ['runs', 'overview', filter] as const,
   approvals: () => ['approvals'] as const,
@@ -28,6 +52,20 @@ export const queryKeys = {
   runSummary: (runId: string) => ['runs', 'summary', runId] as const,
   runStep: (runId: string, stepSeq: number) => ['runs', 'step', runId, stepSeq] as const,
   flags: () => ['ops', 'flags'] as const,
+  adminSettings: () => ['admin', 'settings'] as const,
+  adminFeatures: () => ['admin', 'features'] as const,
+  adminFeaturesAccess: () => ['admin', 'features', 'access'] as const,
+  retention: () => ['admin', 'retention'] as const,
+  runtimeSettings: () => ['settings', 'runtime'] as const,
+  members: () => ['admin', 'members'] as const,
+  workspaceSetup: (userId: string) => ['workspace', 'setup', userId] as const,
+  apiKeys: () => ['api-keys'] as const,
+  secrets: () => ['secrets'] as const,
+  secret: (name: string) => ['secrets', name] as const,
+  webhooks: () => ['webhooks'] as const,
+  webhookDeliveries: (id: string, state: string) => ['webhooks', id, 'deliveries', state] as const,
+  publishedTriggers: () => ['workflow-pages', 'published-triggers'] as const,
+  schedule: (id: string) => ['workflows', id, 'schedule'] as const,
   audit: () => ['audit'] as const,
   auditList: (query: string) => ['audit', 'list', query] as const,
   auditVerify: (from: string) => ['audit', 'verify', from] as const,

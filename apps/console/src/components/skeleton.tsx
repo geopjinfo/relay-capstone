@@ -15,7 +15,7 @@ export function Skeleton(props: { label?: string; rows?: number }): JSX.Element 
         <span
           key={i}
           aria-hidden="true"
-          className={`block h-3 rounded-control bg-subtle motion-safe:animate-pulse ${WIDTHS[i % WIDTHS.length] ?? 'w-1/2'}`}
+          className={`block h-3 rounded-control bg-subtle animate-pulse motion-cut:animate-none ${WIDTHS[i % WIDTHS.length] ?? 'w-1/2'}`}
         />
       ))}
     </div>

@@ -1,3 +1,4 @@
+export { createPostgresEventBus } from './adapters/event-bus.js';
 export {
   createDb,
   describeQuery,
@@ -8,6 +9,7 @@ export {
 export {
   JOB_READY_CHANNEL,
   startListener,
+  createPostgresJobWake,
   type Listener,
   type ListenerConfig,
   type ListenerHooks,
@@ -99,6 +101,7 @@ export {
   type WebhookDeliveryRecord,
   type WebhookDeliveryState,
   type WebhookDeriveRepository,
+  type WebhookEndpointKind,
   type WebhookEndpointPatch,
   type WebhookEndpointRecord,
   type WebhookRepository,
@@ -227,6 +230,26 @@ export {
   type RetentionRepository,
 } from './repositories/retention-repository.js';
 export {
+  createWorkflowUiRepository,
+  type WorkflowUiRepository,
+  type WorkflowUiRow,
+  type WorkflowUiSave,
+} from './repositories/workflow-ui-repository.js';
+export {
+  createBuilderDraftRepository,
+  type BuilderDraftRepository,
+  type BuilderDraftRow,
+  type BuilderDraftSave,
+} from './repositories/builder-draft-repository.js';
+export {
+  createSampleRepository,
+  type NewSample,
+  type SampleKind,
+  type SampleRepository,
+  type SampleRow,
+  type SampleSummary,
+} from './repositories/sample-repository.js';
+export {
   createBulkActionRepository,
   type BulkAction,
   type BulkActionKind,
@@ -280,6 +303,8 @@ export {
   WORKFLOW_PAGE_MAX,
   type WorkflowPage,
   type WorkflowPageQuery,
+  type ServingPage,
+  type ServingWorkflow,
   type WorkflowRecord,
   type WorkflowRepository,
   type WorkflowStatus,
@@ -289,7 +314,10 @@ export {
 export { type PageKey } from './repositories/page-key.js';
 export {
   createStatsRepository,
+  FAILURE_GROUP_SAMPLE,
+  MAX_FAILURE_GROUPS,
   RUN_STATUS_COLUMNS,
+  type FailureGroup,
   type RunStats,
   type StatsBucket,
   type StatsQuery,
@@ -301,3 +329,22 @@ export { migrate, MIGRATIONS_DIR, type MigrateOptions } from './migrate.js';
 export type { Database } from './schema/tables.js';
 export { CANCEL_REASON_ERRORS, CANCEL_REASONS, type CancelReason } from './schema/tables.js';
 export { loadSeeds, SeedError, type SeedInput, type SeedResult } from './seed/load-seeds.js';
+export {
+  createSettingsRepository,
+  type SettingsRepository,
+  type StoredSetting,
+} from './repositories/settings-repository.js';
+export {
+  createRecoveryRepository,
+  type RecoveryRepository,
+} from './repositories/recovery-repository.js';
+export {
+  createMembersRepository,
+  type MembersRepository,
+} from './repositories/members-repository.js';
+export {
+  createHierarchyRepository,
+  type HierarchyRepository,
+  type ProjectDeletion,
+  type Renamed,
+} from './repositories/hierarchy-repository.js';

@@ -1,0 +1,211 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useState, type JSX } from 'react';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports -- Use the shared numeric setting registry in the console.
+import {
+  RUNTIME_SETTINGS,
+  type BootSetting,
+  type RuntimeSettingKey,
+  type SettingWrite,
+  type WorkspaceSetting,
+} from '@relay/contract/settings';
+import { useApi } from '../api/api-context.js';
+import { ApiError } from '../api/api-fetch.js';
+import { listRuntimeSettings, updateRuntimeSetting } from '../api/runtime-settings.js';
+import { Button } from '../components/button.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { Loading } from '../components/loading.js';
+import { queryKeys } from '../hooks/query-keys.js';
+
+const LABELS: Record<RuntimeSettingKey, string> = {
+  hook_ip: 'Hooks per client address',
+  hook_workflow: 'Hooks per workflow',
+  api_key: 'Requests per API key',
+};
+
+const SOURCES: Record<WorkspaceSetting['source'], string> = {
+  env: 'Environment variable',
+  workspace: 'Workspace',
+  org: 'Organization',
+  default: 'Default',
+};
+
+const BOOT_NAMES: Record<BootSetting['key'], string> = {
+  profile: 'RELAY_PROFILE',
+  rate_window_seconds: 'RELAY_RATE_WINDOW_SECONDS',
+};
+
+const PANEL = 'rounded-control border border-border bg-surface p-3';
+
+function LimitEditor({
+  setting,
+  busy,
+  save,
+}: {
+  setting: WorkspaceSetting;
+  busy: boolean;
+  save: (write: SettingWrite) => void;
+}): JSX.Element {
+  const id = useId();
+  const [value, setValue] = useState(String(setting.value));
+  const { bounds, schema } = RUNTIME_SETTINGS[setting.key];
+  const parsed = schema.safeParse(Number(value));
+  const canSave =
+    parsed.success && !busy && (setting.source !== 'workspace' || parsed.data !== setting.value);
+
+  return (
+    <form
+      className="mt-3 grid justify-items-start gap-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (canSave) save({ version: setting.version, value: parsed.data });
+      }}
+    >
+      <label htmlFor={id}>New value</label>
+      <p id={`${id}-range`} className="m-0 text-fg-muted">
+        Whole number from {bounds.min.toLocaleString()} to {bounds.max.toLocaleString()}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <input
+          id={id}
+          aria-describedby={`${id}-range`}
+          className="w-36 rounded-control border border-border-strong bg-surface px-2 py-1"
+          type="number"
+          required
+          min={bounds.min}
+          max={bounds.max}
+          step={1}
+          value={value}
+          disabled={busy}
+          onChange={(event) => {
+            setValue(event.currentTarget.value);
+          }}
+        />
+        <Button type="submit" variant="secondary" disabled={!canSave}>
+          Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function RuntimeSettingsPage(): JSX.Element {
+  const { client } = useApi();
+  const cache = useQueryClient();
+  const queryKey = queryKeys.runtimeSettings();
+  const settings = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => listRuntimeSettings(client, signal),
+    staleTime: Infinity,
+    refetchOnMount: 'always',
+  });
+  const save = useMutation({
+    mutationFn: async ({ key, write }: { key: RuntimeSettingKey; write: SettingWrite }) => {
+      try {
+        return await updateRuntimeSetting(client, key, write);
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 409) throw error;
+        await settings.refetch();
+        return 'conflict' as const;
+      }
+    },
+    onSuccess: async (updated) => {
+      if (updated === 'conflict') return;
+      await cache.cancelQueries({ queryKey });
+      void cache.invalidateQueries({ queryKey: queryKeys.audit() });
+      await cache.invalidateQueries({ queryKey });
+    },
+  });
+
+  if (settings.isError) {
+    return (
+      <>
+        {save.data === 'conflict' && <p role="status">A setting changed before you could save.</p>}
+        <ErrorBanner error={settings.error} onRetry={() => void settings.refetch()} />
+      </>
+    );
+  }
+  if (settings.data === undefined) return <Loading />;
+
+  const busy = settings.isFetching || save.isPending;
+
+  return (
+    <div className="grid gap-3">
+      {save.isError && <ErrorBanner error={save.error} />}
+      {save.data === 'conflict' && (
+        <p role="status">
+          A setting changed before you could save. The latest settings were loaded. Review the
+          current value before saving again.
+        </p>
+      )}
+      {save.isSuccess && save.data !== 'conflict' && <p role="status">Setting saved.</p>}
+      {settings.data
+        .filter((setting) => setting.scope === 'workspace')
+        .map((setting) => {
+          const title = `limit-${setting.key}`;
+          return (
+            <article key={setting.key} aria-labelledby={title} className={PANEL}>
+              <h2 id={title} className="mt-0">
+                {LABELS[setting.key]}
+              </h2>
+              <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+                <dt>Current value</dt>
+                <dd className="m-0 font-mono">{setting.value}</dd>
+                <dt>Source</dt>
+                <dd className="m-0">{SOURCES[setting.source]}</dd>
+                <dt>Changed by</dt>
+                <dd className="m-0 wrap-anywhere">{setting.changed_by ?? '—'}</dd>
+                <dt>Changed at</dt>
+                <dd className="m-0">
+                  {setting.changed_at === null ? (
+                    '—'
+                  ) : (
+                    <time dateTime={setting.changed_at}>{setting.changed_at}</time>
+                  )}
+                </dd>
+              </dl>
+              {setting.source === 'env' ? (
+                <p className="mb-0">
+                  Change <code className="wrap-anywhere">{RUNTIME_SETTINGS[setting.key].env}</code>{' '}
+                  in the API environment.
+                </p>
+              ) : setting.readonly ? (
+                <p className="mb-0">
+                  {setting.source === 'org' && !setting.workspace_override
+                    ? 'Set by the organization. Workspaces cannot override it.'
+                    : 'Read-only'}
+                </p>
+              ) : (
+                <LimitEditor
+                  key={`${String(setting.version)}-${String(setting.value)}`}
+                  setting={setting}
+                  busy={busy}
+                  save={(write) => {
+                    save.mutate({ key: setting.key, write });
+                  }}
+                />
+              )}
+            </article>
+          );
+        })}
+      <section aria-labelledby="boot-limits-title" className={PANEL}>
+        <h2 id="boot-limits-title" className="mt-0">
+          Boot settings
+        </h2>
+        <p>Read-only. Changes require an API restart.</p>
+        <dl className="m-0 grid gap-2">
+          {settings.data
+            .filter((setting) => setting.scope === 'boot')
+            .map((setting) => (
+              <div key={setting.key}>
+                <dt>
+                  <code className="wrap-anywhere">{BOOT_NAMES[setting.key]}</code>
+                </dt>
+                <dd className="m-0">{setting.value}</dd>
+                <dd className="m-0 text-fg-muted">{SOURCES[setting.source]}</dd>
+              </div>
+            ))}
+        </dl>
+      </section>
+    </div>
+  );
+}

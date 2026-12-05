@@ -70,6 +70,12 @@ const MOTION_REACT = ban(
   ['motion/react', 'motion/react-m', 'motion/react-client'],
   'motion/react is tier 3, for the builder and graph chunk only (ADR-0005).',
 );
+// Tiers 1 and 2 only through src/motion, whose wrappers allow rule 3 properties and token
+// timings only, so no call site can animate layout or pass a raw duration (REQ-356).
+const MOTION_DIRECT = ban(
+  ['motion/mini', 'motion/react-mini'],
+  'Animate through src/motion (ADR-0005): its wrappers keep to rule 3 properties and the tokens.',
+);
 // Any 'popLayout' string in console source, however it reaches `mode`: JSX, props, templates
 // or a variable. No other console string is spelled that way.
 const POP_LAYOUT = [
@@ -85,6 +91,20 @@ const POP_LAYOUT = [
 const NO_NL = ban(
   ['@relay/nl-compiler'],
   'Only api compile-* files and main.ts import the compiler.',
+);
+const NO_ADAPTERS = ban(
+  [
+    '@relay/db',
+    '@relay/clients',
+    'pg',
+    'kysely',
+    '**/adapters/**',
+    '**/clients/**',
+    '**/data/**',
+    '**/datasource/**',
+    '**/repositories/**',
+  ],
+  'Domain code takes infrastructure ports and composition supplies the adapters.',
 );
 const IO = [
   'fs',
@@ -153,6 +173,17 @@ const LAYERS = {
 // One row per workspace: the bans that apply to every file in its src.
 const ROWS = {
   'apps/api': { bans: [], layered: true },
+  // The simulator answers from fakes only, so nothing in it can dial out or touch a row (REQ-333).
+  // The api and the CLI both run it (REQ-502).
+  'packages/sandbox': {
+    bans: [
+      ban(
+        ['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO],
+        'The simulator uses the engine with fakes; it does no I/O.',
+      ),
+    ],
+    layered: false,
+  },
   'apps/worker': {
     bans: [ban(['@relay/nl-compiler'], 'The compiler is an api route only.')],
     layered: true,
@@ -195,11 +226,12 @@ const ROWS = {
       ANIMATION_LIBS,
       MOTION_HYBRID,
       MOTION_REACT,
+      MOTION_DIRECT,
     ],
     layered: false,
   },
   'packages/engine': {
-    bans: [ban(['@relay/db', '@relay/clients', ...IO_CLIENTS, ...IO], 'The engine does no I/O.')],
+    bans: [NO_ADAPTERS, ban([...IO_CLIENTS, ...IO], 'The engine does no I/O.')],
     layered: false,
   },
   'packages/db': {
@@ -275,6 +307,31 @@ function boundaryBlocks() {
       });
     }
   }
+  blocks.push({
+    files: ['packages/db/src/datasource/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['packages/db'].bans,
+      ban(
+        ['@relay/db', '**/adapters/**', '**/repositories/**'],
+        'Database connections and transactions are shared by repositories and adapters.',
+      ),
+      {
+        regex: '^(?:\\.\\./)+index\\.js$',
+        message: 'Import database connection helpers directly to avoid a cycle through the barrel.',
+      },
+    ]),
+  });
+  // src/motion is where tiers 1 and 2 are wrapped (REQ-356).
+  blocks.push({
+    files: ['apps/console/src/motion/**/*.{ts,tsx}'],
+    rules: imports([
+      ...BASE,
+      NO_NL,
+      ...ROWS['apps/console'].bans.filter((b) => b !== MOTION_DIRECT),
+    ]),
+  });
   // Tier 3 of the motion library lives in the lazy builder and graph chunk (ADR-0005).
   blocks.push({
     files: ['apps/console/src/{builder,graph}/**/*.{ts,tsx}'],
@@ -297,7 +354,21 @@ function boundaryBlocks() {
       rules: imports([...BASE, ...bans]),
     })),
   );
-  return blocks;
+  // Each import block also has a version for nested domain files so a later layer block
+  // preserves the domain ban when it replaces the previous rule's options.
+  return blocks.flatMap((block) => {
+    const restriction = block.rules['@typescript-eslint/no-restricted-imports'];
+    if (restriction === undefined) return [block];
+    const patterns = restriction[1].patterns;
+    if (patterns.includes(NO_ADAPTERS)) return [block];
+    return [
+      block,
+      {
+        files: block.files.map((file) => [file, '**/src/**/domain/**/*.{ts,tsx}']),
+        rules: imports([...patterns, NO_ADAPTERS]),
+      },
+    ];
+  });
 }
 
 export default tseslint.config(
@@ -321,6 +392,8 @@ export default tseslint.config(
       parserOptions: {
         projectService: {
           allowDefaultProject: ['*.config.js', 'scripts/*.mjs', 'scripts/*.d.mts'],
+          // One per script with typed exports; the default of 8 was reached with REQ-593.
+          maximumDefaultProjectFileMatchCount_THIS_WILL_SLOW_DOWN_LINTING: 16,
         },
         tsconfigRootDir: import.meta.dirname,
       },

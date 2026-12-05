@@ -1,3 +1,6 @@
+/** The providers the gateway has a base URL for. */
+export const PROVIDERS = ['alpha', 'beta'] as const;
+
 /** One upstream to try: which provider and the model name it serves. */
 export interface Target {
   readonly provider: string;
@@ -17,6 +20,9 @@ export const ALIASES: Readonly<Record<string, readonly Target[]>> = {
 };
 
 /** The ordered chain for an alias, or undefined for a name that isn't one. */
-export function chainFor(alias: string): readonly Target[] | undefined {
-  return Object.hasOwn(ALIASES, alias) ? ALIASES[alias] : undefined;
+export function chainFor(
+  alias: string,
+  routes: Readonly<Record<string, readonly Target[]>> = ALIASES,
+): readonly Target[] | undefined {
+  return Object.hasOwn(routes, alias) ? routes[alias] : undefined;
 }

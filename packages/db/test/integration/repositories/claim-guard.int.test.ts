@@ -86,6 +86,23 @@ describe('rolling-deploy guard (REQ-223b)', () => {
     expect(await claim('capable-2', ['secret_refs'])).toBe(runId);
   });
 
+  it('REQ-580: claim and reclaim both require every feature recorded on the run', async () => {
+    const recovery = 'failed_run_recovery';
+    const required = [recovery, 'secret_refs'];
+    const runId = await queuedNeeding(required);
+    expect(await claim('old', ['secret_refs'])).toBeNull();
+    expect(await claim('without-secrets', [recovery])).toBeNull();
+    expect(await claim('capable', required)).toBe(runId);
+
+    await db.pool.query(
+      `UPDATE jobs SET lease_expires_at = now() - interval '1 second' WHERE run_id = $1`,
+      [runId],
+    );
+    expect(await claim('old', ['secret_refs'])).toBeNull();
+    expect(await claim('without-secrets', [recovery])).toBeNull();
+    expect(await claim('capable-2', required)).toBe(runId);
+  });
+
   it('REQ-223b: a run that needs nothing is claimed by any worker, so v1 and graded runs keep the v1 claim', async () => {
     const runId = await queuedNeeding([]);
     expect(await claim('step-one')).toBe(runId);
@@ -95,6 +112,31 @@ describe('rolling-deploy guard (REQ-223b)', () => {
     await queuedNeeding(['secret_refs']);
     const plain = await queuedNeeding([]);
     expect(await claim('step-one')).toBe(plain);
+  });
+
+  it('REQ-238: an old worker skips a queued run whose snapshot names a failure handler', async () => {
+    const runId = newRunId();
+    await uow.transaction(async (r) => {
+      const target = await r.workflows.getTriggerTarget(wf);
+      if (target === null) throw new Error('no workflow');
+      const created = await r.runs.createQueued({
+        runId,
+        workflowId: wf,
+        snapshot: { ...target.definition, on_failure: { workflow_id: 'wf_handler' } },
+        workflowVersion: 1,
+        triggerType: 'manual',
+        input: {},
+        traceId: 'a'.repeat(32),
+        traceParent: null,
+      });
+      if (created.kind !== 'created') throw new Error(created.kind);
+      await r.jobs.enqueue(runId);
+      return { ok: true };
+    });
+    const old = ['secret_refs', 'enforced_limits', 'priority_credit'];
+    expect(await claim('old', old)).toBeNull();
+    expect((await readJob(db.pool, runId)).state).toBe('ready');
+    expect(await claim('capable', [...old, 'failure_routing'])).toBe(runId);
   });
 
   it('REQ-223b: a queued run records secret_refs exactly when the trigger pinned secrets', async () => {

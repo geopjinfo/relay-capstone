@@ -20,6 +20,7 @@ export const PUBLISH_ERROR_CODES = [
   'invalid_secret_ref',
   'invalid_usage',
   'invalid_input_schema',
+  'invalid_on_failure',
 ] as const;
 
 /** Every `error.code` the api can send. The status for each lives in the api's error map. */
@@ -40,11 +41,14 @@ export const API_ERROR_CODES = [
   'approval_already_decided',
   'run_already_terminal',
   'run_not_finished',
+  'revision_conflict',
+  'sample_limit_reached',
   'bulk_action_active',
   'bulk_count_changed',
   'retention_unavailable',
   'webhook_limit_reached',
   'delivery_in_flight',
+  'project_not_deletable',
   'feature_disabled',
   'rate_limited',
   'queue_full',
@@ -60,6 +64,12 @@ export const API_ERROR_CODES = [
   'draining',
   'internal_error',
 ] as const;
+
+/**
+ * Codes only production routes send. The graded OpenAPI document leaves them out so the graded
+ * contract stays as v1 published it (REQ-085).
+ */
+export const PRODUCTION_ONLY_ERROR_CODES: readonly ApiErrorCode[] = ['project_not_deletable'];
 
 export type PublishErrorCode = (typeof PUBLISH_ERROR_CODES)[number];
 export type ApiErrorCode = (typeof API_ERROR_CODES)[number];

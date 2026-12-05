@@ -31,6 +31,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   invalid_secret_ref: 422,
   invalid_usage: 422,
   invalid_input_schema: 422,
+  invalid_on_failure: 422,
   workflow_already_exists: 409,
   workflow_changed: 409,
   workflow_not_published: 409,
@@ -38,11 +39,14 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   approval_already_decided: 409,
   run_already_terminal: 409,
   run_not_finished: 409,
+  revision_conflict: 409,
+  sample_limit_reached: 409,
   bulk_action_active: 409,
   retention_unavailable: 409,
   bulk_count_changed: 409,
   webhook_limit_reached: 409,
   delivery_in_flight: 409,
+  project_not_deletable: 409,
   feature_disabled: 404,
   rate_limited: 429,
   queue_full: 503,
@@ -92,6 +96,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: a usage block with RELAY_WORKFLOW_USAGE off, or an example that does not match input_schema (REQ-620)',
   invalid_input_schema:
     'Publish: usage.input_schema uses a keyword or size outside the input_schema grammar, does not compile, or its root is not an object (REQ-620)',
+  invalid_on_failure:
+    'Publish: on_failure with RELAY_FAILURE_ROUTING off, naming the workflow itself, or on an on_failure workflow (REQ-238)',
   workflow_already_exists: 'Create with an id that is taken',
   workflow_changed: 'An edit landed while publishing or triggering; retry the same call',
   workflow_not_published: 'Trigger of a draft or unknown-to-publish workflow',
@@ -99,6 +105,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Trigger: the Idempotency-Key was already used with a different body (production profile)',
   run_not_finished:
     'Re-run or erase of a run that is still queued, running or waiting; only a finished run is re-run or erased (production profile)',
+  revision_conflict:
+    'Saving the builder layout, or saving, committing or discarding a builder draft, with an If-Match revision that is no longer current; read it again and retry (production profile)',
+  sample_limit_reached:
+    'Adding a sample to a workflow that already has 50 live samples and pins; delete one first (production profile)',
   bulk_action_active:
     'Bulk cancel or re-run while another bulk action of the workspace is still queued or running (production profile)',
   bulk_count_changed:
@@ -108,7 +118,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   approval_already_decided: 'Approve or reject of an approval that is not pending',
   feature_disabled: 'An add-on route whose flag is off (NL_COMPILER_ENABLED)',
   rate_limited:
-    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys; production profile)',
+    'Too many attempts or requests; retry after Retry-After seconds (local login lockout, and limits on /hooks and API keys, production profile; simulations running at once, every profile)',
   queue_full:
     'Trigger or re-run: too many runs are already waiting for a worker; retry after Retry-After seconds (production profile)',
   range_too_large:
@@ -119,6 +129,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   run_already_terminal: 'Cancel of a succeeded, failed or cancelled run',
   webhook_limit_reached:
     'Create of a webhook endpoint past the 20 a workspace may have (REQ-237, production profile)',
+  project_not_deletable:
+    'Delete of the workspace default project, or of a project that still holds workflows; move them out first. Retrying does not help (production profile, REQ-448)',
   delivery_in_flight:
     'Redeliver of a webhook delivery a worker is sending right now; retry once the attempt ends',
   webhook_signature_missing:

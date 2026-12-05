@@ -5,7 +5,7 @@ import type { NodeExecutor } from './executor.js';
 // A side must be a decimal number, exponent allowed; Number('') is 0 and Number('0x1f') is 31, neither of which a person means.
 const NUMBER = /^\s*-?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?\s*$/;
 
-function asNumber(text: string): number | undefined {
+export function asNumber(text: string): number | undefined {
   if (!NUMBER.test(text)) return undefined;
   const n = Number(text);
   // 1e400 parses to Infinity, which compares but isn't a number anyone wrote.

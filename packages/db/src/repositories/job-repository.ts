@@ -1,5 +1,6 @@
 import { sql, type Kysely } from 'kysely';
 import type { Lease } from '@relay/engine';
+import { z } from 'zod';
 import { RepositoryError } from '../errors.js';
 import type { Database, JobStateColumn } from '../schema/tables.js';
 import { requireLeasedRow, toSafeInt } from './lease-guard.js';
@@ -46,8 +47,17 @@ export interface JobRepository {
     leaseMs: number,
     features?: readonly string[],
   ): Promise<ClaimOutcome | null>;
+  /** Claims up to limit jobs, with the same eligibility and transaction contract as claimNext. */
+  claimBatch(
+    owner: string,
+    leaseMs: number,
+    limit: number,
+    features?: readonly string[],
+  ): Promise<ClaimOutcome[]>;
   /** One grouped count over `jobs`, outside any lease, for the metrics scrape. */
   depthByState(): Promise<QueueDepth>;
+  /** The KEDA trigger's count of due and leased jobs, capped at 100,000. */
+  countDueOrLeased(): Promise<number>;
   /**
    * How many of the scope's jobs are `ready` and due now, counted no further than `cap`
    * (REQ-261): the backlog no worker has taken yet. Walks the partial ready index in `run_at`
@@ -107,6 +117,13 @@ export interface JobRepository {
  * is on) has 0, so this is the plain `run_at <= now()` the index range already applies.
  */
 const dueWithCredit = sql<boolean>`run_at + priority_ms * interval '1 millisecond' <= now()`;
+
+const dueWorkCount = z.object({
+  count: z
+    .union([z.number(), z.string().regex(/^\d+$/)])
+    .transform(Number)
+    .pipe(z.number().int().nonnegative()),
+});
 
 const claimableRun = (features: readonly string[]) => sql<boolean>`(
   SELECT r.status NOT IN ('succeeded', 'failed', 'cancelled')
@@ -177,10 +194,9 @@ export function createJobRepository(
       // Only due jobs of runs that aren't terminal; an expired lease is claimable, so recovery
       // is the normal claim. FOR UPDATE OF j locks the job row only (SAD 9b).
       //
-      // Two ordered probes, each an index scan on its own partial index that stops at the first
-      // row it can lock (REQ-263, D-401): first an expired lease, oldest expiry first, so a
-      // crashed run never waits behind a backlog; then, only if there is none, the oldest due
-      // ready job. One OR over both indexes had to visit and sort every due job (E-004, E-012).
+      // Two probes on separate partial indexes (REQ-263, D-401). Reclaim scans due leased jobs
+      // and sorts expired candidates by oldest expiry (REQ-644, D-639). If none can be locked,
+      // the ready probe walks due jobs in run_at order until it can lock one.
       const feats = [...features];
       const claimed = await sql<{
         run_id: string;
@@ -259,6 +275,95 @@ export function createJobRepository(
       };
     },
 
+    async claimBatch(owner, leaseMs, limit, features = []) {
+      const feats = [...features];
+      const { rows } = await sql<{
+        run_id: string;
+        lease_version: string;
+        reclaimed: boolean;
+        last_error: string | null;
+        waited_ms: number;
+      }>`
+        WITH expired AS (
+          SELECT j.run_id, true AS reclaimed, j.lease_expires_at AS claim_order,
+                 greatest(0, extract(epoch FROM now() - j.lease_expires_at) * 1000)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'leased' AND j.lease_expires_at < now()
+             AND j.run_at <= now()
+             AND ${claimableRun(feats)}
+           ORDER BY j.lease_expires_at
+           LIMIT ${limit}
+             FOR UPDATE OF j SKIP LOCKED
+        ), ready AS (
+          SELECT j.run_id, false AS reclaimed, j.run_at AS claim_order,
+                 greatest(0, extract(epoch FROM now() - j.run_at) * 1000 - j.priority_ms)::float8
+                   AS waited_ms
+            FROM jobs j
+           WHERE j.state = 'ready' AND j.run_at <= now()
+             AND ${dueWithCredit}
+             AND ${claimableRun(feats)}
+           ORDER BY j.run_at
+           LIMIT (${limit} - (SELECT count(*) FROM expired))
+             FOR UPDATE OF j SKIP LOCKED
+        ), next AS (
+          SELECT * FROM expired UNION ALL SELECT * FROM ready
+        ), claimed AS (
+          UPDATE jobs j
+             SET state = 'leased',
+                 lease_owner = ${owner},
+                 lease_expires_at = now() + ${leaseMs} * interval '1 millisecond',
+                 lease_version = j.lease_version + 1,
+                 claims = j.claims + 1,
+                 updated_at = now()
+            FROM next
+           WHERE j.run_id = next.run_id
+          RETURNING j.run_id, j.lease_version, next.reclaimed, j.last_error,
+                    next.waited_ms, next.claim_order
+        )
+        SELECT run_id, lease_version, reclaimed, last_error, waited_ms
+          FROM claimed ORDER BY reclaimed DESC, claim_order`.execute(db);
+      if (rows.length === 0) return [];
+
+      // D-037: all job locks precede run locks, whose order must be independent of claim priority.
+      const runIds = rows.map((row) => row.run_id);
+      const reclaims = rows.map((row) => row.reclaimed);
+      const { rows: runs } = await sql<{ id: string; reclaim_count: number }>`
+        UPDATE runs r
+           SET status = 'running',
+               started_at = coalesce(r.started_at, now()),
+               reclaim_count = r.reclaim_count + locked.reclaimed::integer
+          FROM (
+            SELECT r.id, batch.reclaimed
+              FROM unnest(${runIds}::text[], ${reclaims}::boolean[]) AS batch(id, reclaimed)
+              JOIN runs r ON r.id = batch.id
+             ORDER BY r.id
+               FOR NO KEY UPDATE OF r
+          ) AS locked
+         WHERE r.id = locked.id
+        RETURNING r.id, r.reclaim_count`.execute(db);
+      const counts = new Map(runs.map((run) => [run.id, run.reclaim_count]));
+      return rows.map((row) => {
+        const reclaimCount = counts.get(row.run_id);
+        if (reclaimCount === undefined) {
+          throw new RepositoryError('unexpected_row', `claimed job ${row.run_id} has no run`);
+        }
+        return {
+          kind: 'claimed',
+          lease: {
+            runId: row.run_id,
+            leaseVersion: toSafeInt(row.lease_version, 'jobs.lease_version'),
+            owner,
+            leaseMs,
+            reclaimed: row.reclaimed,
+          },
+          reclaimCount,
+          lastError: row.last_error,
+          waitedMs: row.waited_ms,
+        };
+      });
+    },
+
     async depthByState() {
       const rows = await db
         .selectFrom('jobs')
@@ -271,6 +376,14 @@ export function createJobRepository(
         if (row.state !== 'done') depth[row.state] = toSafeInt(row.n, 'count(jobs)');
       }
       return depth;
+    },
+    async countDueOrLeased() {
+      // Keep this statement in sync with the PostgreSQL trigger in keda.yaml.
+      const { rows } = await sql`SELECT count(*) FROM (SELECT 1 FROM jobs WHERE state = 'leased'
+        OR (state = 'ready' AND run_at <= now()
+        AND run_at + priority_ms * interval '1 millisecond' <= now())
+        LIMIT 100000) AS work`.execute(db);
+      return dueWorkCount.parse(rows[0]).count;
     },
     async dueReadyUpTo(cap) {
       const row = await db
@@ -302,6 +415,7 @@ export function createJobRepository(
         .selectFrom('jobs')
         .select(['state', 'lease_version', 'run_at'])
         .where('run_id', '=', runId)
+        .$if(ws !== undefined, (qb) => qb.where('workspace_id', '=', ws ?? ''))
         .forUpdate()
         .executeTakeFirst();
       return row === undefined

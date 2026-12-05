@@ -1,5 +1,5 @@
-import type { Catalog, NodeSpec, NodeType } from '../catalog/catalog.js';
-import { isNodeType } from '../catalog/catalog.js';
+import type { Catalog, ExtensionCatalog, NodeSpec, StepType } from '../catalog/catalog.js';
+import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { DomainError } from '../errors.js';
 import { gateAllows, type GateRow } from '../gate/gate.js';
@@ -25,6 +25,8 @@ export interface PlanInput {
   /** The run's snapshot, already validated at publish. */
   readonly definition: WorkflowDefinition;
   readonly catalog: Catalog;
+  /** Loaded with RELAY_EXT_CATALOG; its node types run beside the pack's (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
   readonly stepsExecuted: number;
   /** runs.current_node_id: the node to run next, null once the run has nothing left. */
   readonly currentNodeId: string | null;
@@ -39,14 +41,19 @@ export interface PlanInput {
   readonly stepCeiling: number;
   /** latestSensitiveStepBefore(runId, steps_executed + 1), under the same rule as latestGate (D-081). */
   readonly lastSensitiveStepSeq: number | null;
+  readonly recoveryContinuation?: {
+    readonly gateNodeId: string;
+    readonly gateStepSeq: number;
+    readonly message: string;
+  };
 }
 
 export interface PlannedStep {
   readonly runId: string;
   readonly stepSeq: number;
   readonly node: NodeDef;
-  readonly nodeType: NodeType;
-  readonly spec: NodeSpec;
+  readonly nodeType: StepType;
+  readonly spec: NodeSpec<StepType>;
   /** Params after template resolution; what the executor sends and the trace records. */
   readonly input: Readonly<Record<string, unknown>>;
   /** Only then is the key sent and a dispatching row written first. False whenever `result` is preset. */
@@ -68,7 +75,7 @@ function snapshotNode(definition: WorkflowDefinition, nodeId: string): NodeDef |
   return definition.nodes.find((n) => n.id === nodeId);
 }
 
-function isSideEffect(spec: NodeSpec, input: Readonly<Record<string, unknown>>): boolean {
+function isSideEffect(spec: NodeSpec<StepType>, input: Readonly<Record<string, unknown>>): boolean {
   // A GET is a read; the catalog marks http_request as a side effect only for mutating methods.
   if (spec.type === 'http_request') return input['method'] !== 'GET';
   return spec.sideEffect;
@@ -78,10 +85,37 @@ type Built =
   | { ok: true; planned: PlannedStep }
   | { ok: false; params: Readonly<Record<string, unknown>>; message: string };
 
-function buildStep(input: PlanInput, node: NodeDef, nodeType: NodeType, stepSeq: number): Built {
-  const spec = input.catalog.node(nodeType);
+function buildStep(
+  input: PlanInput,
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  stepSeq: number,
+): Built {
+  const nodeType = spec.type;
+  const literal = input.recoveryContinuation;
+  if (
+    nodeType === 'approval' &&
+    literal?.gateNodeId === node.id &&
+    literal.gateStepSeq === stepSeq
+  ) {
+    return {
+      ok: true,
+      planned: {
+        runId: input.runId,
+        stepSeq,
+        node,
+        nodeType,
+        spec,
+        input: { message: literal.message },
+        isSideEffect: false,
+        idempotencyKey: null,
+      },
+    };
+  }
   const params = node.params ?? {};
-  const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType));
+  // A code step's input keeps its values' types (D-955); every pack node renders text as in v1.
+  const typed = nodeType === 'code' ? ['input'] : [];
+  const resolved = resolveParams(params, spec, input.scope, urlEncodersFor(nodeType), typed);
   if (!resolved.ok) return { ok: false, params, message: resolved.error.message };
   const sideEffect = isSideEffect(spec, resolved.value);
   return {
@@ -107,11 +141,12 @@ function resume(input: PlanInput, open: OpenStep): PlanOutcome {
   const node = snapshotNode(input.definition, open.nodeId);
   const label = `open step ${String(open.stepSeq)} (${open.nodeType} "${open.nodeId}")`;
   // The snapshot never changes, so these only fire on a bug; they stop a resume running the wrong node under an old key.
-  if (node === undefined || node.type !== open.nodeType || !isNodeType(node.type)) {
+  const spec = node === undefined ? undefined : stepSpec(input.catalog, input.extension, node.type);
+  if (node === undefined || node.type !== open.nodeType || spec === undefined) {
     return mismatch(`${label} is not in the run's snapshot`);
   }
   // Re-resolve rather than read the stored input, which is redacted; the scope hasn't moved since the row opened.
-  const built = buildStep(input, node, node.type, open.stepSeq);
+  const built = buildStep(input, node, spec, open.stepSeq);
   if (!built.ok) {
     // It resolved when the row was opened, so a failure now means the rebuilt scope is wrong; never report it as a step that didn't run.
     return mismatch(`${label} no longer resolves: ${built.message}`);
@@ -129,7 +164,7 @@ function resume(input: PlanInput, open: OpenStep): PlanOutcome {
 function refused(
   input: PlanInput,
   node: NodeDef,
-  nodeType: NodeType,
+  spec: NodeSpec<StepType>,
   stepSeq: number,
   params: Readonly<Record<string, unknown>>,
   error: StepError,
@@ -140,8 +175,8 @@ function refused(
       runId: input.runId,
       stepSeq,
       node,
-      nodeType,
-      spec: input.catalog.node(nodeType),
+      nodeType: spec.type,
+      spec,
       input: params,
       isSideEffect: false,
       idempotencyKey: null,
@@ -160,7 +195,8 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   if (input.currentNodeId === null) return { kind: 'finished' };
 
   const node = snapshotNode(input.definition, input.currentNodeId);
-  if (node === undefined || !isNodeType(node.type)) {
+  const spec = node === undefined ? undefined : stepSpec(input.catalog, input.extension, node.type);
+  if (node === undefined || spec === undefined) {
     throw new DomainError('unreachable', `snapshot has no runnable node "${input.currentNodeId}"`);
   }
 
@@ -183,7 +219,6 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   }
 
   const stepSeq = input.stepsExecuted + 1;
-  const spec = input.catalog.node(node.type);
   const gateCheck = {
     runId: input.runId,
     stepSeq,
@@ -191,15 +226,15 @@ export function planNextStep(input: PlanInput): PlanOutcome {
   };
   if (spec.requiresApproval && !gateAllows(input.latestGate, gateCheck)) {
     // A gate refusal is a step: it takes its step_seq and one failed row, with no key and nothing sent (SAD 6 gate, REQ-017).
-    return refused(input, node, node.type, stepSeq, node.params ?? {}, {
+    return refused(input, node, spec, stepSeq, node.params ?? {}, {
       code: 'approval_required',
       message: `${node.type} "${node.id}" needs an approved approval after the last sensitive step in this run`,
     });
   }
-  const built = buildStep(input, node, node.type, stepSeq);
+  const built = buildStep(input, node, spec, stepSeq);
   if (!built.ok) {
     // The step still takes its step_seq and is written failed with the unresolved params (D-057).
-    return refused(input, node, node.type, stepSeq, built.params, {
+    return refused(input, node, spec, stepSeq, built.params, {
       code: 'template_unresolved',
       message: built.message,
     });

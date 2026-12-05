@@ -1,4 +1,29 @@
 import type {
+  CatalogResponse,
+  ApiKey,
+  ApiKeyList,
+  CreateApiKeyRequest,
+  CreateWebhookRequest,
+  DiscoveredWorkflow,
+  DiscoveryPage,
+  PutSecretRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
+  Schedule,
+  SimulateRequest,
+  SimulationEvent,
+  Secret,
+  SecretList,
+  SecretSummary,
+  SecretVersion,
+  UpdateWebhookRequest,
+  Webhook,
+  WebhookDelivery,
+  WebhookDeliveryList,
+  WebhookList,
+  WebhookWithSecret,
+  CreatedApiKey,
   Approval,
   ApprovalList,
   ApprovalPage,
@@ -8,6 +33,7 @@ import type {
   FlagsResponse,
   CancelResponse,
   DecisionResponse,
+  RerunPreview,
   RerunRequest,
   RerunResponse,
   Run,
@@ -17,13 +43,16 @@ import type {
   Step,
   VersionList,
   TriggerResponse,
+  ValidateResponse,
   Workflow,
+  WorkflowDefinition,
   WorkflowDiff,
   WorkflowList,
   WorkflowPage,
   WorkflowStats,
 } from '@relay/contract';
 import type { ApiClient, ApiResponse } from './api-fetch.js';
+import { ApiError } from './api-fetch.js';
 
 // One function per route, so paths are spelled once and pages never build URLs (REQ-042).
 const seg = encodeURIComponent;
@@ -33,6 +62,14 @@ export async function listWorkflows(
   signal?: AbortSignal,
 ): Promise<WorkflowList> {
   return (await client.request<WorkflowList>('/workflows', signal ? { signal } : {})).body;
+}
+
+/** The step and trigger catalog with its plain-language overlay (REQ-311): the builder's palette. */
+export async function getCatalog(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<CatalogResponse> {
+  return (await client.request<CatalogResponse>('/catalog', signal ? { signal } : {})).body;
 }
 
 export async function getWorkflow(
@@ -106,6 +143,35 @@ export async function getWorkflowDiff(
       `/workflows/${seg(workflowId)}/diff?${qs}`,
       signal ? { signal } : {},
     )
+  ).body;
+}
+
+/** Publish's checks and the lint on a definition, with nothing stored (REQ-222, REQ-312). */
+export async function validateWorkflow(
+  client: ApiClient,
+  definition: WorkflowDefinition,
+  signal?: AbortSignal,
+): Promise<ValidateResponse> {
+  return (
+    await client.request<ValidateResponse>('/workflows/validate', {
+      method: 'POST',
+      body: definition,
+      ...(signal ? { signal } : {}),
+    })
+  ).body;
+}
+
+/** Replaces the stored definition; a published workflow goes back to draft (D-024). */
+export async function updateWorkflow(
+  client: ApiClient,
+  workflowId: string,
+  definition: WorkflowDefinition,
+): Promise<Workflow> {
+  return (
+    await client.request<Workflow>(`/workflows/${seg(workflowId)}`, {
+      method: 'PUT',
+      body: definition,
+    })
   ).body;
 }
 
@@ -271,6 +337,19 @@ export async function triggerWorkflow(
   ).body;
 }
 
+export async function getRerunPreview(
+  client: ApiClient,
+  runId: string,
+  signal?: AbortSignal,
+): Promise<RerunPreview> {
+  return (
+    await client.request<RerunPreview>(
+      `/runs/${seg(runId)}/rerun/preview`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
 /** Starts a finished run again as a new run (REQ-230, D-326); the body carries the confirm. */
 export async function rerunRun(
   client: ApiClient,
@@ -291,9 +370,95 @@ export async function cancelRun(
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
 }
 
+/**
+ * Runs a definition on the simulator (REQ-333) and returns its events in order, ending with
+ * `end`. Nothing is stored or sent, so the builder's test panel calls it freely (REQ-335).
+ */
+export async function simulate(
+  client: ApiClient,
+  body: SimulateRequest,
+  signal?: AbortSignal,
+): Promise<SimulationEvent[]> {
+  const res = await client.request<SimulationEvent[]>('/sandbox/simulate', {
+    method: 'POST',
+    body,
+    ndjson: true,
+    ...(signal ? { signal } : {}),
+  });
+  return res.body;
+}
+
+/** A workflow's live trigger samples and pins, without data (REQ-334); production only. */
+export async function listSamples(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<SampleList> {
+  return (
+    await client.request<SampleList>(
+      `/workflows/${seg(workflowId)}/samples`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** One sample or pin with its data; takes `runs:read`, since samples copy run inputs. */
+export async function getSample(
+  client: ApiClient,
+  workflowId: string,
+  sampleId: string,
+  signal?: AbortSignal,
+): Promise<Sample> {
+  return (
+    await client.request<Sample>(
+      `/workflows/${seg(workflowId)}/samples/${seg(sampleId)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function createSample(
+  client: ApiClient,
+  workflowId: string,
+  body: SampleCreateRequest,
+): Promise<Sample> {
+  return (
+    await client.request<Sample>(`/workflows/${seg(workflowId)}/samples`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Sets or clears a step's pinned output, which only tests read (REQ-334). */
+export async function putPin(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  await client.request<Sample>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
+    method: 'PUT',
+    body: { data },
+  });
+}
+
+export async function deletePin(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
+    method: 'DELETE',
+  });
+}
+
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
-export async function getFlags(client: ApiClient, signal?: AbortSignal): Promise<FlagsResponse> {
-  return (await client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {})).body;
+export function getFlags(
+  client: ApiClient,
+  signal?: AbortSignal,
+): Promise<ApiResponse<FlagsResponse>> {
+  return client.request<FlagsResponse>('/ops/flags', signal ? { signal } : {});
 }
 
 /** Run counts for a created-time window (REQ-226): the runs list's facet counts (REQ-246). */
@@ -352,6 +517,22 @@ export async function listAuditEvents(
   return (await client.request<AuditEventList>(path, signal ? { signal } : {})).body;
 }
 
+/** In production, audit:read is workspace-wide and requires an owner or admin session. */
+export async function canReadWorkspaceAudit(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<boolean> {
+  try {
+    // Only the authorization result matters. Request the smallest page and discard its body.
+    await client.request<unknown>('/audit-events?limit=1', { signal });
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403 && error.code === 'forbidden')
+      return false;
+    throw error;
+  }
+}
+
 /** The hash chain's check over events since `from`, or the whole chain (REQ-215b, REQ-257). */
 export async function verifyAuditChain(
   client: ApiClient,
@@ -372,4 +553,154 @@ export function auditExportHref(query: AuditQuery, format: 'csv' | 'jsonl'): str
   const params = auditParams(query);
   params.set('format', format);
   return `/audit-events/export?${params.toString()}`;
+}
+
+export async function listApiKeys(client: ApiClient, signal: AbortSignal): Promise<ApiKey[]> {
+  return (await client.request<ApiKeyList>('/api-keys', { signal })).body.api_keys;
+}
+
+export async function createApiKey(
+  client: ApiClient,
+  body: CreateApiKeyRequest,
+): Promise<CreatedApiKey> {
+  return (await client.request<CreatedApiKey>('/api-keys', { method: 'POST', body })).body;
+}
+
+export async function revokeApiKey(client: ApiClient, id: string): Promise<ApiKey> {
+  return (await client.request<ApiKey>(`/api-keys/${seg(id)}/revoke`, { method: 'POST' })).body;
+}
+
+export async function listSecrets(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<SecretSummary[]> {
+  return (await client.request<SecretList>('/secrets', { signal })).body.secrets;
+}
+
+export async function getSecret(
+  client: ApiClient,
+  name: string,
+  signal: AbortSignal,
+): Promise<Secret> {
+  return (await client.request<Secret>(`/secrets/${seg(name)}`, { signal })).body;
+}
+
+export async function putSecret(
+  client: ApiClient,
+  name: string,
+  body: PutSecretRequest,
+): Promise<void> {
+  await client.request<SecretVersion>(`/secrets/${seg(name)}`, { method: 'PUT', body });
+}
+
+export async function revokeSecretVersion(
+  client: ApiClient,
+  name: string,
+  version: number,
+): Promise<void> {
+  await client.request<SecretVersion>(`/secrets/${seg(name)}/versions/${String(version)}/revoke`, {
+    method: 'POST',
+  });
+}
+
+export async function listPublishedTriggers(
+  client: ApiClient,
+  signal: AbortSignal,
+): Promise<DiscoveredWorkflow[]> {
+  const workflows: DiscoveredWorkflow[] = [];
+  let cursor: string | null = null;
+  // The catalog reads the serving version. A workflow's ordinary detail can show an unpublished draft.
+  do {
+    const query = new URLSearchParams({ limit: String(WORKFLOW_PAGE_SIZE) });
+    if (cursor !== null) query.set('cursor', cursor);
+    const page: DiscoveryPage = (
+      await client.request<DiscoveryPage>(`/catalog/workflows?${query.toString()}`, { signal })
+    ).body;
+    workflows.push(
+      ...page.workflows.filter(
+        ({ trigger }) => trigger.type === 'schedule' || trigger.type === 'webhook',
+      ),
+    );
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return workflows;
+}
+
+export async function getSchedule(
+  client: ApiClient,
+  id: string,
+  signal: AbortSignal,
+): Promise<Schedule> {
+  return (await client.request<Schedule>(`/workflows/${seg(id)}/schedule`, { signal })).body;
+}
+
+export async function changeSchedule(
+  client: ApiClient,
+  id: string,
+  action: 'pause' | 'resume',
+): Promise<Schedule> {
+  return (
+    await client.request<Schedule>(`/workflows/${seg(id)}/schedule/${action}`, { method: 'POST' })
+  ).body;
+}
+
+export async function listWebhooks(client: ApiClient, signal: AbortSignal): Promise<Webhook[]> {
+  return (await client.request<WebhookList>('/webhooks', { signal })).body.webhooks;
+}
+
+export async function createWebhook(
+  client: ApiClient,
+  body: CreateWebhookRequest,
+): Promise<WebhookWithSecret> {
+  return (await client.request<WebhookWithSecret>('/webhooks', { method: 'POST', body })).body;
+}
+
+export async function updateWebhook(
+  client: ApiClient,
+  id: string,
+  body: UpdateWebhookRequest,
+): Promise<void> {
+  await client.request<Webhook>(`/webhooks/${seg(id)}`, { method: 'PATCH', body });
+}
+
+export async function deleteWebhook(client: ApiClient, id: string): Promise<void> {
+  await client.request<undefined>(`/webhooks/${seg(id)}`, { method: 'DELETE' });
+}
+
+export async function rotateWebhookSecret(
+  client: ApiClient,
+  id: string,
+): Promise<WebhookWithSecret> {
+  return (
+    await client.request<WebhookWithSecret>(`/webhooks/${seg(id)}/rotate-secret`, {
+      method: 'POST',
+    })
+  ).body;
+}
+
+export async function listWebhookDeliveries(
+  client: ApiClient,
+  id: string,
+  state: WebhookDelivery['state'] | '',
+  signal: AbortSignal,
+): Promise<WebhookDelivery[]> {
+  const query = new URLSearchParams({ limit: '100' });
+  if (state !== '') query.set('state', state);
+  return (
+    await client.request<WebhookDeliveryList>(
+      `/webhooks/${seg(id)}/deliveries?${query.toString()}`,
+      { signal },
+    )
+  ).body.deliveries;
+}
+
+export async function redeliverWebhook(
+  client: ApiClient,
+  id: string,
+  deliveryId: string,
+): Promise<void> {
+  await client.request<WebhookDelivery>(
+    `/webhooks/${seg(id)}/deliveries/${seg(deliveryId)}/redeliver`,
+    { method: 'POST' },
+  );
 }

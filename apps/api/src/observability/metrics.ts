@@ -17,10 +17,12 @@ export interface ApiMetrics {
   securityEvent(event: SecurityEvent): void;
   /** One schedule occurrence handled (REQ-233), by outcome: fired, skipped_overlap, missed, ... */
   scheduleFire(outcome: string): void;
+  /** One failed run failure routing handled (REQ-238), by outcome: routed, duplicate, refused. */
+  failureRoute(outcome: 'routed' | 'duplicate' | 'refused'): void;
   /** One request refused by a rate limit (REQ-260), by bucket scope. */
   rateLimited(scope: RateScope): void;
   /** One trigger refused by queue admission (REQ-261), by trigger type. */
-  queueFull(triggerType: 'manual' | 'webhook'): void;
+  queueFull(triggerType: 'manual' | 'webhook' | 'recovery'): void;
   /**
    * One change feed pass for a consumer (REQ-235): the events it handled, and the age of the
    * oldest one it hasn't.
@@ -101,6 +103,8 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
   // Lazy as well: only a production api works bulk actions.
   let bulkItems: Counter | undefined;
   let purged: Counter | undefined;
+  // Lazy: only an api with RELAY_FAILURE_ROUTING on routes failures.
+  let routes: Counter | undefined;
   // Registered at the first pass: a process with no feed consumer carries neither.
   let relayed: { events: Counter; lag: Gauge } | undefined;
 
@@ -131,6 +135,15 @@ export function createApiMetrics(sources: ApiMetricSources): ApiMetrics {
         registers,
       });
       fires.inc({ outcome });
+    },
+    failureRoute(outcome) {
+      routes ??= new Counter({
+        name: 'relay_failure_routes_total',
+        help: 'Failed runs failure routing handled, by outcome (REQ-238)',
+        labelNames: ['outcome'],
+        registers,
+      });
+      routes.inc({ outcome });
     },
     bulkItem(action, outcome) {
       bulkItems ??= new Counter({

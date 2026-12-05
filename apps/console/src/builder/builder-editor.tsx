@@ -1,0 +1,712 @@
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+  type KeyboardEvent,
+} from 'react';
+import type { WorkflowDefinition } from '@relay/contract';
+import { Button } from '../components/button.js';
+import { FormDialog } from '../components/form-dialog.js';
+import { useCatalog } from '../hooks/use-catalog.js';
+import { Narration } from '../narrator/narration.js';
+import { overlayOf } from '../simulator/simulation.js';
+import { TestPanel, type SimulationResult } from '../simulator/test-panel.js';
+import type { AnswerRename } from './ask-ai-composer.js';
+import { Canvas } from './canvas.js';
+import { renameAnswerRefs, renameChoiceCompares } from './composer-rename.js';
+import { copySteps, parseClip, pasteSteps } from './clipboard.js';
+import { type ConditionData } from './condition-form.js';
+import { choicesFor, isNumericOp, numericProblem, type BranchNames } from './condition-model.js';
+import { dataSources, refLabel, refState, type SampleData } from './data-sources.js';
+import {
+  connect,
+  deleteSteps,
+  insertStep,
+  isCondition,
+  portsOf,
+  setEntry,
+  setParam,
+  type BranchChoice,
+  type EdgeRef,
+  type EditResult,
+  type NodeDef,
+  type Port,
+} from './edits.js';
+import { buildGraph, TRIGGER_ID } from './graph-model.js';
+import { canRedo, canUndo, record, redo, startHistory, undo, type History } from './history.js';
+import { InsertContext } from './insert-edge.js';
+import { nextProblem, type Fix } from './fixes.js';
+import { countLabel, countsByNode, decorate, stepIssues } from './issues.js';
+import { IssuesPanel } from './issues-panel.js';
+import { StepIssues } from './step-issues.js';
+import { PublishDialog } from './publish-dialog.js';
+import { paletteSteps, StepPalette } from './step-palette.js';
+import { StepForm, type CatalogEntry, type FieldData } from './step-form.js';
+import { said as selectionSaid, StepsList } from './steps-list.js';
+import { useSampleData } from './use-sample-data.js';
+import { useValidation } from './use-validation.js';
+
+const PORT_NAMES: Readonly<Record<Port, string>> = {
+  next: 'Then',
+  on_true: 'Yes',
+  on_false: 'No',
+};
+const CHOICES: readonly { value: BranchChoice; label: string }[] = [
+  { value: 'keep_yes', label: 'Keep the Yes branch' },
+  { value: 'keep_no', label: 'Keep the No branch' },
+  { value: 'end', label: 'Keep neither: the path ends here' },
+];
+const SMALL = 'px-2! py-0.5! text-xs';
+
+function whereOf(edge: EdgeRef): string {
+  return 'port' in edge
+    ? `The new step goes after ${edge.from}${edge.port === 'next' ? '' : `, on its ${PORT_NAMES[edge.port]} branch`}.`
+    : 'The new step goes first, right after the trigger.';
+}
+
+/** One way out of the selected step: where it goes, Connect to…, and a step added on it. */
+function WayOut(props: {
+  node: NodeDef;
+  port: Port;
+  ids: readonly string[];
+  onConnect: (target: string | null) => void;
+  onAdd: () => void;
+}): JSX.Element {
+  const { node, port } = props;
+  const current = node[port] ?? '';
+  // Follows the definition when an edit (or undo) changes where this way out goes.
+  const [choice, setChoice] = useState({ from: current, target: current });
+  if (choice.from !== current) setChoice({ from: current, target: current });
+  const target = choice.from === current ? choice.target : current;
+  const selectId = useId();
+  const name = PORT_NAMES[port];
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <label htmlFor={selectId} className="grid gap-1 text-sm">
+        {`${name}: connect to`}
+        <select
+          id={selectId}
+          value={target}
+          onChange={(e) => {
+            setChoice({ from: current, target: e.target.value });
+          }}
+          className="rounded-control border px-2 py-1"
+        >
+          <option value="">End</option>
+          {[...new Set(props.ids)].map((id) => (
+            <option key={id} value={id}>
+              {id === node.id ? `${id} (itself, a loop)` : id}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Button
+        variant="secondary"
+        className={SMALL}
+        onClick={() => {
+          props.onConnect(target === '' ? null : target);
+        }}
+      >
+        Connect
+      </Button>
+      <Button variant="secondary" className={SMALL} onClick={props.onAdd}>
+        {`Add a step on ${name}`}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * The builder's editing (REQ-316): the canvas, the actions for what's selected, undo and redo,
+ * and copy and paste as plain text. Edits are page state until the builder saves drafts
+ * (REQ-314).
+ */
+export function BuilderEditor(props: {
+  workflowId: string;
+  definition: WorkflowDefinition;
+}): JSX.Element {
+  const [history, setHistory] = useState<History<WorkflowDefinition>>(() =>
+    startHistory(props.definition),
+  );
+  const definition = history.present;
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  // A counter, so the same words twice still change the live region and are read again.
+  const [said, setSaid] = useState({ text: '', n: 0 });
+  const setStatus = useCallback((text: string) => {
+    setSaid((prev) => ({ text, n: prev.n + 1 }));
+  }, []);
+  // After a panel action the button pressed may be gone; focus goes to the panel's heading.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [focusHeading, setFocusHeading] = useState(0);
+  useEffect(() => {
+    if (focusHeading > 0) heading.current?.focus();
+  }, [focusHeading]);
+  const toHeading = (): void => {
+    setFocusHeading((n) => n + 1);
+  };
+  // Cancel returns focus to what opened a dialog; a submit sends it to the heading instead.
+  const [dialogReturn, setDialogReturn] = useState(true);
+  const [palette, setPalette] = useState<EdgeRef | null>(null);
+  const [deleting, setDeleting] = useState<Readonly<Record<string, BranchChoice>> | null>(null);
+  const catalog = useCatalog();
+  const paletteNotice = catalog.isPending
+    ? 'Loading the steps…'
+    : catalog.isError
+      ? "The step list didn't load. Close this and try again."
+      : null;
+  const steps = useMemo(() => paletteSteps(catalog.data?.nodes ?? []), [catalog.data]);
+  const typeNames = useMemo(
+    () => Object.fromEntries((catalog.data?.nodes ?? []).map((n) => [n.type, n.ui?.name])),
+    [catalog.data],
+  );
+  // Plain step names are page state until the layout sidecar keeps them (REQ-313, REQ-314).
+  const [names, setNames] = useState<Readonly<Record<string, string>>>({});
+  // A new step can get a freed id back (`delay` after `delay` was deleted): it starts unnamed.
+  // Branch names are page state the same way (`branch_labels`, REQ-320).
+  const [branchNames, setBranchNames] = useState<Readonly<Record<string, BranchNames>>>({});
+  const forget = (ids: readonly string[]): void => {
+    const drop = <T,>(prev: Readonly<Record<string, T>>): Readonly<Record<string, T>> =>
+      ids.some((id) => Object.hasOwn(prev, id))
+        ? Object.fromEntries(Object.entries(prev).filter(([id]) => !ids.includes(id)))
+        : prev;
+    setNames(drop);
+    setBranchNames(drop);
+  };
+  // Bumped when a field loses focus, which choosing another step always does, so a later edit
+  // to the same field is its own undo step.
+  const [typingRound, setTypingRound] = useState(0);
+  const endTyping = useCallback(() => {
+    setTypingRound((n) => n + 1);
+  }, []);
+  // A simulation's path shows on the cards until the draft changes under it (REQ-335).
+  const [simulation, setSimulation] = useState<SimulationResult | null>(null);
+  const overlay = useMemo(
+    () =>
+      simulation !== null && simulation.definition === definition
+        ? overlayOf(simulation.events, simulation.shown)
+        : undefined,
+    [simulation, definition],
+  );
+  // The definition as the server holds it, for the publish dialog's diff (REQ-323).
+  const [saved, setSaved] = useState(props.definition);
+  const [publishing, setPublishing] = useState(false);
+  const checks = useValidation(definition);
+  const [shownPath, setShownPath] = useState<string | null>(null);
+  const pathIds = checks.issues.find((i) => i.key === shownPath)?.path_node_ids;
+  const graph = useMemo(
+    () => buildGraph(definition, overlay, names, branchNames),
+    [definition, overlay, names, branchNames],
+  );
+  const counts = useMemo(() => countsByNode(checks.issues), [checks.issues]);
+  const drawn = useMemo(
+    () => decorate(graph, counts, new Set(pathIds ?? [])),
+    [graph, counts, pathIds],
+  );
+  // Under 768 px the Steps list is the editor and the canvas waits behind a button (REQ-317).
+  const [showCanvas, setShowCanvas] = useState(false);
+  const canvasId = useId();
+  const ids = [...new Set(definition.nodes.map((n) => n.id))];
+  const picked = ids.filter((id) => selected.has(id));
+  const only = picked.length === 1 ? definition.nodes.find((n) => n.id === picked[0]) : undefined;
+
+  const apply = (result: EditResult, said: string, select?: readonly string[]): void => {
+    if (!result.ok) {
+      setStatus(result.message);
+      return;
+    }
+    setHistory((h) => record(h, result.definition));
+    if (select !== undefined) setSelected(new Set(select));
+    setStatus(said);
+  };
+  // Bumped to send focus to the Issues heading after a fix there that selects no step.
+  const [issuesFocus, setIssuesFocus] = useState(0);
+  // One fix is one history entry, so one Undo takes it back (REQ-516).
+  const applyFix = (fix: Fix, from: 'step' | 'panel'): void => {
+    const result = fix.apply(definition);
+    if (!result.ok) {
+      // The button stays, and so does focus, beside the status saying why.
+      setStatus(result.message);
+      return;
+    }
+    if (result.added !== undefined) forget(result.added);
+    apply(result, result.said ?? fix.said, result.select);
+    // The fix's button goes with its finding: focus moves to the step it touched, or back to
+    // the list it was in, never to the page.
+    if (result.select !== undefined || from === 'step') toHeading();
+    else setIssuesFocus((n) => n + 1);
+  };
+  const step = (move: typeof undo, verb: string): void => {
+    const next = move(history);
+    setStatus(next === history ? `Nothing to ${verb.toLowerCase()}.` : `${verb} done.`);
+    setHistory(next);
+  };
+  const openPalette = (edge: EdgeRef): void => {
+    if (catalog.isError) void catalog.refetch();
+    setDialogReturn(true);
+    setPalette(edge);
+  };
+  const onSelectionChange = useCallback((next: readonly string[]) => {
+    setSelected((prev) =>
+      prev.size === next.length && next.every((id) => prev.has(id)) ? prev : new Set(next),
+    );
+  }, []);
+
+  // Example values: the samples store's, else the trigger example the definition carries.
+  // Read once a picker first opens, so a builder session that never inserts data costs nothing.
+  const [wantSamples, setWantSamples] = useState(false);
+  const stored = useSampleData(props.workflowId, ids, wantSamples);
+  const example = definition.usage?.examples?.[0]?.input;
+  const samples = useMemo(
+    (): SampleData =>
+      stored.data.trigger === undefined && example !== undefined
+        ? { ...stored.data, trigger: example }
+        : stored.data,
+    [stored.data, example],
+  );
+  // What the selected step can read, for its fields' "Insert data…" and chips (REQ-319).
+  const fieldData = useMemo((): FieldData | undefined => {
+    if (only === undefined) return undefined;
+    const sources = dataSources(definition, only.id, {
+      catalog: catalog.data?.nodes ?? [],
+      names,
+      samples,
+    });
+    const available = sources.flatMap((s) =>
+      s.id === null ? [] : [{ id: s.id, availability: s.availability }],
+    );
+    return {
+      sources,
+      label: (part) => refLabel(part.ref, { names, sources }),
+      state: (part) => refState(part.ref, definition, available),
+      onOpen: () => {
+        setWantSamples(true);
+      },
+      ...(stored.failed
+        ? { notice: "Some example values didn't load. The fields are still right." }
+        : {}),
+    };
+  }, [definition, only, catalog.data, names, samples, stored.failed]);
+  // The selected condition's choices and numeric checks (REQ-320).
+  const conditionData = ((): ConditionData | undefined => {
+    if (only === undefined || only.type !== 'condition') return undefined;
+    const nodes = catalog.data?.nodes ?? [];
+    const numeric = isNumericOp(only.params?.['op']);
+    const id = only.id;
+    return {
+      choices: choicesFor(definition, nodes, only.params?.['left']),
+      numeric: numeric
+        ? {
+            left: numericProblem(definition, nodes, only.params?.['left']),
+            right: numericProblem(definition, nodes, only.params?.['right']),
+          }
+        : null,
+      names: Object.hasOwn(branchNames, id) ? (branchNames[id] ?? {}) : {},
+      onNames: (next) => {
+        setBranchNames((prev) => ({ ...prev, [id]: next }));
+      },
+    };
+  })();
+  const formCatalog: CatalogEntry = catalog.isPending
+    ? { state: 'loading' }
+    : catalog.isError
+      ? { state: 'error' }
+      : { state: 'ready', node: catalog.data.nodes.find((n) => n.type === only?.type) };
+  const setParamOf = (id: string, key: string, value: unknown): void => {
+    const result = setParam(definition, id, key, value);
+    if (!result.ok) {
+      setStatus(result.message);
+      return;
+    }
+    // Each keystroke lands at once, so the canvas never shows a stale value; undo takes back
+    // the whole value typed into one field.
+    setHistory((h) =>
+      record(h, result.definition, `${id}\u0000${key}\u0000${String(typingRound)}`),
+    );
+  };
+
+  // The new schema and every reference to the old name change together, as one undo step.
+  const renameAnswer = (id: string, rename: AnswerRename, schema: unknown): void => {
+    const moved =
+      rename.kind === 'answer'
+        ? renameAnswerRefs(definition, id, rename.from, rename.to)
+        : renameChoiceCompares(definition, id, rename.field, rename.from, rename.to);
+    apply(setParam(moved, id, 'output_schema', schema), `Renamed ${rename.from} to ${rename.to}.`);
+  };
+  const insert = (edge: EdgeRef, type: string): void => {
+    const result = insertStep(definition, edge, { type });
+    if (result.id !== undefined) forget([result.id]);
+    apply(
+      result,
+      `Added ${result.ok ? (result.id ?? type) : type}.`,
+      result.id === undefined ? [] : [result.id],
+    );
+  };
+  const remove = (choices: Readonly<Record<string, BranchChoice>>): void => {
+    // Names stay, so undoing a delete brings the step back named; insert and paste clear a
+    // reused id's name instead.
+    apply(deleteSteps(definition, picked, choices), `Deleted ${picked.join(', ')}.`, []);
+  };
+  const startDelete = (): void => {
+    const conditions = picked.filter((id) =>
+      definition.nodes.some((n) => n.id === id && isCondition(n)),
+    );
+    if (conditions.length === 0) {
+      remove({});
+      toHeading();
+    } else {
+      setDialogReturn(true);
+      setDeleting(Object.fromEntries(conditions.map((id) => [id, 'keep_yes' as const])));
+    }
+  };
+  const pasteTarget = (): EdgeRef | null => {
+    if (picked.length === 0) return { trigger: true };
+    const port = only === undefined ? undefined : portsOf(only)[0];
+    return only === undefined || port === undefined ? null : { from: only.id, port };
+  };
+  const paste = (text: string): void => {
+    const target = pasteTarget();
+    if (target === null) {
+      setStatus('Select one step to paste after, or none to paste at the start.');
+      return;
+    }
+    const clip = parseClip(text);
+    if (!clip.ok) {
+      setStatus(clip.message);
+      return;
+    }
+    const result = pasteSteps(definition, clip.nodes, target);
+    if (result.ok) forget(result.ids ?? []);
+    apply(
+      result,
+      `Pasted ${String(clip.nodes.length)} ${clip.nodes.length === 1 ? 'step' : 'steps'}.`,
+      result.ids,
+    );
+  };
+
+  // Shortcuts work only with focus on the canvas, so they never take a key from a form field.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const key = e.key.toLowerCase();
+    if (key === 'z') step(e.shiftKey ? redo : undo, e.shiftKey ? 'Redo' : 'Undo');
+    else if (key === 'y' && !e.shiftKey) step(redo, 'Redo');
+    else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div className="grid gap-3">
+      <div role="toolbar" aria-label="Edit" className="flex flex-wrap gap-1">
+        {/* Never disabled: a button disabled under focus drops focus to the page. */}
+        <Button
+          variant="secondary"
+          className={SMALL}
+          aria-disabled={!canUndo(history)}
+          onClick={() => {
+            step(undo, 'Undo');
+          }}
+        >
+          Undo
+        </Button>
+        <Button
+          variant="secondary"
+          className={SMALL}
+          aria-disabled={!canRedo(history)}
+          onClick={() => {
+            step(redo, 'Redo');
+          }}
+        >
+          Redo
+        </Button>
+        <Button
+          className={SMALL}
+          onClick={() => {
+            setPublishing(true);
+          }}
+        >
+          Publish…
+        </Button>
+      </div>
+      {overlay !== undefined && (
+        <p className="m-0 rounded-control border border-primary px-2 py-1 text-sm">
+          Simulation: the cards show the path this draft would take. Nothing ran for real.
+        </p>
+      )}
+      <Button
+        variant="secondary"
+        className={`${SMALL} min-h-6 justify-self-start md:hidden`}
+        aria-expanded={showCanvas}
+        aria-controls={canvasId}
+        onClick={() => {
+          setShowCanvas((v) => !v);
+        }}
+      >
+        {showCanvas ? 'Hide the canvas' : 'Show the canvas'}
+      </Button>
+      <InsertContext.Provider value={openPalette}>
+        <div
+          className="grid gap-3 md:grid-cols-[minmax(0,1fr)_22rem]"
+          onKeyDown={onKeyDown}
+          onCopy={(e) => {
+            const text = copySteps(definition, picked);
+            if (text === null) return;
+            e.clipboardData.setData('text/plain', text);
+            e.preventDefault();
+            setStatus(`Copied ${String(picked.length)} ${picked.length === 1 ? 'step' : 'steps'}.`);
+          }}
+          onPaste={(e) => {
+            e.preventDefault();
+            paste(e.clipboardData.getData('text/plain'));
+          }}
+        >
+          <div id={canvasId} className={showCanvas ? '' : 'hidden md:block'}>
+            <Canvas
+              graph={drawn}
+              label="Builder canvas"
+              mode="edit"
+              developer
+              heightClass="h-[70vh]"
+              selected={selected}
+              onSelectionChange={onSelectionChange}
+            />
+          </div>
+          <div className="order-first md:order-none">
+            <StepsList
+              definition={definition}
+              names={names}
+              typeNames={typeNames}
+              trigger={graph.nodes.find((n) => n.id === TRIGGER_ID)?.data.label ?? 'Trigger'}
+              selected={selected}
+              onSelect={(next) => {
+                setSelected(new Set(next));
+                setStatus(selectionSaid(next));
+              }}
+              onAdd={openPalette}
+              onDelete={startDelete}
+            />
+          </div>
+        </div>
+      </InsertContext.Provider>
+      <p role="status" className="m-0 min-h-5 text-sm">
+        {said.text}
+        {said.n % 2 === 1 ? '\u00a0' : ''}
+      </p>
+      <section aria-labelledby="step-actions" className="grid gap-2 rounded-control border p-3">
+        <h2 id="step-actions" ref={heading} tabIndex={-1} className="m-0 text-base">
+          {picked.length === 0
+            ? 'No step selected'
+            : picked.length === 1
+              ? `Step ${picked[0] ?? ''}`
+              : `${String(picked.length)} steps selected`}
+        </h2>
+        {picked.length === 0 && (
+          <>
+            <p className="m-0 text-sm text-fg-muted">
+              Select a step on the canvas or in the Steps list to change it. Shift+click adds a step
+              to the selection. Ctrl+V pastes copied steps at the start.
+            </p>
+            <div className="flex flex-wrap gap-1">
+              <Button
+                variant="secondary"
+                className={SMALL}
+                onClick={() => {
+                  openPalette({ trigger: true });
+                }}
+              >
+                Add a first step
+              </Button>
+            </div>
+          </>
+        )}
+        {only !== undefined && (
+          <>
+            <StepForm
+              key={only.id}
+              node={only}
+              catalog={formCatalog}
+              name={Object.hasOwn(names, only.id) ? (names[only.id] ?? '') : ''}
+              onName={(name) => {
+                setNames((prev) => ({ ...prev, [only.id]: name }));
+              }}
+              onLeave={endTyping}
+              issues={stepIssues(checks.issues, only.id)}
+              {...(fieldData === undefined ? {} : { data: fieldData })}
+              onParam={(key, value) => {
+                setParamOf(only.id, key, value);
+              }}
+              {...(conditionData === undefined ? {} : { condition: conditionData })}
+              onRename={(rename, schema) => {
+                renameAnswer(only.id, rename, schema);
+              }}
+            />
+            <StepIssues
+              nodeId={only.id}
+              issues={checks.issues}
+              definition={definition}
+              catalog={catalog.data?.nodes ?? []}
+              onFix={(fix) => {
+                applyFix(fix, 'step');
+              }}
+            />
+            {portsOf(only).map((port) => (
+              <WayOut
+                key={`${only.id}:${port}`}
+                node={only}
+                port={port}
+                ids={ids}
+                onConnect={(target) => {
+                  if (target === (only[port] ?? null)) {
+                    setStatus(`${only.id} ${PORT_NAMES[port]} already goes to ${target ?? 'End'}.`);
+                    return;
+                  }
+                  apply(
+                    connect(definition, { from: only.id, port }, target),
+                    `${only.id} ${PORT_NAMES[port]} now goes to ${target ?? 'End'}.`,
+                  );
+                }}
+                onAdd={() => {
+                  openPalette({ from: only.id, port });
+                }}
+              />
+            ))}
+            <div className="flex flex-wrap gap-1">
+              <Button
+                variant="secondary"
+                className={SMALL}
+                aria-disabled={definition.entry === only.id}
+                onClick={() => {
+                  if (definition.entry === only.id) {
+                    setStatus(`The trigger already starts at ${only.id}.`);
+                    return;
+                  }
+                  apply(setEntry(definition, only.id), `The trigger now starts at ${only.id}.`);
+                }}
+              >
+                Set as entry
+              </Button>
+            </div>
+          </>
+        )}
+        {picked.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            <Button
+              variant="destructive"
+              className={SMALL}
+              onClick={() => {
+                startDelete();
+              }}
+            >
+              {picked.length === 1 ? 'Delete step' : 'Delete steps'}
+            </Button>
+          </div>
+        )}
+      </section>
+      <IssuesPanel
+        checks={checks}
+        definition={definition}
+        shownPath={pathIds === undefined ? null : shownPath}
+        onShowStep={(id) => {
+          setSelected(new Set([id]));
+          setStatus(selectionSaid([id]));
+          toHeading();
+        }}
+        onShowPath={setShownPath}
+        catalog={catalog.data?.nodes ?? []}
+        focusHeading={issuesFocus}
+        onFix={(fix) => {
+          applyFix(fix, 'panel');
+        }}
+        onNextProblem={() => {
+          const next = nextProblem(definition, checks.issues, only?.id ?? null);
+          if (next === null) {
+            setStatus('No step has a problem.');
+            return;
+          }
+          setSelected(new Set([next]));
+          const c = counts.get(next);
+          setStatus(c === undefined ? `Step ${next}.` : `Step ${next}: ${countLabel(c)}.`);
+          toHeading();
+        }}
+      />
+      <TestPanel
+        definition={definition}
+        workflowId={props.workflowId}
+        selected={only?.id ?? null}
+        result={simulation}
+        onResult={setSimulation}
+      />
+      <Narration definition={definition} names={typeNames} />
+      <PublishDialog
+        open={publishing}
+        workflowId={props.workflowId}
+        saved={saved}
+        definition={definition}
+        checks={checks}
+        names={typeNames}
+        onCancel={() => {
+          setPublishing(false);
+        }}
+        onSaved={setSaved}
+        onPublished={() => {
+          setPublishing(false);
+          setStatus('Published. Triggers and hooks now run this definition.');
+        }}
+      />
+      <StepPalette
+        open={palette !== null}
+        where={palette === null ? '' : whereOf(palette)}
+        steps={steps}
+        notice={paletteNotice}
+        returnFocus={dialogReturn}
+        onCancel={() => {
+          setPalette(null);
+        }}
+        onPick={(type) => {
+          if (palette !== null) insert(palette, type);
+          setDialogReturn(false);
+          setPalette(null);
+          toHeading();
+        }}
+      />
+      <FormDialog
+        open={deleting !== null}
+        title={picked.length === 1 ? 'Delete step' : 'Delete steps'}
+        description="A condition's way in goes on through the branch you keep. Steps only the other branch reached are deleted with it. Undo brings them back."
+        submit="Delete"
+        returnFocus={dialogReturn}
+        onCancel={() => {
+          setDeleting(null);
+        }}
+        onSubmit={() => {
+          if (deleting !== null) remove(deleting);
+          setDialogReturn(false);
+          setDeleting(null);
+          toHeading();
+        }}
+      >
+        {Object.entries(deleting ?? {}).map(([id, choice]) => (
+          <fieldset key={id} className="m-0 grid gap-1 border-0 p-0">
+            <legend className="mb-1 text-sm font-medium">{`Branches of ${id}`}</legend>
+            {CHOICES.map((c) => (
+              <label key={c.value} className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={`branch-${id}`}
+                  value={c.value}
+                  checked={choice === c.value}
+                  onChange={() => {
+                    setDeleting((d) => (d === null ? d : { ...d, [id]: c.value }));
+                  }}
+                />
+                {c.label}
+              </label>
+            ))}
+          </fieldset>
+        ))}
+      </FormDialog>
+    </div>
+  );
+}

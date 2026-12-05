@@ -75,6 +75,7 @@ export const DEFAULT_SESSION_LIFETIMES: SessionLifetimes = {
 };
 
 export interface SessionDetails {
+  readonly id: string;
   readonly user: {
     readonly id: string;
     readonly email: string;
@@ -121,10 +122,11 @@ export interface LoginService {
 /** The session's view, shared by every way of signing in. */
 export function sessionDetails(
   user: SessionDetails['user'],
-  s: { method: SessionMethod; createdAt: Date; expiresAt: Date },
+  s: { id: string; method: SessionMethod; createdAt: Date; expiresAt: Date },
   lifetimes: SessionLifetimes,
 ): SessionDetails {
   return {
+    id: s.id,
     user,
     method: s.method,
     createdAt: s.createdAt,
@@ -143,7 +145,12 @@ export async function openSession(
   sessions: SessionRepository,
   user: SessionDetails['user'],
   method: SessionMethod,
-  opts: { lifetimes: SessionLifetimes; nowMs: number; userAgent: string | null },
+  opts: {
+    lifetimes: SessionLifetimes;
+    nowMs: number;
+    userAgent: string | null;
+    verifiedEmail?: string;
+  },
 ): Promise<SignedIn> {
   const minted = mintSessionToken();
   const created = await sessions.create({
@@ -153,6 +160,7 @@ export async function openSession(
     method,
     expiresAt: new Date(opts.nowMs + opts.lifetimes.absoluteSeconds * 1_000),
     userAgent: opts.userAgent?.slice(0, MAX_USER_AGENT) ?? null,
+    ...(opts.verifiedEmail === undefined ? {} : { verifiedEmail: opts.verifiedEmail }),
   });
   const view = { id: user.id, email: user.email, displayName: user.displayName };
   return {
@@ -209,11 +217,6 @@ export function createLoginService(deps: {
   const dummy = deps.hasher.hash(randomBytes(32).toString('base64url'));
   dummy.catch(() => undefined);
   const dummyHash = (): Promise<string> => dummy;
-
-  const details = (
-    user: SessionDetails['user'],
-    s: { method: SessionMethod; createdAt: Date; expiresAt: Date },
-  ): SessionDetails => sessionDetails(user, s, deps.lifetimes);
 
   return {
     async login(attempt) {
@@ -343,7 +346,7 @@ export function createLoginService(deps: {
         );
         if (found === null) return fail('unauthorized', 'No active session');
         const { id, email, displayName } = found.user;
-        return ok(details({ id, email, displayName }, found.session));
+        return ok(sessionDetails({ id, email, displayName }, found.session, deps.lifetimes));
       }),
 
     logout: (token, trail = NO_TRAIL, reason) =>

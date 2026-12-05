@@ -189,6 +189,39 @@ describe('apiFetch', () => {
     expect(err).toMatchObject({ kind: 'http', status: 200, code: null });
   });
 
+  it('REQ-335: an NDJSON answer comes back as one value per line', async () => {
+    const { client, calls } = setup({
+      'POST /sandbox/simulate': () =>
+        new Response('{"type":"step","seq":1}\n{"type":"end"}\n', {
+          status: 200,
+          headers: { 'content-type': 'application/x-ndjson' },
+        }),
+    });
+    const res = await client.request('/sandbox/simulate', {
+      method: 'POST',
+      body: {},
+      ndjson: true,
+    });
+    expect(res.body).toEqual([{ type: 'step', seq: 1 }, { type: 'end' }]);
+    expect(calls[0]?.headers.get('accept')).toBe('application/x-ndjson, application/json');
+  });
+
+  it('REQ-335: an NDJSON line that is not JSON is an error, and errors still read as JSON', async () => {
+    const { client } = setup({
+      'POST /a': () => new Response('{"ok":1}\n<html>\n', { status: 200 }),
+      'POST /b': () => apiError(422, 'invalid_definition', 'bad'),
+    });
+    expect(await failure(client.request('/a', { method: 'POST', ndjson: true }))).toMatchObject({
+      kind: 'http',
+      status: 200,
+      code: null,
+    });
+    expect(await failure(client.request('/b', { method: 'POST', ndjson: true }))).toMatchObject({
+      status: 422,
+      code: 'invalid_definition',
+    });
+  });
+
   it('REQ-037: an empty 2xx body is fine', async () => {
     const { client } = setup({ 'POST /x': () => new Response(null, { status: 204 }) });
     expect(await client.request('/x', { method: 'POST' })).toEqual({
@@ -204,3 +237,27 @@ describe('apiFetch', () => {
     expect((await failure(client.request('/runs'))).retryAfterMs).toBe(10_000);
   });
 });
+
+it.each([403, 404, 409, 502])(
+  'REQ-252: a settings PUT preserves HTTP %i and the contract error',
+  async (status) => {
+    const { client, calls } = setup({
+      'PUT /secrets/DEPLOY': () => apiError(status, 'write_failed', 'Secret write rejected'),
+    });
+    const error = await failure(
+      client.request('/secrets/DEPLOY', {
+        method: 'PUT',
+        body: { value: 'fixture' },
+      }),
+    );
+    expect(error).toMatchObject({
+      kind: 'http',
+      status,
+      code: 'write_failed',
+      message: 'Secret write rejected',
+    });
+    expect(calls.map(({ method, body }) => [method, body])).toEqual([
+      ['PUT', '{"value":"fixture"}'],
+    ]);
+  },
+);

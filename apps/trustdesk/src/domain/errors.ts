@@ -2,8 +2,11 @@
 export const TRUSTDESK_ERRORS = {
   invalid_request: 400,
   unauthorized: 401,
+  // The tool takes only the gated order_action node's credential (REQ-545).
+  tool_forbidden: 403,
   ticket_not_found: 404,
   draft_not_found: 404,
+  order_not_found: 404,
   // An Idempotency-Key already used for a different request (REQ-544).
   idempotency_key_reused: 409,
   // Relay couldn't be asked whether the token is valid; the caller may retry.

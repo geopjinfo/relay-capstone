@@ -1,3 +1,4 @@
+import type { Cache } from '@relay/platform';
 import { ANY_KEY, KEY_SCOPE, NO_KEY, type Action, type KeyScope } from '../lib/permissions.js';
 
 export { ANY_KEY, NO_KEY };
@@ -28,14 +29,41 @@ const on = (action: Action, target: RouteTarget = 'workspace'): RoutePermission 
  */
 export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /ops/flags': on('flags:read'),
+  'GET /admin/features': on('features:read'),
+  'GET /organization': on('hierarchy:read'),
+  'PATCH /organization': on('hierarchy:manage'),
+  'GET /workspace': on('hierarchy:read'),
+  'PATCH /workspace': on('hierarchy:manage'),
+  'GET /projects': on('hierarchy:read'),
+  'POST /projects': on('hierarchy:manage'),
+  'PATCH /projects/:projectId': on('hierarchy:manage'),
+  'DELETE /projects/:projectId': on('hierarchy:manage'),
+  'PUT /workflows/:workflowId/project': on('hierarchy:manage'),
   'POST /workflows/compile': on('workflows:write'),
   'POST /workflows/validate': on('workflows:read'),
+  'POST /sandbox/simulate': on('workflows:read'),
   'GET /catalog': on('workflows:read'),
+  'GET /catalog/workflows': on('workflows:read'),
   'GET /workflows': on('workflows:read'),
   'GET /workflows/:workflowId': on('workflows:read', 'workflow'),
   'POST /workflows': on('workflows:write'),
   'PUT /workflows/:workflowId': on('workflows:write', 'workflow'),
   'POST /workflows/:workflowId/publish': on('workflows:publish', 'workflow'),
+  'GET /workflows/:workflowId/builder': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/builder/ui': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/samples': on('workflows:read', 'workflow'),
+  'POST /workflows/:workflowId/samples': on('workflows:write', 'workflow'),
+  // A sample's data can be a copied run input, so reading it takes what reading the run takes.
+  'GET /workflows/:workflowId/samples/:sampleId': on('runs:read', 'workflow'),
+  'PUT /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/samples/:sampleId': on('workflows:write', 'workflow'),
+  'PUT /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/pins/:nodeId': on('workflows:write', 'workflow'),
+  'GET /workflows/:workflowId/builder/draft': on('workflows:read', 'workflow'),
+  'PUT /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
+  // Commit replaces the definition, so it takes the same action as PUT /workflows/{id}.
+  'POST /workflows/:workflowId/builder/draft/commit': on('workflows:write', 'workflow'),
+  'DELETE /workflows/:workflowId/builder/draft': on('workflows:write', 'workflow'),
   'GET /workflows/:workflowId/versions': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/versions/:version': on('workflows:read', 'workflow'),
   'GET /workflows/:workflowId/diff': on('workflows:read', 'workflow'),
@@ -48,18 +76,33 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /runs': on('runs:read'),
   'GET /stats': on('runs:read'),
   'GET /stats/workflows': on('runs:read'),
+  'GET /stats/failures': on('runs:read'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
   'GET /runs/:runId/steps/:stepSeq': on('runs:read', 'run'),
   'POST /runs/:runId/cancel': on('runs:cancel', 'run'),
   // A re-run starts a run, so it takes the trigger action, on the run's workflow (REQ-230).
+  'GET /runs/:runId/rerun/preview': on('runs:trigger', 'run'),
   'POST /runs/:runId/rerun': on('runs:trigger', 'run'),
+  'GET /runs/:runId/recover': on('runs:trigger', 'run'),
+  'POST /runs/:runId/recover': on('runs:trigger', 'run'),
   // Bulk actions (REQ-232) take the workspace: a per-workflow grant doesn't reach a filter.
   'POST /bulk-actions/cancel': on('runs:cancel'),
   'POST /bulk-actions/rerun': on('runs:trigger'),
   'GET /bulk-actions/:bulkActionId': on('runs:read'),
   'POST /bulk-actions/:bulkActionId/stop': on('runs:cancel'),
+  'GET /workspace/setup': on('setup:read'),
+  'PUT /workspace/setup': on('setup:manage'),
+  'GET /workspace/members': on('members:manage'),
+  'PATCH /workspace/members/:userId': on('members:manage'),
+  'DELETE /workspace/members/:userId': on('members:manage'),
+  'POST /workspace/invites': on('members:manage'),
+  'GET /settings/runtime': on('settings:manage'),
+  'GET /settings/runtime/:key': on('settings:manage'),
+  'PUT /settings/runtime/:key': on('settings:manage'),
+  // Like renaming the org: a workspace admin session, then the org role is checked (REQ-450).
+  'PUT /settings/org/:key': on('hierarchy:manage'),
   'GET /settings/retention': on('data:manage'),
   'PUT /settings/retention': on('data:manage'),
   // Erasure (REQ-267 part two) is workspace-wide: no per-workflow grant reaches admin.
@@ -86,9 +129,11 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /webhooks/:webhookId/rotate-secret': on('webhooks:manage'),
   'GET /webhooks/:webhookId/deliveries': on('webhooks:manage'),
   'POST /webhooks/:webhookId/deliveries/:deliveryId/redeliver': on('webhooks:manage'),
+  'POST /webhooks/:webhookId/test': on('webhooks:manage'),
   'GET /audit-events': on('audit:read'),
   'GET /audit-events/verify': on('audit:read'),
   'GET /audit-events/export': on('audit:read'),
+  'GET /ai/requests': on('ai:read'),
 };
 
 /** The scope an API key needs for each platform route, read off its action. */
@@ -103,13 +148,24 @@ export const DOCS_PERMISSION: RoutePermission = on('flags:read');
  * The route's permission: a platform route's from the table, or the docs one for /docs and its
  * files. HEAD is a GET without the body, so it needs the GET one.
  */
-export function permissionFor(method: string, url: string | undefined): RoutePermission | null {
+export function permissionFor(
+  method: string,
+  url: string | undefined,
+  cache?: Cache<RoutePermission>,
+): RoutePermission | null {
   if (url === undefined) return null;
   const verb = method === 'HEAD' ? 'GET' : method;
   // Swagger UI's own routes, checked only with RELAY_DOCS_AUTH (REQ-269). Kept out of the table,
   // which lists the platform routes.
   if (verb === 'GET' && (url === '/docs' || url.startsWith('/docs/'))) return DOCS_PERMISSION;
-  return ROUTE_PERMISSIONS[`${verb} ${url}`] ?? null;
+  const key = `${verb} ${url}`;
+  const cached = cache?.get(key);
+  if (cached !== undefined) return cached;
+  const permission = ROUTE_PERMISSIONS[key];
+  // Only registered entries enter the cache, so arbitrary request paths cannot grow it.
+  if (permission === undefined) return null;
+  cache?.put(key, permission);
+  return permission;
 }
 
 /** The scope for a request, or null for a route that is neither a platform route nor /docs. */

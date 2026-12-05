@@ -2,8 +2,9 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
-// jsdom has no scrolling; the router scrolls a new page to the top (REQ-243).
+// jsdom has no scrolling; the router scrolls a new page to the top or its anchor (REQ-243).
 window.scrollTo = () => undefined;
+Element.prototype.scrollIntoView = () => undefined;
 
 // jsdom has neither; React Flow (the graph view, REQ-249) needs both to mount.
 class ResizeObserverStub implements ResizeObserver {
@@ -43,9 +44,20 @@ Object.defineProperty(globalThis, 'DOMMatrixReadOnly', {
   configurable: true,
 });
 
+// jsdom has no Web Locks. Tests that exercise SSE can act as the only requesting tab.
+export function allowRunEventStream(): void {
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: async (_name: string, _options: LockOptions, hold: () => Promise<void>) => hold(),
+    },
+  });
+}
+
 // Vitest runs without globals here, so Testing Library can't register its own cleanup.
 afterEach(() => {
   cleanup();
+  Reflect.deleteProperty(navigator, 'locks');
   window.sessionStorage.clear();
   window.location.hash = '';
 });

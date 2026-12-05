@@ -5,10 +5,11 @@ import {
   BRANCHES,
   EXTENSION_TYPES,
   isNodeType,
+  isPackTriggerType,
   isTriggerType,
   NODE_TYPES,
   PARAM_TYPES,
-  TRIGGER_TYPES,
+  PACK_TRIGGER_TYPES,
   type Catalog,
   type ExtensionCatalog,
   type ExtensionTypes,
@@ -17,7 +18,6 @@ import {
   type NodeType,
   type ParamSpec,
   type TriggerSpec,
-  type TriggerType,
 } from './catalog.js';
 import { EXTENSION_CATALOG_FILE } from './extension-catalog.js';
 
@@ -154,8 +154,8 @@ export function loadCatalog(raw: unknown): Catalog {
     source,
     'trigger',
     file.triggers.map((t) => t.type),
-    TRIGGER_TYPES,
-    isTriggerType,
+    PACK_TRIGGER_TYPES,
+    isPackTriggerType,
   );
 
   const nodes = new Map<NodeType, NodeSpec>();
@@ -163,9 +163,9 @@ export function loadCatalog(raw: unknown): Catalog {
     if (!isNodeType(n.type)) continue; // checked above; this narrows the type
     nodes.set(n.type, nodeSpec(n.type, n));
   }
-  const triggers = new Map<TriggerType, TriggerSpec>();
+  const triggers = new Map<Catalog['triggerTypes'][number], TriggerSpec>();
   for (const t of file.triggers) {
-    if (!isTriggerType(t.type)) continue;
+    if (!isPackTriggerType(t.type)) continue;
     triggers.set(t.type, triggerSpec(t.type, t));
   }
 

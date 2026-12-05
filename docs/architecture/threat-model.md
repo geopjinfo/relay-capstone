@@ -1,9 +1,9 @@
-<!-- doc: vetted 2026-11-29 -->
+<!-- doc: vetted 2026-12-04 -->
 # Relay threat model (STRIDE)
 
-This is REQ-208. It covers what Relay protects, where trust changes hands, what an attacker can try at each boundary, and which control stops it. Every control named here is built and cited, unless the row says **planned**, in which case it points at the v2 REQ that builds it. The OWASP API and LLM Top 10 mappings stay in [SAD 13.1.7](SAD.md#1317-security-practices), and the controls themselves stay in [SAD 11](SAD.md#11-security). This page is the attacker's view across both.
+This is REQ-208, extended for v2 by REQ-492. It covers what Relay protects, where trust changes hands, what an attacker can try at each boundary, and which control stops it. Every control named here is built and cited, unless the row says **planned**, in which case it points at the v2 REQ that builds it. The OWASP API and LLM Top 10 mappings stay in [SAD 13.1.7](SAD.md#1317-security-practices), and the controls themselves stay in [SAD 11](SAD.md#11-security). This page is the attacker's view across both.
 
-Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postgres, mock world, mock LLM), plus the add-ons that ship today (NL compiler, Prism-lite). It is reviewed at every gate exit. A gate that adds a boundary (G1 identity, G2 SSRF guard, G8 bring-your-own-key, G10 integrations) updates the matching section in the same PR.
+Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postgres, mock world, mock LLM), plus the add-ons that ship today (NL compiler, Prism-lite). The v2 areas are in scope too, as boundaries B8 to B15: the AI gateway and bring-your-own-key provider keys (G8), connections and the integrations that use them (G10), the sandboxed code step, OpenAPI import and the public chaos demo (G12), and the Git flow from the CLI to deploy on merge. Most of those are designed but not built yet, so their rows say **Planned** and name the REQ whose acceptance criteria hold the control; a row becomes **Built** in the PR that merges that REQ. Every v2 server-side area is production profile only and off by default, and the graded stack never starts any of them; the Git flow runs in the customer's own repo and CI, outside any profile. The model is reviewed at every gate exit. A gate that adds a boundary (G1 identity, G2 SSRF guard, G8 bring-your-own-key, G10 integrations) updates the matching section in the same PR.
 
 ## 1. Assets
 
@@ -17,6 +17,9 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | A6 | Personal data in payloads | Trigger input, step inputs and outputs, prompts sent to the model | Customer emails, order ids and free text from webhooks (SAD 7, Data governance) |
 | A7 | Spend | Model tokens, Prism-lite budgets | An attacker who can loop the model can run up a bill |
 | A8 | Availability of the api and worker | Processes and the Postgres connection budget | A stuck queue fails every customer workflow at once |
+| A9 | Provider keys and connection credentials (v2) | BYOK keys in the gateway's `prism.provider_credentials`; OAuth2 tokens, chat app secrets, SMTP and vendor webhook secrets in `connections` (REQ-411, REQ-460) | Each one spends a customer's money or acts as them at a vendor |
+| A10 | The worker host | Worker processes, the code step sandbox, the demo's Docker socket | A sandbox escape or a misused kill switch reaches every run on that host |
+| A11 | Definitions that come from outside | Imported OpenAPI specs, workflow files in a Git repo, the CI key that deploys them | They become steps, URLs and published versions without anyone typing them in the console |
 
 ## 2. Actors
 
@@ -27,6 +30,10 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | Anonymous network client | Nothing | `/health`, `/ready` and the console's static files, none of which carry data; `/docs` too under graded, but not under production (REQ-269) |
 | Upstream services (mock world, real APIs later) | Nothing of ours | Nothing: every response is untrusted data |
 | The model (mock LLM, a real provider, or Prism-lite in front of one) | Nothing of ours | Nothing: every reply is untrusted data that may carry an injected instruction |
+| AI gateway and its providers (v2) | Provider keys (gateway only), prompt content in flight | The gateway for budgets and routing; providers for nothing beyond answering. Replies stay untrusted |
+| Vendor platforms (Slack, Teams, email inbound, Stripe, GitHub, Zendesk) (v2) | Their own signing secrets | Telling us a signed event happened, never who the Relay approver is |
+| Public demo visitor (v2) | A passwordless `demo` session (REQ-486) | Starting the seeded workflows and acting on runs it started, nothing else |
+| Git repo contributor and its CI (v2) | A PR, and on merge a scoped API key in the repo's secrets | Proposing a definition; the deploy job publishes through the normal API |
 | Someone with shell on the host | Everything | Out of scope. Compose ports bind to loopback, so this is the line |
 
 ## 3. Trust boundaries
@@ -36,6 +43,12 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
  operator ──────B2──▶   │   api   │         │ Postgres │         │ worker │ ──B6──▶ model (direct or Prism-lite)
  browser (console) B3─▶ └─────────┘         └──────────┘         └────────┘
                              └──────────── metrics listener (B7, compose network only) ───────────┘
+
+ v2, production profile only:
+ worker ──B8──▶ AI gateway ──B9──▶ model providers (BYOK keys)
+ worker ──B10─▶ vendor APIs, MCP servers and webhook receivers     vendors ──B11──▶ api (signed callbacks)
+ worker ──B12─▶ code step sandbox (worker thread, WASM)            spec URL or file ──B13──▶ api importer
+ demo visitor ──B14──▶ chaos controller ──▶ filtered Docker proxy   Git repo and CI ──B15──▶ api publish path
 ```
 
 | Boundary | Crosses | What authenticates it |
@@ -47,6 +60,14 @@ Scope is the core compose stack under `RELAY_PROFILE=graded` (api, worker, Postg
 | B5 | Worker to upstream HTTP | Nothing on the way out except the step's idempotency key; the response is untrusted |
 | B6 | Worker to the model | `AI_API_KEY`, which only the worker holds; the reply is untrusted |
 | B7 | Prometheus to `/metrics` | Network placement: a separate listener that compose never publishes (D-121) |
+| B8 | Worker to the AI gateway (v2) | One gateway virtual key per workspace, kept in Relay's secrets store ([ADR-0006](../adr/0006-ai-gateway.md), REQ-410) |
+| B9 | Gateway to model providers, and admins managing BYOK keys | The provider key, which only the gateway holds; admin calls go through the Relay api's `can()` check (REQ-411, REQ-424) |
+| B10 | Worker to vendor APIs and MCP servers through connections, and to outbound webhook receivers (v2) | Connection credentials are bound to admin-set origins (REQ-460, REQ-465). Each webhook receiver has its own sealed signing secret (REQ-237, REQ-467) |
+| B11 | Vendor callbacks into the api: chat approvals, email links, inbound email, vendor-signed webhooks (v2) | The vendor's request signature, then the clicker's linked Relay identity and role (REQ-461, REQ-464, REQ-468, REQ-469) |
+| B12 | A step's user code to the worker, and to the api when publish compiles it or the simulator runs it (v2) | Nothing: the code is untrusted and runs in a QuickJS WebAssembly sandbox with no host access (D-CODE, REQ-497) |
+| B13 | An OpenAPI spec into the importer (v2) | Nothing: the spec is untrusted, fetched through the SSRF guard and parsed within limits (REQ-493) |
+| B14 | Demo visitor to the chaos controller (v2, demo deployment only) | The `demo` session; the controller reaches Docker only through a kill-only filtered proxy (REQ-486, REQ-491) |
+| B15 | A Git repo and its CI to the publish path (v2) | A scoped API key per repo; everything goes through the same validate and publish API as the console (REQ-502, REQ-506) |
 
 ## 4. STRIDE by boundary
 
@@ -143,6 +164,111 @@ Each row is one threat. **Built** cites the control and its test or decision; **
 | D | Scrapes load the database | Two indexed reads per scrape (queue depth, pending approvals) on bounded pools | Built |
 | S, T, R, E | Not applicable: read-only and unauthenticated by placement, never published by compose | | |
 
+### B8 Worker to the AI gateway (v2)
+
+Prism-lite already sits here as an add-on under `AI_PROVIDER=prism`: the worker sends a hashed virtual key, and the single upstream key lives in the gateway's env. G8 makes it the production path for every AI step.
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A process other than the worker calls the gateway as a workspace | Virtual keys are random, stored as hashes, and checked on every call (REQ-122). Under G8 each workspace has its own key, kept in Relay's secrets store, so one leaked key spends one workspace's budget only | Built for Prism-lite's keys (REQ-122). Per-workspace keys planned (REQ-411, under the ADR-0006 rule) |
+| T | A crash replay returns another call's answer, or the first answer to the repair call | The replay key is the step key plus the call phase plus a hash of the normalised request, scoped to the workspace; exact match only, and the replayed answer still goes through Ajv | Planned (REQ-570) |
+| R | Nobody can say which route, model or connection answered a step | Each gateway call is logged with route, connection, model, tokens, cost, fallback and `trace_id`, linked to the run step; the run snapshot pins the route version | Planned (REQ-419, REQ-415) |
+| I | A graded stack sends AI steps through the gateway, so payload text leaves the machine and graded results stop being reproducible on the mock | The worker refuses `RELAY_AI_GATEWAY` under graded, the gateway refuses to start when given `RELAY_PROFILE=graded`, and core compose never starts it or waits on it (ADR-0006) | Partial (REQ-410). Accepted past that: an operator can still run the add-on profile and point a graded worker at it with `AI_PROVIDER=prism`, the v1 add-on path kept on purpose |
+| I | The gateway stores prompts and answers that carry personal data | The gateway stores no content unless a workspace turns on capture, which has its own retention and redacts `{"$secret"}` values; redaction rules mask fields before the prompt leaves Relay | Planned (REQ-419, REQ-571) |
+| D | A looping workflow or a burst of runs exhausts a shared budget or rate limit | Reserve-then-settle budgets per workspace, workflow and run, and RPM and tokens-per-minute limits; 402 and 429 map to Relay's non-retryable and retryable codes | Built for per-key budgets and RPM in Prism-lite (REQ-123, REQ-124, D-235 to D-237). Workspace, workflow and run budgets planned (REQ-417) |
+| E | Failover across providers repeats a side effect, or the gateway retries behind Relay's back | The gateway makes one pass over the chain per call and never dedupes; Relay owns retries and the idempotency key | Built (REQ-128). The kill-the-gateway drill is planned (REQ-427) |
+| E | An app outside Relay uses an external gateway key to reach routes it shouldn't | External keys are scoped to routes, with their own budget and RPM, minted only by admins and audited | Planned (REQ-423, REQ-424), production only and off by default |
+
+### B9 Gateway to model providers, and BYOK keys (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A connection's base URL points at an attacker's endpoint that poses as a provider | Only owners and admins add connections, and each add is an audit event; the live check runs through the SSRF guard, which keeps the URL off internal addresses | Planned (REQ-411, REQ-424). Accepted: a public endpoint an admin chose is trusted like any provider, so a hostile one sees the prompts sent to it |
+| T | A non-admin edits a route so a workflow's AI step goes to a cheaper or less private model | Routes are versioned with a diff, editors only pick routes, the run snapshot pins the route version, and data controls refuse connections that don't meet a route's region or retention flags | Planned (REQ-415, REQ-420, REQ-424) |
+| R | Someone denies adding, rotating or revoking a key, or turning on capture | Each of those is an `audit_events` row in the same chain as the rest of the audit log (REQ-215) | Planned (REQ-424) |
+| I | A provider key leaks through logs, traces, API responses, the run snapshot or a database dump | Only the gateway holds keys, sealed with its own data key using the REQ-223 envelope; write-only API that never returns a key; pino redaction; a grep test over logs, traces and a `pg_dump` | Planned (REQ-411, REQ-427) |
+| I | A provider keeps or trains on prompt content | `data_collection: deny` and the provider pin for OpenRouter; zero data retention flags per connection; redaction before the prompt leaves | Planned (REQ-414 for the OpenRouter pin, REQ-420, REQ-571). Accepted risk past that: what a provider does with a request it was sent is outside Relay's control |
+| D | A failing provider slows every AI step | A per-step timeout in the route chain and a circuit breaker that skips a failing connection for a cool-down, never retrying inside one pass | Planned (REQ-415, REQ-421) |
+| E | A leaked gateway database login reads Relay's tables or starves its pool | Prism-lite connects as its own role that owns only the `prism` schema, with a connection limit sized to its pool | Built (REQ-597) |
+
+### B10 Connections and outbound integrations (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | An editor points an admin's connection at a host they control to collect its credential | Every credential-bearing connection is bound to origins an admin set; the resolved host is checked before the credential is added, redirects to another origin drop it, and a step can't override the auth header. An exfiltration test proves the refusal | Planned (REQ-460, REQ-465) |
+| S | An OAuth consent callback is forged, or its code goes to an attacker's redirect URI | Authorization code with PKCE through the console consent flow, following sign-in's pattern of state and verifier in a short-lived `__Host-` cookie (D-289) | Planned (REQ-466) |
+| T | A run picks up a connection that changed after it started | Definitions refer to a connection by name, and the run snapshot pins its version | Planned (REQ-460) |
+| T | An AI step uses an MCP tool to change something without a human | Tools come from an admin allowlist; any tool not marked read-only by the admin needs an approval for each call; unknown, newly listed or self-described read-only tools fail closed | Planned (REQ-470). The MCP server never gets an approve or reject tool either (REQ-132, REQ-471) |
+| S, R | A receiver gets a forged or duplicate run-event webhook | Standard Webhooks signs each attempt with the endpoint's sealed signing secret. Retries and redelivery reuse the same `webhook-id` for receiver deduplication | Built (REQ-237, REQ-467). The receiver must verify signatures and remember processed IDs. |
+| R | A vendor says a send never happened, or happened twice | Each outbound call is its own step with the `{run_id}:{step_seq}` key, sent as `Idempotency-Key` where the vendor supports it; the step stores the vendor's message id; the inspector marks vendors that don't | Planned (REQ-463, REQ-480). Accepted for vendors with no key: check-before-send reduces it, and the per-vendor duplicate rate is published (REQ-592) |
+| I | OAuth tokens or chat app secrets leak from the database | Connections reuse the REQ-223 envelope, are write-only and audited, and inherit org to workspace | Planned (REQ-460, REQ-466) |
+| D | Two workers refresh one OAuth token at once and the vendor revokes both | Refresh runs under a per-connection advisory lock; a 401 refreshes once, then fails the step as an auth error | Planned (REQ-466) |
+| E | An MCP server or vendor response steers the next AI step | Results are size-capped and treated as untrusted input, like any upstream response (B5); stdio MCP servers aren't allowed in the worker | Planned (REQ-470) |
+
+### B11 Vendor callbacks and chat approvals (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A forged Slack or Teams request approves a refund | The platform signature is checked (`X-Slack-Signature` within 5 minutes; Bot Framework token for Teams) before anything is read | Planned (REQ-461, REQ-462) |
+| S | A captured Slack click is replayed inside the 5-minute signature window | The signature check alone passes a replay; the decision service then refuses it, because only a `pending` approval can be decided, under the job row lock | Planned (REQ-461). The single-decision rule is built (REQ-056) |
+| S | A CSRF links an attacker's Slack account to a victim's Relay user | The one-time link flow starts from a signed-in console session, and cookie-authenticated unsafe requests need `x-relay-csrf` (REQ-217) | Planned (REQ-461) |
+| S | An inbound email forges its `From` address | The vendor signature proves the vendor sent the post, not who wrote the mail; `from` lands in `trigger.body` as data, and templates never evaluate it | Accepted: email `From` isn't authenticated; a workflow that gates on the sender must check it with a condition step, and the guide says so (REQ-468) |
+| S | Someone in the Slack channel who isn't an approver clicks Approve | The clicker must be linked to a Relay user through a one-time link flow, and that user's role must allow the decision; other clicks get an ephemeral refusal | Planned (REQ-461) |
+| T | A mail scanner or link preview opens an approval link and decides the run | The link is signed, single use and expiring, opens a confirm page after sign-in, and never decides on GET | Planned (REQ-464) |
+| R | An approver denies deciding from chat or email | The decision goes through the same decision service as the console, with `decided_via: slack`, `teams` or `email` and the linked user (REQ-214) | Planned (REQ-461, REQ-464) |
+| I | An approval message posts payload data to a wide channel | The message carries the question and the key facts the definition chose, never the raw trigger body | Planned (REQ-461) |
+| D | A flood of signed or unsigned vendor events fills the queue | Vendor webhooks and inbound email take the normal `/hooks` path: signature first, then the REQ-260 limits and REQ-261 queue admission, one run per message | Planned (REQ-468, REQ-469) |
+| E | A vendor callback becomes a second way to write an approval | Approvals keep their D-020 writers: the worker inserts `pending`, only the decision service moves it, whatever the channel | Planned (REQ-461). The rule itself is built (D-020) |
+
+### B12 Code step sandbox (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | Code poses as the worker or api to reach Postgres or the secrets store | No host functions by default: no network, filesystem or process access, so there is nothing to call | Built (REQ-497, D-CODE) |
+| T | Code escapes the sandbox and changes the worker, the api or other runs | QuickJS compiled to WebAssembly in a worker thread of its own, also when the api compiles or simulates it, and Node's type stripper runs only inside that thread (D-957); `node:vm` is rejected as not a security boundary | Built (REQ-497, D-CODE). Accepted risk past that: a bug in QuickJS or the WebAssembly runtime is a host compromise, so the image tracks their releases; fuzzing the sandbox has no REQ yet |
+| R | A re-run after a crash gives a different answer than the first run | No clock or randomness unless the step opts into a seeded clock and random, so the step is a pure function of its inputs and a replay matches | Built (REQ-497) |
+| I | Code reads values it wasn't given, such as other steps' secrets | Input is only the `trigger` and `nodes` values the step declares; secret references resolve only in `http_request` headers and body (REQ-223, D-311), so a code step never sees a value | Built (REQ-497, REQ-223) |
+| D | An infinite loop or a 1 GB allocation stalls the worker or the api | 64 MB memory, 1 s CPU and 256 KB output limits, with the WebAssembly heap itself capped at twice the memory limit plus 32 MB (D-959); the step fails with a non-retryable `code_error`, and the process keeps serving. On the api, publish compiles at most 25 sources one at a time without running them, and at most 4 simulations run at once within a 5 s budget | Built (REQ-497) |
+| E | An editor uses code to send data out | No network at all; side effects stay in HTTP and integration steps, where the SSRF guard and connections apply | Built (REQ-497) |
+
+### B13 OpenAPI import (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A spec declares an `Idempotency-Key` header so its operations look safe to retry | Imported operations default to idempotency `unknown`; `honoured` comes only from a verified vendor preset or an audited admin assertion | Planned (REQ-494) |
+| T | A remote `$ref` swaps in a schema the importer didn't fetch | `$ref`s resolve locally with a depth cap, and remote refs are refused | Planned (REQ-493, REQ-496) |
+| T | A re-import silently changes the steps of published workflows | Published steps pin the integration version; a re-import shows a diff and flags breaking changes on the workflows that use them | Planned (REQ-495) |
+| I | A spec's `summary` or descriptions carry script or an injected instruction into the console or the narration | Spec text is data: the console renders it through React escaping under the strict CSP with no markdown (REQ-203a), and narration treats it as untrusted input | Planned (REQ-494). Console escaping is built (REQ-203a) |
+| R | Nobody knows which spec version a step came from | The integration is versioned, and each import shows the operations it added, removed or changed | Planned (REQ-495) |
+| I | Importing by URL reaches an internal address | The URL is fetched through the SSRF guard, like an `http_request` step under production (REQ-268) | Planned (REQ-493) |
+| D | A billion-laughs YAML, a huge enum or a 2 GB spec stalls the api | Specs over 5 MB or 2,000 operations are refused, and the corpus has malicious specs that must fail within limits | Planned (REQ-493, REQ-496) |
+| E | A spec's `securitySchemes` sends a connection's credential to a new host | Auth maps to a connection type, and the connection's allowed origins still decide where its credential goes (B10) | Planned (REQ-494, REQ-465) |
+
+### B14 Chaos controller (v2, demo deployment only)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A visitor without a demo session presses Kill worker | The page needs the REQ-486 `demo` capability, which acts only on runs the session started | Planned (REQ-490, REQ-486) |
+| T | The controller kills Postgres, the api or another host's containers | It reaches Docker only through a filtered proxy that allows `kill` on containers labelled `relay.chaos=allowed`, and nothing else | Planned (REQ-491) |
+| R | A visitor says the demo showed a duplicate it didn't have | The counters read runs, kills and duplicates from the mock-world ledger, the same source as the drill's duplication check | Planned (REQ-490) |
+| I | The demo leaks runs from other visitors or real data | The demo runs Mock AI with no BYOK, seeded data only, a nightly reset, and a session that can't read runs it didn't start | Planned (REQ-486) |
+| D | Visitors kill workers in a loop so the demo never finishes a run | One kill per 30 s globally, and a rate-limited run pool | Planned (REQ-491, REQ-490) |
+| E | The kill switch ships in a production or graded image | `apps/chaos` is its own service under a demo-only compose profile; an image test proves it's absent from the production and graded images, and neither api nor worker has a route to it | Planned (REQ-491) |
+
+### B15 Git flow and CI deploys (v2)
+
+| STRIDE | Threat | Control | Status |
+|---|---|---|---|
+| S | A fork's PR uses the deploy key to publish | PR previews run `relay validate` and `relay test` offline with no server and no key; only a push to the default branch runs `relay deploy` with the repo secret | Planned (REQ-505, REQ-506). Accepted: a repo that exposes secrets to fork PRs breaks this, so the docs show a workflow that doesn't |
+| E | A preview workflow uses `pull_request_target` to comment on fork PRs, and runs the fork's code with the repo's secrets | The preview needs no secret, so the shipped workflow runs on `pull_request` with read-only permissions and posts through a separate job that never checks out the fork | Planned (REQ-505). Accepted: a repo that switches to `pull_request_target` with a checkout of the fork breaks this |
+| T | A tag of the `relay-preview` Action or a dependency it pulls is moved to malicious code | The docs pin the Action by commit SHA, and the CLI is pinned by version in the lockfile | Planned (REQ-505) |
+| T | Someone edits a Git-managed workflow in the console, and the next deploy overwrites it | Git-managed workflows are read-only in the console with "Managed in Git" and a link to the file (D-GIT) | Planned (REQ-504) |
+| T | A merged definition skips the checks the console applies | Git is a source, not a second engine: the CLI publishes through the same validate and publish API, so publish validation, secret-reference checks and the SSRF rules all still apply | Built for `relay validate` and `relay publish` through the API (REQ-228). Deploy on merge planned (REQ-506) |
+| R | Nobody can trace a published version back to the change that made it | Each version records the commit SHA and PR link, in the audit log and on the version | Planned (REQ-506) |
+| I | The PR comment leaks secrets or real payloads | The comment shows the definition diff and the simulated run on test samples; secret references stay references and the simulator never calls real services | Planned (REQ-505, REQ-333) |
+| D | A noisy branch publishes hundreds of versions | Deploys run only on the default branch and go through the api's per-key rate limits (REQ-260) | Planned (REQ-506) |
+| E | The CI key approves gates or manages keys | Key scopes keep `approvals:decide` off any key that doesn't name it, and keys can't mint keys (D-284); the deploy key is the scoped key REQ-506 names | Partial. Scopes are built (REQ-212); REQ-506 has to fix the deploy key to the publish scopes |
+
 ## 5. Abuse cases
 
 Each case is a story an attacker would try end to end, with the test or drill that shows it fails.
@@ -162,6 +288,19 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | AC11 | Point `http_request` at `http://169.254.169.254/` | Under `production`, the step fails `destination_blocked` with nothing sent. Under `graded` it still succeeds: authors are trusted while one token exists | REQ-268, `test/e2e/ssrf-guard.e2e.test.ts` |
 | AC12 | Flood `/hooks/{id}` with valid-shaped bodies | Under production, the sender gets 429 `rate_limited` after its address's limit; a sender with the secret also stops at the workflow's limit; no run starts. Under graded it still fills the queue | REQ-260 `rate-limits.int.test.ts`; graded accepted |
 
+The v2 cases below are planned: each names the REQ whose test will prove it, and the proof column gets the test file when that REQ merges.
+
+| # | Abuse case | Expected outcome | Proof |
+|---|---|---|---|
+| AC13 | (B8) Kill the gateway mid-call, then kill a provider mid-run, hoping for a double charge or a duplicate step | Relay retries the call with the same step key; fallback moves to the next provider; no duplicate step, and the double-spend count is recorded, not claimed as zero | REQ-427 drills, REQ-570 replay drills |
+| AC14 | (B9) Add a provider key, then look for it in logs, traces, API responses, the run snapshot and a `pg_dump` | The value appears nowhere | REQ-427 key-leak grep test (REQ-411) |
+| AC15 | (B10) As an editor, point an admin's OAuth connection at `https://attacker.example/` | Refused before the credential is added; a redirect to another origin drops it | REQ-465 exfiltration test |
+| AC16 | (B11) Forge a Slack button click, replay a real one, or click Approve from an unlinked Slack account | The forgery fails the signature; the replay passes it but finds the approval already decided and gets 409; the unlinked click is refused; one decision at most | REQ-461 forged-request and unlinked-user tests, REQ-056 concurrency test |
+| AC17 | (B12) A code step with `while (true) {}`, then one that allocates 1 GB, then one that calls `fetch` | Each fails with `code_error` inside its limits; other runs on the worker keep going | REQ-497 sandbox limit tests (`packages/code-sandbox/test/unit/run-code.test.ts`) |
+| AC18 | (B13) Import a spec with a remote `$ref`, a billion-laughs YAML and a huge enum | Each is refused within the size and depth limits | REQ-496 malicious-spec corpus |
+| AC19 | (B14) From the public demo, try to kill Postgres or press Kill worker in a loop | The filtered proxy refuses any container without the `relay.chaos=allowed` label; kills past one per 30 s are refused | REQ-491 proxy and image tests |
+| AC20 | (B15) Open a PR from a fork that changes a workflow and tries to read the deploy key | The preview runs offline with no key; nothing is published until the change merges to the default branch | REQ-505 and REQ-506 Action tests |
+
 ## 6. Residual risk and what closes it
 
 | Risk | Why it is open now | Closed by |
@@ -174,9 +313,19 @@ Each case is a story an attacker would try end to end, with the test or drill th
 | One database role | Simpler migrations in v1 | Roles built (REQ-218); the graded stack still uses the owner. G5: REQ-597 for Prism-lite |
 | Personal data to the model and at rest | Demo data only | REQ-571 (input redaction), REQ-267 (retention) |
 | No encryption at rest or off-host backups | Local volume | REQ-205 (backup and restore scripts), REQ-272 (encrypted off-host backups) |
+| Provider keys sealed under the gateway's data key, whose KEK is in memory | Same KMS gap as Relay's secrets store; the gateway reuses the REQ-223 envelope | A KMS-backed key wrapper for both stores; until then, accepted with the KEK in env or a file |
+| A provider keeps prompt content once it has it | Relay can only choose what to send and which providers to allow | Accepted. REQ-571 redaction and REQ-420 data controls narrow what leaves |
+| A crashed AI call that the provider had already accepted gets paid for twice | The gateway has nothing stored when it dies after the provider accepted the call | Accepted. REQ-570 reduces it for answers that finished; the drill counts the rest |
+| Vendors with no idempotency key can still send twice on a crash at the send point | The vendor can't absorb a replay | Accepted. Check-before-send (REQ-481) narrows it, and REQ-592 publishes the per-vendor duplicate rate |
+| A QuickJS or WebAssembly runtime bug becomes a code step escape | The sandbox is only as strong as its engine | Accepted. Pinned versions tracked by the dependency policy and the REQ-497 limit tests; fuzzing needs its own REQ |
+| An imported spec can still describe a hostile public API | Importing a public API is the feature | Accepted. Idempotency stays `unknown`, credentials stay on their origins, and the SSRF guard applies (REQ-493 to REQ-495) |
+| The chaos demo's Docker proxy is the one path from a public page to Docker | The demo needs to kill a real worker to be honest | Accepted for the demo deployment only. Kill-only filter, label check, global rate and the image test (REQ-491) |
+| A Git repo that exposes secrets to fork PRs leaks the deploy key | That setting lives in the customer's repo | Accepted. The docs ship a workflow that keeps the key off PR jobs (REQ-505, REQ-506) |
 
 ## 7. How to keep this current
 
 - A PR that adds a route, a boundary, a credential or an outbound call adds or updates a row here and in SAD 11.
 - A row moves from planned to built in the PR that builds its REQ, with the test that proves it.
 - Each gate exit re-reads sections 4 to 6 against the merged code; the verification report lists the date of the last review.
+- A v2 row is **Planned** until its REQ merges. The PR that merges it changes the row to **Built**, names the test, and fills in the proof column of its abuse case. `test/unit/tooling/threat-model.test.ts` fails a v2 row without a REQ or a stated accepted risk.
+- The landing page's trust section links here now. When the proof page lands (REQ-594), it lists this page as the evidence for the security claims (D-730).

@@ -77,6 +77,12 @@ const usageSchema = z.strictObject({
   returns: z.string().min(1).max(2000).optional(),
 });
 
+// v2 (REQ-238, D-510): the workflow a failed run of this one starts. Shape only here; the flag
+// and the no-self, no-chain rules are publish's checks.
+export const onFailureSchema = z.strictObject({
+  workflow_id: z.string().min(1).max(100),
+});
+
 const nodeSchema = z.strictObject({
   id: z.string().min(1),
   type: z.string(),
@@ -92,6 +98,7 @@ const definitionSchema = z.strictObject({
   description: z.string().optional(),
   usage: usageSchema.optional(),
   trigger: triggerSchema,
+  on_failure: onFailureSchema.optional(),
   entry: nodeRef,
   limits: limitsSchema,
   nodes: z.array(nodeSchema),
@@ -100,6 +107,7 @@ const definitionSchema = z.strictObject({
 export type TriggerDef = Readonly<z.infer<typeof triggerSchema>>;
 export type Limits = Readonly<z.infer<typeof limitsSchema>>;
 export type WorkflowUsage = Readonly<z.infer<typeof usageSchema>>;
+export type OnFailureDef = Readonly<z.infer<typeof onFailureSchema>>;
 export type NodeDef = Readonly<z.infer<typeof nodeSchema>>;
 export type WorkflowDefinition = Readonly<
   Omit<z.infer<typeof definitionSchema>, 'trigger' | 'limits' | 'nodes'> & {

@@ -28,7 +28,14 @@ describe('worker config', () => {
   it('REQ-070: fills the SAD section 13 defaults, with the D-025 lease numbers', () => {
     const c = loadWorkerConfig({ ...BASE, WORKER_ID: 'w1' });
     expect(c.lease).toEqual({ owner: 'w1', leaseMs: 20_000, heartbeatMs: 5_000, maxReclaims: 10 });
-    expect(c.runner).toEqual({ pollMs: 500, concurrency: 1, drainMs: 30_000, auditSealMs: 10_000 });
+    expect(c.runner).toEqual({
+      pollMs: 500,
+      concurrency: 1,
+      drainMs: 30_000,
+      auditSealMs: 10_000,
+      wakeJitterMs: 0,
+      claimBatch: 1,
+    });
     expect(c.database).toMatchObject({
       max: 10,
       applicationName: 'relay-worker:w1',
@@ -44,6 +51,27 @@ describe('worker config', () => {
     });
     expect(c.lease.maxReclaims).toBe(10);
     expect(Object.isFrozen(c)).toBe(true);
+  });
+
+  it('REQ-645: accepts bounded jitter and a batch up to worker concurrency', () => {
+    expect(
+      loadWorkerConfig({
+        ...BASE,
+        WORKER_CONCURRENCY: '4',
+        RELAY_WAKE_JITTER_MS: '50',
+        RELAY_CLAIM_BATCH: '4',
+      }).runner,
+    ).toMatchObject({ wakeJitterMs: 50, claimBatch: 4 });
+    for (const jitter of ['-1', '51', '1.5']) {
+      expect(errorFor({ ...BASE, RELAY_WAKE_JITTER_MS: jitter }).variables).toEqual([
+        'RELAY_WAKE_JITTER_MS',
+      ]);
+    }
+    for (const batch of ['0', '5', '1.5']) {
+      expect(
+        errorFor({ ...BASE, WORKER_CONCURRENCY: '4', RELAY_CLAIM_BATCH: batch }).variables,
+      ).toEqual(['RELAY_CLAIM_BATCH']);
+    }
   });
 
   it('REQ-070: WORKER_METRICS_PORT defaults to 9464, and 0 asks for a free port', () => {
@@ -259,6 +287,7 @@ describe('worker config', () => {
       expect.objectContaining({ name: 'OTEL_ENABLED', value: c.otel.enabled }),
       expect.objectContaining({ name: 'RELAY_EXT_CATALOG', value: false }),
       expect.objectContaining({ name: 'RELAY_AI_STRUCTURED_OUTPUT', value: false }),
+      expect.objectContaining({ name: 'RELAY_AI_GATEWAY', value: false }),
       expect.objectContaining({ name: 'RELAY_SSRF_GUARD', value: false }),
       expect.objectContaining({ name: 'RELAY_SECRETS', value: false }),
       expect.objectContaining({ name: 'RELAY_ENFORCE_LIMITS', value: false }),
@@ -296,6 +325,39 @@ describe('worker config', () => {
       AI_MODEL: 'gpt-6-luna',
     });
     expect(on.ai.structuredOutput).toBe(true);
+  });
+
+  it('REQ-410: the AI gateway flag is refused under graded, off by default, and needs AI_PROVIDER=prism', () => {
+    const gateway = (env: Record<string, string>) =>
+      loadWorkerConfig(env).flags.find((f) => f.name === 'RELAY_AI_GATEWAY')?.value;
+    expect(gateway(BASE)).toBe(false);
+    expect(errorFor({ ...BASE, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' }).variables).toEqual(
+      ['RELAY_AI_GATEWAY'],
+    );
+    // The v1 add-on path under graded is unchanged: Prism-lite stays an operator's choice there.
+    expect(loadWorkerConfig({ ...BASE, AI_PROVIDER: 'prism' }).ai.provider).toBe('prism');
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(gateway(prod)).toBe(false);
+    // Under production the gateway is one switch: prism without the flag, or the flag without
+    // prism, is a startup error naming the variable to fix.
+    expect(errorFor({ ...prod, AI_PROVIDER: 'prism' }).variables).toEqual(['AI_PROVIDER']);
+    expect(errorFor({ ...prod, RELAY_AI_GATEWAY: 'true' }).variables).toEqual(['RELAY_AI_GATEWAY']);
+    const on = loadWorkerConfig({ ...prod, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' });
+    expect(on.ai.provider).toBe('prism');
+    expect(on.flags.find((f) => f.name === 'RELAY_AI_GATEWAY')).toMatchObject({
+      value: true,
+      source: 'env',
+    });
+  });
+
+  it('REQ-419: the step key and trace headers go to the model only with the AI gateway on', () => {
+    expect(loadWorkerConfig(BASE).ai.stepHeaders).toBe(false);
+    // The v1 add-on path keeps v1's request: graded never sends the new headers.
+    expect(loadWorkerConfig({ ...BASE, AI_PROVIDER: 'prism' }).ai.stepHeaders).toBe(false);
+    const prod = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(loadWorkerConfig(prod).ai.stepHeaders).toBe(false);
+    const on = loadWorkerConfig({ ...prod, RELAY_AI_GATEWAY: 'true', AI_PROVIDER: 'prism' });
+    expect(on.ai.stepHeaders).toBe(true);
   });
 
   it('REQ-268: the SSRF guard is off under graded, on under production, and lists the mock world and forwarder', () => {
@@ -443,5 +505,30 @@ describe('worker OTLP export config (REQ-274)', () => {
     expect(errorFor({ ...BASE, OTEL_TRACES_SAMPLER: 'xray' }).variables).toEqual([
       'OTEL_TRACES_SAMPLER',
     ]);
+  });
+
+  it('REQ-545: ORDER_ACTION_TOKEN is off unless set, and must be at least 32 characters', () => {
+    expect(loadWorkerConfig(BASE).mockWorld.orderActionToken).toBeNull();
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN: '' }).mockWorld.orderActionToken,
+    ).toBeNull();
+    const token = 'o'.repeat(32);
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN: token }).mockWorld.orderActionToken,
+    ).toBe(token);
+    expect(errorFor({ ...BASE, ORDER_ACTION_TOKEN: 'short' }).variables).toEqual([
+      'ORDER_ACTION_TOKEN',
+    ]);
+    expect(errorFor({ ...BASE, ORDER_ACTION_TOKEN: `${token} x` }).variables).toEqual([
+      'ORDER_ACTION_TOKEN',
+    ]);
+    const read = (path: string): string => {
+      if (path !== '/run/secrets/order-action') throw new Error(path);
+      return `${token}\n`;
+    };
+    expect(
+      loadWorkerConfig({ ...BASE, ORDER_ACTION_TOKEN_FILE: '/run/secrets/order-action' }, read)
+        .mockWorld.orderActionToken,
+    ).toBe(token);
   });
 });

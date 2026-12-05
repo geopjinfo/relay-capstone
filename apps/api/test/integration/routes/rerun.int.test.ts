@@ -1,6 +1,6 @@
 import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, RerunResponse, Run, TriggerResponse } from '@relay/contract';
+import { ErrorBody, RerunPreview, RerunResponse, Run, TriggerResponse } from '@relay/contract';
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
@@ -77,6 +77,21 @@ async function row(runId: string) {
             (SELECT count(*)::int FROM jobs j WHERE j.run_id = r.id) AS jobs
        FROM runs r WHERE r.id = ${runId}`.execute(prod.db);
   return res.rows[0];
+}
+
+async function keyFor(id: string, scopes: string[]) {
+  const repo = createApiKeyRepository(prod.db, DEFAULT_SCOPE);
+  const minted = mintApiKey('test');
+  await repo.create({
+    id,
+    name: 'rerun',
+    prefix: minted.prefix,
+    secretSha256: minted.secretSha256,
+    scopes,
+    createdByUserId: null,
+    expiresAt: null,
+  });
+  return { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
 }
 
 describe('re-run as a new run (REQ-230)', () => {
@@ -203,20 +218,6 @@ describe('re-run as a new run (REQ-230)', () => {
   it('REQ-230, REQ-212: a re-run takes the trigger permission: runs:read is refused, runs:write starts it', async () => {
     await published('wf_r_key');
     const original = await finishedRun('wf_r_key');
-    const repo = createApiKeyRepository(prod.db, DEFAULT_SCOPE);
-    const keyFor = async (id: string, scopes: string[]) => {
-      const minted = mintApiKey('test');
-      await repo.create({
-        id,
-        name: 'rerun',
-        prefix: minted.prefix,
-        secretSha256: minted.secretSha256,
-        scopes,
-        createdByUserId: null,
-        expiresAt: null,
-      });
-      return { authorization: `Bearer ${minted.key}`, 'content-type': 'application/json' };
-    };
     const asKey = async (id: string, scopes: string[]) =>
       prod.app.inject({
         method: 'POST',
@@ -237,5 +238,56 @@ describe('re-run as a new run (REQ-230)', () => {
     );
     const res = await send(graded, 'POST', '/runs/run_x/rerun', { confirm: true });
     expect(res.statusCode).toBe(404);
+  });
+});
+
+describe('re-run impact preview (REQ-368)', () => {
+  const preview = (h: ApiHarness, runId: string, headers: Record<string, string> = AUTH) =>
+    h.app.inject({ method: 'GET', url: `/runs/${runId}/rerun/preview`, headers });
+
+  it('REQ-368: repeated previews report the trace without writing runs, jobs or approvals', async () => {
+    await published('wf_r_preview');
+    const source = await finishedRun('wf_r_preview', {}, 'succeeded');
+    await sql`INSERT INTO steps (run_id, step_seq, node_id, node_type, status, idempotency_key)
+      VALUES (${source}, 1, 'say', 'notify', 'succeeded', ${source + ':1'})`.execute(prod.db);
+    const counts = () =>
+      sql`SELECT (SELECT count(*) FROM runs) AS runs,
+      (SELECT count(*) FROM jobs) AS jobs, (SELECT count(*) FROM approvals) AS approvals`
+        .execute(prod.db)
+        .then((result) => result.rows);
+    const before = await counts();
+    const original = await row(source);
+    const headers = await keyFor('key_preview_writer', ['runs:write']);
+    for (let i = 0; i < 2; i++) {
+      const res = await preview(prod, source, headers);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(RerunPreview.parse(JSON.parse(res.body))).toEqual({
+        already_happened: [{ node_id: 'say', step_seq: 1 }],
+        may_have_happened: [],
+        could_happen: [],
+        gates: [],
+        may_repeat_up_to: 1,
+        idempotency_key_format: '{run_id}:{step_seq}',
+      });
+    }
+    expect(await counts()).toEqual(before);
+    expect(await row(source)).toEqual(original);
+  });
+
+  it('REQ-368: enforces re-run permission and scope and keeps graded and demo access at v1', async () => {
+    await published('wf_r_preview_scope');
+    const source = await finishedRun('wf_r_preview_scope');
+    const reader = await keyFor('key_preview_reader', ['runs:read']);
+    const writer = await keyFor('key_preview_scope', ['runs:write']);
+    expect((await preview(prod, source, {})).statusCode).toBe(401);
+    expect((await preview(prod, source, reader)).statusCode).toBe(403);
+    expect((await preview(prod, 'run_unknown', writer)).statusCode).toBe(404);
+    const live = await send(prod, 'POST', '/workflows/wf_r_preview_scope/trigger', { input: {} });
+    const liveId = TriggerResponse.parse(JSON.parse(live.body)).run_id;
+    const busy = await preview(prod, liveId, writer);
+    expect(busy.statusCode).toBe(409);
+    expect(ErrorBody.parse(JSON.parse(busy.body)).error.code).toBe('run_not_finished');
+    expect((await preview(prod, source)).statusCode).toBe(404);
+    expect((await preview(graded, source)).statusCode).toBe(404);
   });
 });

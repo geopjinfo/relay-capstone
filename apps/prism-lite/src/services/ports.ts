@@ -1,5 +1,12 @@
 import type { Target } from '../domain/aliases.js';
 import type { VirtualKey } from '../domain/keys.js';
+import type { Price } from '../domain/prices.js';
+
+/** The alias chains and prices the gateway serves, read once at start (REQ-521). */
+export interface Catalog {
+  readonly routes: Readonly<Record<string, readonly Target[]>>;
+  readonly prices: Readonly<Record<string, Price>>;
+}
 
 /** The request body as validated, minus `model`, which each target sets for itself. */
 export type ChatBody = Readonly<Record<string, unknown>>;
@@ -75,7 +82,43 @@ export interface RequestLog {
   write(row: RequestRow): Promise<void>;
 }
 
+/** Where a page of the log ends: the last row's time (UTC, microseconds) and id. */
+export interface RequestCursor {
+  readonly at: string;
+  readonly id: string;
+}
+
+/** The admin search's filters, combined with AND (REQ-419). */
+export interface RequestSearch {
+  readonly from?: string;
+  readonly to?: string;
+  readonly route?: string;
+  readonly connection?: string;
+  readonly model?: string;
+  readonly status?: number;
+  readonly fallback?: boolean;
+  readonly traceId?: string;
+  readonly runId?: string;
+  /** Only with runId: one step's calls. */
+  readonly stepSeq?: number;
+  readonly cursor?: RequestCursor;
+  readonly limit: number;
+}
+
+/** A log row as search reads it; never any prompt or response content. */
+export interface StoredRequest extends Omit<RequestRow, 'costMicros'> {
+  /** UTC with microseconds, so a cursor built from it keeps the row order. */
+  readonly createdAt: string;
+  readonly costMicros: string;
+}
+
+export interface RequestFinder {
+  /** Newest first by time, then id; at most `limit` rows. */
+  search(q: RequestSearch): Promise<readonly StoredRequest[]>;
+}
+
 export interface GatewayLog {
+  info(fields: Readonly<Record<string, unknown>>, msg: string): void;
   warn(fields: Readonly<Record<string, unknown>>, msg: string): void;
 }
 
@@ -96,4 +139,24 @@ export interface ResponseCache {
   get(entryHash: string, keyId: string): Promise<CachedReply | undefined>;
   /** Stores or replaces the entry; it expires ttlMs from the database's now(). */
   put(entry: CachedReply, ttlMs: number): Promise<void>;
+}
+
+export interface CaptureSettings {
+  readonly enabled: boolean;
+  readonly retentionDays: number;
+}
+
+/** Prompt and answer text kept for one logged call, with secret references masked (REQ-419). */
+export interface CapturedBody {
+  readonly requestId: string;
+  readonly messages: readonly { readonly role: string; readonly content: string }[];
+  readonly answer: string | null;
+}
+
+export interface CaptureStore {
+  settings(): Promise<CaptureSettings>;
+  /** Written after the call's log row; a second write for the same call is ignored. */
+  write(body: CapturedBody): Promise<void>;
+  /** Deletes up to `limit` bodies past the retention or without a log row; returns how many. */
+  purge(limit: number): Promise<number>;
 }

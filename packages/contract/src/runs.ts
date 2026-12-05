@@ -1,18 +1,9 @@
 import { z } from 'zod';
 import { DurationMs, JsonObject, QueryInt, Timestamp } from './common.js';
+import { RUN_STATUSES } from './run-statuses.js';
 import { RedactedDefinition } from './workflows.js';
 
-/** Fixed by pack/docs/API_CONTRACT.md; the console and api both read this list. */
-export const RUN_STATUSES = [
-  'queued',
-  'running',
-  'waiting_approval',
-  'succeeded',
-  'failed',
-  'cancelled',
-] as const;
-
-export type RunStatus = (typeof RUN_STATUSES)[number];
+export { RUN_STATUSES, type RunStatus } from './run-statuses.js';
 
 export const STEP_STATUSES = [
   'dispatching',
@@ -96,8 +87,9 @@ export const Step = z.strictObject({
 });
 
 /** How a run started; not the definition's trigger types, which include `schedule`. */
-// 'schedule' is v2 (REQ-233): only the production scheduler starts such a run.
-export const RUN_TRIGGER_TYPES = ['manual', 'webhook', 'schedule'] as const;
+// 'schedule' is v2 (REQ-233): only the production scheduler starts such a run. 'on_failure' is v2
+// (REQ-238): failure routing starts it for a source failure, and re-runs keep that trigger type.
+export const RUN_TRIGGER_TYPES = ['manual', 'webhook', 'schedule', 'on_failure'] as const;
 
 /** `GET /runs/{runId}`. `definition` is the snapshot, its secret redacted (REQ-004, REQ-045). */
 export const Run = z.strictObject({
@@ -120,6 +112,8 @@ export const Run = z.strictObject({
   duration_ms: DurationMs.nullable(),
   /** The run this one re-runs (REQ-230); present only on a re-run. */
   rerun_of: z.string().optional(),
+  /** The failed run this handler run was started for (REQ-238); present only on such a run. */
+  failure_of: z.string().optional(),
   definition: RedactedDefinition,
   steps: z.array(Step),
 });
@@ -143,6 +137,20 @@ export const RerunResponse = z.strictObject({
   rerun_of: z.string(),
   workflow_version: z.int().positive(),
 });
+
+const RerunEffect = z.strictObject({ node_id: z.string(), step_seq: z.int().positive() });
+
+/** Source-run impact, without step payloads or writes (REQ-368). */
+export const RerunPreview = z.strictObject({
+  already_happened: z.array(RerunEffect),
+  may_have_happened: z.array(RerunEffect),
+  could_happen: z.array(z.strictObject({ node_id: z.string() })),
+  gates: z.array(z.strictObject({ node_id: z.string(), action: z.literal('ask_again') })),
+  may_repeat_up_to: z.int().nonnegative(),
+  idempotency_key_format: z.literal('{run_id}:{step_seq}'),
+});
+
+export type RerunPreview = z.infer<typeof RerunPreview>;
 
 /** A step without its payloads: `GET /runs/{runId}?steps=summary` (REQ-227). */
 export const StepSummary = Step.omit({ input: true, output: true, attempts: true });

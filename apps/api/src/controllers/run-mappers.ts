@@ -82,6 +82,11 @@ function toStepError(raw: unknown): Step['error'] {
 /** A trace step without its payloads (REQ-227). */
 function toStepSummary(s: StepView, approvalId: string | null): StepSummary {
   return {
+    ...(s.carriedFrom === undefined
+      ? {}
+      : {
+          carried_from: { run_id: s.carriedFrom.runId, step_seq: s.carriedFrom.stepSeq },
+        }),
     step_seq: s.stepSeq,
     node_id: s.nodeId,
     type: s.nodeType,
@@ -140,6 +145,9 @@ function runHeader(t: RunTrace): Omit<Run, 'steps'> {
     duration_ms: durationMs(run.startedAt, run.finishedAt),
     // Only a re-run carries it (REQ-230), so every other run reads as it always has.
     ...(run.rerunOf == null ? {} : { rerun_of: run.rerunOf }),
+    ...(run.failureOf == null ? {} : { failure_of: run.failureOf }),
+    ...(run.recoveryOf == null ? {} : { recovery_of: run.recoveryOf }),
+    ...(t.recoveryChildId === undefined ? {} : { recovery_child_id: t.recoveryChildId }),
     // The snapshot, secret redacted (REQ-004, REQ-045).
     definition: redactDefinition(run.snapshot),
   };

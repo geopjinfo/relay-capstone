@@ -10,7 +10,12 @@ export const NODE_TYPES = [
 ] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
-export const TRIGGER_TYPES = ['webhook', 'schedule', 'manual'] as const;
+export const PACK_TRIGGER_TYPES = ['webhook', 'schedule', 'manual'] as const;
+type PackTriggerType = (typeof PACK_TRIGGER_TYPES)[number];
+
+/** Started by the change feed when a run of a workflow that names this handler fails (REQ-238). */
+export const FAILURE_TRIGGER = 'on_failure';
+export const TRIGGER_TYPES = [...PACK_TRIGGER_TYPES, FAILURE_TRIGGER] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 
 export const PARAM_TYPES = ['string', 'number', 'object'] as const;
@@ -28,6 +33,10 @@ export function isNodeType(value: string): value is NodeType {
 
 export function isTriggerType(value: string): value is TriggerType {
   return TRIGGER_TYPE_SET.has(value);
+}
+
+export function isPackTriggerType(value: string): value is PackTriggerType {
+  return value !== FAILURE_TRIGGER && isTriggerType(value);
 }
 
 export interface ParamSpec {
@@ -61,21 +70,34 @@ export interface TriggerSpec<T extends string = TriggerType> {
 
 export interface Catalog {
   readonly nodeTypes: readonly NodeType[];
-  readonly triggerTypes: readonly TriggerType[];
+  readonly triggerTypes: readonly PackTriggerType[];
   node(type: NodeType): NodeSpec;
-  trigger(type: TriggerType): TriggerSpec;
+  trigger(type: PackTriggerType): TriggerSpec;
+}
+
+/** Node types beyond the pack that the engine runs, each only with RELAY_EXT_CATALOG on. */
+export const EXTENSION_NODE_TYPES = Object.freeze(['code'] as const);
+export type ExtensionNodeType = (typeof EXTENSION_NODE_TYPES)[number];
+
+/** Any type a step can have: a pack node, or an extension node when the extension is loaded. */
+export type StepType = NodeType | ExtensionNodeType;
+
+const EXTENSION_NODE_TYPE_SET: ReadonlySet<string> = new Set(EXTENSION_NODE_TYPES);
+
+export function isExtensionNodeType(value: string): value is ExtensionNodeType {
+  return EXTENSION_NODE_TYPE_SET.has(value);
 }
 
 /**
  * The node and trigger types outside the pack that the engine has an executor for. An extension
- * catalog must list exactly these. Empty until the first extension node is built (REQ-207).
+ * catalog must list exactly these (REQ-207); `code` is the first node (REQ-497).
  */
 export interface ExtensionTypes {
   readonly nodes: readonly string[];
   readonly triggers: readonly string[];
 }
 export const EXTENSION_TYPES: ExtensionTypes = Object.freeze({
-  nodes: Object.freeze([]),
+  nodes: EXTENSION_NODE_TYPES,
   triggers: Object.freeze([]),
 });
 

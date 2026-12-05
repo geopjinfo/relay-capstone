@@ -1,0 +1,32 @@
+{
+  "keys": [
+    {
+      "id": "team-alpha",
+      "key": "prism-team-alpha",
+      "allowed_models": ["fast", "smart"],
+      "rpm_limit": 60,
+      "monthly_budget_usd": 5
+    },
+    {
+      "id": "team-beta",
+      "key": "prism-team-beta",
+      "allowed_models": ["fast"],
+      "rpm_limit": 30,
+      "monthly_budget_usd": 1
+    },
+    {
+      "id": "team-throttled",
+      "key": "prism-team-throttled",
+      "allowed_models": ["fast"],
+      "rpm_limit": 2,
+      "monthly_budget_usd": 1
+    },
+    {
+      "id": "team-broke",
+      "key": "prism-team-broke",
+      "allowed_models": ["fast"],
+      "rpm_limit": 60,
+      "monthly_budget_usd": 0
+    }
+  ]
+}

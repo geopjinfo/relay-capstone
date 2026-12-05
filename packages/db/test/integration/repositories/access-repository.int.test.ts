@@ -131,3 +131,37 @@ describe('access repository', () => {
     expect(left.rowCount).toBe(0);
   });
 });
+
+it('REQ-435: a direct membership delete retries instead of waiting on the workspace lock with a row locked', async () => {
+  const userId = await newUser();
+  await inScope((access) => access.setRole(userId, 'viewer'));
+  const holding = await db.pool.connect();
+  const direct = await db.pool.connect();
+  try {
+    await holding.query('BEGIN');
+    await holding.query(
+      "SELECT pg_advisory_xact_lock(hashtextextended('relay.members:' || $1, 0))",
+      [DEFAULT_SCOPE.workspaceId],
+    );
+    await direct.query('BEGIN');
+    await direct.query("SET LOCAL lock_timeout = '500ms'");
+    await expect(
+      direct.query('DELETE FROM workspace_memberships WHERE workspace_id = $1 AND user_id = $2', [
+        DEFAULT_SCOPE.workspaceId,
+        userId,
+      ]),
+    ).rejects.toMatchObject({ code: '40001' });
+    await direct.query('ROLLBACK');
+    const result = await holding.query(
+      "UPDATE workspace_memberships SET role = 'editor' WHERE workspace_id = $1 AND user_id = $2",
+      [DEFAULT_SCOPE.workspaceId, userId],
+    );
+    expect(result.rowCount).toBe(1);
+    await holding.query('COMMIT');
+  } finally {
+    await direct.query('ROLLBACK');
+    await holding.query('ROLLBACK');
+    direct.release();
+    holding.release();
+  }
+});

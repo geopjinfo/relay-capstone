@@ -3,18 +3,25 @@ import { createTotpVault } from './lib/totp-vault.js';
 import type { Kysely } from 'kysely';
 import {
   createAccessRepository,
+  createMembersRepository,
   createApiKeyRepository,
   createAuditReadRepository,
   createAuditRepository,
   createSecretRepository,
+  createHierarchyRepository,
   createRepositories,
+  createWorkflowRepository,
+  createRecoveryRepository,
   createWebhookRepository,
-  createRunEventRepository,
+  createWebhookDeriveRepository,
+  createPostgresEventBus,
+  setWorkspace,
   DEFAULT_SCOPE,
   type Repositories,
   type UnitOfWork,
   type UnitOfWorkHooks,
   createUnitOfWork,
+  createSettingsRepository,
   isDatabaseFailure,
   pingDatabase,
   toApprovalPageKey,
@@ -39,13 +46,21 @@ import {
   type ApiKeyEnv,
   type FlagsResponse,
 } from '@relay/contract';
-import { DatabaseFailureError, type Catalog, type SecretCipher } from '@relay/engine';
+import {
+  DatabaseFailureError,
+  type Catalog,
+  type ExtensionCatalog,
+  type SecretCipher,
+} from '@relay/engine';
+import { checkCode } from '@relay/code-sandbox';
 import type { ApiDeps, RouteRegistrar } from './app.js';
 import { createEventController } from './controllers/event-controller.js';
 import { eventRoutes } from './routes/event-routes.js';
 import { createEventStreams } from './services/event-stream-service.js';
 import { createApprovalController } from './controllers/approval-controller.js';
 import { createCatalogController, type CatalogFiles } from './controllers/catalog-controller.js';
+import { createMemoryCache } from './adapters/memory-cache.js';
+import { createSandboxController } from './controllers/sandbox-controller.js';
 import { createCancelController } from './controllers/cancel-controller.js';
 import { createCompileController } from './controllers/compile-controller.js';
 import { createOpsController } from './controllers/ops-controller.js';
@@ -67,9 +82,10 @@ import { cancelRoutes } from './routes/cancel-routes.js';
 import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsRoutes } from './routes/ops-routes.js';
 import { runRoutes } from './routes/run-routes.js';
-import { statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
+import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
-import { catalogRoutes } from './routes/catalog-routes.js';
+import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
+import { sandboxRoutes } from './routes/sandbox-routes.js';
 import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes.js';
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
@@ -100,19 +116,45 @@ import { createApprovalService } from './services/approval-service.js';
 import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
+import { createSandboxService } from './services/sandbox-service.js';
+import { createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
+import { deriveCatalog, outputFieldsOf } from './lib/catalog-schema.js';
+import { CATALOG_UI } from './lib/catalog-ui.js';
 import { createVersionController } from './controllers/version-controller.js';
 import { versionRoutes } from './routes/version-routes.js';
+import { createBuilderController } from './controllers/builder-controller.js';
 import { createScheduleController } from './controllers/schedule-controller.js';
+import { builderRoutes } from './routes/builder-routes.js';
+import { sampleRoutes } from './routes/sample-routes.js';
+import { createSampleController } from './controllers/sample-controller.js';
+import { createSampleService } from './services/sample-service.js';
 import { scheduleRoutes } from './routes/schedule-routes.js';
 import { createRerunController } from './controllers/rerun-controller.js';
 import { rerunRoutes } from './routes/rerun-routes.js';
+import { createRecoveryController } from './controllers/recovery-controller.js';
+import { recoveryRoutes } from './routes/recovery-routes.js';
+import { createRecoveryService } from './services/recovery-service.js';
+import { DEFAULT_STEP_CEILING } from '@relay/sandbox';
 import { bulkActionRoutes } from './routes/bulk-action-routes.js';
 import { createRetentionController } from './controllers/retention-controller.js';
+import { createSettingsController } from './controllers/settings-controller.js';
+import { createMembersController } from './controllers/members-controller.js';
+import { inviteAcceptanceRoute, membersRoutes } from './routes/members-routes.js';
+import { createMembersService } from './services/members-service.js';
+import { createHierarchyController } from './controllers/hierarchy-controller.js';
+import { hierarchyRoutes } from './routes/hierarchy-routes.js';
+import { createHierarchyService } from './services/hierarchy-service.js';
+import { featuresRoutes } from './routes/features-routes.js';
+import { settingsRoutes } from './routes/settings-routes.js';
+import { setupRoutes } from './routes/setup-routes.js';
+import { createSetupService } from './services/setup-service.js';
+import { createSetupController } from './controllers/setup-controller.js';
+import { createSettingsService, type SettingsEnv } from './services/settings-service.js';
 import { retentionRoutes } from './routes/retention-routes.js';
 import { createErasureController } from './controllers/erasure-controller.js';
 import { erasureRoutes } from './routes/erasure-routes.js';
@@ -128,8 +170,14 @@ import {
   createBulkProcessor,
   type BulkProcessor,
 } from './services/bulk-action-service.js';
+import { createFailureRouter, type FailureRouteOutcome } from './services/failure-router.js';
+import { createBuilderService } from './services/builder-service.js';
 import { createScheduleService, type ScheduleService } from './services/schedule-service.js';
 import { auditRoutes } from './routes/audit-routes.js';
+import { aiRequestRoutes } from './routes/ai-request-routes.js';
+import { createAiRequestController } from './controllers/ai-request-controller.js';
+import { createAiRequestService } from './services/ai-request-service.js';
+import type { GatewayAdmin } from './lib/gateway-admin-client.js';
 import { createAuditController } from './controllers/audit-controller.js';
 import { createAuditReadService } from './services/audit-read-service.js';
 
@@ -140,18 +188,35 @@ function metricsDep(metrics: Pick<ApiMetrics, 'runCancelled'> | undefined): {
   return metrics === undefined ? {} : { metrics };
 }
 
+/** Publish's compile check for a code step: the sandbox's own parser, in its own thread. */
+async function compileCodeStep(
+  source: string,
+  language: 'javascript' | 'typescript',
+): Promise<string | null> {
+  return (await checkCode(source, language))?.message ?? null;
+}
+
 /** /ready must answer well inside a probe's usual 1 to 5 s timeout. */
 export const READY_PING_TIMEOUT_MS = 1_000;
 
 export interface Wiring {
   readonly db: Kysely<Database>;
   readonly catalog: Catalog;
+  /** Loaded with RELAY_EXT_CATALOG; publish accepts its node types (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
+  readonly stepCeiling?: number;
   readonly logger: Logger;
   readonly state: DrainState;
   /** Counts the runs reject and cancel end, and auth failures; absent in tests that don't read them. */
   readonly metrics?: Pick<
     ApiMetrics,
-    'runCancelled' | 'securityEvent' | 'rateLimited' | 'scheduleFire' | 'queueFull' | 'bulkItem'
+    | 'runCancelled'
+    | 'securityEvent'
+    | 'rateLimited'
+    | 'scheduleFire'
+    | 'queueFull'
+    | 'bulkItem'
+    | 'failureRoute'
   >;
   /** The NL compiler, bound to its model; main.ts passes it only when NL_COMPILER_ENABLED is on. */
   readonly compile?: CompileFn;
@@ -175,12 +240,15 @@ export interface Wiring {
   readonly priorityOffsetMs?: number | null;
   /** Request limits (REQ-260), used only with RELAY_RATE_LIMITS on; the defaults when absent. */
   readonly rateLimits?: RateLimitPolicy | null;
+  readonly settingsEnv?: SettingsEnv;
   /** argon2id by default; tests may pass a cheaper one. */
   readonly passwords?: PasswordHasher;
   /** The OIDC provider; main.ts passes it only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc?: OidcProvider;
   /** False only with RELAY_OIDC_MFA=idp (REQ-276); absent requires the ID token to show MFA. */
   readonly oidcRequireMfa?: boolean;
+  /** The AI gateway's admin API; main.ts passes it only when RELAY_AI_GATEWAY is on (REQ-419). */
+  readonly aiGateway?: GatewayAdmin;
   /** Seals secrets; main.ts passes it only when RELAY_SECRETS is on (REQ-223). */
   readonly secretCipher?: SecretCipher;
   /** Seals and opens local users' TOTP secrets under the secrets KEK (REQ-276); raw without it. */
@@ -297,17 +365,24 @@ export function wireRetentionJob(w: {
   readonly metrics?: Pick<ApiMetrics, 'runsPurged'>;
   readonly retention: { readonly batch: number; readonly everyMs: number };
 }): RetentionJob {
+  // The purge repository scopes its own batches because the purge role crosses workspaces.
+  const purgeUow = createUnitOfWork(w.purgeDb, (ex) => ({
+    purge: createPurgeRepository(ex, DEFAULT_SCOPE),
+  }));
   return createRetentionJob({
     apiUow: createUnitOfWork(
       w.db,
       (ex) => createRepositories(ex, DEFAULT_SCOPE),
       apiHooks(w.logger),
     ),
-    // No relay.workspace_id here: the purge role's policies don't read it (0006), so the
-    // repository's own workspace filter is what keeps a purge to its workspace (D-328).
-    purgeUow: createUnitOfWork(w.purgeDb, (ex) => ({
-      purge: createPurgeRepository(ex, DEFAULT_SCOPE),
-    })),
+    purgeUow,
+    purgePrismBatch: async (days, limit) => {
+      const result = await purgeUow.transaction(async ({ purge }) => ({
+        ok: true,
+        full: await purge.purgePrismBatch(days, limit),
+      }));
+      return result.full;
+    },
     workspaceId: DEFAULT_SCOPE.workspaceId,
     batch: w.retention.batch,
     everyMs: w.retention.everyMs,
@@ -316,10 +391,32 @@ export function wireRetentionJob(w: {
   });
 }
 
+/**
+ * The change feed relay's repositories (REQ-235): unscoped, since the relay reads every
+ * workspace's events, plus what each consumer needs. main.ts and the tests both build them here.
+ */
+export function changeFeedRepositories(opts: { readonly secrets: boolean }) {
+  return (ex: Kysely<Database>) => ({
+    ...createRepositories(ex),
+    webhookDerive: createWebhookDeriveRepository(ex),
+    // The failure router (REQ-238) inserts a handler run in the failed run's own workspace.
+    failureRoutes: async (workspaceId: string) => {
+      await setWorkspace(ex, workspaceId);
+      const scope = { workspaceId };
+      return {
+        ...createRepositories(ex, scope),
+        ...(opts.secrets ? { secrets: createSecretRepository(ex, scope) } : {}),
+      };
+    },
+  });
+}
+
 /** What main.ts gets: the app's dependencies, plus the scheduler it starts after listen. */
 export type WiredApi = ApiDeps & {
   /** Present with RELAY_SCHEDULES on (REQ-233). */
   readonly scheduler?: Pick<ScheduleService, 'fireNext' | 'reconcile'>;
+  /** Present with RELAY_FAILURE_ROUTING on (REQ-238); main.ts hands it to the change feed relay. */
+  readonly failureRouter?: ReturnType<typeof createFailureRouter>;
   /** Present under production (REQ-232); main.ts starts it after listen. */
   readonly bulkProcessor?: BulkProcessor;
 };
@@ -340,27 +437,65 @@ export function wireApi(w: Wiring): WiredApi {
   const secretsOn = flagOn(flags.flags, 'RELAY_SECRETS');
   const idempotencyKeys = flagOn(flags.flags, 'RELAY_TRIGGER_IDEMPOTENCY');
   const priorityOn = flagOn(flags.flags, 'RELAY_PRIORITY');
-  const workflows = createWorkflowService({
-    uow,
-    catalog: w.catalog,
-    pageKey: toWorkflowPageKey,
+  const publishFlags = {
     secrets: secretsOn,
     webhookDedupe: idempotencyKeys,
-    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
     workflowUsage: flagOn(flags.flags, 'RELAY_WORKFLOW_USAGE'),
     schedules: flagOn(flags.flags, 'RELAY_SCHEDULES'),
-    enforceLimits: flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS'),
     priority: priorityOn,
-  });
+    failureRouting: flagOn(flags.flags, 'RELAY_FAILURE_ROUTING'),
+  };
+  const enforceLimits = flagOn(flags.flags, 'RELAY_ENFORCE_LIMITS');
   // Production only, so the graded hook and logs stay exactly v1's (REQ-216).
   const securityEvents =
     flags.profile === 'production' ? createSecurityEvents(w.metrics) : undefined;
   const eventsDep = securityEvents === undefined ? {} : { events: securityEvents };
+  const workflows = createWorkflowService({
+    uow,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    catalog: w.catalog,
+    ...(w.extension?.nodeTypes.includes('code') === true
+      ? { extension: w.extension, codeCheck: compileCodeStep }
+      : {}),
+    pageKey: toWorkflowPageKey,
+    ...eventsDep,
+    ...publishFlags,
+    liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT'),
+    enforceLimits,
+    // Only production serves validate, so graded's start-up never derives the builder catalog.
+    ...(flags.profile !== 'production' || w.catalogFiles === undefined
+      ? {}
+      : {
+          outputFields: outputFieldsOf(
+            deriveCatalog(w.catalogFiles.pack, w.catalogFiles.extension, CATALOG_UI),
+          ),
+        }),
+  });
+  const ratePolicy = w.rateLimits ?? DEFAULT_RATE_LIMITS;
+  const settings = createSettingsService({
+    profile: flags.profile,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    windowSeconds: ratePolicy.windowSeconds,
+    env: w.settingsEnv ?? {
+      overrides: w.rateLimits?.limits ?? {},
+      profileFromEnv: false,
+    },
+    cache: createMemoryCache(),
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
   // Production only, like the events: graded hooks and keys are unlimited, as in v1 (REQ-260).
   const rateLimiter = flagOn(flags.flags, 'RELAY_RATE_LIMITS')
     ? createRateLimiter({
         repo: mapDatabaseFailures(createRateLimitRepository(w.db)),
-        policy: w.rateLimits ?? DEFAULT_RATE_LIMITS,
+        policy: ratePolicy,
+        limitFor: async (scope) => (await settings.runtime(scope)).value,
         ...(w.metrics === undefined ? {} : { onLimited: (scope) => w.metrics?.rateLimited(scope) }),
         log: w.logger,
       })
@@ -417,6 +552,21 @@ export function wireApi(w: Wiring): WiredApi {
           : { onFire: (outcome: string) => w.metrics?.scheduleFire(outcome) }),
       })
     : undefined;
+  // Failure routing (REQ-238): a change feed consumer that starts handlers through the trigger
+  // path, in the relay's cursor transaction.
+  const failureRouter = flagOn(flags.flags, 'RELAY_FAILURE_ROUTING')
+    ? createFailureRouter({
+        triggers: triggerService,
+        log: w.logger,
+        ...(w.metrics === undefined
+          ? {}
+          : {
+              onRoute: (outcome: FailureRouteOutcome) => {
+                w.metrics?.failureRoute(outcome);
+              },
+            }),
+      })
+    : undefined;
   const ops = createOpsController(readiness, flags);
   const apiKeyEnv = w.apiKeyEnv ?? 'test';
   // Key management exists only with keys on, so the graded route set stays the v1 one.
@@ -439,6 +589,22 @@ export function wireApi(w: Wiring): WiredApi {
         ),
       ]
     : [];
+  // The gateway's request log (REQ-419) exists only with its flag on, and then it needs the client.
+  if (flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway === undefined) {
+    throw new Error(
+      'RELAY_AI_GATEWAY is on but the api was wired without the gateway admin client',
+    );
+  }
+  const aiRoutes =
+    flagOn(flags.flags, 'RELAY_AI_GATEWAY') && w.aiGateway !== undefined
+      ? [
+          aiRequestRoutes(
+            createAiRequestController(
+              createAiRequestService({ gateway: w.aiGateway, logger: w.logger }),
+            ),
+          ),
+        ]
+      : [];
   // The secrets store (REQ-223) exists only with its flag on, and then it needs the KEKs.
   if (flagOn(flags.flags, 'RELAY_SECRETS') && w.secretCipher === undefined) {
     throw new Error('RELAY_SECRETS is on but the api was wired without a secret cipher');
@@ -497,6 +663,7 @@ export function wireApi(w: Wiring): WiredApi {
   const lifetimes = w.sessionLifetimes ?? DEFAULT_SESSION_LIFETIMES;
   const sessionStore = createSessionRepository(w.db);
   const sessions = createSessionAuth({
+    lastTouch: createMemoryCache({ clearAtCapacity: 10_000 }),
     sessions: {
       findActive: async (hash, idle) => {
         try {
@@ -574,7 +741,26 @@ export function wireApi(w: Wiring): WiredApi {
       : [];
   // Validate and catalog are new routes, so like key management they exist only under production
   // and the graded route set and OpenAPI stay v1's (D-316).
+  const workflowProjects = flagOn(flags.flags, 'RELAY_WORKSPACE_PROJECTS');
   const production = flags.profile === 'production';
+  const members = production
+    ? createMembersService({
+        workspaceId: DEFAULT_SCOPE.workspaceId,
+        idleSeconds: lifetimes.idleSeconds,
+        uow: createUnitOfWork(
+          w.db,
+          (ex) => ({
+            access: createAccessRepository(ex, DEFAULT_SCOPE),
+            members: createMembersRepository(ex, DEFAULT_SCOPE),
+            sessions: createSessionRepository(ex),
+            audit: createAuditRepository(ex),
+          }),
+          hooks,
+        ),
+      })
+    : undefined;
+  const membersController =
+    members === undefined ? undefined : createMembersController(members, localOn || oidcOn);
   if (production && w.catalogFiles === undefined) {
     throw new Error(
       'the production profile serves GET /catalog, so the api needs its catalog files',
@@ -599,14 +785,34 @@ export function wireApi(w: Wiring): WiredApi {
         ...(w.metrics === undefined ? {} : { metrics: w.metrics }),
       })
     : undefined;
+  const recoveryUow = production
+    ? createUnitOfWork(
+        w.db,
+        (ex) => ({
+          ...createRepositories(ex, DEFAULT_SCOPE),
+          recovery: createRecoveryRepository(ex, DEFAULT_SCOPE),
+        }),
+        hooks,
+      )
+    : undefined;
   const authoringRoutes =
     production && w.catalogFiles !== undefined
       ? [
           workflowValidateRoutes(workflowController),
-          catalogRoutes(createCatalogController(w.catalogFiles)),
+          catalogRoutes(createCatalogController(w.catalogFiles, createMemoryCache())),
+          builderRoutes(
+            createBuilderController(
+              createBuilderService({ uow, liveEdit: flagOn(flags.flags, 'RELAY_LIVE_EDIT') }),
+            ),
+          ),
+          sampleRoutes(createSampleController(createSampleService({ uow }))),
+          workflowDiscoveryRoutes(workflowController),
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
-          rerunRoutes(createRerunController(triggerService)),
+          ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
+          rerunRoutes(
+            createRerunController(triggerService, createRerunPreviewService(uow, w.catalog)),
+          ),
           bulkActionRoutes(
             createBulkActionController(
               createBulkActionService({ uow: triggerUow, maxRuns: bulk.maxRuns }),
@@ -667,6 +873,7 @@ export function wireApi(w: Wiring): WiredApi {
   return {
     logger: w.logger,
     ...(schedules === undefined ? {} : { scheduler: schedules }),
+    ...(failureRouter === undefined ? {} : { failureRouter }),
     ...(bulkProcessor === undefined ? {} : { bulkProcessor }),
     apiKeys,
     sessions,
@@ -682,9 +889,33 @@ export function wireApi(w: Wiring): WiredApi {
         ...eventsDep,
       }),
       ...loginRoutes,
+      ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
+      ...(production && flagOn(flags.flags, 'RELAY_SETUP_WIZARD')
+        ? [
+            setupRoutes(
+              createSetupController(
+                createSetupService(
+                  createUnitOfWork(
+                    w.db,
+                    (ex) => ({
+                      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+                      workflows: createWorkflowRepository(ex, DEFAULT_SCOPE),
+                      settings: createSettingsRepository(ex, DEFAULT_SCOPE),
+                    }),
+                    hooks,
+                  ),
+                ),
+              ),
+            ),
+          ]
+        : []),
+      ...(membersController === undefined ? [] : [membersRoutes(membersController)]),
+      ...(production
+        ? [featuresRoutes(flags.flags), settingsRoutes(createSettingsController(settings))]
+        : []),
       compileRoutes(
         createCompileController(
           w.compile === undefined
@@ -694,7 +925,36 @@ export function wireApi(w: Wiring): WiredApi {
       ),
       // Ahead of the workflow routes, so the literal /workflows/validate reads as its own route.
       ...authoringRoutes,
-      workflowRoutes(workflowController),
+      sandboxRoutes(
+        createSandboxController(
+          createSandboxService({
+            catalog: w.catalog,
+            code: w.extension?.nodeTypes.includes('code') === true,
+            ...(w.stepCeiling === undefined ? {} : { stepCeiling: w.stepCeiling }),
+            validation: {
+              ...publishFlags,
+              enforcedLimits: enforceLimits ? ['max_ai_tokens', 'timeout_seconds'] : [],
+            },
+          }),
+        ),
+      ),
+      hierarchyRoutes(
+        createHierarchyController(
+          createHierarchyService({
+            uow: (workspaceId) =>
+              createUnitOfWork(
+                w.db,
+                (tx) => ({
+                  hierarchy: createHierarchyRepository(tx, workspaceId),
+                  audit: createAuditRepository(tx, { workspaceId }),
+                }),
+                { ...hooks, workspaceId },
+              ),
+          }),
+        ),
+        flags,
+      ),
+      workflowRoutes(workflowController, production && workflowProjects),
       manualTriggerRoutes(triggers, { idempotencyKeys, admission: admissionOn }),
       approvalRoutes(
         createApprovalController(
@@ -709,10 +969,38 @@ export function wireApi(w: Wiring): WiredApi {
         { comments: flags.profile === 'production' },
       ),
       cancelRoutes(createCancelController(createCancelService({ uow, ...metricsDep(w.metrics) }))),
-      runRoutes(createRunController(createRunService({ uow, pageKey: toRunPageKey }))),
-      statsRoutes(statsController),
+      runRoutes(
+        createRunController(createRunService({ uow: recoveryUow ?? uow, pageKey: toRunPageKey })),
+        production,
+      ),
+      ...(recoveryUow !== undefined && flagOn(flags.flags, 'RELAY_RECOVERY')
+        ? [
+            recoveryRoutes(
+              createRecoveryController(
+                createRecoveryService({
+                  uow: recoveryUow,
+                  catalog: w.catalog,
+                  stepCeiling: w.stepCeiling ?? DEFAULT_STEP_CEILING,
+                  ...(priorityOn
+                    ? { priorityOffsetMs: w.priorityOffsetMs ?? DEFAULT_PRIORITY_OFFSET_MS }
+                    : {}),
+                  ...(admissionOn
+                    ? {
+                        admission: {
+                          maxReadyJobs: w.maxReadyJobs ?? DEFAULT_MAX_READY_JOBS,
+                          onRefused: () => w.metrics?.queueFull('recovery'),
+                        },
+                      }
+                    : {}),
+                }),
+              ),
+            ),
+          ]
+        : []),
+      statsRoutes(statsController, { production }),
       ...keyRoutes,
       ...secretsRoutes,
+      ...aiRoutes,
       ...webhookEndpointRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_WEBHOOKS')),
       ...eventRoutesFor(w, uow, production && flagOn(flags.flags, 'RELAY_EVENT_STREAM')),
     ],
@@ -753,25 +1041,8 @@ function webhookEndpointRoutesFor(
 function eventRoutesFor(w: Wiring, uow: UnitOfWork<Repositories>, on: boolean): RouteRegistrar[] {
   if (!on) return [];
   const tuning = { ...DEFAULT_EVENT_STREAM, ...w.eventStream };
-  // Every workspace, for the one tail per process; replay reads through the scoped unit of work.
-  const feed = createRunEventRepository(w.db);
   const streams = createEventStreams({
-    after: (p, n) => feed.after(p, n),
-    head: () => feed.head(),
-    replay: async (p, n) =>
-      (
-        await uow.transaction(async (r) => ({
-          ok: true,
-          events: await r.runEvents.afterInWorkspace(p, n),
-        }))
-      ).events,
-    exists: async (p) =>
-      (
-        await uow.transaction(async (r) => ({
-          ok: true,
-          found: await r.runEvents.existsInWorkspace(p),
-        }))
-      ).found,
+    ...createPostgresEventBus(w.db, uow),
     ...tuning,
     log: w.logger,
   });

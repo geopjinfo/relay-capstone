@@ -59,3 +59,12 @@ export const SCHEDULER_SOURCE: AuditSource = {
   requestId: null,
   traceId: null,
 };
+
+/** Failure routing starting a failed run's handler (REQ-238); no request, no person. */
+export const FAILURE_ROUTER_SOURCE: AuditSource = {
+  actorType: 'system',
+  actorId: null,
+  channel: 'system',
+  requestId: null,
+  traceId: null,
+};

@@ -1,5 +1,6 @@
 import { DomainError } from '@relay/engine';
 import { sql, type Kysely } from 'kysely';
+import { z } from 'zod';
 import type { Database } from '../schema/tables.js';
 import { DEFAULT_SCOPE, type WorkspaceScope } from './tenancy.js';
 
@@ -28,6 +29,8 @@ export interface PurgeRepository {
    * terminal status is checked again under the lock; then they are deleted.
    */
   purgeBatch(olderThanDays: number, limit: number): Promise<PurgeBatch>;
+  /** One Prism batch for the default workspace; true when a batch may have more rows. */
+  purgePrismBatch(olderThanDays: number | null, limit: number): Promise<boolean>;
   /** One run of the workspace, for an erase to explain itself; null when there is none. */
   runStatus(
     runId: string,
@@ -120,6 +123,31 @@ export function createPurgeRepository(
       const purged = (await lockAndDelete(open.map((c) => c.id))).length;
       return { purged, held: candidates.length - purged, full: candidates.length === limit };
     },
+    async purgePrismBatch(olderThanDays, limit) {
+      if (ws !== DEFAULT_SCOPE.workspaceId) return false;
+      // Relay can run before Prism's migrations. Call only after the trusted owner
+      // controls the routine and the gateway cannot change objects in its schema.
+      const installed = await sql`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_catalog.pg_proc p
+          JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+          WHERE n.nspname = 'prism' AND p.proname = 'purge_retention_batch'
+            AND p.proowner = n.nspowner AND p.prosecdef
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname = 'prism_gateway'
+                AND (n.nspowner = r.oid OR pg_catalog.has_schema_privilege(r.oid, n.oid, 'CREATE'))
+            )
+            AND p.pronargs = 2
+            AND p.proargtypes[0] = 'integer'::pg_catalog.regtype
+            AND p.proargtypes[1] = 'integer'::pg_catalog.regtype
+        ) AS installed`.execute(db);
+      if (!z.object({ installed: z.boolean() }).parse(installed.rows[0]).installed) return false;
+      const result = await sql`
+        SELECT prism.purge_retention_batch(${olderThanDays}::integer, ${limit}::integer) AS full
+      `.execute(db);
+      return z.object({ full: z.boolean() }).parse(result.rows[0]).full;
+    },
+
     async runStatus(runId) {
       const row = await db
         .selectFrom('runs')
@@ -137,15 +165,17 @@ export function createPurgeRepository(
       if (!Number.isInteger(limit) || limit < 1)
         throw new DomainError('invalid_argument', 'limit must be a positive integer');
       const has = (col: ReturnType<typeof sql.ref>) =>
-        sql<boolean>`strpos(lower(${col}::text), lower(${subject}::text)) > 0`;
+        sql<boolean>`strpos(lower((${col})::text), lower(${subject}::text)) > 0`;
       const res = await sql<{ finished: string[]; live: number }>`
         WITH m AS (
           SELECT r.id, r.status, r.finished_at FROM runs r
            WHERE r.workspace_id = ${ws}
              AND (${has(sql.ref('r.input'))} OR ${has(sql.ref('r.error'))}
+               OR ${has(sql`r.recovery_continuation->>'message'`)}
                OR EXISTS (SELECT 1 FROM steps st WHERE st.run_id = r.id
                    AND (${has(sql.ref('st.resolved_input'))} OR ${has(sql.ref('st.output'))}
-                     OR ${has(sql.ref('st.error'))} OR ${has(sql.ref('st.attempts'))}))
+                     OR ${has(sql.ref('st.error'))} OR ${has(sql.ref('st.attempts'))}
+                     OR ${has(sql.ref('st.approval_message'))}))
                OR EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id
                    AND (${has(sql.ref('a.message'))} OR ${has(sql.ref('a.comment'))})))
         )

@@ -245,8 +245,10 @@ describe('console design tokens (brand C, REQ-240)', () => {
       '--on-solid': onSolid,
       '--chart-other': chartOther,
       '--chart-failed': chartFailed,
-      ...rest
+      ...all
     } = Object.fromEntries(THEMES[theme]);
+    // Step category hues are REQ-510's own pairs, checked in their describe below.
+    const rest = Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith('--cat-')));
     expect(rest).toEqual(BRAND_C[theme]);
     expect(onSolid).toBe(ON_SOLID[theme]);
     expect({ '--chart-other': chartOther, '--chart-failed': chartFailed }).toEqual(CHART[theme]);
@@ -500,7 +502,8 @@ describe('brand C tokens (REQ-301)', () => {
     [/^--(accent|link|secondary|focus)$/, ['brand']],
     [/^--/, ['neutral']],
   ];
-  // White is the light canvas, and the chart series are D-412's colour-vision picks.
+  // White is the light canvas, the chart series are D-412's colour-vision picks, and the
+  // step category hues are REQ-510's muted pairs.
   const OFF_RAMP = new Set(['#ffffff']);
   const CHART_TOKENS = new Set(['--chart-other', '--chart-failed']);
 
@@ -508,7 +511,7 @@ describe('brand C tokens (REQ-301)', () => {
     'REQ-301: every %s token is a step on its brand C ramp',
     (theme) => {
       for (const [name, value] of THEMES[theme]) {
-        if (CHART_TOKENS.has(name) || OFF_RAMP.has(value)) continue;
+        if (CHART_TOKENS.has(name) || name.startsWith('--cat-') || OFF_RAMP.has(value)) continue;
         const ramps = RAMP_OF.find(([prefix]) => prefix.test(name))?.[1] ?? [];
         const steps = ramps.flatMap((r) => RAMPS[r] ?? []);
         expect(steps, `${theme} ${name} ${value}`).toContain(value);
@@ -680,5 +683,57 @@ describe('brand C shape, borders, elevation and focus (REQ-303)', () => {
     expect(focus?.body).toMatch(/outline:\s*3px solid var\(--focus\)/);
     expect(focus?.body).toMatch(/outline-offset:\s*2px/);
     expect(LIGHT.get('--focus')).toBe(LIGHT.get('--accent'));
+  });
+});
+
+describe('step category hues (REQ-510)', () => {
+  const CATEGORIES = ['trigger', 'ai', 'condition', 'approval', 'app', 'code', 'wait', 'end'];
+  const THEME_NAMES: readonly Theme[] = ['light', 'dark'];
+
+  /** HSL hue in degrees, or null for a grey. */
+  function hue(hex: string): number | null {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    if (r === undefined || g === undefined || b === undefined) return null;
+    const max = Math.max(r, g, b);
+    const d = max - Math.min(r, g, b);
+    if (d === 0) return null;
+    const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return (h * 60 + 360) % 360;
+  }
+  const apart = (a: number, b: number): number => Math.min(Math.abs(a - b), 360 - Math.abs(a - b));
+
+  it('REQ-510: each category label reaches 4.5:1 on its tile and its icon 3:1 on the card', () => {
+    for (const theme of THEME_NAMES) {
+      for (const c of CATEGORIES) {
+        const fg = `--cat-${c}-fg`;
+        expect(pairRatio(theme, fg, `--cat-${c}-bg`), `${theme} ${c}`).toBeGreaterThanOrEqual(4.5);
+        expect(pairRatio(theme, fg, '--surface'), `${theme} ${c}`).toBeGreaterThanOrEqual(3);
+        expect(pairRatio(theme, fg, '--subtle'), `${theme} ${c}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
+  it('REQ-510: the dark blocks agree on every category token', () => {
+    for (const c of CATEGORIES) {
+      for (const part of ['fg', 'bg']) {
+        const name = `--cat-${c}-${part}`;
+        expect(DARK_CHOSEN.get(name), name).toBe(DARK_SYSTEM.get(name));
+      }
+    }
+  });
+
+  it('REQ-510: ultraviolet stays reserved, so no category hue sits near the accent', () => {
+    for (const theme of THEME_NAMES) {
+      const reserved = ['--accent', '--link', '--focus', '--secondary'].map((t) => token(theme, t));
+      const accentHue = hue(token(theme, '--accent')) ?? 0;
+      for (const c of CATEGORIES) {
+        for (const part of ['fg', 'bg']) {
+          const value = token(theme, `--cat-${c}-${part}`);
+          expect(reserved, `${theme} ${c}`).not.toContain(value);
+          const h = hue(value);
+          if (h !== null) expect(apart(h, accentHue), `${theme} ${c}`).toBeGreaterThanOrEqual(30);
+        }
+      }
+    }
   });
 });

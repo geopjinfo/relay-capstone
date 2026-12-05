@@ -17,6 +17,8 @@ export interface WorkerMetrics {
   idempotentReplay(nodeType: string): void;
   /** A fenced write found another claim owned the run (SAD 9b). */
   leaseLost(): void;
+  /** A lease handed back after a checkpoint failed on a database error; counts a reclaim (REQ-646). */
+  leaseHandedBack(): void;
   runEnded(status: 'succeeded' | 'failed' | 'cancelled'): void;
   runnerError(): void;
   /** REQ-236: whether the LISTEN session is up, and each wake-up it delivered. */
@@ -32,6 +34,7 @@ export type WebhookAttemptOutcome = 'succeeded' | 'retrying' | 'dead' | 'release
 
 export interface WorkerMetricSources {
   readonly queueDepth: () => Promise<QueueDepth>;
+  readonly jobsDueOrLeased: () => Promise<number>;
   readonly pool: () => { readonly total: number; readonly idle: number; readonly waiting: number };
   readonly log: Logger;
 }
@@ -78,6 +81,19 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
       }
     },
   });
+  new Gauge({
+    name: 'relay_jobs_due_or_leased',
+    help: "Due or leased jobs, capped at 100000 (the KEDA query's count)",
+    registers,
+    async collect() {
+      try {
+        this.set(await sources.jobsDueOrLeased());
+      } catch (err) {
+        this.remove();
+        sources.log.warn({ err }, 'due or leased job count unavailable for metrics');
+      }
+    },
+  });
   const scheduleToStart = new Histogram({
     name: 'relay_step_schedule_to_start_seconds',
     help: 'Time from a job being claimable to a worker claiming it',
@@ -86,7 +102,8 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
   });
   const reclaims = new Counter({
     name: 'relay_lease_reclaims_total',
-    help: 'Claims that took an expired lease',
+    // A hand-back bumps runs.reclaim_count like an expiry does, so the reclaim alerts see both.
+    help: 'Claims that took an expired lease, plus leases handed back after a database failure',
     registers,
   });
   const stepDuration = new Histogram({
@@ -208,6 +225,9 @@ export function createWorkerMetrics(sources: WorkerMetricSources): WorkerMetrics
     },
     leaseLost() {
       leasesLost.inc();
+    },
+    leaseHandedBack() {
+      reclaims.inc();
     },
     runEnded(status) {
       runsEnded.inc({ status });

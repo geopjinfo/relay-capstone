@@ -1,6 +1,13 @@
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
-import type { Catalog, NodeSpec, ParamSpec } from '../catalog/catalog.js';
-import { isNodeType, isTriggerType } from '../catalog/catalog.js';
+import type {
+  Catalog,
+  ExtensionCatalog,
+  NodeSpec,
+  ParamSpec,
+  StepType,
+} from '../catalog/catalog.js';
+import { FAILURE_TRIGGER, isNodeType, isPackTriggerType } from '../catalog/catalog.js';
+import { stepSpec } from '../catalog/step-spec.js';
 import type { NodeDef, WorkflowDefinition } from '../definition/definition.js';
 import { assertNever } from '../assert-never.js';
 import { checkCron } from '../schedule/cron.js';
@@ -35,7 +42,8 @@ export type PublishErrorCode =
   | 'invalid_template'
   | 'invalid_secret_ref'
   | 'invalid_usage'
-  | 'invalid_input_schema';
+  | 'invalid_input_schema'
+  | 'invalid_on_failure';
 
 export type PublishWarningCode =
   'approval_path_missing' | 'approval_already_used' | 'limit_not_enforced' | 'ai_token_budget_zero';
@@ -206,9 +214,58 @@ function checkPriority(def: WorkflowDefinition, options: ValidateOptions, issues
   }
 }
 
-function checkTrigger(def: WorkflowDefinition, catalog: Catalog, issues: IssueList): void {
-  const { type } = def.trigger;
-  if (!isTriggerType(type)) {
+/** Checks the handler reference independently of its trigger (REQ-238). */
+function checkFailureRouting(
+  def: WorkflowDefinition,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const target = def.on_failure;
+  if (target === undefined) return;
+  if (options.failureRouting !== true) {
+    issues.error('invalid_on_failure', 'on_failure', 'on_failure needs RELAY_FAILURE_ROUTING');
+  } else if (def.trigger.type === FAILURE_TRIGGER) {
+    issues.error(
+      'invalid_on_failure',
+      'on_failure',
+      `an ${FAILURE_TRIGGER} workflow can't name its own handler; a failed handler run is a dead letter`,
+    );
+  } else if (target.workflow_id === def.id) {
+    issues.error(
+      'invalid_on_failure',
+      'on_failure.workflow_id',
+      'a workflow cannot be its own failure handler',
+    );
+  }
+}
+
+function checkTrigger(
+  def: WorkflowDefinition,
+  catalog: Catalog,
+  options: ValidateOptions,
+  issues: IssueList,
+): void {
+  const { type, ...fields } = def.trigger;
+  if (type === FAILURE_TRIGGER) {
+    if (options.failureRouting !== true) {
+      issues.error(
+        'unknown_trigger_config',
+        'trigger.type',
+        'on_failure needs RELAY_FAILURE_ROUTING',
+      );
+    }
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined) {
+        issues.error(
+          'unknown_trigger_config',
+          `trigger.${key}`,
+          `an ${type} trigger takes no ${key}`,
+        );
+      }
+    }
+    return;
+  }
+  if (!isPackTriggerType(type)) {
     issues.error('invalid_trigger_type', 'trigger.type', `unknown trigger type "${type}"`);
     return;
   }
@@ -256,7 +313,13 @@ function checkOutputSchema(
   }
 }
 
-function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkParams(
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  base: string,
+  issues: IssueList,
+  options: ValidateOptions,
+): void {
   const params = node.params ?? {};
   for (const name of Object.keys(params)) {
     if (!spec.params.has(name)) {
@@ -306,9 +369,35 @@ function checkParams(node: NodeDef, spec: NodeSpec, base: string, issues: IssueL
       );
     }
   }
-  if (spec.type === 'ai' && isJsonObject(params['output_schema'])) {
+  if ((spec.type === 'ai' || spec.type === 'code') && isJsonObject(params['output_schema'])) {
     checkOutputSchema(params['output_schema'], `${base}.params.output_schema`, issues);
   }
+  if (spec.type === 'code') checkCodeSource(params, `${base}.params.source`, issues, options);
+}
+
+/** A code step's program is checked once here, so a run never starts one that can't compile. */
+function checkCodeSource(
+  params: Readonly<Record<string, unknown>>,
+  path: string,
+  issues: IssueList,
+  options: ValidateOptions,
+): void {
+  const source = params['source'];
+  const language = params['language'];
+  if (typeof source !== 'string' || (language !== 'javascript' && language !== 'typescript')) {
+    return; // already reported by the param checks
+  }
+  if (new TextEncoder().encode(source).length > MAX_CODE_SOURCE_BYTES) {
+    issues.error(
+      'invalid_param_type',
+      path,
+      `param "source" must be at most ${String(MAX_CODE_SOURCE_BYTES / 1024)} KB`,
+    );
+    return;
+  }
+  const problem = options.codeSyntax?.(source, language) ?? null;
+  if (problem !== null)
+    issues.error('invalid_param_type', path, `source does not compile: ${problem}`);
 }
 
 function stringsIn(value: unknown): string[] {
@@ -323,7 +412,7 @@ function stringsIn(value: unknown): string[] {
 // fail at run time fails publish instead (the pack validator rejects unknown node refs too).
 function checkTemplates(
   node: NodeDef,
-  spec: NodeSpec,
+  spec: NodeSpec<StepType>,
   base: string,
   nodeIds: ReadonlyMap<string, number>,
   issues: IssueList,
@@ -398,7 +487,12 @@ function checkSecretRefs(node: NodeDef, base: string, issues: IssueList): void {
   }
 }
 
-function checkEdgeShape(node: NodeDef, spec: NodeSpec, base: string, issues: IssueList): void {
+function checkEdgeShape(
+  node: NodeDef,
+  spec: NodeSpec<StepType>,
+  base: string,
+  issues: IssueList,
+): void {
   const branching = spec.branches.length > 0;
   if (branching) {
     if (node.next !== undefined) {
@@ -581,11 +675,23 @@ export interface ValidateOptions {
   readonly workflowUsage?: boolean;
   /** RELAY_SCHEDULES: a schedule may set timezone, overlap and catch_up, and its cron must compile (REQ-233). */
   readonly schedules?: boolean;
+  /** RELAY_FAILURE_ROUTING: the `on_failure` trigger and field (REQ-238). */
+  readonly failureRouting?: boolean;
   /** RELAY_PRIORITY: a trigger may set `priority` (REQ-265). */
   readonly priority?: boolean;
   /** The limits RELAY_ENFORCE_LIMITS enforces, which publish no longer warns about (REQ-234). */
   readonly enforcedLimits?: readonly EnforcedLimit[];
+  /** RELAY_EXT_CATALOG: extension node types publish accepts beside the pack's (REQ-207, REQ-497). */
+  readonly extension?: ExtensionCatalog | null;
+  /**
+   * Compiles a `code` node's source the way the sandbox will, returning the problem or null. The
+   * engine does no I/O and can't load the sandbox, so the caller supplies it (REQ-497).
+   */
+  readonly codeSyntax?: (source: string, language: 'javascript' | 'typescript') => string | null;
 }
+
+/** A code step's source cap; a workflow is configuration, not a place to ship a library. */
+export const MAX_CODE_SOURCE_BYTES = 64 * 1024;
 
 export type EnforcedLimit = 'timeout_seconds' | 'max_ai_tokens';
 
@@ -597,10 +703,13 @@ export function validateDefinition(
   const issues = new IssueList();
   // Definition order: usage sits before trigger.
   checkUsage(def, options, issues);
-  checkTrigger(def, catalog, issues);
-  checkSigning(def, options, issues);
-  checkSchedule(def, options, issues);
-  checkPriority(def, options, issues);
+  checkTrigger(def, catalog, options, issues);
+  checkFailureRouting(def, options, issues);
+  if (def.trigger.type !== FAILURE_TRIGGER) {
+    checkSigning(def, options, issues);
+    checkSchedule(def, options, issues);
+    checkPriority(def, options, issues);
+  }
 
   const byId = new Map<string, number>();
   def.nodes.forEach((node, index) => {
@@ -622,9 +731,9 @@ export function validateDefinition(
     }
     seenIds.add(node.id);
 
-    if (isNodeType(node.type)) {
-      const spec = catalog.node(node.type);
-      checkParams(node, spec, base, issues);
+    const spec = stepSpec(catalog, options.extension, node.type);
+    if (spec !== undefined) {
+      checkParams(node, spec, base, issues, options);
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);

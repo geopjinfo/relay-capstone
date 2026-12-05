@@ -16,12 +16,22 @@ const FULL_PRODUCTION = {
   RELAY_SECRETS: 'true',
   RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
   RELAY_WEBHOOKS: 'true',
+  RELAY_FAILURE_ROUTING: 'true',
+  RELAY_RECOVERY: 'true',
+  RELAY_SETUP_WIZARD: 'true',
+  RELAY_WORKSPACE_PROJECTS: 'true',
+  RELAY_AI_GATEWAY: 'true',
+  AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+  AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };
 
 let h: ApiHarness;
+let generatedText: string;
+// Building and formatting the full document is the slow part, so it runs once, in the hook.
 beforeAll(async () => {
   h = await startApi({ env: FULL_PRODUCTION });
-});
+  generatedText = await openApiText();
+}, 60_000);
 afterAll(async () => {
   await h.close();
 });
@@ -48,8 +58,19 @@ const asDocRoute = (key: string): string => {
 };
 
 describe('production OpenAPI', () => {
-  it('REQ-228: the committed openapi.production.json matches the generated document', async () => {
-    const generated = await openApiText();
+  it('REQ-448: documents session security for hierarchy routes and the workflow project filter', () => {
+    const paths = h.app.swagger().paths;
+    expect(paths?.['/projects']?.get?.security).toEqual([{ session: [] }]);
+    expect(paths?.['/organization']?.patch?.security).toEqual([{ session: [] }]);
+    expect(paths?.['/workflows']?.get?.parameters).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'project_id', in: 'query' })]),
+    );
+    const remove = JSON.stringify(paths?.['/projects/{projectId}']?.delete);
+    expect(remove).toContain('project_not_deletable');
+    expect(h.app.swagger().info.description).toContain('| `project_not_deletable` | 409 |');
+  });
+  it('REQ-228: the committed openapi.production.json matches the generated document', () => {
+    const generated = generatedText;
     if (process.env['UPDATE_OPENAPI'] === '1') {
       expect(process.env['CI'], 'UPDATE_OPENAPI is for a local run only').toBeUndefined();
       writeFileSync(SNAPSHOT, generated);
@@ -60,8 +81,8 @@ describe('production OpenAPI', () => {
     );
   });
 
-  it('REQ-228: every $ref in the document resolves, so a generator can read it', async () => {
-    const text = await openApiText();
+  it('REQ-228: every $ref in the document resolves, so a generator can read it', () => {
+    const text = generatedText;
     const doc = z.object({ components: z.record(z.string(), z.unknown()).optional() }).loose();
     const parsed = doc.parse(JSON.parse(text));
     const schemas = z.record(z.string(), z.unknown()).parse(parsed.components?.['schemas'] ?? {});

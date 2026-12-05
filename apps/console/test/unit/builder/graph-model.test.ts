@@ -169,4 +169,65 @@ describe('builder graph model', () => {
       'No: loop, the run stops at 12 steps',
     );
   });
+
+  it('REQ-320: a named branch shows its name on its edge, an edge to the End pill too', () => {
+    const oneSided = {
+      ...triage,
+      nodes: triage.nodes.map((n) => (n.id === 'route' ? { ...n, on_false: null } : n)),
+    };
+    const graph = buildGraph(
+      oneSided,
+      undefined,
+      {},
+      {
+        route: { on_true: 'Refund', on_false: 'Anything else' },
+      },
+    );
+    const yes = graph.edges.find((e) => e.source === 'route' && e.data?.branch === 'Yes');
+    expect(yes?.label).toBe('Refund');
+    expect(yes?.ariaLabel).toMatch(/, Yes \(Refund\)$/);
+    const pill = graph.nodes.find((n) => n.data.after === 'route, No');
+    const end = edge(graph, 'route', pill?.id ?? '');
+    expect(end?.label).toBe('Anything else');
+    expect(end?.ariaLabel).toBe('route to the end, No (Anything else)');
+  });
+
+  it('REQ-316: a workflow with no entry draws the trigger leading to an End pill', () => {
+    const graph = buildGraph({ ...triage, entry: '', nodes: [] });
+    expect(graph.nodes.map((n) => n.data.kind)).toEqual(['trigger', 'end']);
+    expect(graph.nodes[0]?.data.goesTo).toBe('end');
+    expect(graph.edges.map((e) => [e.source, e.target])).toEqual([
+      [TRIGGER_ID, graph.nodes[1]?.id],
+    ]);
+  });
+
+  it('REQ-318: a plain step name rides on the card beside the id, and a blank one is left out', () => {
+    const graph = buildGraph(triage, undefined, { refund_gate: 'Refund approval', route: '  ' });
+    const data = (id: string) => graph.nodes.find((n) => n.id === id)?.data;
+    expect(data('refund_gate')).toMatchObject({ label: 'refund_gate', name: 'Refund approval' });
+    expect(data('route')).not.toHaveProperty('name');
+    expect(data('classify')).not.toHaveProperty('name');
+  });
+
+  it('REQ-321: an AI card lists its answer keys, and only an AI card', () => {
+    const graph = buildGraph(triage);
+    expect(graph.nodes.find((n) => n.id === 'classify')?.data.answers).toEqual([
+      'category',
+      'priority',
+      'summary',
+    ]);
+    expect(graph.nodes.filter((n) => n.data.answers !== undefined).map((n) => n.id)).toEqual([
+      'classify',
+    ]);
+    const odd = (schema: unknown) =>
+      buildGraph({
+        ...triage,
+        nodes: triage.nodes.map((n) =>
+          n.id === 'classify' ? { ...n, params: { prompt: 'x', output_schema: schema } } : n,
+        ),
+      }).nodes.find((n) => n.id === 'classify')?.data.answers;
+    expect(odd({ type: 'object', properties: [] })).toBeUndefined();
+    expect(odd({ type: 'object' })).toBeUndefined();
+    expect(odd('nope')).toBeUndefined();
+  });
 });

@@ -10,7 +10,13 @@
     "**/*.ts",
     "../examples/**/*.ts",
     "../vitest.config.ts",
+    "../apps/api/test/support/api-harness.ts",
     "../apps/console/bundle-budget.ts",
+    "../apps/console/src/builder/composer.ts",
+    "../apps/console/src/builder/condition-model.ts",
+    "../apps/console/src/builder/data-sources.ts",
+    "../apps/console/src/builder/template-parts.ts",
+    "../apps/console/src/narrator/narrate.ts",
     "../apps/site/vite.config.ts",
     "../apps/site/plugins/**/*.ts"
   ],
@@ -36,6 +42,9 @@
     },
     {
       "path": "../packages/nl-compiler"
+    },
+    {
+      "path": "../packages/sandbox"
     },
     {
       "path": "../apps/trustdesk"

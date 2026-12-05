@@ -1,0 +1,343 @@
+// REQ-641: run on a dedicated, running core compose stack from the repository root.
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { api, compose, docker, lit, sql } from './drill-helpers.mjs';
+import { ledgerHash, scaleSchedule } from './scale-drill-plan.mjs';
+
+// The workspace already installs Zod for @relay/contract.
+const { z } = createRequire(new URL('../packages/contract/package.json', import.meta.url))('zod');
+
+const WORLD = process.env.MOCK_WORLD_URL ?? 'http://localhost:9210';
+const WORKFLOW = 'wf_expense_approval';
+const LATENCY_MS = 3_000;
+const DRAIN_MS = 500;
+const DISPATCH_WAIT_MS = 30_000;
+const runId = z.string().regex(/^run_[0-9a-f-]+$/);
+const ledger = z.object({
+  entries: z.array(
+    z.object({
+      action: z.string(),
+      payload: z.json(),
+      idempotency_key: z.string().nullable(),
+      replayed: z.boolean(),
+      status: z.number().int(),
+    }),
+  ),
+});
+const worldConfig = z.object({
+  mode: z.string(),
+  fail_rate: z.number(),
+  latency_ms: z.number(),
+});
+const jobRows = z.array(
+  z.object({
+    run_id: runId,
+    status: z.string(),
+    state: z.string(),
+    reclaim_count: z.number().int(),
+    lease_owner: z.string().nullable(),
+    dispatching: z.boolean(),
+  }),
+);
+const containers = z.array(
+  z.object({
+    Id: z.string(),
+    Config: z.object({
+      Hostname: z.string(),
+      Labels: z.object({ 'com.docker.compose.container-number': z.string().regex(/^\d+$/) }),
+    }),
+    State: z.object({ Running: z.boolean(), ExitCode: z.number().int() }),
+  }),
+);
+
+function argumentsOf() {
+  const { values } = parseArgs({
+    options: {
+      seed: { type: 'string', default: '641' },
+      runs: { type: 'string', default: '32' },
+      'timeout-ms': { type: 'string', default: '420000' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  });
+  if (values.help) return null;
+  const integer = (min, max) =>
+    z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(min).max(max));
+  return z
+    .object({
+      seed: integer(0, 0xffffffff),
+      runs: integer(24, 100),
+      'timeout-ms': integer(30_000, 900_000),
+    })
+    .parse(values);
+}
+
+function workload(seed, runs) {
+  const samples = readFileSync('pack/data/sample_payloads.jsonl', 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  const { body } = z
+    .object({
+      workflow: z.literal(WORKFLOW),
+      body: z.object({
+        employee_email: z.email(),
+        amount_usd: z.number().positive().max(100),
+        description: z.string(),
+      }),
+    })
+    .parse(samples.find((sample) => sample.id === 'pay_102'));
+  const seeds = z
+    .object({
+      workflows: z.array(z.object({ id: z.string(), trigger: z.unknown() })),
+    })
+    .parse(JSON.parse(readFileSync('pack/data/seed_workflows.json', 'utf8')));
+  const { secret } = z
+    .object({ type: z.literal('webhook'), secret: z.string().min(1) })
+    .parse(seeds.workflows.find((definition) => definition.id === WORKFLOW)?.trigger);
+  const inputs = Array.from({ length: runs }, (_, index) => ({
+    ...body,
+    description: `${body.description} (scale drill ${seed}/${index + 1})`,
+  }));
+  return { secret, inputs };
+}
+
+async function submit(inputs, secret) {
+  const ids = [];
+  for (const body of inputs) {
+    const response = await api('POST', `/hooks/${WORKFLOW}`, body, { 'x-relay-secret': secret });
+    ids.push(z.object({ run_id: runId }).parse(response).run_id);
+  }
+  return ids;
+}
+
+async function world(path, body) {
+  const response = await fetch(`${WORLD}/admin/${path}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`mock world ${path} returned ${response.status}`);
+  return response.json();
+}
+
+async function resetWorld() {
+  await world('reset', {});
+  await world('config', { latency_ms: LATENCY_MS });
+}
+
+function scale(count, overlay) {
+  const files = overlay ? ['-f', 'compose.yaml', '-f', overlay] : [];
+  compose(
+    ...files,
+    'up',
+    '-d',
+    '--no-build',
+    '--no-deps',
+    '--wait',
+    '--scale',
+    `worker=${count}`,
+    'worker',
+  );
+}
+
+function inspect(ids) {
+  return containers.parse(JSON.parse(docker('inspect', ...ids)));
+}
+
+function workers(count) {
+  const ids = compose('ps', '-q', 'worker').trim().split(/\s+/).filter(Boolean);
+  if (ids.length !== count)
+    throw new Error(`expected ${count} running workers, found ${ids.length}`);
+  return inspect(ids).sort(
+    (a, b) =>
+      Number(a.Config.Labels['com.docker.compose.container-number']) -
+      Number(b.Config.Labels['com.docker.compose.container-number']),
+  );
+}
+
+function jobs(ids) {
+  return jobRows.parse(
+    JSON.parse(
+      sql(`SELECT coalesce(json_agg(q), '[]') FROM (
+             SELECT j.run_id, j.state, j.lease_owner, r.status, r.reclaim_count,
+                    EXISTS (SELECT 1 FROM steps s WHERE s.run_id = j.run_id
+                            AND s.status = 'dispatching') AS dispatching
+               FROM jobs j JOIN runs r ON r.id = j.run_id
+              WHERE j.run_id IN (${ids.map(lit).join(',')})
+           ) q`),
+    ),
+  );
+}
+
+async function waitFor(description, check, timeoutMs = DISPATCH_WAIT_MS) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = check();
+    if (value !== undefined) return value;
+    await sleep(150);
+  }
+  throw new Error(`timed out waiting for ${description}`);
+}
+
+function waitSucceeded(ids, timeoutMs) {
+  return waitFor(
+    `${ids.length} runs to succeed`,
+    () => {
+      const rows = jobs(ids);
+      const failed = rows.find(({ status }) => status === 'failed' || status === 'cancelled');
+      if (failed) throw new Error(`${failed.run_id} ended ${failed.status}`);
+      if (rows.length === ids.length && rows.every(({ status }) => status === 'succeeded'))
+        return rows;
+      return undefined;
+    },
+    timeoutMs,
+  );
+}
+
+function waitDispatching(ids, replicas) {
+  return waitFor(`a dispatching lease on each of ${replicas.length} target worker(s)`, () => {
+    const leased = jobs(ids).filter(({ state, dispatching }) => state === 'leased' && dispatching);
+    const held = replicas.map(({ Config }) =>
+      leased.find(({ lease_owner }) => lease_owner?.startsWith(`${Config.Hostname}:`)),
+    );
+    return held.every((job) => job !== undefined) ? held : undefined;
+  });
+}
+
+async function hashOf(ids) {
+  const { entries } = ledger.parse(await world('ledger'));
+  const executed = entries.filter(
+    ({ replayed, status }) => !replayed && status >= 200 && status < 300,
+  );
+  if (executed.length !== ids.length) {
+    throw new Error(`expected ${ids.length} executed effects, found ${executed.length}`);
+  }
+  const check = spawnSync('python3', ['pack/scripts/duplication_check.py', '--url', WORLD], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: 60_000,
+  });
+  if (check.error) throw check.error;
+  if (check.status !== 0) {
+    throw new Error(
+      `duplication_check exited ${check.status ?? check.signal}: ${check.stdout}${check.stderr}`,
+    );
+  }
+  return ledgerHash(entries, ids);
+}
+
+async function compareRuns(options, overlay) {
+  const { seed, runs, 'timeout-ms': timeoutMs } = options;
+  const { killRuns, killIndex, drainIndex } = scaleSchedule(seed, runs);
+  const { inputs, secret } = workload(seed, runs);
+
+  scale(1, overlay);
+  await resetWorld();
+  const baseline = await submit(inputs, secret);
+  await waitSucceeded(baseline, timeoutMs);
+  const expected = await hashOf(baseline);
+
+  await resetWorld();
+  const initial = await submit(inputs.slice(0, 3), secret);
+  await waitDispatching(initial, workers(1));
+  scale(3, overlay);
+
+  const victim = workers(3)[killIndex];
+  const killCandidates = await submit(inputs.slice(initial.length, killRuns), secret);
+  const crashWave = [...initial, ...killCandidates];
+  const [crashed] = await waitDispatching(killCandidates, [victim]);
+  docker('kill', '--signal', 'SIGKILL', victim.Id);
+  scale(10, overlay);
+  const recovered = await waitSucceeded(crashWave, timeoutMs);
+  for (const row of recovered) {
+    const expectedReclaims = Number(row.run_id === crashed.run_id);
+    if (row.reclaim_count !== expectedReclaims)
+      throw new Error(
+        `${row.run_id} had ${row.reclaim_count} reclaims, expected ${expectedReclaims}`,
+      );
+  }
+
+  // The crash wave has settled, so any reclaim in this wave belongs to the drain experiment.
+  const drainWave = await submit(inputs.slice(killRuns), secret);
+  const ten = workers(10);
+  const held = await waitDispatching(drainWave, ten);
+  // Compose stop targets the entire service. Stop one seeded replica with the same SIGTERM
+  // and grace period first, then use Compose to drain the rest together.
+  docker('stop', '--time', '40', ten[drainIndex].Id);
+  compose('stop', 'worker');
+  if (inspect(ten.map(({ Id }) => Id)).some(({ State }) => State.Running || State.ExitCode !== 0))
+    throw new Error('a drained worker did not exit cleanly');
+
+  const released = jobs(drainWave);
+  if (released.some(({ state }) => state === 'leased'))
+    throw new Error('a drained worker left a lease held after stopping');
+  const heldIds = new Set(held.map(({ run_id }) => run_id));
+  const handedBack = released.filter(
+    ({ run_id, state }) => heldIds.has(run_id) && state === 'ready',
+  );
+  if (handedBack.length === 0) throw new Error('no observed lease was returned to the ready queue');
+
+  // Let the mock finish handling any HTTP requests whose callers were aborted by the drain.
+  await sleep(LATENCY_MS);
+  scale(1, overlay);
+  const drained = await waitSucceeded(drainWave, timeoutMs);
+  if (drained.some(({ reclaim_count }) => reclaim_count !== 0))
+    throw new Error('a run in the drain wave was reclaimed');
+  const actual = await hashOf([...crashWave, ...drainWave]);
+  if (expected !== actual)
+    throw new Error(`ledger hash mismatch: one=${expected}, scaled=${actual}`);
+  return `seed=${seed} runs=${runs} per pass workers=1→3→10→1 hash=${actual} duplicates=0 kill_reclaims=1 drain_reclaims=0 handed_back=${handedBack.length}`;
+}
+
+const errorText = (error) => (error instanceof Error ? error.message : String(error));
+
+async function run(options) {
+  if (!process.env.RELAY_DEMO_TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
+  const config = worldConfig.parse(await world('config'));
+  const temp = mkdtempSync(join(tmpdir(), 'relay-scale-drill-'));
+  const overlay = join(temp, 'compose.yaml');
+  const errors = [];
+  let summary;
+  try {
+    // A drain shorter than the mock call exercises release at the deadline over a real SIGTERM.
+    writeFileSync(
+      overlay,
+      `services:\n  worker:\n    environment:\n      WORKER_DRAIN_MS: "${DRAIN_MS}"\n`,
+    );
+    summary = await compareRuns(options, overlay);
+  } catch (error) {
+    errors.push(errorText(error));
+  }
+  for (const cleanup of [
+    () => scale(1),
+    () => world('config', config),
+    () => rmSync(temp, { recursive: true }),
+  ]) {
+    try {
+      await cleanup();
+    } catch (error) {
+      errors.push(`cleanup: ${errorText(error)}`);
+    }
+  }
+  if (errors.length > 0) throw new Error(errors.join(' | '));
+  return summary;
+}
+
+try {
+  const options = argumentsOf();
+  if (options === null) {
+    console.log('Usage: pnpm drill:scale [--seed 641] [--runs 32] [--timeout-ms 420000]');
+  } else {
+    console.log(`PASS REQ-641 ${await run(options)}`);
+  }
+} catch (error) {
+  console.error(`FAIL REQ-641 ${errorText(error).replace(/\s+/g, ' ').trim()}`);
+  process.exitCode = 1;
+}

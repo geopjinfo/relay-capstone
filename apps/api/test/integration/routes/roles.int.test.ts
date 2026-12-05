@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ErrorBody, TriggerResponse, type WorkspaceRole } from '@relay/contract';
+import { ErrorBody, TriggerResponse, Workflow, type WorkspaceRole } from '@relay/contract';
 import {
   createAccessRepository,
   createAuditRepository,
@@ -30,6 +30,7 @@ beforeAll(async () => {
     env: {
       RELAY_PROFILE: 'production',
       RELAY_LOCAL_LOGIN: 'true',
+      RELAY_FAILURE_ROUTING: 'true',
       RELAY_SECRETS: 'true',
       RELAY_SECRETS_KEK: Buffer.alloc(32, 7).toString('base64'),
     },
@@ -122,6 +123,69 @@ async function pendingApproval(): Promise<string> {
 }
 
 describe('roles on platform routes (REQ-213)', () => {
+  it('REQ-238: a source-only editor grant cannot publish or roll back a failure handler binding', async () => {
+    const source = 'wf_roles_source';
+    const handler = 'wf_roles_handler';
+    const def = {
+      name: 'Failure routing grant check',
+      entry: 'say',
+      limits: { max_steps: 5 },
+      nodes: [
+        {
+          id: 'say',
+          type: 'notify',
+          params: { channel: 'chat', to: '#x', message: 'hi' },
+          next: null,
+        },
+      ],
+    };
+    const bound = {
+      ...def,
+      id: source,
+      trigger: { type: 'manual' },
+      on_failure: { workflow_id: handler },
+    };
+    const unbound = { ...def, id: source, trigger: { type: 'manual' } };
+    const workflow = `/workflows/${source}`;
+    const publish = `${workflow}/publish`;
+    const rollback = `${workflow}/versions/1/rollback`;
+    const editor = await member('viewer');
+    expect(
+      (
+        await call(null, 'POST', '/workflows', {
+          ...def,
+          id: handler,
+          trigger: { type: 'on_failure' },
+        })
+      ).statusCode,
+    ).toBe(201);
+    expect((await call(null, 'POST', `/workflows/${handler}/publish`)).statusCode).toBe(200);
+    expect((await call(null, 'POST', '/workflows', bound)).statusCode).toBe(201);
+    expect((await access().grant(editor.email, source, 'editor')).ok).toBe(true);
+
+    const expectForbidden = async (url: string) => {
+      const response = await call(editor, 'POST', url);
+      expect(response.statusCode, response.body).toBe(403);
+      expect(errorOf(response.body)).toEqual({
+        code: 'forbidden',
+        message: 'The viewer role does not allow runs:trigger',
+      });
+    };
+    await expectForbidden(publish);
+    expect((await call(null, 'POST', publish)).statusCode).toBe(200);
+    expect((await call(editor, 'PUT', workflow, unbound)).statusCode).toBe(200);
+    expect((await call(editor, 'POST', publish)).statusCode).toBe(200);
+
+    const before = await call(editor, 'GET', workflow);
+    await expectForbidden(rollback);
+    const after = await call(editor, 'GET', workflow);
+    expect(Workflow.parse(after.json())).toEqual(Workflow.parse(before.json()));
+
+    expect((await access().grant(editor.email, handler, 'editor')).ok).toBe(true);
+    expect((await call(editor, 'POST', rollback)).statusCode).toBe(200);
+    expect((await call(editor, 'POST', publish)).statusCode).toBe(200);
+  });
+
   it('REQ-213: each role reaches exactly what the matrix gives it', async () => {
     const roles: readonly WorkspaceRole[] = ['viewer', 'approver', 'editor', 'admin', 'owner'];
     for (const role of roles) {
@@ -182,6 +246,21 @@ describe('roles on platform routes (REQ-213)', () => {
     expect((await call(m, 'POST', '/workflows', { name: 'x' })).statusCode).toBe(403);
     // A run that doesn't exist is refused, so a grant can't probe for run ids.
     expect((await call(m, 'POST', `/runs/run_${randomUUID()}/cancel`)).statusCode).toBe(403);
+  });
+
+  it('REQ-368: a workflow editor grant permits preview only on runs of that workflow', async () => {
+    const viewer = await member('viewer');
+    expect((await access().grant(viewer.email, SLOW, 'editor')).ok).toBe(true);
+    const allowed = await runOf(SLOW);
+    const denied = await runOf(RUNAWAY);
+    for (const id of [allowed, denied]) {
+      expect((await call(null, 'POST', `/runs/${id}/cancel`)).statusCode).toBe(200);
+    }
+    expect((await call(viewer, 'GET', `/runs/${allowed}/rerun/preview`)).statusCode).toBe(200);
+    expect((await call(viewer, 'GET', `/runs/${denied}/rerun/preview`)).statusCode).toBe(403);
+    expect(
+      (await call(viewer, 'POST', `/runs/${denied}/rerun`, { confirm: true })).statusCode,
+    ).toBe(403);
   });
 
   it("REQ-213: an approver grant decides that workflow's approvals only", async () => {

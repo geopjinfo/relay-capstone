@@ -1,0 +1,10 @@
+{
+  "currency": "USD",
+  "unit": "per_1m_tokens",
+  "models": [
+    { "model": "alpha-small", "provider": "alpha", "input": 0.15, "output": 0.6 },
+    { "model": "alpha-large", "provider": "alpha", "input": 2.5, "output": 10 },
+    { "model": "beta-small", "provider": "beta", "input": 0.2, "output": 0.8 },
+    { "model": "beta-large", "provider": "beta", "input": 3, "output": 12 }
+  ]
+}

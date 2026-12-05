@@ -172,6 +172,91 @@
         </ol>
       </section>
 
+      <section class="how" aria-labelledby="how-title">
+        <h2 id="how-title">How it works in three steps</h2>
+        <p class="note-muted">
+          The clips are drawings of the console. Each one plays as you scroll to it.
+        </p>
+        <ol class="how-list">
+          <li class="how-step" id="how-build">
+            <h3><span class="mono">1</span> Build</h3>
+            <p>
+              Add steps from the step picker on the canvas, each placed on the path where you add
+              it. The builder checks the workflow as you edit and lists what to fix before you
+              publish.
+            </p>
+            <figure>
+              <div
+                class="clip canvas"
+                role="img"
+                aria-label="Builder canvas: a webhook trigger, an AI step that classifies the request, an approval step and a refund step, each connected to the next"
+              >
+                <span class="frame f1 card"><span class="label">Trigger</span> Webhook</span>
+                <span class="frame f2 card"
+                  ><span class="label">AI</span> <span class="mono">classify</span></span
+                >
+                <span class="frame f3 card"
+                  ><span class="label">Approval</span> <span class="mono">manager_ok</span></span
+                >
+                <span class="frame f4 card"
+                  ><span class="label">App or API</span> <span class="mono">refund</span></span
+                >
+              </div>
+              <figcaption>The builder canvas</figcaption>
+            </figure>
+          </li>
+          <li class="how-step" id="how-test">
+            <h3><span class="mono">2</span> Test</h3>
+            <p>
+              Try the draft in the simulator with a sample trigger body. It walks the path step by
+              step, gives AI and approval steps a simulated answer, and says what would happen.
+            </p>
+            <figure>
+              <div
+                class="clip"
+                role="img"
+                aria-label="Simulator: with a sample order, classify would succeed and manager_ok would wait for approval. Nothing is sent."
+              >
+                <span class="frame f1 row"
+                  ><span class="chip wait">Simulation</span> sample order 1042, total 86.00</span
+                >
+                <span class="frame f2 row"><span class="mono">classify</span> would succeed.</span>
+                <span class="frame f3 row"
+                  ><span class="mono">manager_ok</span> would wait for approval.</span
+                >
+                <span class="frame f4 note">Nothing is sent. The simulator calls no service.</span>
+              </div>
+              <figcaption>The simulator</figcaption>
+            </figure>
+          </li>
+          <li class="how-step" id="how-run">
+            <h3><span class="mono">3</span> Run with approvals</h3>
+            <p>
+              Publish it, and each run waits at its approval step until someone decides. The
+              approver can answer from a phone, and Approve asks for a second tap before the run
+              goes on.
+            </p>
+            <figure>
+              <div
+                class="clip phone"
+                role="img"
+                aria-label="Approval card on a phone: refund order 1042 for 86.00 is waiting for a decision. Approve, then Confirm approve, lets the run go on; Reject stops it."
+              >
+                <span class="frame f1 row"
+                  ><span class="chip wait">Waiting for a decision</span></span
+                >
+                <span class="frame f2 row">Refund order 1042 for 86.00?</span>
+                <span class="frame f3 row"
+                  ><span class="btn">Reject</span> <span class="btn">Approve</span></span
+                >
+                <span class="frame f4 row"><span class="btn primary">Confirm approve</span></span>
+              </div>
+              <figcaption>The approval card on a phone</figcaption>
+            </figure>
+          </li>
+        </ol>
+      </section>
+
       <section class="audiences" aria-labelledby="audiences-title">
         <h2 id="audiences-title">
           Made for the people who run the work and the people who build it

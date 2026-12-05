@@ -3,6 +3,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  Navigate,
   useRouterState,
   type RouterHistory,
 } from '@tanstack/react-router';
@@ -23,7 +24,9 @@ import { toOverviewRange } from './overview-range.js';
 import { parseRunFilter, runFilterSearch, type RunsSearchText } from './run-filter.js';
 import { parseStepSeq, type RunSearchText } from './run-step.js';
 import { Loading } from '../components/loading.js';
+import { pageTransition } from '../motion/transitions.js';
 import { parseSearch, stringifySearch } from './search.js';
+import { isAdminSection, isLegacySettingsPage, type AdminSectionId } from './settings.js';
 import { Shell } from './shell.js';
 import { useSignedIn } from './use-signed-in.js';
 
@@ -39,6 +42,11 @@ const AuditPage = lazy(async () => {
 const ApprovalsInbox = lazy(async () => {
   const module = await import('../routes/approvals-inbox.js');
   return { default: module.ApprovalsInbox };
+});
+
+const ApprovalCardPage = lazy(async () => {
+  const module = await import('../routes/approval-card-page.js');
+  return { default: module.ApprovalCardPage };
 });
 
 const WorkflowsExplorer = lazy(async () => {
@@ -282,6 +290,22 @@ const approvalsRoute = createRoute({
   },
 });
 
+/** `#/approve/{id}`: one approval as a card for a phone (REQ-363), a signed-in session only. */
+const approvalCardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'approve/$approvalId',
+  component: function ApprovalCardRoute(): JSX.Element {
+    const { approvalId } = approvalCardRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <ApprovalCardPage approvalId={approvalId} />
+      </Suspense>
+    );
+  },
+});
+
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
 export type AuditSearch = AuditSearchText;
 
@@ -328,6 +352,61 @@ const auditRoute = createRoute({
   },
 });
 
+const AppearancePage = lazy(async () => {
+  const module = await import('../routes/settings-page.js');
+  return { default: module.AppearancePage };
+});
+
+const AdminPage = lazy(async () => {
+  const module = await import('../routes/admin-page.js');
+  return { default: module.AdminPage };
+});
+
+const SIGN_IN_FOR_SETTINGS = 'Settings need a signed-in session.';
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/$page',
+  component: function SettingsRoute(): JSX.Element {
+    const { page } = settingsRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!isLegacySettingsPage(page)) return <NotFoundPage />;
+    if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
+    if (page !== 'appearance')
+      return <Navigate to="/settings/admin/$page" params={{ page }} replace />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <AppearancePage />
+      </Suspense>
+    );
+  },
+});
+
+function SignedInAdmin({ page }: { page: 'admin' | AdminSectionId }): JSX.Element {
+  const signedIn = useSignedIn();
+  if (!signedIn) return <p>{SIGN_IN_FOR_SETTINGS}</p>;
+  return (
+    <Suspense fallback={<Loading />}>
+      <AdminPage page={page} />
+    </Suspense>
+  );
+}
+
+const adminRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/admin',
+  component: () => <SignedInAdmin page="admin" />,
+});
+
+const adminSectionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'settings/admin/$page',
+  component: function AdminSectionRoute(): JSX.Element {
+    const { page } = adminSectionRoute.useParams();
+    return isAdminSection(page) ? <SignedInAdmin page={page} /> : <NotFoundPage />;
+  },
+});
+
 /** `#/sign-in?error=…`: where an OIDC sign-in returns (REQ-211). */
 export interface SignInSearch {
   error?: string | undefined;
@@ -353,7 +432,11 @@ export const routeTree = rootRoute.addChildren([
   runsRoute,
   runRoute,
   approvalsRoute,
+  approvalCardRoute,
   auditRoute,
+  settingsRoute,
+  adminRoute,
+  adminSectionRoute,
   signInRoute,
 ]);
 
@@ -374,6 +457,8 @@ export function createConsoleRouter(history: RouterHistory = createHashHistory()
     // A new page opens at the top; back and forward return to where that page was left, as
     // the browser did for v1's hash links. Positions are kept per history entry.
     scrollRestoration: true,
+    // A new page fades in and an opened run's id moves into its heading (REQ-351).
+    defaultViewTransition: pageTransition(),
   });
   // Matched now, not after the first load, so the first render already shows the page: no
   // route has a loader, so each match is complete as soon as it's matched. Graded tests read
