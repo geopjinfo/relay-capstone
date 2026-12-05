@@ -38,7 +38,7 @@ export interface AiRequestsSearchText {
 
 /** The api's name limit for route, connection and model. */
 export const AI_NAME_MAX = 100;
-const TRACE_MAX = 64;
+export const TRACE_MAX = 64;
 const RUN_ID = /^run_[A-Za-z0-9-]{1,64}$/;
 const STATUS = /^[1-5][0-9]{2}$/;
 
@@ -53,8 +53,13 @@ export function toStatus(value: string | undefined): number | null {
   return status >= 100 ? status : null;
 }
 
+/** A run id the api takes, or null. */
+export function toRunId(value: string | undefined): string | null {
+  return value !== undefined && RUN_ID.test(value) ? value : null;
+}
+
 export function parseAiRequestFilter(search: AiRequestsSearchText): AiRequestFilter {
-  const run = search.run !== undefined && RUN_ID.test(search.run) ? search.run : null;
+  const run = toRunId(search.run);
   return {
     route: name(search.route),
     connection: name(search.connection),

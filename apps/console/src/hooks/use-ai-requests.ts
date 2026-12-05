@@ -19,8 +19,8 @@ export interface AiRequestHistory {
 const NO_CURSOR: string | null = null;
 
 /**
- * The gateway's calls, newest first, a page at a time (REQ-419). Not polled, like the audit
- * log: every poll would refetch each loaded page through the api and the gateway.
+ * The gateway's calls, newest first, a page at a time (REQ-419). Not polled and not refetched
+ * on focus: each refetch reads every loaded page through the api and the gateway.
  */
 export function useAiRequests(params: URLSearchParams): AiRequestHistory {
   const { client } = useApi();
@@ -29,6 +29,7 @@ export function useAiRequests(params: URLSearchParams): AiRequestHistory {
     queryFn: ({ pageParam, signal }) => listAiRequests(client, params, pageParam, signal),
     initialPageParam: NO_CURSOR,
     getNextPageParam: (last: AiRequestList) => last.next_cursor,
+    refetchOnWindowFocus: false,
   });
   return {
     isPending: pages.isPending,

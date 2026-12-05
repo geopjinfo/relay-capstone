@@ -3,11 +3,13 @@ import type { AiRequestEntry } from '@relay/contract';
 import { ApiError } from '../api/api-fetch.js';
 import {
   AI_NAME_MAX,
+  TRACE_MAX,
   aiRequestFilterSearch,
   aiRequestParams,
   formatMicros,
   isAiRequestFiltered,
   parseAiRequestFilter,
+  toRunId,
   toStatus,
   type AiRequestFilter,
   type AiRequestsSearchText,
@@ -53,7 +55,8 @@ export const pageHref = (filter: AiRequestFilter): string =>
 
 function tokens(row: AiRequestEntry): string {
   if (row.prompt_tokens === null && row.completion_tokens === null) return NONE;
-  return `${String(row.prompt_tokens ?? 0)} in, ${String(row.completion_tokens ?? 0)} out`;
+  const count = (n: number | null): string => (n === null ? '?' : String(n));
+  return `${count(row.prompt_tokens)} in, ${count(row.completion_tokens)} out`;
 }
 
 function fallbackText(row: AiRequestEntry): string {
@@ -147,10 +150,11 @@ export function AiRequestTable(props: {
                     : `${row.run_id} step ${String(row.step_seq)}`}
                 </a>
               )}
-              {row.trace_id !== null && (
+              {row.trace_id !== null && row.trace_id.length <= TRACE_MAX && (
                 <a
                   className="block font-sans"
-                  href={pageHref({ ...props.filter, trace: row.trace_id })}
+                  // Every call in the trace, so only the time window carries over.
+                  href={pageHref({ ...CLEARED, range: props.filter.range, trace: row.trace_id })}
                 >
                   <span className="visually-hidden">Calls in</span> trace {row.trace_id}
                 </a>
@@ -181,7 +185,7 @@ export function AiRequestLog(props: {
     status: filter.status === null ? '' : String(filter.status),
     run: filter.run ?? '',
   });
-  const [statusInvalid, setStatusInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<'status' | 'run' | null>(null);
   const forbidden = history.error instanceof ApiError && history.error.status === 403;
   const set = (next: Partial<AiRequestFilter>): void => {
     onChange({ ...filter, ...next });
@@ -195,12 +199,18 @@ export function AiRequestLog(props: {
     };
     const statusText = text(fields.status);
     const status = statusText === null ? null : toStatus(statusText);
+    const runText = text(fields.run);
+    const run = runText === null ? null : toRunId(runText);
+    // Refused here rather than dropped from the URL, so the list never reads as filtered when it isn't.
     if (statusText !== null && status === null) {
-      setStatusInvalid(true);
+      setInvalid('status');
       return;
     }
-    setStatusInvalid(false);
-    const run = text(fields.run);
+    if (runText !== null && run === null) {
+      setInvalid('run');
+      return;
+    }
+    setInvalid(null);
     set({
       route: text(fields.route),
       connection: text(fields.connection),
@@ -220,6 +230,8 @@ export function AiRequestLog(props: {
         value={fields[key]}
         maxLength={max}
         spellCheck={false}
+        aria-invalid={invalid === key ? true : undefined}
+        aria-describedby={invalid === key ? 'ai-filter-error' : undefined}
         onChange={(e) => {
           const value = e.currentTarget.value;
           setFields((f) => ({ ...f, [key]: value }));
@@ -263,8 +275,8 @@ export function AiRequestLog(props: {
               value={fields.status}
               inputMode="numeric"
               maxLength={3}
-              aria-invalid={statusInvalid ? true : undefined}
-              aria-describedby={statusInvalid ? 'ai-status-error' : undefined}
+              aria-invalid={invalid === 'status' ? true : undefined}
+              aria-describedby={invalid === 'status' ? 'ai-filter-error' : undefined}
               onChange={(e) => {
                 const value = e.currentTarget.value;
                 setFields((f) => ({ ...f, status: value }));
@@ -302,9 +314,11 @@ export function AiRequestLog(props: {
               Clear filters
             </Button>
           )}
-          {statusInvalid && (
-            <p id="ai-status-error" role="alert" className="m-0 w-full text-sm text-danger-text">
-              Status is an HTTP status from 100 to 599.
+          {invalid !== null && (
+            <p id="ai-filter-error" role="alert" className="m-0 w-full text-sm text-danger-text">
+              {invalid === 'status'
+                ? 'Status is an HTTP status from 100 to 599.'
+                : 'A run id starts with run_ and has only letters, digits and dashes after it.'}
             </p>
           )}
         </form>

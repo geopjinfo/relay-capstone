@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports -- The feature-flags entry point uses Zod Mini under the console CSP.
 import { FlagsResponse } from '@relay/contract/feature-flags';
 import type { RelayProfile } from '@relay/contract';
@@ -48,9 +48,12 @@ export function aiGatewayEnabled(boot: FlagsResponse | undefined): boolean {
  */
 export function useAiRequestsNav(signedIn: boolean): boolean {
   const queryClient = useQueryClient();
-  const boot = useSyncExternalStore(
-    (onChange) => queryClient.getQueryCache().subscribe(onChange),
-    () => queryClient.getQueryData<FlagsResponse>(queryKeys.flags()),
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  const boot = useSyncExternalStore(subscribe, () =>
+    queryClient.getQueryData<FlagsResponse>(queryKeys.flags()),
   );
   return signedIn && aiGatewayEnabled(boot);
 }

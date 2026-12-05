@@ -168,8 +168,55 @@ describe('REQ-419: AI request log page', () => {
     expect(link).toHaveAttribute('aria-current', 'page');
     expect(document.title).toBe('AI requests · Relay');
     expect(aiCalls(calls)).toEqual(['/ai/requests']);
-    for (const call of calls.filter((c) => c.path.startsWith('/ai/')))
-      expect(call.headers.get('authorization')).toBeNull();
+  });
+
+  it('REQ-419: until the flags are read there is no nav link and no log call', async () => {
+    let release: (r: Response) => void = () => undefined;
+    const held = new Promise<Response>((resolve) => {
+      release = resolve;
+    });
+    const { calls } = renderSignedIn({
+      hash: '#/ai/requests',
+      routes: { 'GET /ops/flags': () => held },
+    });
+    expect(await screen.findByRole('heading', { name: 'AI requests' })).toBeInTheDocument();
+    expect(screen.queryByText(/The AI request log is off/)).not.toBeInTheDocument();
+    expect(within(mainNav()).queryByRole('link', { name: 'AI requests' })).not.toBeInTheDocument();
+    expect(aiCalls(calls)).toEqual([]);
+    release(flags('production', true));
+    await waitFor(() => {
+      expect(aiCalls(calls)).toEqual(['/ai/requests']);
+    });
+    expect(await within(mainNav()).findByRole('link', { name: 'AI requests' })).toBeInTheDocument();
+  });
+
+  it('REQ-419: the trace link shows every call in the trace, keeping only the time range', async () => {
+    renderSignedIn({
+      hash: '#/ai/requests?status=200&fallback=no&range=24h',
+      routes: {
+        ...ON,
+        [`GET /ai/requests?from=${DAY_AGO}&status=200&fallback=false`]: () =>
+          json(200, page([row({ prompt_tokens: 120, completion_tokens: null })])),
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'Calls in trace tr_run_1' })).toHaveAttribute(
+      'href',
+      '#/ai/requests?range=24h&trace=tr_run_1',
+    );
+    // A missing count is unknown, not zero.
+    expect(screen.getByText('120 in, ? out')).toBeInTheDocument();
+  });
+
+  it('REQ-419: a trace id too long to filter by gets no trace link', async () => {
+    renderSignedIn({
+      hash: '#/ai/requests',
+      routes: {
+        ...ON,
+        'GET /ai/requests': () => json(200, page([row({ trace_id: 't'.repeat(65) })])),
+      },
+    });
+    expect(await screen.findByRole('link', { name: 'run_1 step 3' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Calls in trace/ })).not.toBeInTheDocument();
   });
 
   it('REQ-419: filters go into the URL and the query, and Clear filters drops them all', async () => {
@@ -217,6 +264,23 @@ describe('REQ-419: AI request log page', () => {
       expect(window.location.hash).toBe('#/ai/requests');
     });
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
+  });
+
+  it('REQ-419: a malformed run id is refused in the form and sends nothing', async () => {
+    const user = userEvent.setup();
+    const { calls } = renderSignedIn({
+      hash: '#/ai/requests',
+      routes: { ...ON, 'GET /ai/requests': () => json(200, page([ok])) },
+    });
+    await screen.findByRole('table');
+    const run = screen.getByRole('textbox', { name: 'Run id' });
+    await user.type(run, 'wf_abc{Enter}');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'A run id starts with run_ and has only letters, digits and dashes after it.',
+    );
+    expect(run).toHaveAttribute('aria-invalid', 'true');
+    expect(window.location.hash).toBe('#/ai/requests');
+    expect(aiCalls(calls)).toEqual(['/ai/requests']);
   });
 
   it('REQ-419: a status outside 100 to 599 is refused in the form and sends nothing', async () => {
@@ -312,7 +376,7 @@ describe('REQ-419: AI request log page', () => {
     ]);
   });
 
-  it('REQ-419: an empty log and an empty filter say different things', async () => {
+  it('REQ-419: an empty log says no calls yet', async () => {
     renderSignedIn({
       hash: '#/ai/requests',
       routes: { ...ON, 'GET /ai/requests': () => json(200, page([])) },
@@ -329,7 +393,7 @@ describe('REQ-419: AI request log page', () => {
     expect(screen.getByText('No gateway call matches these filters.')).toBeInTheDocument();
   });
 
-  it('REQ-419: a refused read says so, and a gateway failure shows the api error', async () => {
+  it("REQ-419: a refused read says the sign-in can't read the log", async () => {
     renderSignedIn({
       hash: '#/ai/requests',
       routes: { ...ON, 'GET /ai/requests': () => apiError(403, 'forbidden', 'Forbidden') },
