@@ -38,7 +38,8 @@ Capture before you change anything: the `run_id`s, their logs, `GET /runs/{id}` 
 - If the job is `ready` with `run_at + priority_ms` in the future, then it's a delay or a retry wait, and it's working as designed: it runs then. `run_at` alone is the due time only when `priority_ms` is 0; a high-priority run's `run_at` is its credit earlier (REQ-265).
 - If the job is `ready` and due but nothing claims it, then no worker is running or polling. Start one: `docker compose up -d worker`.
 - If the job is `leased` and `lease_expires_at` has passed, then the worker died; the next poll of any worker reclaims it. If none does within one poll interval, check the worker is up.
-- If `jobs.last_error` is set, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `internal_error:`, then the worker hit a bug on this run (poison-run rule, SAD 9g). Read the error, open a `fix/` task, and leave the run: the reclaim cap ends it `failed` with that error.
+- If `jobs.last_error` starts with `database_failure:`, then a checkpoint failed on a database error and the worker handed the run back (REQ-646). Check the database first ("Postgres down"). The run resumes on its own; if the same error keeps coming back on every claim, for example a statement timeout, the reclaim cap ends it `failed` with that error.
 - To stop it now: `POST /runs/<run_id>/cancel`. A leased run gets 202 and ends at the next checkpoint.
 
 ## Lease churn (reclaim storm)
@@ -1007,7 +1008,7 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 - Set `server_login_retry` to 1 s. Its 15 s default keeps answering every new client with the last login error for 15 s after Postgres comes back, so a restart that took 2 s holds the worker's lease hand-back (REQ-646) and every new query for 15 s. In the REQ-593 drill, restart recovery fell from 18.4 s to 6.2 s with 1 s (EXPERIMENTS E-019).
 - Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
 
-PgBouncer isn't part of the compose stack, and the settings above are from its documentation, not yet a drill; adding its image to a drill needs George's OK.
+PgBouncer isn't part of the core compose stack. The settings above come from its documentation; the REQ-593 fault drills run the worker through it (E-019).
 
 ## Kubernetes (Helm)
 

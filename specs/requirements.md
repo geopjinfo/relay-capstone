@@ -1417,12 +1417,12 @@ Part one is local login (D-288), part two OIDC sign-in (D-289), part three the c
 - Each job gets its own lease and fencing version. The same transaction updates runs in run id order after locking the jobs and increments the reclaim count only for expired leases. The worker checks the reclaim cap for every claimed job before starting its handler.
 - Tests cover the NOTIFY delay, the slot limit, claim ordering, disjoint concurrent batches, independent fencing, and the single-claim choice at a limit of one.
 
-
 ### REQ-646 Hand the lease back after a checkpoint fails on a database error (v2 Must, G5)
 - A checkpoint that fails on a database error is never repeated, since its COMMIT may have landed, and is not counted as a poison run.
 - After the heartbeat stops, the worker hands the lease back in one fenced transaction that starts with the `lease_version` and owner fence on `jobs`, bumps `runs.reclaim_count`, writes `database_failure: …` to `jobs.last_error` and makes the job due after the reclaim backoff. The reclaim cap still ends a run whose checkpoint fails every time.
-- While the database is still down the release is retried on a fresh connection, waiting 100 ms and doubling to 2 s, until the worker's lease would have ended or the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
+- While the database is still down the release is retried, each attempt in a new transaction, waiting 100 ms and doubling to 2 s, for about one lease from the failure or until the worker stops. Then the lease lapses as before. An error that isn't a database failure ends the attempt at once.
 - If the failed COMMIT landed and ended or released the lease, the fence matches no row and nothing changes. A resumed run re-sends an open `dispatching` row with its persisted key, and its next successful checkpoint clears `jobs.last_error`.
+
 ## v2 G7a brand and design system
 
 ### REQ-300 Brand ADR: direction C "Instrument", name "Relay" permanent (v2 Must, G7a)

@@ -100,7 +100,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Command:** `pnpm chaos:faults --only postgres-restart,pgbouncer-drop,postgres-partition,disk-full`.
 - **Result:** recovery from the heal, every scenario 8/8 succeeded with 0 duplicates.
 
-  | Scenario | Before (E-018) | After | After, PgBouncer `server_login_retry` 1 s |
+  | Scenario | Before (E-018, REQ-593) | After | After, PgBouncer `server_login_retry` 1 s |
   |---|---:|---:|---:|
   | `postgres-restart` | 20.1 s | 18.4 s | 6.2 s |
   | `pgbouncer-drop` | 18.7 s | 6.2 s | 5.1 s |
@@ -110,6 +110,7 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **What the numbers say:** a dropped connection or a full disk now costs the outage plus the reclaim backoff, not a lease. After a restart the worker logged its hand-backs 15 s after the failure: PgBouncer's `server_login_retry` (15 s by default) kept returning the last login error that long, so the release waited on it. With 1 s the restart recovers like the others.
 - **Decision:** keep the hand-back on (REQ-646) and recommend `server_login_retry = 1` in the RUNBOOK's PgBouncer settings. The fault drill overlay takes the same setting once REQ-593 is merged.
 
+## E-014 Point-in-time recovery and rollback drills
 
 - **Question:** does `pnpm db:pitr` restore exactly the state at a chosen second, follow a restored timeline, and roll a database back across a release (REQ-272)?
 - **Setup:** main 1cbbb96 plus the script, compose stack with `compose.pitr.yaml`, a fresh passphrase file, the backup directory on the same host (the drill tests the mechanics, not the storage). Runs were manual triggers of `wf_slow_fulfillment`; counts read from `runs`.
