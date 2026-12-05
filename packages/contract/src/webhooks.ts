@@ -2,11 +2,11 @@ import { z } from 'zod';
 import { QueryInt, Timestamp } from './common.js';
 import { RunEventMessage } from './events.js';
 import type { RunStatus } from './runs.js';
-import { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+import { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
 // Outbound webhooks (REQ-237, REQ-467): production profile routes.
 
-export { WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
+export { isMailtoUrl, WEBHOOK_EVENT_TYPES, WebhookEventType } from './webhook-events.js';
 
 /** The event type a run status change is delivered as. */
 export const eventTypeOf = (status: RunStatus): WebhookEventType => `run.${status}`;
@@ -23,11 +23,18 @@ export const WebhookUrl = z
     return u !== null && u.username === '' && u.password === '';
   }, 'must not carry a user name or password');
 
+/** An http(s) URL, or for an email channel a `mailto:` address. The kind decides which. */
+const EndpointUrl = z.union([
+  WebhookUrl,
+  z.string().refine(isMailtoUrl, 'must be mailto: and one plain email address'),
+]);
+
 /**
  * What an endpoint receives (REQ-440): `standard` is the signed Standard Webhooks body; `slack`
- * and `teams` are notification channels that get a chat message rendered from the same event.
+ * and `teams` are notification channels that get a chat message rendered from the same event;
+ * `email` sends that message as an email through the worker's transport (REQ-463).
  */
-export const WEBHOOK_KINDS = ['standard', 'slack', 'teams'] as const;
+export const WEBHOOK_KINDS = ['standard', 'slack', 'teams', 'email'] as const;
 export const WebhookKind = z.enum(WEBHOOK_KINDS);
 export type WebhookKind = z.infer<typeof WebhookKind>;
 
@@ -35,15 +42,15 @@ export type WebhookKind = z.infer<typeof WebhookKind>;
 export const TEST_EVENT_TYPE = 'notification.test';
 
 /** A chat incoming-webhook URL is itself the credential: https only, shown by origin only. */
-export const isChatKind = (kind: WebhookKind): boolean => kind !== 'standard';
+export const isChatKind = (kind: WebhookKind): boolean => kind === 'slack' || kind === 'teams';
 
 /** `POST /webhooks`. */
 export const CreateWebhookRequest = z
   .strictObject({
     kind: WebhookKind.optional().describe(
-      'standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL',
+      'standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address',
     ),
-    url: WebhookUrl,
+    url: EndpointUrl,
     description: z.string().trim().max(200).optional(),
     event_types: z.array(WebhookEventType).min(1).max(WEBHOOK_EVENT_TYPES.length),
     workflow_id: z.string().min(1).max(100).nullish().describe('Only runs of this workflow'),
@@ -51,13 +58,17 @@ export const CreateWebhookRequest = z
   .refine((v) => v.kind === undefined || !isChatKind(v.kind) || v.url.startsWith('https://'), {
     error: 'a slack or teams URL must use https',
     path: ['url'],
+  })
+  .refine((v) => (v.kind === 'email') === isMailtoUrl(v.url), {
+    error: 'an email channel takes a mailto: address, and only an email channel does',
+    path: ['url'],
   });
 export type CreateWebhookRequest = z.infer<typeof CreateWebhookRequest>;
 
 /** `PATCH /webhooks/{webhookId}`: any of these; `enabled: true` also clears an auto-disable. */
 export const UpdateWebhookRequest = z
   .strictObject({
-    url: WebhookUrl.optional(),
+    url: EndpointUrl.optional(),
     description: z.string().trim().max(200).optional(),
     event_types: z.array(WebhookEventType).min(1).max(WEBHOOK_EVENT_TYPES.length).optional(),
     workflow_id: z.string().min(1).max(100).nullable().optional(),
@@ -82,7 +93,9 @@ export const Webhook = z.strictObject({
   kind: WebhookKind,
   url: z
     .string()
-    .describe('For slack and teams, only the origin and `/…`: the full URL is the credential'),
+    .describe(
+      'For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address',
+    ),
   description: z.string(),
   event_types: z.array(WebhookEventType),
   workflow_id: z.string().nullable(),
@@ -120,7 +133,12 @@ export const WebhookDelivery = z.strictObject({
     'Null once it succeeded or gave up, and while its endpoint is disabled',
   ),
   last_attempt_at: Timestamp.nullable(),
-  last_status: z.int().nullable().describe('The HTTP status of the last attempt, if one came back'),
+  last_status: z
+    .int()
+    .nullable()
+    .describe(
+      'The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP)',
+    ),
   last_error: z.string().nullable(),
   delivered_at: Timestamp.nullable(),
   created_at: Timestamp,

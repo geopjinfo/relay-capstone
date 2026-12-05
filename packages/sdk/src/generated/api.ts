@@ -53813,11 +53813,11 @@ export interface paths {
                 failing_since: string | null;
                 id: string;
                 /** @enum {string} */
-                kind: 'standard' | 'slack' | 'teams';
+                kind: 'standard' | 'slack' | 'teams' | 'email';
                 secret_version: number;
                 /** Format: date-time */
                 updated_at: string;
-                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
                 url: string;
                 workflow_id: string | null;
               }[];
@@ -54195,11 +54195,10 @@ export interface paths {
               | 'run.cancelled'
             )[];
             /**
-             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL
+             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address
              * @enum {string}
              */
-            kind?: 'standard' | 'slack' | 'teams';
-            /** Format: uri */
+            kind?: 'standard' | 'slack' | 'teams' | 'email';
             url: string;
             /** @description Only runs of this workflow */
             workflow_id?: string | null;
@@ -54231,12 +54230,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -54988,11 +54987,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -56092,7 +56091,6 @@ export interface paths {
               | 'run.failed'
               | 'run.cancelled'
             )[];
-            /** Format: uri */
             url?: string;
             workflow_id?: string | null;
           };
@@ -56123,11 +56121,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -56874,7 +56872,7 @@ export interface paths {
                 id: string;
                 last_attempt_at: string | null;
                 last_error: string | null;
-                /** @description The HTTP status of the last attempt, if one came back */
+                /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
                 last_status: number | null;
                 /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
                 next_attempt_at: string | null;
@@ -57460,7 +57458,7 @@ export interface paths {
               id: string;
               last_attempt_at: string | null;
               last_error: string | null;
-              /** @description The HTTP status of the last attempt, if one came back */
+              /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
               last_status: number | null;
               /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
               next_attempt_at: string | null;
@@ -58221,12 +58219,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -58980,7 +58978,7 @@ export interface paths {
               id: string;
               last_attempt_at: string | null;
               last_error: string | null;
-              /** @description The HTTP status of the last attempt, if one came back */
+              /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
               last_status: number | null;
               /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
               next_attempt_at: string | null;

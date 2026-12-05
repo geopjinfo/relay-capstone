@@ -54,6 +54,7 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0062_slack_approvals',
       '0063_validate_slack_approvals',
       '0064_integrations',
+      '0065_webhook_email_kind',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

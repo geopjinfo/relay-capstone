@@ -47,6 +47,9 @@ export function renderBody(kind: Kind, payload: unknown): string {
       return JSON.stringify(payload);
     case 'slack':
       return JSON.stringify({ text: notificationText(payload) });
+    // The sender emails the plain line itself (REQ-463); this is never posted anywhere.
+    case 'email':
+      return notificationText(payload);
     case 'teams':
       return JSON.stringify({
         type: 'message',
