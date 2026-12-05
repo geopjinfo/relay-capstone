@@ -947,6 +947,7 @@ export function wireApi(w: Wiring): WiredApi {
                 (tx) => ({
                   hierarchy: createHierarchyRepository(tx, workspaceId),
                   audit: createAuditRepository(tx, { workspaceId }),
+                  access: createAccessRepository(tx, { workspaceId }),
                 }),
                 { ...hooks, workspaceId },
               ),

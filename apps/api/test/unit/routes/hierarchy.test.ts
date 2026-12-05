@@ -44,6 +44,11 @@ const moveProject = vi.fn().mockResolvedValue({
   before: null,
   after: { ...project, parent_id: 'prj_parent' },
 });
+const projectGrants = vi
+  .fn()
+  .mockResolvedValue([{ userId: 'usr_editor', email: 'editor@example.com', role: 'viewer' }]);
+const setProjectGrant = vi.fn().mockResolvedValue({ outcome: 'set', previous: null });
+const removeProjectGrant = vi.fn().mockResolvedValue('viewer');
 const list = vi.fn<WorkflowController['list']>().mockResolvedValue({ status: 200, body: [] });
 const listPage = vi.fn<WorkflowController['listPage']>().mockResolvedValue({
   status: 200,
@@ -82,6 +87,7 @@ function build(role: WorkspaceRole, enabled = true) {
       assignProject,
     },
     audit: { append },
+    access: { projectGrants, setProjectGrant, removeProjectGrant },
   };
   const controller = createHierarchyController(
     createHierarchyService({
@@ -497,5 +503,98 @@ describe('REQ-451: nested projects', () => {
       (await api.inject({ url: '/workflows?include_subprojects=yes', headers: { cookie } }))
         .statusCode,
     ).toBe(400);
+  });
+});
+
+describe('REQ-451: project grants', () => {
+  const url = '/projects/prj_delivery/grants/usr_editor';
+  const headers = { cookie, 'x-relay-csrf': '1' };
+
+  it('REQ-451: an admin narrows a member in a project, audited with the old and new role', async () => {
+    const api = build('admin');
+    const res = await api.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({
+      user_id: 'usr_editor',
+      email: 'editor@example.com',
+      role: 'viewer',
+    });
+    expect(setProjectGrant).toHaveBeenCalledWith(
+      'usr_editor',
+      'prj_delivery',
+      'viewer',
+      'usr_test',
+    );
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        area: 'members',
+        action: 'project_grant_set',
+        targetId: 'prj_delivery',
+        summary: { user_id: 'usr_editor', role: { before: null, after: 'viewer' } },
+      }),
+    );
+    const listed = await api.inject({ url: '/projects/prj_delivery/grants', headers: { cookie } });
+    expect(listed.json()).toEqual({
+      grants: [{ user_id: 'usr_editor', email: 'editor@example.com', role: 'viewer' }],
+    });
+  });
+
+  it('REQ-451: a grant on an admin or owner is refused; missing members and projects are 404', async () => {
+    const api = build('owner');
+    setProjectGrant.mockResolvedValueOnce({ outcome: 'privileged', previous: null });
+    const privileged = await api.inject({
+      method: 'PUT',
+      url,
+      headers,
+      payload: { role: 'viewer' },
+    });
+    expect([
+      privileged.statusCode,
+      privileged.json<{ error: { code: string } }>().error.code,
+    ]).toEqual([409, 'project_grant_invalid']);
+    setProjectGrant.mockResolvedValueOnce({ outcome: 'not_member', previous: null });
+    expect(
+      (await api.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } })).statusCode,
+    ).toBe(404);
+    setProjectGrant.mockResolvedValueOnce({ outcome: 'no_project', previous: null });
+    expect(
+      (await api.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } })).statusCode,
+    ).toBe(404);
+    // A grant can't name a role above editor.
+    expect(
+      (await api.inject({ method: 'PUT', url, headers, payload: { role: 'admin' } })).statusCode,
+    ).toBe(400);
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('REQ-451: removing a grant is audited; removing a missing one is 404', async () => {
+    const api = build('admin');
+    expect((await api.inject({ method: 'DELETE', url, headers })).statusCode).toBe(204);
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'project_grant_removed',
+        summary: { user_id: 'usr_editor', role: 'viewer' },
+      }),
+    );
+    removeProjectGrant.mockResolvedValueOnce(null);
+    expect((await api.inject({ method: 'DELETE', url, headers })).statusCode).toBe(404);
+  });
+
+  it('REQ-451: only admins and owners manage grants, and only with a session', async () => {
+    const editor = build('editor');
+    expect(
+      (await editor.inject({ method: 'PUT', url, headers, payload: { role: 'viewer' } }))
+        .statusCode,
+    ).toBe(403);
+    expect(
+      (await editor.inject({ url: '/projects/prj_delivery/grants', headers: { cookie } }))
+        .statusCode,
+    ).toBe(403);
+    await app?.close();
+    const off = build('owner', false);
+    expect(
+      (await off.inject({ url: '/projects/prj_delivery/grants', headers: { cookie } })).statusCode,
+    ).toBe(404);
+    expect(setProjectGrant).not.toHaveBeenCalled();
   });
 });
