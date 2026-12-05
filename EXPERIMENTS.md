@@ -258,6 +258,14 @@ For the load-test plan and the quality targets in [SAD.md section 2](docs/archit
 - **Result** — table-wide, HOT updates on `jobs` went from none to two in three (the counters cover every update, not just heartbeats), and the peak dead tuples fell by 60%. Claim p95 didn't move: 0.02 ms is noise at this size, and the reclaim scan now filters a handful of leased rows on the heap.
 - **Against target** — met. HOT updates and dead tuples improved, and claim latency held. The remaining third are most likely the state changes (claim, release, finish), which touch the indexed `state` column and so can't be HOT; the run did not split the counters by statement.
 
+## E-018 Code step start-up cost (REQ-497)
+- **Question:** what does a fresh worker thread and QuickJS module per code call (D-951) cost, before the `code` node puts it on the step path?
+- **Setup:** branch `feature/code-step-sandbox`, compiled `packages/code-sandbox/dist`, Node 22.23.5, a 4-core cloud VM. The step body is `return input.n * 2;` with default limits.
+- **Command:** `pnpm typecheck`, then a Node script that calls `runCode` 30 times in a row and then 20 times at once from `packages/code-sandbox/dist/index.js`.
+- **Result:** sequential p50 59 ms, p95 73 ms, max 81 ms; 20 parallel calls finish in 425 ms in total.
+- **Against target:** no SAD target for code steps. The 1 s limit counts only the step's own run time, so start-up doesn't eat into it. A one-line step spends about 60 ms more than an `http_request` against the mock world.
+- **Decision:** ship one thread per call (D-951). Revisit with a warm pool only if code steps show up in step latency p95.
+
 ## Planned
 
 Not run yet. Each gets a full entry when it is.
