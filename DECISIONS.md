@@ -2563,3 +2563,15 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** renaming an answer rewrites every `{{nodes.<id>.output.<old>…}}` in every step's params (strings nested in objects and arrays too), and renaming a choice rewrites a condition's `right` when its `left` is exactly that answer's reference and `right` equals the old value. Both land with the schema change as one undo step. Answer keys are `^[a-z][a-z0-9_]{0,63}$`.
 - **Why:** an AI answer is what conditions branch on, so a rename that left `{{nodes.classify.output.category}}` behind would break routing silently until publish lint. The key pattern keeps every key a clean template path segment, with no quoting rules to explain.
 - **Trade-off:** a condition that compares the answer through a longer template, or with `contains`, against text that merely includes the old value isn't changed. Publish lint still flags a path that no longer exists.
+
+## D-1110 The condition's right side offers the left side's choices
+- **Date:** 2026-12-05
+- **Decision:** when a condition's `left` is exactly one reference, the console looks up that field's schema (an AI step's `output_schema` param, `usage.input_schema` for the trigger, else the catalog's `output_schema`) and offers its `enum` values, or true and false for a boolean, as a select with "Other value…". A right side outside the list, or a list over 100, stays a text field.
+- **Why:** routing on an AI answer is the common case, and a typo in `right` makes a branch that never fires with no error anywhere. Offering the declared values is the cheapest way to make that typo impossible, and "Other value…" keeps every definition the engine accepts editable.
+- **Trade-off:** a reference wrapped in other text (`"{{x}} "`) gets no choices, because the compared text is no longer the enum value.
+
+## D-1111 The numeric warning follows the engine's number rule and goes past lint
+- **Date:** 2026-12-05
+- **Decision:** the console copies the engine's `asNumber` rule and warns on a numeric comparison when a side with no reference isn't a number, or a single reference has known choices and none is a number. Publish lint only knows AI answers; the console also uses trigger and catalog enums and booleans. A root test runs 610 sides through both and requires the same answer wherever lint checks.
+- **Why:** the console can't import the engine, so a copied rule needs a test that holds it to lint. Going past lint is safe because it's a warning: it never blocks publish.
+- **Trade-off:** a free-text field or a template with other text in it gets no warning, since its value is only known at run time.
