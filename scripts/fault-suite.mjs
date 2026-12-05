@@ -143,11 +143,14 @@ function workload(runs, tag) {
   return { inputs, secret };
 }
 
-async function submit(inputs, secret) {
+/** Pushes each run id into `wave` as it is created, so cleanup sees a half-submitted wave. */
+async function submit(inputs, secret, wave) {
   const ids = [];
   for (const input of inputs) {
     const res = await api('POST', `/hooks/${WORKFLOW}`, input, { 'x-relay-secret': secret }, API);
-    ids.push(z.object({ run_id: runId }).parse(res).run_id);
+    const id = z.object({ run_id: runId }).parse(res).run_id;
+    ids.push(id);
+    wave.push(id);
   }
   return ids;
 }
@@ -232,10 +235,8 @@ const sentWithLatency = (ids, minMs) =>
              AND run_id IN (${ids.map(lit).join(',')})`),
   ) >= minMs;
 
-const warnedSince = (since) =>
-  logsSince('worker', since)
-    .split('\n')
-    .some((line) => /"level":(40|50|60)/.test(line));
+// The pool's errors, not the LISTEN session's, so a cut that misses the pool can't count.
+const poolFailedSince = (since) => logsSince('worker', since).includes('"DatabaseFailureError"');
 
 /** Per scenario: inject, heal and observed(). Each returns once its effect is in place. */
 const FAULTS = {
@@ -263,7 +264,7 @@ const FAULTS = {
       for (const proxy of [...DB_PROXIES, 'pgbouncer-server']) await toxics.enable(proxy, false);
     },
     heal: () => toxics.reset(),
-    observed: (_, { injectedAt }) => warnedSince(injectedAt),
+    observed: (_, { injectedAt }) => poolFailedSince(injectedAt),
   },
   latency: {
     inject: async () => {
@@ -282,7 +283,8 @@ const FAULTS = {
         for (const proxy of DB_PROXIES) await toxics.add(proxy, 'timeout', stream, { timeout: 0 });
     },
     heal: () => toxics.reset(),
-    observed: (_, { injectedAt }) => warnedSince(injectedAt),
+    // Longer than the lease, so at least one in-flight run must have been reclaimed.
+    observed: (_, { ids }) => rows(ids).some((r) => r.reclaim_count > 0),
   },
   'upstream-partition': {
     inject: () => toxics.add('mock-world', 'timeout', 'downstream', { timeout: 0 }),
@@ -320,7 +322,7 @@ for (const s of SCENARIOS) {
     };
 }
 
-async function runScenario(scenario, runs) {
+async function runScenario(scenario, runs, wave) {
   const fault = FAULTS[scenario.id];
   await toxics.reset();
   await http(WORLD, 'POST', '/admin/reset', {});
@@ -329,31 +331,35 @@ async function runScenario(scenario, runs) {
   const state = { ...(fault.before?.() ?? {}) };
   const failures = [];
   let ids;
-  let since;
-  const injectedAt = new Date().toISOString();
+  let injectedAt;
+  let recoveryMs;
+  const workerExited = () => runningWorkers() !== WORKERS;
+  let exited;
 
   if (scenario.holdMs === null) {
     // The fault stays for the whole wave, so recovery is measured from the first submit.
+    injectedAt = new Date().toISOString();
     await fault.inject();
-    since = Date.now();
-    ids = await submit(inputs, secret);
-    await settle(ids, scenario.boundMs, since);
+    const since = Date.now();
+    ids = await submit(inputs, secret, wave);
+    recoveryMs = await settle(ids, scenario.boundMs, since);
     Object.assign(state, fault.afterWave?.() ?? {});
-    if (runningWorkers() !== WORKERS) failures.push('a worker exited during the fault');
+    exited = workerExited();
     await fault.heal();
   } else {
-    ids = await submit(inputs, secret);
+    ids = await submit(inputs, secret, wave);
     await inflight(ids);
+    injectedAt = new Date().toISOString();
     await fault.inject();
     await sleep(scenario.holdMs);
-    if (runningWorkers() !== WORKERS) failures.push('a worker exited during the fault');
+    exited = workerExited();
     await fault.heal();
-    since = Date.now();
-    await settle(ids, scenario.boundMs, since);
+    recoveryMs = await settle(ids, scenario.boundMs, Date.now());
   }
-  const recoveryMs = Date.now() - since;
   // Let any send the worker abandoned finish at the mock world before reading its ledger.
   await sleep(WORLD_LATENCY_MS * 2);
+  // Checked again after recovery: a worker that dies on reconnect must fail the scenario too.
+  if (exited || workerExited()) failures.push('a worker exited during the fault or recovery');
   const observation = {
     runs: rows(ids),
     ledger: ledger.parse(await http(WORLD, 'GET', '/admin/ledger')).entries,
@@ -370,6 +376,26 @@ async function runScenario(scenario, runs) {
       `duplication_check exited ${check.status ?? check.signal}: ${check.stdout.trim()}`,
     );
   return { scenario, observation, failures };
+}
+
+/** Puts the stack back for the next scenario and cancels any run the last one left unfinished. */
+async function restore(ids) {
+  await toxics.reset();
+  compose('exec', '-T', 'postgres', 'rm', '-f', FILL);
+  process.env.RELAY_FAULT_CLOCK_SKEW_MS = '0';
+  stackUp();
+  await postgresReady();
+  if (ids.length === 0) return;
+  const open = rows(ids).filter((r) => !['succeeded', 'failed', 'cancelled'].includes(r.status));
+  for (const { run_id: id } of open) await api('POST', `/runs/${id}/cancel`, {}, {}, API);
+  if (open.length > 0)
+    await settle(
+      open.map((r) => r.run_id),
+      90_000,
+      Date.now(),
+    );
+  const left = rows(ids).filter((r) => !['succeeded', 'failed', 'cancelled'].includes(r.status));
+  if (left.length > 0) throw new Error(`${left.length} run(s) still open after cancel`);
 }
 
 function record(results) {
@@ -393,25 +419,31 @@ function record(results) {
 async function main(options) {
   if (!process.env.RELAY_DEMO_TOKEN) throw new Error('set RELAY_DEMO_TOKEN');
   process.env.RELAY_FAULT_CLOCK_SKEW_MS = '0';
-  stackUp();
   const results = [];
+  const empty = { runs: [], ledger: [], recoveryMs: 0, faultObserved: false };
   try {
+    stackUp();
+    let broken = null;
     for (const scenario of options.scenarios) {
       let result;
-      try {
-        result = await runScenario(scenario, options.runs);
-      } catch (error) {
-        const observation = { runs: [], ledger: [], recoveryMs: 0, faultObserved: false };
-        result = { scenario, observation, failures: [`drill error: ${errorText(error)}`] };
+      const wave = [];
+      if (broken !== null) {
+        result = { scenario, observation: empty, failures: [`not run: ${broken}`] };
+      } else {
+        try {
+          result = await runScenario(scenario, options.runs, wave);
+        } catch (error) {
+          result = { scenario, observation: empty, failures: [`drill error: ${errorText(error)}`] };
+        }
       }
       results.push(result);
       console.log(resultLine(result.scenario, result.observation, result.failures));
-      // Put back anything the fault or a failed step left behind before the next scenario.
-      await toxics.reset().catch(() => undefined);
-      compose('exec', '-T', 'postgres', 'rm', '-f', FILL);
-      process.env.RELAY_FAULT_CLOCK_SKEW_MS = '0';
-      stackUp();
-      await postgresReady();
+      if (broken !== null) continue;
+      try {
+        await restore(wave);
+      } catch (error) {
+        broken = `the stack could not be restored after ${scenario.id}: ${errorText(error)}`;
+      }
     }
   } finally {
     if (options.out) writeFileSync(options.out, `${JSON.stringify(record(results), null, 2)}\n`);

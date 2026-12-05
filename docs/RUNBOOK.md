@@ -991,7 +991,7 @@ Relay keeps all of its state in one Postgres primary. A high-availability setup 
 - Keep the defaults otherwise. Apart from the workers' wake-up `LISTEN` on `DATABASE_LISTEN_URL`, which goes straight to Postgres, Relay uses no `LISTEN`/`NOTIFY`, no session advisory locks outside the migrate steps, no named prepared statements and no session `SET` (only `SET LOCAL` inside a transaction), so nothing it relies on spans transactions.
 - Size `default_pool_size` for the sum of the pools behind it (see "Database connections exhausted"); the pooler doesn't lower how many statements run at once, only how many server connections they use.
 
-PgBouncer isn't part of the core compose stack. The fault drills below run the worker through PgBouncer 1.24 in transaction mode with these settings, and its restart and connection-cut scenarios check the behaviour described above: a cut costs at most one lease period, then the run resumes from its last committed step.
+PgBouncer isn't part of the core compose stack. The fault drills below run the worker through PgBouncer 1.24 in transaction mode with the startup parameters above ignored. They connect as the `relay` superuser, so they don't check the per-login timeouts. Their restart and connection-cut scenarios check the behaviour described above: a run whose checkpoint loses its connection waits out its lease, then resumes from its last committed step (about 19 s in E-018, within bounds of 30 and 60 s).
 
 ## Fault drills
 
@@ -1016,7 +1016,7 @@ In the drill stack two workers reach Postgres through Toxiproxy, then PgBouncer,
 | `clock-skew-ahead`, `clock-skew-behind` | worker wall clock 5 min ahead or behind (`RELAY_FAULT_CLOCK_SKEW_MS`, timers unchanged) | 60 s from the first submit |
 | `disk-full` | Postgres data disk filled to the last byte for 20 s | 90 s |
 
-A scenario passes when every run is terminal within the bound, a failed run has an error code, every succeeded run sent its email exactly once, the pack's `duplication_check.py` exits 0, no worker exited, and the fault left evidence (a new postmaster start time, a worker warning, the added latency in step durations, a replayed send, the skewed log clock, or `No space left on device` in the Postgres log). Latency, clock skew and the response-path partition must cause no reclaim. Record each release's lines in EXPERIMENTS.md E-018.
+A scenario passes when every run is terminal within the bound, a failed run has an error code, every succeeded run sent its email exactly once, the pack's `duplication_check.py` exits 0, no worker exited, and the fault left evidence (a new postmaster start time, a `DatabaseFailureError` from the worker's pool, the added latency in step durations, a reclaim after the partition, a replayed send, the skewed log clock, or `No space left on device` in the Postgres log). Latency, clock skew and the response-path partition must cause no reclaim. Record each release's lines in EXPERIMENTS.md, as E-018 does. Between scenarios the drill cancels any run the last one left open. If a scenario can't put the stack back afterwards, for example Postgres doesn't come back, the rest are reported `not run` with the reason.
 
 If a scenario fails, keep the stack with `--keep` and read the worker and Postgres logs from the injection time. A run left `running` past the bound usually holds an expired lease nobody claimed: check `SELECT run_id, lease_owner, lease_expires_at FROM jobs WHERE state = 'leased';` in the drill database.
 

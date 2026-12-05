@@ -143,8 +143,9 @@ export function evaluate(scenario, observation) {
   // Each run of this workload sends exactly one email, so a success without it lost a send.
   for (const { run_id: id, status } of runs) {
     if (status !== 'succeeded') continue;
-    const sent = [...executed.keys()].some((key) => key.startsWith(`${id}:`));
-    if (!sent) failures.push(`${id} succeeded without its send`);
+    const keys = [...executed.keys()].filter((key) => key.startsWith(`${id}:`)).length;
+    if (keys === 0) failures.push(`${id} succeeded without its send`);
+    else if (keys > 1) failures.push(`${id} sent under ${keys} keys, expected one`);
   }
 
   if (recoveryMs > scenario.boundMs)

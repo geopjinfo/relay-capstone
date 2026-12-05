@@ -6,14 +6,13 @@ if (!Number.isInteger(skewMs) || Math.abs(skewMs) > 3_600_000) {
 }
 if (skewMs !== 0) {
   const RealDate = Date;
-  class SkewedDate extends RealDate {
-    constructor(...args) {
-      if (args.length === 0) super(RealDate.now() + skewMs);
-      else super(...args);
-    }
-    static now() {
-      return RealDate.now() + skewMs;
-    }
-  }
-  globalThis.Date = SkewedDate;
+  const now = () => RealDate.now() + skewMs;
+  // A Proxy rather than a subclass, so `Date()` still returns a string and Dates that Node
+  // builds internally still pass `instanceof Date`.
+  globalThis.Date = new Proxy(RealDate, {
+    construct: (target, args, newTarget) =>
+      Reflect.construct(target, args.length === 0 ? [now()] : args, newTarget),
+    apply: () => new RealDate(now()).toString(),
+    get: (target, key, receiver) => (key === 'now' ? now : Reflect.get(target, key, receiver)),
+  });
 }

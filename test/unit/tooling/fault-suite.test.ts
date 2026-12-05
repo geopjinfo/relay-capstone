@@ -83,6 +83,8 @@ describe('fault-injection suite plan', () => {
     expect(evaluate(scenario('latency'), lost)).toEqual(['run_b succeeded without its send']);
     const stray = { ...clean, ledger: [...clean.ledger, send('run_z:2')] };
     expect(evaluate(scenario('latency'), stray)).toEqual(['send from an unknown run: run_z:2']);
+    const twice = { ...clean, ledger: [...clean.ledger, send('run_a:3')] };
+    expect(evaluate(scenario('latency'), twice)).toEqual(['run_a sent under 2 keys, expected one']);
   });
 
   it('REQ-593: fails runs left unfinished or recovered after the stated bound', () => {
@@ -142,14 +144,22 @@ describe('fault-injection suite plan', () => {
         [
           '--import',
           shim,
+          '--input-type=module',
           '-e',
-          'console.log(Date.now() - performance.timeOrigin - performance.now(), new Date().getTime() - Date.now())',
+          [
+            'const fs = await import("node:fs");',
+            'const call = Date().slice(0, 15) === new Date().toString().slice(0, 15);',
+            'const native = fs.statSync(".").mtime instanceof Date;',
+            'console.log(Date.now() - performance.timeOrigin - performance.now(), new Date().getTime() - Date.now(), call, native);',
+          ].join(' '),
         ],
         { encoding: 'utf8', env: { ...process.env, RELAY_FAULT_CLOCK_SKEW_MS: skew } },
       );
     const ahead = probe('300000');
     expect(ahead.status).toBe(0);
     const [offset, construct] = ahead.stdout.trim().split(' ').map(Number);
+    // Calling Date() and Node's own Dates behave as without the shim.
+    expect(ahead.stdout.trim().split(' ').slice(2)).toEqual(['true', 'true']);
     expect(offset).toBeGreaterThan(299_000);
     expect(offset).toBeLessThan(301_000);
     expect(Math.abs(construct ?? NaN)).toBeLessThan(50);
