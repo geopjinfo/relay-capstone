@@ -70593,6 +70593,41 @@
                               },
                               { "type": "null" }
                             ]
+                          },
+                          "cache": {
+                            "anyOf": [
+                              { "type": "string", "enum": ["hit", "miss", "bypass"] },
+                              { "type": "null" }
+                            ],
+                            "description": "hit: served from the cache; miss: looked up and not found; bypass: not looked up"
+                          },
+                          "route_reason": {
+                            "description": "Why the gateway chose the route, when it chose it; null when the caller named it",
+                            "type": ["string", "null"]
+                          },
+                          "attempts": {
+                            "anyOf": [
+                              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                              { "type": "null" }
+                            ],
+                            "description": "Upstream calls started, fallbacks included"
+                          },
+                          "charged_micros": {
+                            "anyOf": [
+                              { "type": "string", "pattern": "^\\d+$" },
+                              { "type": "null" }
+                            ],
+                            "description": "What the budget was charged, in integer micro-dollars as a string"
+                          },
+                          "charge_status": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": ["none", "settled", "expired", "failed"]
+                              },
+                              { "type": "null" }
+                            ],
+                            "description": "none: no hold; settled: charged_micros was charged; expired: the hold lapsed first; failed: the settle failed"
                           }
                         },
                         "required": [
@@ -70613,7 +70648,12 @@
                           "trace_id",
                           "otel_trace_id",
                           "run_id",
-                          "step_seq"
+                          "step_seq",
+                          "cache",
+                          "route_reason",
+                          "attempts",
+                          "charged_micros",
+                          "charge_status"
                         ],
                         "additionalProperties": false
                       }

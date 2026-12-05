@@ -1711,6 +1711,12 @@ The Prism gateway, TrustDesk and Describe-it. Nothing here changes `compose.yaml
 - Test: after a run of calls that includes a provider reporting more than the hold, a late settle, a fallback and parallel settles on one usage row, `sum(charged_micros)` over `settled` rows equals `usage.spent_micros`, while `sum(cost_micros)` is larger.
 - The admin search (`GET /admin/requests`) and Relay's `GET /ai/requests` don't show the new columns yet; the admin plane (REQ-530) does (D-1171).
 
+### REQ-530 Usage summary API and request log columns (v2 Must, G13)
+- `GET /admin/requests` rows add REQ-529's `cache`, `route_reason`, `attempts`, `charged_micros` (a string, like `cost_micros`) and `charge_status`, null on rows logged before them. Relay's `GET /ai/requests` serves the same five fields, and `AiRequestEntry` lists them.
+- The api reads a gateway row without the five fields as null, so the api and the gateway can be upgraded in either order (D-1172). A row with a value outside the listed ones is still an `internal_error`.
+- `GET /admin/usage?from&to&group_by=key|model|provider`, on the same admin token, sums the request log between `from` (inclusive) and `to` (exclusive) per virtual key, model or provider: calls, errors, cache hits and lookups with the hit rate, fallbacks, prompt and completion tokens, `cost_micros` and settled `charged_micros`, plus the totals. `from` and `to` are required, with at most 92 days between them.
+- Should, not built yet: minting and editing keys on the admin plane.
+
 ### REQ-540 TrustDesk service and dataset (v2 Must, G13)
 - `apps/trustdesk` is its own Fastify service with its own `trustdesk` schema and migrations, tracked apart from Relay's, and an OpenAPI file from `@fastify/swagger`. Compose starts it only under `--profile addons`; the core `docker compose up` and the graded images never include it, and a test proves that.
 - It loads a dataset in the TrustDesk brief's layout and id scheme: `customers.json`, `orders.json`, `tickets.json`, `tool_actions.json`, `eval_cases.jsonl` and `knowledge_base/*.md` with `Doc ID:`, `Audience:` and `Version:` header lines. The upstream pack has no licence, so the repo ships its own dataset in that shape (D-610); `TRUSTDESK_DATA_DIR` points the loader at any folder in the same layout.

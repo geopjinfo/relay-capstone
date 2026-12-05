@@ -2678,3 +2678,9 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Decision:** `GET /admin/requests` keeps its REQ-419 row shape, and Relay's `GET /ai/requests` with it. The REQ-529 columns are written now and served by the admin plane (REQ-530).
 - **Why:** Relay's api parses each gateway row strictly (D-814, `AiRequestEntry`), so a gateway that added fields first would turn every search into an `internal_error` until the api and its OpenAPI caught up. Shipping the columns in the admin plane's own change keeps the gateway and Relay deployable in either order.
 - **Trade-off:** until REQ-530 lands, the new columns can be read only with SQL.
+
+## D-1172 The api takes gateway rows with or without the reconciliation columns
+- **Date:** 2026-12-05
+- **Decision:** Relay's api parses the gateway's request rows with REQ-529's five columns defaulting to null when absent, and serves them as null. Every other field is still checked strictly, and a value outside the listed ones still fails the page.
+- **Why:** D-1171 kept the columns out of the search because a strict api would refuse rows that carry them. Accepting them whether present or not lets the api and the gateway upgrade in either order, which they do as separate deployments.
+- **Trade-off:** an older gateway's rows look the same as rows logged before the migration: both show null for "not recorded".

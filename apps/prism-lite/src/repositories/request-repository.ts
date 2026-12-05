@@ -1,6 +1,13 @@
 import type pg from 'pg';
 import { PrismError } from '../domain/errors.js';
-import type { RequestFinder, RequestLog, RequestSearch, StoredRequest } from '../services/ports.js';
+import type {
+  CacheOutcome,
+  ChargeStatus,
+  RequestFinder,
+  RequestLog,
+  RequestSearch,
+  StoredRequest,
+} from '../services/ports.js';
 
 const INSERT = `
 INSERT INTO prism.requests (
@@ -14,7 +21,8 @@ INSERT INTO prism.requests (
 const SELECT = `
 SELECT id, key_id, alias, provider, model, status, error_code, prompt_tokens, completion_tokens,
   cost_micros::text AS cost_micros, fallback, latency_ms, idempotency_key, trace_id, otel_trace_id,
-  cache_hit, to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+  cache_hit, cache, route_reason, attempts, charged_micros::text AS charged_micros, charge_status,
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
 FROM prism.requests`;
 
 interface Row {
@@ -34,6 +42,12 @@ interface Row {
   trace_id: string | null;
   otel_trace_id: string | null;
   cache_hit: boolean;
+  // The table's checks hold these to the listed values (0011_request_reconcile).
+  cache: CacheOutcome | null;
+  route_reason: string | null;
+  attempts: number | null;
+  charged_micros: string | null;
+  charge_status: ChargeStatus | null;
   created_at: string;
 }
 
@@ -92,6 +106,11 @@ const toStored = (r: Row): StoredRequest => ({
   traceId: r.trace_id,
   otelTraceId: r.otel_trace_id,
   cacheHit: r.cache_hit,
+  cache: r.cache,
+  routeReason: r.route_reason,
+  attempts: r.attempts,
+  chargedMicros: r.charged_micros,
+  chargeStatus: r.charge_status,
 });
 
 export function createRequestRepository(pool: pg.Pool): RequestLog & RequestFinder {

@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import type { RequestCursor, RequestFinder, RequestSearch, StoredRequest } from './ports.js';
+import type {
+  CacheOutcome,
+  ChargeStatus,
+  RequestCursor,
+  RequestFinder,
+  RequestSearch,
+  StoredRequest,
+} from './ports.js';
 
 export type { RequestSearch } from './ports.js';
 
@@ -27,6 +34,13 @@ export interface RequestView {
   /** From the call's `{run_id}:{step_seq}` key; null for a call that isn't a Relay step. */
   readonly run_id: string | null;
   readonly step_seq: number | null;
+  /** REQ-529's columns, null on rows logged before them. */
+  readonly cache: CacheOutcome | null;
+  readonly route_reason: string | null;
+  readonly attempts: number | null;
+  /** What the budget was charged, as a string like cost_micros. */
+  readonly charged_micros: string | null;
+  readonly charge_status: ChargeStatus | null;
 }
 
 export interface RequestPage {
@@ -83,6 +97,11 @@ function toView(r: StoredRequest): RequestView {
     otel_trace_id: r.otelTraceId,
     run_id: step?.[1] ?? null,
     step_seq: step?.[2] === undefined ? null : Number(step[2]),
+    cache: r.cache,
+    route_reason: r.routeReason,
+    attempts: r.attempts,
+    charged_micros: r.chargedMicros,
+    charge_status: r.chargeStatus,
   };
 }
 
