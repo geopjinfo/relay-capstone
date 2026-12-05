@@ -1,7 +1,7 @@
 import type { Lease } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
 
-// Declared here, beside the step service that implements it; the runner calls it as a type.
+// Declared with the RunHandler contract the step service implements; the runner implements `exclusive` and imports this as a type.
 export interface ExclusiveOptions<T> {
   /**
    * The checkpoint ends the lease: once it succeeds, no queued beat may run. A predicate decides
