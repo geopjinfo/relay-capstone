@@ -1,0 +1,52 @@
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { SampleSummary } from '@relay/contract';
+import { useApi } from '../api/api-context.js';
+import { getSample, listSamples } from '../api/endpoints.js';
+import { queryKeys } from '../hooks/query-keys.js';
+
+export interface StoredTestData {
+  /** Named trigger bodies, without data until one is picked. */
+  readonly triggers: readonly SampleSummary[];
+  /** Pinned outputs by step id. */
+  readonly pins: Readonly<Record<string, Record<string, unknown>>>;
+}
+
+/**
+ * The workflow's saved samples and pins (REQ-334). Only the production profile has the routes,
+ * so `workflowId` is null elsewhere and nothing is asked. A pin's data needs its own read, and a
+ * workflow holds at most 50, so they're read together.
+ */
+export function useStoredTestData(workflowId: string | null): {
+  query: UseQueryResult<StoredTestData>;
+  refresh: () => Promise<void>;
+} {
+  const { client } = useApi();
+  const queryClient = useQueryClient();
+  const key = queryKeys.testData(workflowId ?? '');
+  const query = useQuery({
+    queryKey: key,
+    enabled: workflowId !== null,
+    retry: false,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }): Promise<StoredTestData> => {
+      const id = workflowId ?? '';
+      const { samples } = await listSamples(client, id, signal);
+      const pinned = await Promise.all(
+        samples
+          .filter((s) => s.kind === 'pin' && s.node_id !== null)
+          .map(async (s): Promise<[string, Record<string, unknown>]> => [
+            s.node_id ?? '',
+            (await getSample(client, id, s.id, signal)).data,
+          ]),
+      );
+      return {
+        triggers: samples.filter((s) => s.kind === 'trigger'),
+        pins: Object.fromEntries(pinned),
+      };
+    },
+  });
+  return {
+    query,
+    refresh: () => queryClient.invalidateQueries({ queryKey: key }),
+  };
+}

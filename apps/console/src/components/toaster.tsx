@@ -1,5 +1,5 @@
 import { Toast } from '@base-ui/react/toast';
-import { useCallback, type JSX, type ReactNode } from 'react';
+import { useCallback, useEffect, type JSX, type ReactNode } from 'react';
 import { VERBS } from '../copy/copy.js';
 import { buttonClass } from './button.js';
 import { ICON, X } from './icons.js';
@@ -63,6 +63,35 @@ export function useToast(): (input: ToastInput) => string {
     },
     [manager],
   );
+}
+
+/** Closes a toast by the id `useToast` returned; an id already gone is ignored. */
+export function useCloseToast(): (id: string) => void {
+  const manager = Toast.useToastManager();
+  return useCallback(
+    (id: string) => {
+      manager.close(id);
+    },
+    [manager],
+  );
+}
+
+/**
+ * Closes every toast when `subscribe` reports that the credential has gone, so an Undo can't
+ * act for the next person at the browser and a toast's names leave with the session (REQ-362).
+ */
+export function CloseToastsOnEnd(props: { subscribe: (onEnd: () => void) => () => void }): null {
+  const { subscribe } = props;
+  const manager = Toast.useToastManager();
+  const { toasts } = manager;
+  useEffect(
+    () =>
+      subscribe(() => {
+        for (const toast of toasts) manager.close(toast.id);
+      }),
+    [subscribe, manager, toasts],
+  );
+  return null;
 }
 
 const ROOT =
