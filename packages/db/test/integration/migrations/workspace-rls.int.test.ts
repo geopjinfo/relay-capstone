@@ -237,13 +237,15 @@ beforeAll(async () => {
       `INSERT INTO secrets (workspace_id, name, version, ciphertext) VALUES ($1, 'TOKEN', 1, '\\x00')`,
       [ws],
     );
-    // One connection with one sealed version in each workspace (REQ-460).
+    // One connection with one sealed version in each workspace (REQ-460), in one statement so the
+    // deferred pointer from the connection to its version holds at commit.
     await db.pool.query(
-      `INSERT INTO connections (workspace_id, name, type, current_version) VALUES ($1, 'CRM', 'bearer', 1)`,
-      [ws],
-    );
-    await db.pool.query(
-      `INSERT INTO connection_versions (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
+      `WITH c AS (
+         INSERT INTO connections (workspace_id, name, type, current_version)
+         VALUES ($1, 'CRM', 'bearer', 1)
+       )
+       INSERT INTO connection_versions
+         (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
        VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
       [ws],
     );

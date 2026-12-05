@@ -32,16 +32,25 @@ const HeaderName = z
     'is reserved',
   );
 const Credential = z.string().min(1).max(CONNECTION_SECRET_MAX);
+// Sent as a header value: a control character (a pasted trailing newline, say) would fail every
+// call at send time, so it is refused when the admin can still see why.
+const HeaderCredential = Credential.refine((v) => {
+  for (let i = 0; i < v.length; i += 1) {
+    const c = v.charCodeAt(i);
+    if (c < 0x20 || c === 0x7f) return false;
+  }
+  return true;
+}, 'must not contain control characters such as a newline');
 
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
  * The worker turns these into request headers in REQ-465; nothing here sends anything.
  */
 export const CONNECTION_SHAPES = {
-  bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: Credential }) },
+  bearer: { config: z.strictObject({}), secrets: z.strictObject({ token: HeaderCredential }) },
   api_key: {
     config: z.strictObject({ header: HeaderName }),
-    secrets: z.strictObject({ key: Credential }),
+    secrets: z.strictObject({ key: HeaderCredential }),
   },
   basic: {
     config: z.strictObject({
@@ -77,6 +86,9 @@ export function normalizeOrigin(raw: string): string | null {
   // An origin only: anything after the authority would read as a narrower grant than it is.
   if (u.username !== '' || u.password !== '' || u.pathname !== '/' || u.hostname === '')
     return null;
+  // One exact host: no wildcard that a later reader might treat as a pattern, no trailing-dot
+  // spelling of a name already listed, and a port something can listen on.
+  if (u.hostname.includes('*') || u.hostname.endsWith('.') || u.port === '0') return null;
   // An empty `?` or `#` parses to nothing, so check what followed the authority as written.
   const rest = raw.trim().replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?#]*/i, '');
   if (rest !== '' && rest !== '/') return null;
@@ -103,6 +115,7 @@ const AllowedOrigins = z
   .array(ConnectionOrigin)
   .min(1)
   .max(CONNECTION_ORIGINS_MAX)
+  .refine((o) => new Set(o).size === o.length, 'lists the same origin twice')
   .describe('Where this credential may be sent: scheme, host and port, set by an admin');
 
 const putVariant = <T extends ConnectionType>(type: T) =>

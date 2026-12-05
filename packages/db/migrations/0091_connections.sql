@@ -19,6 +19,7 @@ CREATE TABLE connections (
   updated_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT connections_pkey PRIMARY KEY (workspace_id, name)
 );
+-- connections_current_fkey is added below, once connection_versions exists.
 
 CREATE TABLE connection_versions (
   workspace_id    text NOT NULL,
@@ -31,21 +32,34 @@ CREATE TABLE connection_versions (
                       AND array_position(allowed_origins, NULL) IS NULL),
   secrets_from    integer NOT NULL,
   ciphertext      bytea,
+  -- Key columns for the borrow below: this row is sealed, and what it borrows must be.
+  sealed          boolean GENERATED ALWAYS AS (ciphertext IS NOT NULL) STORED,
+  borrows_sealed  boolean GENERATED ALWAYS AS (true) STORED,
   created_at      timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT connection_versions_pkey PRIMARY KEY (workspace_id, name, version),
   CONSTRAINT connection_versions_connection_fkey FOREIGN KEY (workspace_id, name)
     REFERENCES connections (workspace_id, name),
-  -- The target of the borrow below: a version and its type.
+  -- A version and its type, for the connection's pointer; and with `sealed`, for the borrow.
   CONSTRAINT connection_versions_typed_key UNIQUE (workspace_id, name, version, type),
+  CONSTRAINT connection_versions_sealed_key UNIQUE (workspace_id, name, version, type, sealed),
   -- A version holds sealed credentials exactly when it uses its own.
   CONSTRAINT connection_versions_sealed_iff_own
     CHECK ((ciphertext IS NOT NULL) = (secrets_from = version)),
   CONSTRAINT connection_versions_secrets_earlier CHECK (secrets_from <= version),
-  -- Borrowed credentials come from a version of the same type, so a bearer token never ends up
-  -- read as a basic password.
-  CONSTRAINT connection_versions_secrets_from_fkey FOREIGN KEY (workspace_id, name, secrets_from, type)
-    REFERENCES connection_versions (workspace_id, name, version, type)
+  -- Credentials come from a version of the same type that sealed them itself, so a bearer token
+  -- is never read as a basic password and a reader never has to follow a chain.
+  CONSTRAINT connection_versions_secrets_from_fkey
+    FOREIGN KEY (workspace_id, name, secrets_from, type, borrows_sealed)
+    REFERENCES connection_versions (workspace_id, name, version, type, sealed)
 );
+
+-- The connection points at a version that exists, with the type that version has. Deferred so the
+-- row and its first version go in within one transaction, in either order.
+ALTER TABLE connections
+  ADD CONSTRAINT connections_current_fkey
+    FOREIGN KEY (workspace_id, name, current_version, type)
+    REFERENCES connection_versions (workspace_id, name, version, type)
+    DEFERRABLE INITIALLY DEFERRED;
 
 -- The api adds versions and moves a connection's pointer and state; a stored version is never
 -- rewritten and nothing is deleted. The worker gets its read grant with step-time resolution.

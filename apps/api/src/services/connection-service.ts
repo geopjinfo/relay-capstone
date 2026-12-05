@@ -68,6 +68,21 @@ export function createConnectionService(deps: {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
 
+  /** A put without secrets needs an earlier version of the same type to keep them from. */
+  function secretsRequired(
+    name: string,
+    body: PutConnectionRequest,
+    current: ConnectionSummaryView | null,
+  ): Result<never> | null {
+    if (body.secrets !== undefined || (current !== null && current.type === body.type)) return null;
+    return fail(
+      'connection_secrets_required',
+      current === null
+        ? `connection ${name} is new, so its secrets are required`
+        : `connection ${name} changes type from ${current.type} to ${body.type}, so its secrets are required`,
+    );
+  }
+
   async function detail(
     connections: ConnectionRepository,
     name: string,
@@ -81,19 +96,17 @@ export function createConnectionService(deps: {
     async put(name, body, source) {
       try {
         return await deps.uow.transaction(async ({ connections, secrets, audit }) => {
+          // Checked before the key so a request that can't succeed never waits on the key
+          // service; checked again under the lock, as a concurrent write may change the type.
+          const missing = secretsRequired(name, body, await connections.get(name));
+          if (missing !== null) return missing;
           const { key, keyChange } = await workspaceDataKey(secrets, cipher, ws);
           let added: ConnectionVersionView;
           try {
             const current = await connections.lock(name);
             const version = current === null ? 1 : current.currentVersion + 1;
-            if (body.secrets === undefined && (current === null || current.type !== body.type)) {
-              return fail(
-                'connection_secrets_required',
-                current === null
-                  ? `connection ${name} is new, so its secrets are required`
-                  : `connection ${name} changes type from ${current.type} to ${body.type}, so its secrets are required`,
-              );
-            }
+            const stillMissing = secretsRequired(name, body, current);
+            if (stillMissing !== null) return stillMissing;
             let kept: number | null = null;
             if (body.secrets === undefined && current !== null) {
               const versions = await connections.versions(name);

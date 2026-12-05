@@ -120,8 +120,14 @@ describe('/connections (production profile, RELAY_CONNECTIONS on)', () => {
     );
     const opened = open(dek, ciphertext, secretAad(stored.workspace_id, 'connection:CRM', 1));
     expect(JSON.parse(opened.toString())).toEqual({ token: TOKEN });
-    // Sealed for the connection, the bytes can't pass as a secret of the same name.
-    expect(() => open(dek, ciphertext, secretAad(stored.workspace_id, 'CRM', 1))).toThrow();
+    // Sealed for this connection and version: the bytes don't open as a secret of the same name,
+    // as another connection, or as another version.
+    for (const [name, version] of [
+      ['CRM', 1],
+      ['connection:OTHER', 1],
+      ['connection:CRM', 2],
+    ] as const)
+      expect(() => open(dek, ciphertext, secretAad(stored.workspace_id, name, version))).toThrow();
 
     const list = await h.app.inject({ method: 'GET', url: '/connections', headers: AUTH });
     const one = await get(h, 'CRM');
@@ -204,6 +210,9 @@ describe('/connections (production profile, RELAY_CONNECTIONS on)', () => {
     ['a stray key', { extra: true }],
     ['a secret field of another type', { secrets: { password: 'x' } }],
     ['an empty token', { secrets: { token: '' } }],
+    ['a token with a trailing newline', { secrets: { token: 'tok\r\n' } }],
+    ['a wildcard host', { allowed_origins: ['https://*.example.com'] }],
+    ['the same origin twice', { allowed_origins: ['https://a.example', 'https://A.example:443'] }],
   ])('REQ-460: a put with %s is a 400 and stores nothing', async (_what, over) => {
     const res = await put(h, 'BAD', bearer(over));
     expect(res.statusCode, res.body).toBe(400);
@@ -266,7 +275,28 @@ describe('/connections (production profile, RELAY_CONNECTIONS on)', () => {
     expect((await off('disable', 'NOPE')).statusCode).toBe(404);
   });
 
-  it('REQ-215: puts, disables and enables each write one audit row naming the connection, never a credential, and a repeat writes none', async () => {
+  it('REQ-460: a new version resets an ok or failing check to unchecked and clears its time and error', async () => {
+    expect((await put(h, 'CHECKED', bearer())).statusCode).toBe(201);
+    for (const status of ['ok', 'failing']) {
+      await h.tdb.pool.query(
+        `UPDATE connections SET status = $1, last_checked_at = now(), last_error = 'timed out'
+          WHERE name = 'CHECKED'`,
+        [status],
+      );
+      const next = await put(h, 'CHECKED', {
+        type: 'bearer',
+        config: {},
+        allowed_origins: ['https://d.example'],
+      });
+      expect(Connection.parse(JSON.parse(next.body)), status).toMatchObject({
+        status: 'unchecked',
+        last_checked_at: null,
+        last_error: null,
+      });
+    }
+  });
+
+  it('REQ-460, REQ-215: puts, disables and enables each write one audit row naming the connection, never a credential, and a repeat writes none', async () => {
     const start = await lastAuditId(h);
     expect((await put(h, 'AUDITED', bearer())).statusCode).toBe(201);
     await put(h, 'AUDITED', { type: 'bearer', config: {}, allowed_origins: ['https://c.example'] });
@@ -298,6 +328,28 @@ describe('/connections (production profile, RELAY_CONNECTIONS on)', () => {
            FROM connections WHERE name = 'GUARD'`,
       ),
     ).rejects.toThrow(/connection_versions_secrets_from_fkey/);
+    // A borrow must point at the version that sealed the credentials, never at another borrow.
+    expect(
+      (
+        await put(h, 'GUARD', {
+          type: 'bearer',
+          config: {},
+          allowed_origins: ['https://e.example'],
+        })
+      ).statusCode,
+    ).toBe(201);
+    await expect(
+      h.tdb.pool.query(
+        `INSERT INTO connection_versions (workspace_id, name, version, type, config, allowed_origins, secrets_from)
+         SELECT workspace_id, name, 3, 'bearer', '{}', ARRAY['https://a.example:443'], 2
+           FROM connections WHERE name = 'GUARD'`,
+      ),
+    ).rejects.toThrow(/connection_versions_secrets_from_fkey/);
+    // The connection can't point at a version it doesn't have, or claim another type.
+    for (const set of ['current_version = 99', "type = 'basic'"])
+      await expect(
+        h.tdb.pool.query(`UPDATE connections SET ${set} WHERE name = 'GUARD'`),
+      ).rejects.toThrow(/connections_current_fkey/);
     const grants = await h.tdb.pool.query<{ privilege_type: string }>(
       `SELECT privilege_type FROM information_schema.role_table_grants
         WHERE grantee = 'relay_api' AND table_name = 'connection_versions' ORDER BY 1`,

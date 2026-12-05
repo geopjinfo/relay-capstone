@@ -24,6 +24,9 @@ describe('connections contract (REQ-460)', () => {
     'https://api.example.com/?q=1',
     'https://api.example.com#',
     'api.example.com',
+    'https://*.example.com',
+    'https://api.example.com.',
+    'https://api.example.com:0',
     '',
   ])('REQ-460: %s is not an origin', (raw) => {
     expect(normalizeOrigin(raw)).toBeNull();

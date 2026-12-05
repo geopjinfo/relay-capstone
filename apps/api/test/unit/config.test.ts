@@ -619,9 +619,16 @@ describe('api config', () => {
     expect(errorFor({ ...PROD, RELAY_CONNECTIONS: 'true' }).variables).toEqual([
       'RELAY_CONNECTIONS',
     ]);
+    // Under graded the flag is refused even with the secrets store's settings present.
     expect(
-      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_CONNECTIONS: 'true' }).variables,
-    ).toEqual(['RELAY_CONNECTIONS']);
+      errorFor({
+        ...BASE,
+        RELAY_DEMO_TOKEN: STRONG,
+        RELAY_SECRETS: 'true',
+        RELAY_SECRETS_KEK: kek,
+        RELAY_CONNECTIONS: 'true',
+      }).variables,
+    ).toContain('RELAY_CONNECTIONS');
     const c = loadApiConfig({
       ...PROD,
       RELAY_SECRETS: 'true',

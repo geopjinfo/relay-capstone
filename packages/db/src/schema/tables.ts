@@ -312,6 +312,8 @@ export interface ConnectionVersionsTable {
   allowed_origins: ColumnType<string[], string[], never>;
   secrets_from: number;
   ciphertext: ColumnType<Buffer | null, Buffer | null, never>;
+  sealed: ColumnType<boolean, never, never>;
+  borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;
 }
 
