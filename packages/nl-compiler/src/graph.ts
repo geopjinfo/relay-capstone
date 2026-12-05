@@ -31,9 +31,14 @@ function reachable(def: WorkflowDefinition, stopAt: (n: NodeDef) => boolean): Se
  * validation refuses it (REQ-560).
  */
 export function approvalDominates(def: WorkflowDefinition, catalog: CatalogInput): boolean {
+  return ungatedSensitive(def, catalog).length === 0;
+}
+
+/** Indexes of the sensitive nodes some path from the entry reaches with no approval before them. */
+export function ungatedSensitive(def: WorkflowDefinition, catalog: CatalogInput): number[] {
   const sensitive = new Set(asActive(catalog).sensitiveTypes);
   const open = reachable(def, (n) => n.type === 'approval');
-  return !def.nodes.some((n) => sensitive.has(n.type) && open.has(n.id));
+  return def.nodes.flatMap((n, i) => (sensitive.has(n.type) && open.has(n.id) ? [i] : []));
 }
 
 /**
