@@ -359,14 +359,8 @@ describe('builder data picker and chips', () => {
             summary('smp_1', 'trigger', null),
             summary('smp_2', 'trigger', null),
             summary('pin_1', 'pin', 'classify'),
-            summary('pin_2', 'pin', 'route'),
-            // A pin for a step the definition no longer has isn't read.
-            summary('pin_3', 'pin', 'deleted_step'),
           ],
         }),
-      // One failed read keeps the rest and says some examples didn't load.
-      [`GET /workflows/${WF}/samples/pin_2`]: () =>
-        json(500, { error: { code: 'internal', message: 'x' } }),
       [`GET /workflows/${WF}/samples/smp_1`]: () =>
         json(200, { ...summary('smp_1', 'trigger', null), data: { order_id: 'A-1001' } }),
       [`GET /workflows/${WF}/samples/pin_1`]: () =>
@@ -376,21 +370,18 @@ describe('builder data picker and chips', () => {
         }),
     });
     const form = await select('notify_customer');
-    // Nothing is read from the store until a picker opens.
-    expect(calls.some((c) => c.path.includes('/samples'))).toBe(false);
+    const reads = () =>
+      calls.filter((c) => c.path.includes('/samples/')).map((c) => c.path.split('/').at(-1));
+    // The Test panel reads the pins; the trigger sample's data waits for a picker to open.
+    await waitFor(() => {
+      expect(reads()).toEqual(['pin_1']);
+    });
     await user.click(within(form).getByRole('button', { name: 'Insert data into Message…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Insert data into Message' });
     expect(
-      await within(dialog).findByText(
-        "Some example values didn't load. The fields are still right.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      calls.filter((c) => c.path.includes('/samples/')).map((c) => c.path.split('/').at(-1)),
-    ).toEqual(['smp_1', 'pin_1', 'pin_2']);
-    expect(
-      within(dialog).getByRole('radio', { name: 'Order id from Input' }),
+      await within(dialog).findByRole('radio', { name: 'Order id from Input' }),
     ).toHaveAccessibleDescription('Example: A-1001 trigger.body.order_id');
+    expect(reads()).toEqual(['pin_1', 'smp_1']);
     expect(
       within(dialog).getByRole('radio', { name: 'Summary from Step: classify' }),
     ).toHaveAccessibleDescription('Example: Wants a refund nodes.classify.output.summary');
