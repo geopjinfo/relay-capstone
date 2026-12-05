@@ -694,6 +694,10 @@ export async function listWebhookDeliveries(
   ).body.deliveries;
 }
 
+export async function testWebhook(client: ApiClient, id: string): Promise<void> {
+  await client.request<WebhookDelivery>(`/webhooks/${seg(id)}/test`, { method: 'POST' });
+}
+
 export async function redeliverWebhook(
   client: ApiClient,
   id: string,
