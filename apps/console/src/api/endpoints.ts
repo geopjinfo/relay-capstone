@@ -7,7 +7,12 @@ import type {
   DiscoveredWorkflow,
   DiscoveryPage,
   PutSecretRequest,
+  Sample,
+  SampleCreateRequest,
+  SampleList,
   Schedule,
+  SimulateRequest,
+  SimulationEvent,
   Secret,
   SecretList,
   SecretSummary,
@@ -363,6 +368,89 @@ export async function cancelRun(
   runId: string,
 ): Promise<ApiResponse<CancelResponse>> {
   return client.request<CancelResponse>(`/runs/${seg(runId)}/cancel`, { method: 'POST' });
+}
+
+/**
+ * Runs a definition on the simulator (REQ-333) and returns its events in order, ending with
+ * `end`. Nothing is stored or sent, so the builder's test panel calls it freely (REQ-335).
+ */
+export async function simulate(
+  client: ApiClient,
+  body: SimulateRequest,
+  signal?: AbortSignal,
+): Promise<SimulationEvent[]> {
+  const res = await client.request<SimulationEvent[]>('/sandbox/simulate', {
+    method: 'POST',
+    body,
+    ndjson: true,
+    ...(signal ? { signal } : {}),
+  });
+  return res.body;
+}
+
+/** A workflow's live trigger samples and pins, without data (REQ-334); production only. */
+export async function listSamples(
+  client: ApiClient,
+  workflowId: string,
+  signal?: AbortSignal,
+): Promise<SampleList> {
+  return (
+    await client.request<SampleList>(
+      `/workflows/${seg(workflowId)}/samples`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+/** One sample or pin with its data; takes `runs:read`, since samples copy run inputs. */
+export async function getSample(
+  client: ApiClient,
+  workflowId: string,
+  sampleId: string,
+  signal?: AbortSignal,
+): Promise<Sample> {
+  return (
+    await client.request<Sample>(
+      `/workflows/${seg(workflowId)}/samples/${seg(sampleId)}`,
+      signal ? { signal } : {},
+    )
+  ).body;
+}
+
+export async function createSample(
+  client: ApiClient,
+  workflowId: string,
+  body: SampleCreateRequest,
+): Promise<Sample> {
+  return (
+    await client.request<Sample>(`/workflows/${seg(workflowId)}/samples`, {
+      method: 'POST',
+      body,
+    })
+  ).body;
+}
+
+/** Sets or clears a step's pinned output, which only tests read (REQ-334). */
+export async function putPin(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+  data: Record<string, unknown>,
+): Promise<void> {
+  await client.request<Sample>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
+    method: 'PUT',
+    body: { data },
+  });
+}
+
+export async function deletePin(
+  client: ApiClient,
+  workflowId: string,
+  nodeId: string,
+): Promise<void> {
+  await client.request<undefined>(`/workflows/${seg(workflowId)}/pins/${seg(nodeId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** The api's profile and flags (REQ-201); the shell shows the profile as its environment badge. */
