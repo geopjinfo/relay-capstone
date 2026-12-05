@@ -23,6 +23,7 @@ import type {
   UnitOfWork,
 } from '@relay/db';
 import type { Cache } from '@relay/platform';
+import { sessionLimitIssue } from '../config.js';
 import { auditSourceOf, type AuditSource, type AuthTrail } from '../lib/audit-source.js';
 import { can, type Actor } from '../lib/permissions.js';
 import type { Logger } from '../observability/logger.js';
@@ -72,6 +73,8 @@ export interface SettingRows {
   readonly org: readonly StoredSetting[];
 }
 
+type ProposedSetting = { level: SettingLevel; key: RuntimeSettingKey; value: number | null };
+
 type Writer = Exclude<Actor, { kind: 'demo_token' }>;
 
 export function createSettingsService(deps: {
@@ -84,6 +87,13 @@ export function createSettingsService(deps: {
     settings: SettingsRepository;
     audit: Pick<AuditRepository, 'append'>;
     auditRead: Pick<AuditReadRepository, 'page'>;
+    sessions: {
+      deleteExpiredForPolicy(
+        orgId: string,
+        idleSeconds: number,
+        absoluteSeconds: number,
+      ): Promise<void>;
+    };
   }>;
 }) {
   const { profile, workspaceId, cache, env, uow } = deps;
@@ -107,7 +117,7 @@ export function createSettingsService(deps: {
   async function readRows(): Promise<SettingRows> {
     const { value } = await uow.transaction(async ({ settings }) => ({
       ok: true,
-      value: { workspace: await settings.list(), org: await settings.listOrg() },
+      value: await settings.listLevels(),
     }));
     return value;
   }
@@ -124,15 +134,21 @@ export function createSettingsService(deps: {
     return read;
   }
 
-  function effective(key: RuntimeSettingKey, rows: SettingRows): WorkspaceSetting {
+  function effective(
+    key: RuntimeSettingKey,
+    rows: SettingRows,
+    proposed?: ProposedSetting,
+  ): WorkspaceSetting {
     const def = RUNTIME_SETTINGS[key];
     const own = rows.workspace.find((row) => row.key === key);
     const org = rows.org.find((row) => row.key === key);
     // An invalid or cleared value reads as unset, so the next level applies.
-    const valid = (row: StoredSetting | undefined) =>
-      row === undefined ? undefined : def.schema.safeParse(row.value).data;
-    const orgValue = valid(org);
-    const workspaceValue = valid(own);
+    const valid = (level: SettingLevel, row: StoredSetting | undefined) =>
+      def.schema.safeParse(
+        proposed?.key === key && proposed.level === level ? proposed.value : row?.value,
+      ).data;
+    const orgValue = valid('org', org);
+    const workspaceValue = valid('workspace', own);
     const { value, source } = resolveSetting(def, {
       ...(env.overrides[key] === undefined ? {} : { env: env.overrides[key] }),
       ...(orgValue === undefined ? {} : { org: orgValue }),
@@ -157,6 +173,13 @@ export function createSettingsService(deps: {
     };
   }
 
+  function sessionLimits(rows: SettingRows, proposed?: ProposedSetting) {
+    return {
+      idleSeconds: effective('session_idle_minutes', rows, proposed).value * 60,
+      absoluteSeconds: effective('session_absolute_hours', rows, proposed).value * 3_600,
+    };
+  }
+
   // A workspace may not set a value its org has bound (REQ-450).
   function workspaceLocked(key: RuntimeSettingKey, orgValue: number | undefined): boolean {
     const def = RUNTIME_SETTINGS[key];
@@ -172,57 +195,107 @@ export function createSettingsService(deps: {
   }
 
   const denied = () => fail('forbidden', 'This setting cannot be changed by this request');
-  const writerId = (actor: Writer) => (actor.kind === 'session' ? actor.userId : actor.keyId);
 
-  type Repos = Parameters<Parameters<typeof uow.transaction>[0]>[0];
+  const writerId = (actor: Writer) => (actor.kind === 'session' ? actor.userId : actor.keyId);
   const conflict = () =>
     fail('revision_conflict', 'Setting changed. Read its latest version and retry.');
+  // Session policy is a person's call, so keys and the graded profile never change it.
+  const writable = (level: SettingLevel, key: RuntimeSettingKey, actor: Writer) => {
+    const def = RUNTIME_SETTINGS[key];
+    return (
+      profile !== 'graded' &&
+      def.levels.includes(level) &&
+      (def.section !== 'security' || actor.kind === 'session')
+    );
+  };
 
-  /** One workspace write inside the caller's transaction, audited with any rollback note. */
-  async function putWorkspace(
-    { settings, audit }: Repos,
-    key: RuntimeSettingKey,
-    version: number,
-    after: number | null,
-    changedBy: string,
-    source: AuditSource,
-    note: { readonly rollback_to?: number; readonly rollback_before?: string } = {},
-  ): Promise<Result<void>> {
+  type Repos = Parameters<Parameters<typeof uow.transaction>[0]>[0];
+
+  interface Change {
+    readonly level: SettingLevel;
+    readonly key: RuntimeSettingKey;
+    readonly version: number;
+    readonly after: number | null;
+    readonly actor: Writer;
+    readonly source: AuditSource;
+    readonly note?: { readonly rollback_to?: number; readonly rollback_before?: string };
+  }
+
+  /**
+   * One setting write inside the caller's transaction: the session-policy lock and expiry cleanup
+   * (REQ-436), the org binding (REQ-450), the versioned put and its audit row. A PUT and every
+   * rollback (REQ-444) come through here, so none can skip a check.
+   */
+  async function applyIn({ settings, audit, sessions }: Repos, c: Change): Promise<Result<void>> {
+    const { level, key, version, after } = c;
     const def = RUNTIME_SETTINGS[key];
     // A rolled-back value was valid when written; check it against today's bounds anyway.
     if (after !== null && !def.schema.safeParse(after).success) {
       return fail('invalid_request', 'Value is outside the allowed range');
     }
-    // Resolution prefers a binding org value anyway, so an org write racing this check
-    // can't change what applies; the check only tells the caller why.
-    const org = (await settings.listOrg()).find((row) => row.key === key);
-    if (workspaceLocked(key, def.schema.safeParse(org?.value).data)) {
-      return fail(
-        'forbidden',
-        'The organization sets this value and workspaces cannot override it',
-      );
+    let orgId: string | undefined;
+    if (level === 'org') {
+      orgId = c.actor.kind === 'session' ? await settings.orgAdminOf(c.actor.userId) : undefined;
+      if (orgId === undefined)
+        return fail('forbidden', 'An organization owner or admin is required');
     }
-    const changed = await settings.put(key, version, after, changedBy);
+    const changesLimits = key === 'session_idle_minutes' || key === 'session_absolute_hours';
+    const policyOrgId = def.section === 'security' ? await settings.lockSessionPolicy() : undefined;
+    const rows = await settings.listLevels();
+    if (level === 'workspace') {
+      const org = rows.org.find((row) => row.key === key);
+      if (workspaceLocked(key, def.schema.safeParse(org?.value).data)) {
+        return fail(
+          'forbidden',
+          'The organization sets this value and workspaces cannot override it',
+        );
+      }
+    }
+    let expiryPolicy: ReturnType<typeof sessionLimits> | undefined;
+    if (changesLimits) {
+      if ((rows[level].find((row) => row.key === key)?.version ?? 0) !== version) return conflict();
+      const next = sessionLimits(rows, { level, key, value: after });
+      const issue = sessionLimitIssue(next.idleSeconds, next.absoluteSeconds);
+      if (issue !== undefined) return fail('invalid_request', issue.message);
+      const previous = sessionLimits(rows);
+      if (
+        previous.idleSeconds !== next.idleSeconds ||
+        previous.absoluteSeconds !== next.absoluteSeconds
+      ) {
+        expiryPolicy = {
+          idleSeconds: Math.min(previous.idleSeconds, next.idleSeconds),
+          absoluteSeconds: Math.min(previous.absoluteSeconds, next.absoluteSeconds),
+        };
+      }
+    }
+    const changedBy = writerId(c.actor);
+    const changed =
+      orgId === undefined
+        ? await settings.put(key, version, after, changedBy)
+        : await settings.putOrg(orgId, key, version, after, changedBy);
     if (changed === undefined) return conflict();
     const before = def.schema.safeParse(changed.before?.value);
-    await recordAudit(audit, source, {
+    await recordAudit(audit, c.source, {
       area: 'data',
-      action: 'setting_changed',
+      action: level === 'org' ? 'org_setting_changed' : 'setting_changed',
       targetType: 'setting',
       targetId: key,
       summary: {
         value: { before: before.success ? before.data : null, after },
         version: changed.after.version,
-        ...note,
+        ...c.note,
       },
     });
+    if (expiryPolicy !== undefined && policyOrgId !== undefined) {
+      // Use the database clock late in the transaction so a looser policy cannot revive sessions.
+      await sessions.deleteExpiredForPolicy(
+        policyOrgId,
+        expiryPolicy.idleSeconds,
+        expiryPolicy.absoluteSeconds,
+      );
+    }
     return ok(undefined);
   }
-
-  const rowsIn = async ({ settings }: Repos): Promise<SettingRows> => ({
-    workspace: await settings.list(),
-    org: await settings.listOrg(),
-  });
 
   async function write(
     level: SettingLevel,
@@ -233,7 +306,7 @@ export function createSettingsService(deps: {
     trail: AuthTrail,
   ) {
     const def = RUNTIME_SETTINGS[key];
-    if (profile === 'graded' || !def.levels.includes(level)) return denied();
+    if (!writable(level, key, actor)) return denied();
     const parsed = SettingWrite.safeParse(body);
     if (!parsed.success) {
       return fail('invalid_request', 'A numeric or null value and a version are required');
@@ -245,30 +318,9 @@ export function createSettingsService(deps: {
     }
     const after = value?.data ?? null;
     const source = auditSourceOf(actor, trail.requestId, trail.traceId);
-    const changedBy = writerId(actor);
     const result = await uow.transaction(async (repos): Promise<Result<SettingRows>> => {
-      if (level === 'workspace') {
-        const put = await putWorkspace(repos, key, version, after, changedBy, source);
-        return put.ok ? ok(await rowsIn(repos)) : put;
-      }
-      const { settings, audit } = repos;
-      const orgId = actor.kind === 'session' ? await settings.orgAdminOf(actor.userId) : undefined;
-      if (orgId === undefined)
-        return fail('forbidden', 'An organization owner or admin is required');
-      const changed = await settings.putOrg(orgId, key, version, after, changedBy);
-      if (changed === undefined) return conflict();
-      const before = def.schema.safeParse(changed.before?.value);
-      await recordAudit(audit, source, {
-        area: 'data',
-        action: 'org_setting_changed',
-        targetType: 'setting',
-        targetId: key,
-        summary: {
-          value: { before: before.success ? before.data : null, after },
-          version: changed.after.version,
-        },
-      });
-      return ok(await rowsIn(repos));
+      const applied = await applyIn(repos, { level, key, version, after, actor, source });
+      return applied.ok ? ok(await repos.settings.listLevels()) : applied;
     });
     if (!result.ok) return result;
     cache.invalidate(workspaceId);
@@ -306,13 +358,9 @@ export function createSettingsService(deps: {
     return ok(toEntry(first).before);
   }
 
-  /** Rollbacks need what a write needs, and the graded profile never changes settings. */
-  function canRollback(actor: Actor | undefined): actor is Writer {
-    return profile !== 'graded' && allows(actor);
-  }
-
   return {
     allows,
+    sessionLimits: async () => sessionLimits(await cachedRows()),
     async runtime(key: RuntimeSettingKey) {
       return effective(key, await cachedRows());
     },
@@ -344,7 +392,7 @@ export function createSettingsService(deps: {
       log: Logger,
       trail: AuthTrail,
     ): Promise<Result<WorkspaceSetting>> {
-      if (!canRollback(actor)) return denied();
+      if (!allows(actor) || !writable('workspace', key, actor)) return denied();
       const parsed = SettingRollback.safeParse(body);
       if (!parsed.success) return fail('invalid_request', 'to_version and version are required');
       const { to_version: toVersion, version } = parsed.data;
@@ -355,14 +403,21 @@ export function createSettingsService(deps: {
         if (target === undefined) {
           return fail('not_found', `Version ${String(toVersion)} is not in this setting's history`);
         }
-        const current = (await repos.settings.list()).find((row) => row.key === key);
+        const rows = await repos.settings.listLevels();
+        const current = rows.workspace.find((row) => row.key === key);
         if ((current?.version ?? 0) !== version) return conflict();
         const now = RUNTIME_SETTINGS[key].schema.safeParse(current?.value).data ?? null;
-        if (now === target.after) return ok(await rowsIn(repos));
-        const put = await putWorkspace(repos, key, version, target.after, writerId(actor), source, {
-          rollback_to: toVersion,
+        if (now === target.after) return ok(rows);
+        const applied = await applyIn(repos, {
+          level: 'workspace',
+          key,
+          version,
+          after: target.after,
+          actor,
+          source,
+          note: { rollback_to: toVersion },
         });
-        return put.ok ? ok(await rowsIn(repos)) : put;
+        return applied.ok ? ok(await repos.settings.listLevels()) : applied;
       });
       if (!result.ok) return result;
       cache.invalidate(workspaceId);
@@ -373,53 +428,59 @@ export function createSettingsService(deps: {
       );
       return ok(setting);
     },
-    async rollbackAll(
+    async rollbackSection(
       body: unknown,
       actor: Actor | undefined,
       log: Logger,
       trail: AuthTrail,
     ): Promise<Result<WorkspaceSetting[]>> {
-      if (!canRollback(actor)) return denied();
+      if (!allows(actor)) return denied();
       const parsed = SettingsRollback.safeParse(body);
       if (!parsed.success) {
+        return fail('invalid_request', 'section, before and versions are required');
+      }
+      const { section, before, versions } = parsed.data;
+      const keys = RuntimeSettingKey.options.filter((k) => RUNTIME_SETTINGS[k].section === section);
+      const sent = Object.keys(versions);
+      if (sent.length !== keys.length || keys.some((k) => versions[k] === undefined)) {
         return fail(
           'invalid_request',
-          'before and the version of every runtime setting are required',
+          `versions must name every ${section} setting: ${keys.join(', ')}`,
         );
       }
-      const { before, versions } = parsed.data;
+      if (keys.some((k) => !writable('workspace', k, actor))) return denied();
       const source = auditSourceOf(actor, trail.requestId, trail.traceId);
       const changed: RuntimeSettingKey[] = [];
       const result = await uow.transaction(async (repos): Promise<Result<SettingRows>> => {
         changed.length = 0;
-        const rows = await repos.settings.list();
-        for (const key of RuntimeSettingKey.options) {
-          const current = rows.find((row) => row.key === key);
-          if ((current?.version ?? 0) !== versions[key]) return conflict();
-          const then = await valueBefore(repos, key, before, current?.version ?? 0);
+        const rows = await repos.settings.listLevels();
+        // Keys in registry order, so two section rollbacks take row locks in the same order.
+        for (const key of keys) {
+          const version = versions[key] ?? 0;
+          const current = rows.workspace.find((row) => row.key === key);
+          if ((current?.version ?? 0) !== version) return conflict();
+          const then = await valueBefore(repos, key, before, version);
           if (!then.ok) return then;
           const now = RUNTIME_SETTINGS[key].schema.safeParse(current?.value).data ?? null;
           if (then.value === 'unchanged' || then.value === now) continue;
-          const put = await putWorkspace(
-            repos,
+          const applied = await applyIn(repos, {
+            level: 'workspace',
             key,
-            versions[key],
-            then.value,
-            writerId(actor),
+            version,
+            after: then.value,
+            actor,
             source,
-            {
-              rollback_before: before,
-            },
-          );
-          if (!put.ok) return put;
+            note: { rollback_before: before },
+          });
+          if (!applied.ok) return applied;
           changed.push(key);
         }
-        return ok(await rowsIn(repos));
+        return ok(await repos.settings.listLevels());
       });
       if (!result.ok) return result;
       cache.invalidate(workspaceId);
-      log.info({ before, keys: changed, workspaceId }, 'runtime settings rolled back');
-      return ok(RuntimeSettingKey.options.map((key) => effective(key, result.value)));
+      log.info({ section, before, keys: changed, workspaceId }, 'runtime settings rolled back');
+      return ok(keys.map((key) => effective(key, result.value)));
     },
     putOrg(
       key: RuntimeSettingKey,
@@ -429,7 +490,7 @@ export function createSettingsService(deps: {
       trail: AuthTrail,
     ) {
       // Keys belong to one workspace, so only a person can set what the whole org inherits.
-      if (actor?.kind !== 'session') return Promise.resolve(denied());
+      if (!allows(actor) || actor.kind !== 'session') return Promise.resolve(denied());
       return write('org', key, body, actor, log, trail);
     },
   };

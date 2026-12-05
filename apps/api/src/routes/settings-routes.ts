@@ -79,7 +79,7 @@ export function settingsRoutes(
         schema: {
           tags,
           description:
-            'Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Requires an admin session or an API key with settings:manage. ' +
+            'Set a runtime setting at the supplied version; null clears the workspace value so the org value or default applies. Security policy writes require an admin session. Other writes also accept an API key with settings:manage. ' +
             'Cookie sessions require x-relay-csrf: 1.',
           params: SettingParams,
           headers: csrfHeaders,
@@ -173,7 +173,7 @@ export function settingsRoutes(
       async (req, reply) =>
         sendResult(
           reply,
-          await controller.rollbackAll(req.body, actorOf(req), req.log, auditSourceFor(req)),
+          await controller.rollbackSection(req.body, actorOf(req), req.log, auditSourceFor(req)),
         ),
     );
     app.put(

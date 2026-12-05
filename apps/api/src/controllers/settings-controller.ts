@@ -44,8 +44,8 @@ export function createSettingsController(service: ReturnType<typeof createSettin
       const result = await service.rollback(key, body, actor, log, trail);
       return result.ok ? { status: 200, body: result.value } : toErrorResult(result.error);
     },
-    async rollbackAll(body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {
-      const result = await service.rollbackAll(body, actor, log, trail);
+    async rollbackSection(body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {
+      const result = await service.rollbackSection(body, actor, log, trail);
       return result.ok ? { status: 200, body: result.value } : toErrorResult(result.error);
     },
     async putOrg(

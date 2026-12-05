@@ -131,4 +131,14 @@ describe('prism-lite config', () => {
       'a'.repeat(32),
     );
   });
+
+  it('REQ-531: the ops console needs the admin token and is never served under production', () => {
+    const token = { PRISM_ADMIN_TOKEN: 'a'.repeat(32) };
+    expect(loadPrismConfig(BASE).opsConsole).toBe(false);
+    expect(loadPrismConfig({ ...BASE, PRISM_ADMIN_TOKEN: '' }).opsConsole).toBe(false);
+    expect(loadPrismConfig({ ...BASE, ...token }).opsConsole).toBe(true);
+    const production = loadPrismConfig({ ...BASE, ...token, RELAY_PROFILE: 'production' });
+    expect(production.adminToken).toBe('a'.repeat(32));
+    expect(production.opsConsole).toBe(false);
+  });
 });

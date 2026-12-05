@@ -14,6 +14,9 @@ export const FEATURE_FLAGS: Readonly<Record<EngineFeature, FlagName>> = {
   failure_routing: 'RELAY_FAILURE_ROUTING',
   failed_run_recovery: 'RELAY_RECOVERY',
   code_step: 'RELAY_EXT_CATALOG',
+  match_input_step: 'RELAY_EXT_CATALOG',
+  wait_event_step: 'RELAY_EXT_CATALOG',
+  connection_refs: 'RELAY_CONNECTIONS',
 };
 
 export interface FeatureRefusal {

@@ -38,9 +38,10 @@ export const SettingRollback = z.strictObject({
 export type SettingRollback = z.infer<typeof SettingRollback>;
 
 export const SettingsRollback = z.strictObject({
+  section: z.enum(['limits', 'security']),
   before: z.iso.datetime(),
-  // Every runtime key, so a key added later can't be left out and fail as a conflict.
-  versions: z.record(RuntimeSettingKey, SettingVersion),
+  // The observed version of each setting in the section; the api checks every one is named.
+  versions: z.partialRecord(RuntimeSettingKey, SettingVersion),
 });
 export type SettingsRollback = z.infer<typeof SettingsRollback>;
 

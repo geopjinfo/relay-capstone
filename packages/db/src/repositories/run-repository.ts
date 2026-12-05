@@ -80,6 +80,8 @@ export interface RunState {
   readonly workspaceId: string;
   /** Secret name to the version the trigger pinned (REQ-223); empty when none is referenced. */
   readonly secretPins: Readonly<Record<string, number>>;
+  /** Connection name to the version the trigger pinned (REQ-460); absent in fakes means none. */
+  readonly connectionPins?: Readonly<Record<string, number>>;
   /** The person who started a manual run (REQ-214); absent or null otherwise. */
   readonly triggeredByUserId?: string | null;
   /** The version the run executes (REQ-220); null for runs from before versions; absent in fakes. */
@@ -116,6 +118,8 @@ export interface NewRun {
   readonly traceParent: string | null;
   /** The secret versions this run uses (REQ-223); omitted means none. */
   readonly secretPins?: Readonly<Record<string, number>>;
+  /** The connection versions this run uses (REQ-460); omitted means none. */
+  readonly connectionPins?: Readonly<Record<string, number>>;
   /** Its job will carry priority credit (REQ-265), so only a credit-aware worker may claim it. */
   readonly priorityCredit?: boolean;
   /** A signed-in person's manual trigger (REQ-214). */
@@ -321,6 +325,7 @@ const COLUMNS = [
   'finished_at',
   'workspace_id',
   'secret_pins',
+  'connection_pins',
   'triggered_by_user_id',
   'workflow_version',
   'rerun_of',
@@ -357,6 +362,8 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
   const error = parseRunError(row.id, row.error);
   const pins = secretPins.safeParse(row.secret_pins);
   if (!pins.success) throw bad(row.id, 'secret_pins', pins.error);
+  const connectionPins = secretPins.safeParse(row.connection_pins);
+  if (!connectionPins.success) throw bad(row.id, 'connection_pins', connectionPins.error);
   return {
     id: row.id,
     workflowId: row.workflow_id,
@@ -377,6 +384,7 @@ export function toRunState(row: Pick<Selectable<RunsTable>, (typeof COLUMNS)[num
     finishedAt: row.finished_at,
     workspaceId: row.workspace_id,
     secretPins: pins.data,
+    connectionPins: connectionPins.data,
     triggeredByUserId: row.triggered_by_user_id,
     workflowVersion: row.workflow_version,
     rerunOf: row.rerun_of,
@@ -483,6 +491,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
           'trace_parent',
           'workspace_id',
           'secret_pins',
+          'connection_pins',
           'triggered_by_user_id',
           'workflow_version',
           'required_features',
@@ -505,6 +514,7 @@ export function createRunRepository(db: Kysely<Database>, scope?: WorkspaceScope
               sql<string | null>`${run.traceParent}`.as('trace_parent'),
               'workspace_id',
               sql<string>`${JSON.stringify(run.secretPins ?? {})}::jsonb`.as('secret_pins'),
+              sql<string>`${JSON.stringify(run.connectionPins ?? {})}::jsonb`.as('connection_pins'),
               sql<string | null>`${run.triggeredByUserId ?? null}`.as('triggered_by_user_id'),
               // A re-run of the original version pins that version; every other run takes the
               // serving one, which the WHERE below has just checked (REQ-230, D-326).

@@ -1,6 +1,6 @@
 import { pino } from 'pino';
 import { describe, expect, it, vi } from 'vitest';
-import type { RelayProfile } from '@relay/contract';
+import type { RelayProfile, RuntimeSettingKey } from '@relay/contract';
 import type {
   AuditEventRecord,
   AuditFilter,
@@ -23,6 +23,7 @@ const admin: Actor = {
   workspaceId: 'home',
   role: 'admin',
   grants: new Map(),
+  caps: new Map(),
 };
 const log = pino({ level: 'silent' });
 const trail = { requestId: 'request', traceId: null };
@@ -74,9 +75,13 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
       });
     },
   };
+  const deleteExpiredForPolicy = vi.fn(async () => {});
   const putOrg = versioned(orgRows);
-  const settings: SettingsRepository = {
+  const settings: Omit<SettingsRepository, 'lockSessionPolicy'> = {
     list,
+    async listLevels() {
+      return { workspace: await list(), org: [...orgRows.values()] };
+    },
     get: (key) => Promise.resolve(rows.get(key)),
     put: versioned(rows),
     listOrg: () => Promise.resolve([...orgRows.values()]),
@@ -84,13 +89,43 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     putOrg: (_orgId, key, version, value, actor) => putOrg(key, version, value, actor),
   };
   let time = 0;
+  let lockHeld = Promise.resolve();
   const service = createSettingsService({
     profile,
     workspaceId: 'home',
     env: { overrides, profileFromEnv: true },
     windowSeconds: 60,
     cache: createMemoryCache({ now: () => time }),
-    uow: { transaction: (fn) => fn({ settings, audit: { append }, auditRead }) },
+    uow: {
+      async transaction(fn) {
+        let releaseLock = () => {};
+        let held = false;
+        const lock = new Promise<void>((resolve) => {
+          releaseLock = resolve;
+        });
+        try {
+          return await fn({
+            settings: {
+              ...settings,
+              // Like pg_advisory_xact_lock: taking it again in the same transaction doesn't wait.
+              async lockSessionPolicy() {
+                if (held) return 'org_home';
+                held = true;
+                const previous = lockHeld;
+                lockHeld = lock;
+                await previous;
+                return 'org_home';
+              },
+            },
+            audit: { append },
+            auditRead,
+            sessions: { deleteExpiredForPolicy },
+          });
+        } finally {
+          releaseLock();
+        }
+      },
+    },
   });
   return {
     service,
@@ -100,17 +135,137 @@ function fixture(profile: RelayProfile = 'production', overrides = {}) {
     append,
     events,
     list,
+    deleteExpiredForPolicy,
+    putLimit: (key: RuntimeSettingKey, version: number, value: number | null) =>
+      service.put(key, { version, value }, admin, log, trail),
     advance(ms: number) {
       time += ms;
     },
     put: (version: number, value: unknown) =>
       service.put('api_key', { version, value }, admin, log, trail),
-    putOrg: (key: 'api_key' | 'hook_ip', version: number, value: unknown, actor: Actor = admin) =>
+    putOrg: (key: RuntimeSettingKey, version: number, value: unknown, actor: Actor = admin) =>
       service.putOrg(key, { version, value }, actor, log, trail),
   };
 }
 
 describe('runtime settings', () => {
+  it('REQ-436: validates inherited limits on org writes and when a workspace clears its override', async () => {
+    const f = fixture();
+    await expect(f.putLimit('session_idle_minutes', 0, 90)).resolves.toMatchObject({ ok: true });
+    await expect(f.putOrg('session_absolute_hours', 0, 1)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+
+    await expect(f.putLimit('session_idle_minutes', 1, 30)).resolves.toMatchObject({ ok: true });
+    await expect(f.putOrg('session_absolute_hours', 0, 1)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 1, source: 'org' },
+    });
+    await expect(f.service.sessionLimits()).resolves.toEqual({
+      idleSeconds: 1_800,
+      absoluteSeconds: 3_600,
+    });
+    expect(f.deleteExpiredForPolicy).toHaveBeenLastCalledWith('org_home', 1_800, 3_600);
+
+    await expect(f.putLimit('session_absolute_hours', 0, 2)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('session_idle_minutes', 2, 90)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('session_absolute_hours', 1, null)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(f.rows.get('session_absolute_hours')?.value).toBe(2);
+  });
+
+  it('REQ-436: org and workspace writes share the lock for the effective pair', async () => {
+    const f = fixture();
+    const results = await Promise.all([
+      f.putLimit('session_idle_minutes', 0, 90),
+      f.putOrg('session_absolute_hours', 0, 1),
+    ]);
+    expect(results.map((result) => (result.ok ? 'ok' : result.error.code)).sort()).toEqual([
+      'invalid_request',
+      'ok',
+    ]);
+    expect(f.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-436: an inherited admin TOTP policy binds the workspace', async () => {
+    const f = fixture();
+    await expect(f.putOrg('require_totp_for_admins', 0, 1)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('require_totp_for_admins', 0, 0)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'forbidden' },
+    });
+    await expect(f.service.runtime('require_totp_for_admins')).resolves.toMatchObject({
+      value: 1,
+      source: 'org',
+      readonly: true,
+    });
+  });
+
+  it('REQ-436: validates both effective limits against defaults, stored values and overrides', async () => {
+    const f = fixture('production', { session_idle_minutes: 90 });
+    await expect(f.putLimit('session_absolute_hours', 0, 1)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    expect(f.rows.size).toBe(0);
+    expect(f.append).not.toHaveBeenCalled();
+    await expect(f.putLimit('session_absolute_hours', 0, 2)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('session_idle_minutes', 0, 180)).resolves.toMatchObject({
+      ok: true,
+      value: { value: 90, source: 'env' },
+    });
+
+    const defaults = fixture();
+    await expect(defaults.putLimit('session_idle_minutes', 0, 721)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    await defaults.putLimit('session_absolute_hours', 0, 1);
+    await expect(defaults.putLimit('session_idle_minutes', 0, 61)).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'invalid_request' },
+    });
+    await expect(defaults.putLimit('session_idle_minutes', 0, 60)).resolves.toMatchObject({
+      ok: true,
+    });
+  });
+
+  it('REQ-436: concurrent edits of the two limits cannot both commit an invalid pair', async () => {
+    const f = fixture();
+    await f.service.runtime('session_idle_minutes');
+    const results = await Promise.all([
+      f.putLimit('session_idle_minutes', 0, 90),
+      f.putLimit('session_absolute_hours', 0, 1),
+    ]);
+    expect(results.map((result) => (result.ok ? 'ok' : result.error.code)).sort()).toEqual([
+      'invalid_request',
+      'ok',
+    ]);
+    expect(f.rows.size).toBe(1);
+    expect(f.append).toHaveBeenCalledTimes(1);
+  });
+
+  it('REQ-436: expires sessions against the stricter limits before a policy change commits', async () => {
+    const f = fixture();
+    await f.putLimit('session_absolute_hours', 0, 1);
+    await f.putLimit('session_absolute_hours', 1, 12);
+    await f.putLimit('session_idle_minutes', 0, 5);
+    await f.putLimit('session_idle_minutes', 1, 30);
+    expect(f.deleteExpiredForPolicy.mock.calls).toEqual([
+      ['org_home', 1_800, 3_600],
+      ['org_home', 1_800, 3_600],
+      ['org_home', 300, 43_200],
+      ['org_home', 300, 43_200],
+    ]);
+    expect(f.deleteExpiredForPolicy.mock.invocationCallOrder).toHaveLength(4);
+    for (const [index, order] of f.deleteExpiredForPolicy.mock.invocationCallOrder.entries()) {
+      expect(order).toBeGreaterThan(f.append.mock.invocationCallOrder[index] ?? Infinity);
+    }
+  });
+
   it('REQ-446: records the API key as the editor and audit actor', async () => {
     const f = fixture();
     const key = {
@@ -527,8 +682,8 @@ describe('settings history and rollback', () => {
     await f.put(1, 30); // :02
     await f.service.put('hook_workflow', { version: 1, value: 6 }, admin, log, trail); // :03
     await f.service.put('hook_ip', { version: 0, value: 7 }, admin, log, trail); // :04
-    const result = await f.service.rollbackAll(
-      { before: cut, versions: { api_key: 2, hook_workflow: 2, hook_ip: 1 } },
+    const result = await f.service.rollbackSection(
+      { section: 'limits', before: cut, versions: { api_key: 2, hook_workflow: 2, hook_ip: 1 } },
       admin,
       log,
       trail,
@@ -540,8 +695,8 @@ describe('settings history and rollback', () => {
     expect(f.events.at(-1)?.summary).toMatchObject({ rollback_before: cut });
     // Three keys changed; nothing to do writes nothing.
     expect(f.append).toHaveBeenCalledTimes(8);
-    const again = await f.service.rollbackAll(
-      { before: cut, versions: { api_key: 3, hook_workflow: 3, hook_ip: 2 } },
+    const again = await f.service.rollbackSection(
+      { section: 'limits', before: cut, versions: { api_key: 3, hook_workflow: 3, hook_ip: 2 } },
       admin,
       log,
       trail,
@@ -560,10 +715,15 @@ describe('settings history and rollback', () => {
     f.events.splice(0, 2);
     const versions = { api_key: 3, hook_workflow: 0, hook_ip: 0 };
     await expect(
-      f.service.rollbackAll({ before: '2025-01-01T00:00:00Z', versions }, admin, log, trail),
+      f.service.rollbackSection(
+        { section: 'limits', before: '2025-01-01T00:00:00Z', versions },
+        admin,
+        log,
+        trail,
+      ),
     ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
     await expect(
-      f.service.rollbackAll({ before: cut, versions }, admin, log, trail),
+      f.service.rollbackSection({ section: 'limits', before: cut, versions }, admin, log, trail),
     ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
     expect(f.rows.get('api_key')?.value).toBe(40);
   });
@@ -574,25 +734,94 @@ describe('settings history and rollback', () => {
     const versions = { api_key: 0, hook_workflow: 0, hook_ip: 0 };
     await f.put(0, 20);
     await expect(
-      f.service.rollbackAll({ before, versions }, admin, log, trail),
+      f.service.rollbackSection({ section: 'limits', before, versions }, admin, log, trail),
     ).resolves.toMatchObject({
       ok: false,
       error: { code: 'revision_conflict' },
     });
     await expect(
-      f.service.rollbackAll({ before, versions: { api_key: 1 } }, admin, log, trail),
+      f.service.rollbackSection(
+        { section: 'limits', before, versions: { api_key: 1 } },
+        admin,
+        log,
+        trail,
+      ),
     ).resolves.toMatchObject({ ok: false, error: { code: 'invalid_request' } });
     for (let v = 1; v <= SETTING_HISTORY_MAX; v += 1) await f.put(v, v + 20);
     await expect(
-      f.service.rollbackAll(
-        { before, versions: { ...versions, api_key: SETTING_HISTORY_MAX + 1 } },
+      f.service.rollbackSection(
+        { section: 'limits', before, versions: { ...versions, api_key: SETTING_HISTORY_MAX + 1 } },
         admin,
         log,
         trail,
       ),
     ).resolves.toMatchObject({ ok: false, error: { code: 'range_too_large' } });
     await expect(
-      f.service.rollbackAll({ before, versions }, { ...admin, role: 'viewer' }, log, trail),
+      f.service.rollbackSection(
+        { section: 'limits', before, versions },
+        { ...admin, role: 'viewer' },
+        log,
+        trail,
+      ),
     ).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } });
+  });
+
+  it('REQ-444, REQ-436: a session-policy rollback keeps the policy lock, limit check and expiry cleanup', async () => {
+    const f = fixture();
+    await f.putLimit('session_idle_minutes', 0, 90);
+    await f.putLimit('session_idle_minutes', 1, 20);
+    f.deleteExpiredForPolicy.mockClear();
+    // Back to 90 minutes: looser, so sessions are cleaned at the tighter of the two (20).
+    await expect(
+      f.service.rollback('session_idle_minutes', { to_version: 1, version: 2 }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: true, value: { value: 90, version: 3 } });
+    expect(f.deleteExpiredForPolicy).toHaveBeenCalledWith('org_home', 1_200, 43_200);
+    // A rollback that breaks the idle-under-absolute rule is refused like a PUT.
+    await expect(f.putLimit('session_idle_minutes', 3, 60)).resolves.toMatchObject({ ok: true });
+    await expect(f.putLimit('session_absolute_hours', 0, 1)).resolves.toMatchObject({ ok: true });
+    await expect(
+      f.service.rollback('session_idle_minutes', { to_version: 1, version: 4 }, admin, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    expect(f.rows.get('session_idle_minutes')?.value).toBe(60);
+    // Session policy is a person's call: a key may not roll it back, alone or with its section.
+    const key = {
+      kind: 'api_key',
+      keyId: 'key_settings',
+      workspaceId: 'home',
+      scopes: ['settings:manage'],
+    } as const;
+    await expect(
+      f.service.rollback('session_idle_minutes', { to_version: 1, version: 4 }, key, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    const versions = {
+      session_idle_minutes: 4,
+      session_absolute_hours: 1,
+      require_totp_for_admins: 0,
+    };
+    const before = '2025-01-01T00:00:00Z';
+    await expect(
+      f.service.rollbackSection({ section: 'security', before, versions }, key, log, trail),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } });
+    await expect(
+      f.service.rollbackSection(
+        { section: 'security', before, versions: { session_idle_minutes: 4 } },
+        admin,
+        log,
+        trail,
+      ),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'invalid_request' } });
+    // Before any change: every security value goes back to unset, as one section.
+    const restored = await f.service.rollbackSection(
+      { section: 'security', before, versions },
+      admin,
+      log,
+      trail,
+    );
+    expect(restored).toMatchObject({ ok: true });
+    expect(restored.ok ? restored.value.map((s) => [s.key, s.source]) : []).toEqual([
+      ['session_idle_minutes', 'default'],
+      ['session_absolute_hours', 'default'],
+      ['require_totp_for_admins', 'default'],
+    ]);
   });
 });
