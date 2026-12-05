@@ -5,7 +5,7 @@ import type { Database } from '../schema/tables.js';
 const workspaceColumns = ['id', 'org_id', 'name'] as const;
 const projectColumns = ['id', 'workspace_id', 'name', 'parent_id', 'is_default'] as const;
 
-/** How deep projects nest; migration 0050's trigger holds the same limit (REQ-451). */
+/** How deep projects nest; migration 0052's trigger holds the same limit (REQ-451). */
 export const PROJECT_MAX_DEPTH = 5;
 
 /** A rename's result, with the old name for the audit row. */
@@ -71,7 +71,7 @@ export function createHierarchyRepository(
   const scopedProjects = db.selectFrom('projects').where('workspace_id', '=', workspaceId);
 
   /**
-   * The same rules migration 0050's trigger enforces, checked first so a refusal is an answer and
+   * The same rules migration 0052's trigger enforces, checked first so a refusal is an answer and
    * not an aborted transaction. The advisory lock is the trigger's, so the check and the write it
    * guards see the same tree.
    */

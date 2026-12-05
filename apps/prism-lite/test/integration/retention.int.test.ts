@@ -60,7 +60,10 @@ it('REQ-596: skips locked and held reservations, keeps ledger totals, and applie
 
   const url = new URL(db.url);
   url.searchParams.set('options', '-c role=relay_purge');
-  const purgeDb = createDb(new pg.Pool({ connectionString: url.toString() }));
+  const purgePool = new pg.Pool({ connectionString: url.toString() });
+  // DROP DATABASE WITH (FORCE) at teardown ends idle clients with 57P01; don't let it surface.
+  purgePool.on('error', () => undefined);
+  const purgeDb = createDb(purgePool);
   const purge = createPurgeRepository(purgeDb);
   const lock = await db.pool.connect();
   try {

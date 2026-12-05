@@ -65,6 +65,8 @@ it('REQ-597: refuses startup when a required Prism privilege is missing', async 
       ['SELECT', 'requests'],
       ['SELECT', 'capture_settings'],
       ['INSERT', 'request_bodies'],
+      ['SELECT', 'model_prices'],
+      ['SELECT', 'routes'],
     ] as const) {
       await db.pool.query(`REVOKE ${privilege} ON prism.${table} FROM prism_gateway`);
       try {

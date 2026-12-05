@@ -1,0 +1,148 @@
+import { useId, useState, type JSX, type ReactNode } from 'react';
+import { BRANCH_NAME_MAX, branchName, type BranchNames } from './condition-model.js';
+
+/** What the editor works out for the selected condition (REQ-320). */
+export interface ConditionData {
+  /** The values the left side can take, when the trigger or a step says; null when unknown. */
+  readonly choices: readonly string[] | null;
+  /** Why "is more than" or "is less than" can't work on each side, or null. */
+  readonly numeric: { readonly left: string | null; readonly right: string | null } | null;
+  readonly names: BranchNames;
+  readonly onNames: (names: BranchNames) => void;
+}
+
+const INPUT = 'w-full rounded-control border px-2 py-1';
+// Options carry positions, not the values: a choice comes from the definition and could be any text.
+const OTHER = 'other';
+const PICK = 'pick';
+
+function BranchName(props: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChange: (text: string) => void;
+  onLeave: () => void;
+}): JSX.Element {
+  const id = useId();
+  return (
+    <div className="grid gap-1 text-sm">
+      <label htmlFor={id} className="font-medium">
+        {props.label}
+      </label>
+      <input
+        id={id}
+        value={props.value}
+        maxLength={BRANCH_NAME_MAX}
+        placeholder={props.placeholder}
+        onChange={(e) => {
+          props.onChange(e.target.value);
+        }}
+        onBlur={props.onLeave}
+        className={INPUT}
+      />
+    </div>
+  );
+}
+
+/**
+ * A condition step as a sentence (REQ-320): "If [value] [comparison] [compare with]", then a name
+ * for each way out. The value and comparison are the generated fields passed in; the right side
+ * becomes a select when the value is a field with known choices, with "Other value…" for the rest.
+ */
+export function ConditionForm(props: {
+  data: ConditionData;
+  right: string;
+  leftField: ReactNode;
+  opField: ReactNode;
+  /** The plain right-side field, labelled for when it isn't one of the choices. */
+  rightField: ReactNode;
+  onRight: (value: string) => void;
+  onLeave: () => void;
+}): JSX.Element {
+  const { data } = props;
+  const id = useId();
+  const choices = data.choices;
+  const listed = choices !== null && choices.includes(props.right);
+  // A value outside the choices (or typed before they were known) stays editable as text.
+  const [other, setOther] = useState(!listed && props.right !== '');
+  const typing = choices === null || other || (!listed && props.right !== '');
+  const warning = [
+    data.numeric?.left == null ? null : `the value: ${data.numeric.left}`,
+    data.numeric?.right == null ? null : `compare with: ${data.numeric.right}`,
+  ].filter((w): w is string => w !== null);
+
+  return (
+    <section aria-labelledby={`${id}-if`} className="grid gap-3">
+      <h4 id={`${id}-if`} className="m-0 text-sm">
+        If
+      </h4>
+      {props.leftField}
+      {props.opField}
+      {choices !== null && (
+        <div className="grid gap-1 text-sm">
+          <label htmlFor={`${id}-choice`} className="font-medium">
+            Compare with
+          </label>
+          <select
+            id={`${id}-choice`}
+            value={
+              typing
+                ? OTHER
+                : props.right === ''
+                  ? PICK
+                  : `c${String(choices.indexOf(props.right))}`
+            }
+            onChange={(e) => {
+              const v = e.target.value;
+              setOther(v === OTHER);
+              const picked = v.startsWith('c') ? choices[Number(v.slice(1))] : undefined;
+              if (picked !== undefined) props.onRight(picked);
+              props.onLeave();
+            }}
+            className={INPUT}
+          >
+            {!typing && props.right === '' && <option value={PICK}>Pick one</option>}
+            {choices.map((c, i) => (
+              <option key={c} value={`c${String(i)}`}>
+                {c}
+              </option>
+            ))}
+            <option value={OTHER}>Other value…</option>
+          </select>
+        </div>
+      )}
+      {typing && props.rightField}
+      {/* Always in the page, so a screen reader hears the warning when a change brings it. */}
+      <p role="status" className="m-0 text-xs text-warning-text empty:hidden">
+        {warning.length > 0
+          ? `To check: this comparison needs two numbers, and ${warning.join('; ')}. A run that reaches it fails.`
+          : ''}
+      </p>
+      <h4 className="m-0 text-sm">Then</h4>
+      <BranchName
+        label="Name for Yes"
+        placeholder="Yes"
+        value={data.names.on_true ?? ''}
+        onChange={(text) => {
+          data.onNames({ ...data.names, on_true: text });
+        }}
+        onLeave={() => {
+          data.onNames({ ...data.names, on_true: branchName(data.names.on_true ?? '') });
+          props.onLeave();
+        }}
+      />
+      <BranchName
+        label="Name for No"
+        placeholder="No"
+        value={data.names.on_false ?? ''}
+        onChange={(text) => {
+          data.onNames({ ...data.names, on_false: text });
+        }}
+        onLeave={() => {
+          data.onNames({ ...data.names, on_false: branchName(data.names.on_false ?? '') });
+          props.onLeave();
+        }}
+      />
+    </section>
+  );
+}

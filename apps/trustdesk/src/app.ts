@@ -9,13 +9,17 @@ import {
 import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { DeskController } from './controllers/desk-controller.js';
+import type { GuardController } from './controllers/guard-controller.js';
 import type { KbController } from './controllers/kb-controller.js';
 import type { PolicyController } from './controllers/policy-controller.js';
 import type { TicketController } from './controllers/ticket-controller.js';
+import type { ToolController } from './controllers/tool-controller.js';
 import { deskRoutes } from './routes/desk-routes.js';
+import { guardRoutes } from './routes/guard-routes.js';
 import { kbRoutes } from './routes/kb-routes.js';
 import { policyRoutes } from './routes/policy-routes.js';
 import { ticketRoutes } from './routes/ticket-routes.js';
+import { toolRoutes } from './routes/tool-routes.js';
 
 export const BODY_LIMIT_BYTES = 1_048_576;
 
@@ -27,6 +31,8 @@ export interface AppDeps {
   readonly kb?: KbController;
   readonly policy?: PolicyController;
   readonly desk?: DeskController;
+  readonly tools?: ToolController;
+  readonly guard?: GuardController;
 }
 
 export type TrustdeskFastify = ReturnType<typeof buildApp>;
@@ -60,11 +66,18 @@ export function buildApp(deps: AppDeps) {
         version: deps.version,
         description:
           'Support desk for the Relay TrustDesk showcase. Every route but /health and ' +
-          '/openapi.json takes `Authorization: Bearer <token>`, checked with Relay. ' +
+          '/openapi.json takes `Authorization: Bearer <token>`, checked with Relay, except the ' +
+          'refund review tool, which takes only the gated order_action credential. ' +
           'Every error is ' +
           '`{"error": {"code", "message"}}`.',
       },
-      components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+      components: {
+        securitySchemes: {
+          bearer: { type: 'http', scheme: 'bearer' },
+          // REQ-545: the gated node's credential, not a Relay token.
+          toolToken: { type: 'http', scheme: 'bearer' },
+        },
+      },
     },
     transform: jsonSchemaTransform,
   });
@@ -78,6 +91,8 @@ export function buildApp(deps: AppDeps) {
     if (deps.kb !== undefined) kbRoutes(scoped, deps.kb);
     if (deps.policy !== undefined) policyRoutes(scoped, deps.policy);
     if (deps.desk !== undefined) deskRoutes(scoped, deps.desk);
+    if (deps.tools !== undefined) toolRoutes(scoped, deps.tools);
+    if (deps.guard !== undefined) guardRoutes(scoped, deps.guard);
     done();
   });
   return app;

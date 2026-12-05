@@ -31,5 +31,17 @@ export function createKbRepository(pool: pg.Pool): KbRepository {
       );
       return z.array(Hit).parse(res.rows);
     },
+
+    async chunks(ids) {
+      if (ids.length === 0) return [];
+      const res = await pool.query(
+        `SELECT c.chunk_id, c.doc_id, d.title, d.audience, d.version, c.heading, c.text
+         FROM unnest($1::text[]) WITH ORDINALITY AS want(chunk_id, n)
+         JOIN trustdesk.kb_chunks c USING (chunk_id) JOIN trustdesk.kb_documents d USING (doc_id)
+         ORDER BY want.n`,
+        [ids],
+      );
+      return z.array(Hit.omit({ score: true })).parse(res.rows);
+    },
   };
 }

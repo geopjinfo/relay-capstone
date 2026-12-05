@@ -160,7 +160,7 @@ export interface WorkflowService {
   validate(definition: WorkflowDefinition): Promise<ValidationView>;
 }
 
-/** Each check starts a sandbox thread (about 60 ms, E-018), so one publish runs at most these. */
+/** Each check starts a sandbox thread (about 60 ms, E-020), so one publish runs at most these. */
 export const MAX_CODE_CHECKS = 25;
 
 // The audit summary names the workflow and its status, never the definition (REQ-215).

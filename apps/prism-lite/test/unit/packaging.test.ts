@@ -34,7 +34,8 @@ describe('apps/prism-lite/Dockerfile', () => {
 
   it('REQ-127: ships its migrations with the build', () => {
     const pkg: unknown = JSON.parse(read('apps/prism-lite/package.json'));
-    expect(pkg).toHaveProperty('files', ['dist', 'migrations', '!dist/**/*.tsbuildinfo']);
+    // REQ-521: the bundled pack ships too, for the showcase's prism-migrate.
+    expect(pkg).toHaveProperty('files', ['dist', 'migrations', 'data', '!dist/**/*.tsbuildinfo']);
   });
 });
 
