@@ -247,6 +247,37 @@ it('REQ-437: graded keeps its read-only Admin behavior', async () => {
   expect(calls.some(({ path }) => path === '/api-keys')).toBe(false);
 });
 
+it('REQ-437: graded ignores the integrations flag and keeps endpoint-based Schedules', async () => {
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/schedules',
+    routes: {
+      ...SCHEDULE_ROUTES,
+      'GET /ops/flags': () => boot({ profile: 'graded', disabled: 'RELAY_SCHEDULES' }),
+    },
+  });
+
+  expect(await screen.findByText('0 0 * * *')).toBeInTheDocument();
+  expect(screen.queryByText('RELAY_SCHEDULES')).not.toBeInTheDocument();
+  expect(calls).toContainEqual(
+    expect.objectContaining({ method: 'GET', path: '/catalog/workflows?limit=50' }),
+  );
+});
+
+it('REQ-437: Schedules loads nothing when the Admin access check fails', async () => {
+  const { calls } = renderSignedIn({
+    hash: '#/settings/admin/schedules',
+    routes: {
+      ...SCHEDULE_ROUTES,
+      'GET /ops/flags': () => boot({ disabled: 'RELAY_SCHEDULES' }),
+      'GET /audit-events?limit=1': () => apiError(500, 'internal', 'Boom'),
+    },
+  });
+
+  expect(await screen.findByText('Could not verify Admin settings.')).toBeInTheDocument();
+  expect(calls.some(({ path }) => path.startsWith('/catalog/'))).toBe(false);
+  expect(calls.some(({ path }) => path.includes('/schedule'))).toBe(false);
+});
+
 it('REQ-437: a demo-token tab makes no Admin integration calls', async () => {
   const { calls } = renderConsole({ hash: '#/settings/admin/schedules' });
 

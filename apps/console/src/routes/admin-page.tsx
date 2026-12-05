@@ -177,7 +177,10 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
       if (settings.isError) return null;
       if (verified === undefined) return <Loading />;
     }
-    if (page === 'schedules' && verified === undefined && !settings.isError) return <Loading />;
+    if (page === 'schedules' && verified === undefined) {
+      // Schedule data waits for the access and flag check, so a failed check loads nothing.
+      return settings.isError ? null : <Loading />;
+    }
     if (isManagementPage(page) && !writable) {
       return graded ? null : <p>Only admins and owners can manage {MANAGEMENT_PAGES[page]}.</p>;
     }
@@ -185,8 +188,8 @@ function AdminSettingsPage({ page }: { page: AdminPageId }): JSX.Element {
     if (disabled !== undefined)
       return (
         <p>
-          This section is disabled for this deployment. Enable <code>{disabled}</code> on the API to
-          use it.
+          This section is disabled for this deployment. Enable <code>{disabled}</code> and the
+          settings it needs, then restart the affected processes.
         </p>
       );
     switch (page) {

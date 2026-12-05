@@ -24,7 +24,7 @@ export interface FlagDefinition {
   readonly defaults: Readonly<Record<RelayProfile, boolean>>;
   /** Which processes read it; /ops/flags shows the api's view. */
   readonly readBy: readonly ('api' | 'worker')[];
-  /** Omit production-only presentation flags from the graded flag response after validation. */
+  /** Omit production-only presentation flags from the graded flag response after validation, so the pinned graded /ops/flags list stays as v1 shipped it. */
   readonly reportInGraded?: false;
 }
 
