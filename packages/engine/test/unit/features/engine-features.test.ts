@@ -75,7 +75,7 @@ describe('engine features (REQ-223b)', () => {
     ).toEqual(['code_step', 'match_input_step', 'wait_event_step']);
   });
 
-  it('REQ-207: every extension node type has an engine feature a run can need', () => {
+  it('REQ-284, REQ-623: every extension node type has an engine feature a run can need', () => {
     for (const type of EXTENSION_NODE_TYPES) {
       expect(ENGINE_FEATURES).toContain(EXTENSION_STEP_FEATURES[type]);
     }
