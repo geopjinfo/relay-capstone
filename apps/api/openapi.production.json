@@ -32571,7 +32571,32 @@
                       "minimum": 0,
                       "maximum": 9007199254740991
                     },
-                    "idempotency_key_format": { "type": "string", "enum": ["{run_id}:{step_seq}"] }
+                    "idempotency_key_format": { "type": "string", "enum": ["{run_id}:{step_seq}"] },
+                    "effects": {
+                      "description": "Each listed side-effect node's idempotency badge within one run (REQ-480); a re-run's keys are new, so any of them may repeat (REQ-482). Always sent since REQ-482; optional so a console reads an older api",
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "node_id": { "type": "string" },
+                          "support": {
+                            "type": "string",
+                            "enum": ["honoured", "not_honoured", "unknown"]
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": ["node_type", "vendor", "connection", "default"]
+                          },
+                          "by": { "type": ["string", "null"] }
+                        },
+                        "required": ["node_id", "support", "source", "by"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "acknowledgement_required": {
+                      "description": "True when any list has an entry: the console asks for an acknowledgement first. Always sent since REQ-482",
+                      "type": "boolean"
+                    }
                   },
                   "required": [
                     "already_happened",
@@ -33454,6 +33479,11 @@
                     "default": "original",
                     "type": "string",
                     "enum": ["original", "current"]
+                  },
+                  "acknowledge_repeats": {
+                    "description": "The caller saw that side effects may repeat under the new run's keys; recorded in the audit row (REQ-482)",
+                    "type": "boolean",
+                    "enum": [true]
                   }
                 },
                 "required": ["confirm"],

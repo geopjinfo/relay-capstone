@@ -143,7 +143,7 @@ import { createCancelService } from './services/cancel-service.js';
 import { createLimitsSweeper, type LimitsSweeper } from './services/limits-sweeper-service.js';
 import { createCompileService, type CompileFn } from './services/compile-service.js';
 import { createSandboxService } from './services/sandbox-service.js';
-import { createRerunPreviewService } from './services/rerun-preview.js';
+import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
@@ -985,7 +985,22 @@ export function wireApi(w: Wiring): WiredApi {
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
           rerunRoutes(
-            createRerunController(triggerService, createRerunPreviewService(uow, w.catalog)),
+            createRerunController(
+              triggerService,
+              createRerunPreviewService(
+                uow,
+                w.catalog,
+                connectionsOn
+                  ? connectionDeclarations(
+                      createUnitOfWork(
+                        w.db,
+                        (ex) => ({ connections: createConnectionRepository(ex, DEFAULT_SCOPE) }),
+                        hooks,
+                      ),
+                    )
+                  : undefined,
+              ),
+            ),
           ),
           bulkActionRoutes(
             createBulkActionController(
