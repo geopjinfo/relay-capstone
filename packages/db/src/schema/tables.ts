@@ -457,6 +457,19 @@ export interface SlackUserLinksTable {
   linked_at: Defaulted<Date>;
 }
 
+/** A conversation the Teams bot is installed in (REQ-462); kept, marked removed, after removal. */
+export interface TeamsConversationsTable {
+  workspace_id: string;
+  tenant_id: string;
+  conversation_id: string;
+  conversation_type: 'channel' | 'groupChat' | 'personal';
+  service_url: string;
+  name: string;
+  installed_at: Defaulted<Date>;
+  removed_at: Date | null;
+  updated_at: Defaulted<Date>;
+}
+
 /** A one-time code offered to an unlinked Slack user; only its SHA-256 is kept (REQ-461). */
 export interface SlackLinkCodesTable {
   code_hash: Buffer;
@@ -845,6 +858,7 @@ export interface Database {
   ai_budget_holds: AiBudgetHoldsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
+  teams_conversations: TeamsConversationsTable;
   integrations: IntegrationsTable;
   integration_versions: IntegrationVersionsTable;
   integration_defs: IntegrationDefsTable;
