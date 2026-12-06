@@ -2744,6 +2744,16 @@ Part one, budgets (D-1352):
 - Only owners and admins change budgets, from a signed-in session (`ai:manage`; no API key can), and each change is an `ai_budget_changed` audit event with the scope, workflow, and the limit before and after.
 - With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged. Nothing yet stops a call: the worker reads budgets from part two.
 
+Part two, holds in the worker (D-1353):
+
+- With `RELAY_AI_BUDGETS` on the workers too (they refuse it without `RELAY_COST_LEDGER`), every `ai` step attempt, before it calls the model and after its cancel check, holds the most it can cost in `ai_budget_holds` (migration 0070) in its own fenced transaction: both of its calls, the repair resending the prompt with a full reply and the errors, priced at `AI_MODEL`'s price in force. The prompt is counted at three characters a token, as Prism-lite does.
+- The hold fits when, for every budget covering the run (the workspace's, its workflow's, and the run caps for every workflow and for its own), spend booked this UTC month (for a run cap, this run's) plus live holds of other attempts plus this hold is at most the limit. A model with no price holds nothing, but a budget already spent still stops it.
+- If it doesn't fit, the step fails permanent `ai_budget_exceeded` without calling the model, and the run ends `failed`. The message names the budget, its limit, what is spent and held, and what the step could cost.
+- Holds in one workspace are taken one at a time, so two workers can't both fit into the last of a budget. A retry of the same attempt replaces its own hold.
+- The attempt's result checkpoint books the real cost in the ledger and drops the hold in the same transaction, on every outcome, cancel included. A hold left by a crash or a lost lease stops counting after both calls' timeouts plus a lease, and is cleared by the next hold in that workspace.
+- A gateway's 402 (budget) stays a permanent failure and its 429 (rate limit) a retried one, as REQ-054 classifies them.
+- With the flag off, and always under graded, nothing is held and no step is refused.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

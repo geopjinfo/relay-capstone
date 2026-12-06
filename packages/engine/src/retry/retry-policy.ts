@@ -41,6 +41,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   ai_output_invalid: 'permanent',
   // REQ-234: the run's budget is spent; a retry would only spend more.
   ai_token_cap: 'permanent',
+  // REQ-417: the budget is spent until an admin raises it or the month turns; a retry can't fit.
+  ai_budget_exceeded: 'permanent',
   response_too_large: 'permanent',
   upstream_invalid_response: 'permanent',
   invalid_comparison: 'permanent',

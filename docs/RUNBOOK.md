@@ -472,12 +472,14 @@ With `RELAY_COST_LEDGER=true` on the workers (production profile only), every mo
 
 ## AI budgets
 
-With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), owners and admins set AI budgets in micro-dollars at `/ai/budgets` (REQ-417, D-1352): a monthly budget for the workspace and for each workflow, and a cap per run. Months start at midnight UTC on the first. Part one only records budgets and shows spend against them; no call is stopped yet.
+With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), owners and admins set AI budgets in micro-dollars at `/ai/budgets` (REQ-417, D-1352): a monthly budget for the workspace and for each workflow, and a cap per run. Months start at midnight UTC on the first. With the flag also on the workers (D-1353), each `ai` step holds the most it can cost before calling the model, and fails `ai_budget_exceeded` when that doesn't fit. Turn it on for every worker at once: a worker without it neither holds nor checks.
 
 - **Set or change one.** Signed in as an owner or admin: `PUT /ai/budgets` with `{"scope":"workspace","limit_micros":"50000000"}` ($50), `{"scope":"workflow","workflow_id":"wf_x","limit_micros":"…"}`, or `{"scope":"run","limit_micros":"…"}` (add `workflow_id` for one workflow's runs). API keys can't change budgets. Every change is an `ai_budget_changed` audit event with the limit before and after.
 - **422 `budget_not_nested`.** A budget would be larger than one it spends inside, or lowering one would leave a budget inside it larger. The error's details name each pair. Change them in order: raise the outer one first, or lower the inner one first.
 - **Spend reads zero.** Spend comes from `ai_cost_ledger`, so check `RELAY_COST_LEDGER=true` on the workers, and that the calls were booked this month (`SELECT sum(cost_micros) FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`). `unpriced` calls add nothing; give their model a price.
-- **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the api and restart; the rows stay in `ai_budgets` and come back when it's on again.
+- **Runs fail `ai_budget_exceeded`.** The run's error names the budget, its limit, what is spent, what other running steps hold and what this step could cost. A step holds both its calls at full length (prompt plus `AI_MAX_TOKENS`, twice), so a budget with less room than that refuses even if the real call would be cheaper; lower `AI_MAX_TOKENS` or raise the budget. Re-run the run once there is room. To see what is held now: `SELECT workflow_id, run_id, hold_micros, expires_at FROM ai_budget_holds WHERE workspace_id = $1 AND expires_at > now();`. A hold left by a crashed worker stops counting after twice `AI_TIMEOUT_MS` plus `WORKER_LEASE_MS`.
+- **A model with no price.** It holds nothing, so only a budget already spent stops it. Give `AI_MODEL` a price in `ai_prices` (above) so holds mean something.
+- **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the workers to stop holding, and on the api to hide the routes; restart them; the rows stay in `ai_budgets` and come back when it's on again.
 
 ## Secrets store
 

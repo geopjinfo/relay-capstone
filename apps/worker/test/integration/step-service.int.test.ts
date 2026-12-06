@@ -37,6 +37,7 @@ import { createTestDatabase, type TestDatabase } from '../../../../test/harness/
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService, type ExecutorRegistry } from '../../src/services/step-service.js';
+import type { AiBudgetHolds } from '../../src/services/budget-hold.js';
 
 const WORLD = 'http://mock.test';
 const catalog = loadCatalog(
@@ -90,10 +91,12 @@ function service(
   overrides: ExecutorRegistry = {},
   enforceLimits = false,
   costLedger = false,
+  aiBudgets?: AiBudgetHolds,
 ) {
   return createStepService({
     enforceLimits,
     costLedger,
+    ...(aiBudgets === undefined ? {} : { aiBudgets }),
     uow,
     catalog,
     stepCeiling: 1_000,
@@ -1150,6 +1153,153 @@ describe('step attempts and tokens', () => {
     );
     expect((await usage(runId)).run?.status).toBe('succeeded');
     expect(await ledger(runId)).toEqual([]);
+  });
+
+  describe('AI budget holds (REQ-417)', () => {
+    // $1 per million tokens either way, so a hold in micro-dollars is its token count.
+    const HOLDS: AiBudgetHolds = { model: 'budget-test-model', maxTokens: 512, timeoutMs: 15_000 };
+    beforeAll(async () => {
+      await db.pool.query(
+        `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source)
+         VALUES ('budget-test-model', now() - interval '1 day', 1000000, 1000000, 'test')`,
+      );
+    });
+    beforeEach(async () => {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    });
+    afterAll(async () => {
+      await db.pool.query('DELETE FROM ai_budgets');
+      await db.pool.query('DELETE FROM ai_budget_holds');
+    });
+    const budget = (scope: string, workflowId: string, limit: number) =>
+      db.pool.query(
+        `INSERT INTO ai_budgets (workspace_id, scope, workflow_id, limit_micros)
+         VALUES ('ws_default', $1, $2, $3)`,
+        [scope, workflowId, limit],
+      );
+    const holdsOf = async (runId: string) =>
+      (await db.pool.query('SELECT 1 FROM ai_budget_holds WHERE run_id = $1', [runId])).rowCount;
+    const run = (provider: AiProvider, runId: string, holds: AiBudgetHolds | null = HOLDS) =>
+      claim(runId).then((lease) =>
+        service(2, { ai: ai(provider) }, false, true, holds ?? undefined).runHandler(lease, ctx()),
+      );
+
+    it('REQ-417: a step whose most expensive outcome does not fit the workspace budget fails before calling the model', async () => {
+      await budget('workspace', '', 1_000);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, runId);
+      expect(provider.calls).toHaveLength(0);
+      const { run: row } = await readState(runId);
+      expect(row).toMatchObject({
+        status: 'failed',
+        error: { code: 'ai_budget_exceeded', node_id: 'classify' },
+      });
+      expect(JSON.stringify(row?.error)).toContain(
+        "the workspace's monthly AI budget is $0.001000",
+      );
+      expect(await ledger(runId)).toEqual([]);
+      expect(await holdsOf(runId)).toBe(0);
+    });
+
+    it('REQ-417: a step that fits runs, books its cost and drops its hold in the same checkpoint', async () => {
+      await budget('workspace', '', 1_000_000);
+      await budget('workflow', 'wf_some_other', 10);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, runId);
+      expect(provider.calls).toHaveLength(1);
+      expect((await readState(runId)).run?.status).toBe('succeeded');
+      expect(await ledger(runId)).toHaveLength(1);
+      expect(await holdsOf(runId)).toBe(0);
+    });
+
+    it('REQ-417: live holds of steps running elsewhere count against the budget, expired ones do not', async () => {
+      await budget('workspace', '', 1_000_000);
+      await db.pool.query(
+        `INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id, hold_micros, expires_at)
+         VALUES ('run_elsewhere_live', 1, 1, 'ws_default', 'wf_x', 999000, now() + interval '1 minute'),
+                ('run_elsewhere_gone', 1, 1, 'ws_default', 'wf_x', 999000, now() - interval '1 second')`,
+      );
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const blocked = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, blocked);
+      expect((await readState(blocked)).run?.error).toMatchObject({ code: 'ai_budget_exceeded' });
+      expect(JSON.stringify((await readState(blocked)).run?.error)).toContain('$0.999000 held');
+      // The expired hold was cleared, and once the live one ends the next run fits.
+      expect(await holdsOf('run_elsewhere_gone')).toBe(0);
+      await db.pool.query('DELETE FROM ai_budget_holds');
+      const fits = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, fits);
+      expect((await readState(fits)).run?.status).toBe('succeeded');
+    });
+
+    it("REQ-417: a run cap is checked against this run's own spend, for every workflow or one", async () => {
+      await budget('run', '', 1_000);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, runId);
+      expect(provider.calls).toHaveLength(0);
+      expect(JSON.stringify((await readState(runId)).run?.error)).toContain(
+        'the AI cap on each run is $0.001000',
+      );
+    });
+
+    it('REQ-417: a fully spent budget stops even a model with no price, which holds nothing', async () => {
+      await budget('workspace', '', 0);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, runId, { ...HOLDS, model: 'no-price-model' });
+      expect(provider.calls).toHaveLength(0);
+      expect((await readState(runId)).run?.error).toMatchObject({ code: 'ai_budget_exceeded' });
+    });
+
+    it('REQ-417: a run cancelled before its ai step takes no hold and makes no call', async () => {
+      await budget('workspace', '', 1_000_000);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [runId]);
+      await run(provider, runId);
+      expect(provider.calls).toHaveLength(0);
+      expect((await readState(runId)).run?.status).toBe('cancelled');
+      expect(await holdsOf(runId)).toBe(0);
+    });
+
+    it('REQ-417: the hold is dropped when the attempt fails after its repair, and when a cancel lands mid-call', async () => {
+      await budget('workspace', '', 1_000_000);
+      const failing = await trigger(definition([triage]), { message: 'hi' });
+      await run(new FakeAiProvider({ mode: 'malformed' }), failing);
+      expect((await readState(failing)).run?.status).toBe('failed');
+      expect(await ledger(failing)).toHaveLength(2);
+      expect(await holdsOf(failing)).toBe(0);
+
+      const cancelled = await trigger(definition([triage]), { message: 'hi' });
+      const fake = new FakeAiProvider({ mode: 'canned' });
+      let heldDuringCall: number | null = null;
+      const cancelling: AiProvider = {
+        complete: async (req, signal) => {
+          heldDuringCall = await holdsOf(cancelled);
+          const res = await fake.complete(req, signal);
+          await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [
+            cancelled,
+          ]);
+          return res;
+        },
+      };
+      await run(cancelling, cancelled);
+      expect(heldDuringCall).toBe(1);
+      expect((await readState(cancelled)).run?.status).toBe('cancelled');
+      expect(await holdsOf(cancelled)).toBe(0);
+    });
+
+    it('REQ-417: with the flag off (its default), budgets are not enforced', async () => {
+      await budget('workspace', '', 0);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await run(provider, runId, null);
+      expect((await readState(runId)).run?.status).toBe('succeeded');
+    });
   });
 
   it('REQ-014: an ai step that fails after its repair still counts the tokens of both calls', async () => {
