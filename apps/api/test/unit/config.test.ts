@@ -855,4 +855,13 @@ describe('REQ-433: what System health says about the instance', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('REQ-417: AI budgets need the cost ledger for their spend and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).variables).toEqual(['RELAY_AI_BUDGETS']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_BUDGETS: 'true' }).variables,
+    ).toContain('RELAY_AI_BUDGETS');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
+  });
 });

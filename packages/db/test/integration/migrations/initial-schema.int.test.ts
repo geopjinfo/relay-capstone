@@ -107,6 +107,7 @@ describe('initial migration', () => {
       '0066_connection_tokens',
       '0067_connection_grants',
       '0068_ai_cost_ledger',
+      '0069_ai_budgets',
     ]);
   });
 

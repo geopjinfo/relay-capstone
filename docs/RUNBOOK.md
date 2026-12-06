@@ -470,6 +470,15 @@ With `RELAY_COST_LEDGER=true` on the workers (production profile only), every mo
 - **Spend for a run, a workflow or a workspace.** With the flag also on the api, `GET /stats/ai-spend?from=…&to=…` (up to 31 days; `workflowId` or `runId` to narrow) answers the total, per workflow and per run. A `cost_micros` that looks low beside `unpriced_calls` means calls with no price. In SQL: `SELECT sum(cost_micros), count(*) FILTER (WHERE cost_source = 'unpriced') FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now());` and narrow by `workflow_id` or `run_id`. Rows stay after retention deletes their run. A recovered run's `ai_tokens_used` carries its source run's tokens, so to compare a run with its rows, sum the ledger over its `recovery_of` chain.
 - **A step can't commit and the worker log names `ai_cost_ledger`.** The insert fails with the checkpoint, so the step retries from its last commit. Check that migration 0068 ran and that `relay_worker` holds INSERT on the table (`\dp ai_cost_ledger`). To stop booking while you fix it, set `RELAY_COST_LEDGER=false` and restart the workers.
 
+## AI budgets
+
+With `RELAY_AI_BUDGETS=true` on the api (production profile only, and only with `RELAY_COST_LEDGER=true`), owners and admins set AI budgets in micro-dollars at `/ai/budgets` (REQ-417, D-1352): a monthly budget for the workspace and for each workflow, and a cap per run. Months start at midnight UTC on the first. Part one only records budgets and shows spend against them; no call is stopped yet.
+
+- **Set or change one.** Signed in as an owner or admin: `PUT /ai/budgets` with `{"scope":"workspace","limit_micros":"50000000"}` ($50), `{"scope":"workflow","workflow_id":"wf_x","limit_micros":"…"}`, or `{"scope":"run","limit_micros":"…"}` (add `workflow_id` for one workflow's runs). API keys can't change budgets. Every change is an `ai_budget_changed` audit event with the limit before and after.
+- **422 `budget_not_nested`.** A budget would be larger than one it spends inside, or lowering one would leave a budget inside it larger. The error's details name each pair. Change them in order: raise the outer one first, or lower the inner one first.
+- **Spend reads zero.** Spend comes from `ai_cost_ledger`, so check `RELAY_COST_LEDGER=true` on the workers, and that the calls were booked this month (`SELECT sum(cost_micros) FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`). `unpriced` calls add nothing; give their model a price.
+- **Turning it off.** Set `RELAY_AI_BUDGETS=false` on the api and restart; the rows stay in `ai_budgets` and come back when it's on again.
+
 ## Secrets store
 
 With `RELAY_SECRETS=true` (production profile only, on the api and the worker) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.

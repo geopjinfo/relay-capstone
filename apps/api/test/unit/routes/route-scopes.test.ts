@@ -339,6 +339,7 @@ describe('route scopes', () => {
       RELAY_APPROVAL_POLICIES: 'true',
       RELAY_OPENAPI_IMPORT: 'true',
       RELAY_COST_LEDGER: 'true',
+      RELAY_AI_BUDGETS: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -352,7 +353,7 @@ describe('route scopes', () => {
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-281, REQ-368, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -408,6 +409,9 @@ describe('route scopes', () => {
       'GET /stats': 'runs:read',
       'GET /stats/failures': 'runs:read',
       'GET /stats/ai-spend': 'runs:read',
+      'GET /ai/budgets': 'runs:read',
+      'PUT /ai/budgets': 'no_key',
+      'DELETE /ai/budgets': 'no_key',
       'GET /stats/workflows': 'runs:read',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',
@@ -574,7 +578,7 @@ describe('route scopes', () => {
     expect(ErrorBody.parse(JSON.parse(res.body)).error.code).toBe('database_unavailable');
   });
 
-  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460, REQ-466: no key can call a key management, secrets, connection, audit, webhook, retention or AI request log route', () => {
+  it('REQ-212, REQ-223, REQ-215b, REQ-237, REQ-267, REQ-446, REQ-419, REQ-460, REQ-466, REQ-417: no key can call a key management, secrets, connection, audit, webhook, retention, AI request log or AI budget change route', () => {
     expect(
       Object.entries(ROUTE_SCOPES)
         .filter(([, scope]) => scope === NO_KEY)
@@ -624,6 +628,8 @@ describe('route scopes', () => {
         'GET /ai/capture',
         'PUT /ai/capture',
         'GET /ai/requests/:requestId/content',
+        'PUT /ai/budgets',
+        'DELETE /ai/budgets',
         'POST /webhooks',
         'GET /webhooks',
         'GET /webhooks/:webhookId',

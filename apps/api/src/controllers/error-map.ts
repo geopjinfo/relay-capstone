@@ -69,6 +69,7 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   consent_unavailable: 503,
   slack_link_invalid: 422,
   spec_refused: 422,
+  budget_not_nested: 422,
   webhook_signature_missing: 401,
   webhook_signature_invalid: 403,
   database_unavailable: 503,
@@ -176,6 +177,8 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
+  budget_not_nested:
+    'AI budget: a workflow budget would exceed the workspace budget, or a run cap the budget of a workflow it applies to; details name the pair (REQ-417, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

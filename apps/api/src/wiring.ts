@@ -90,6 +90,9 @@ import { createCompileController } from './controllers/compile-controller.js';
 import { createHealthController, createOpsController } from './controllers/ops-controller.js';
 import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
+import { createAiBudgetController } from './controllers/ai-budget-controller.js';
+import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
 import type { Logger } from './observability/logger.js';
@@ -1175,6 +1178,9 @@ export function wireApi(w: Wiring): WiredApi {
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
           ...(flagOn(flags.flags, 'RELAY_COST_LEDGER') ? [aiSpendRoutes(statsController)] : []),
+          ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
+            ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
+            : []),
           rerunRoutes(
             createRerunController(
               triggerService,

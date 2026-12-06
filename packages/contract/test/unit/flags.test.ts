@@ -225,6 +225,17 @@ describe('profile and flag registry', () => {
     ).toMatchObject({ value: true, source: 'env' });
   });
 
+  it('REQ-417: AI budgets are opt-in for the production api and refused under graded', () => {
+    expect(issuesOf({ RELAY_AI_BUDGETS: 'true' })).toEqual([
+      expect.objectContaining({ path: 'RELAY_AI_BUDGETS' }),
+    ]);
+    const env = { RELAY_PROFILE: 'production' };
+    const defaults = resolveProfile(env, 'api');
+    const enabled = resolveProfile({ ...env, RELAY_AI_BUDGETS: 'true' }, 'api');
+    expect(defaults.ok && flagOn(defaults.flags, 'RELAY_AI_BUDGETS')).toBe(false);
+    expect(enabled.ok && flagOn(enabled.flags, 'RELAY_AI_BUDGETS')).toBe(true);
+  });
+
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
     const env = { RELAY_PROFILE: 'production' };
     const defaults = resolveProfile(env, 'api');

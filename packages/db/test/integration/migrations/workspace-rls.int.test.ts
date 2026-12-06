@@ -76,6 +76,8 @@ const TENANT_TABLES = [
   'slack_link_codes',
   // The AI cost ledger (REQ-281): workers book it, the api reads it.
   'ai_cost_ledger',
+  // AI budgets (REQ-417): admins set them, workers read them.
+  'ai_budgets',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events' && t !== 'connection_tokens');
@@ -372,6 +374,11 @@ beforeAll(async () => {
        node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_source)
      VALUES ('ws_default', 'wf_home', 'run_rls_home', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced'),
             ('ws_other', 'wf_other', 'run_rls_other', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced')`,
+  );
+  // A budget in each workspace (REQ-417).
+  await db.pool.query(
+    `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
+     VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(
