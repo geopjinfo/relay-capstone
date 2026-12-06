@@ -98,6 +98,18 @@ export type ConnectionProbe = (req: {
   | { readonly kind: 'failed'; readonly code: string }
 >;
 
+/**
+ * Gets a fresh client-credentials token for a check (REQ-466), never from the workers' cache:
+ * the token, or what stopped it (`HTTP <status>` or the transport's code).
+ */
+export type ConnectionTokenProbe = (
+  config: Readonly<Record<string, string>>,
+  clientSecret: string,
+) => Promise<
+  | { readonly kind: 'token'; readonly token: string }
+  | { readonly kind: 'failed'; readonly error: string }
+>;
+
 /** The most workflows a usage answer lists. */
 export const CONNECTION_USAGE_MAX = 200;
 
@@ -106,6 +118,7 @@ export function createConnectionService(deps: {
   readonly cipher: SecretCipher;
   readonly workspaceId: string;
   readonly probe?: ConnectionProbe;
+  readonly tokenProbe?: ConnectionTokenProbe;
 }): ConnectionService {
   const { cipher, workspaceId: ws } = deps;
   const notFound = (name: string) => fail('not_found', `connection ${name} not found`);
@@ -163,7 +176,12 @@ export function createConnectionService(deps: {
               name,
               version,
               type: body.type,
-              config: body.config,
+              // Optional settings an admin left out are not stored (REQ-466's scope and audience).
+              config: Object.fromEntries(
+                Object.entries(body.config).filter(
+                  (e): e is [string, string] => typeof e[1] === 'string',
+                ),
+              ),
               allowedOrigins: body.allowed_origins,
               // REQ-480: an omitted declaration keeps what an admin said before.
               idempotency: body.idempotency ?? current?.idempotency ?? 'unknown',
@@ -253,6 +271,7 @@ export function createConnectionService(deps: {
       let httpStatus: number | null = null;
       let error: string | null = null;
       let dataKey: Buffer | null = null;
+      let clientSecret: string | null = null;
       try {
         dataKey = await cipher.unwrap(ws, read.key);
         const secrets = parseCredentials(
@@ -265,13 +284,18 @@ export function createConnectionService(deps: {
         if (secrets === null) {
           error = 'credentials_unreadable';
         } else {
-          const rendered = renderHeader(name, header, {
-            type: current.type,
-            config: current.config,
-            secrets,
-          });
-          if (!rendered.ok) return refused(rendered.message);
-          value = rendered.value;
+          if (current.type !== 'oauth2_client_credentials') {
+            const rendered = renderHeader(name, header, {
+              type: current.type,
+              config: current.config,
+              secrets,
+            });
+            if (!rendered.ok) return refused(rendered.message);
+            value = rendered.value;
+          } else {
+            clientSecret = secrets['client_secret'] ?? null;
+            if (clientSecret === null) error = 'credentials_unreadable';
+          }
         }
       } catch (err) {
         if (err instanceof SecretsUnavailableError)
@@ -283,6 +307,13 @@ export function createConnectionService(deps: {
         error = 'credentials_unreadable';
       } finally {
         dataKey?.fill(0);
+      }
+      // REQ-466: a fresh token first, through the same guard; a failure is the check's result.
+      if (clientSecret !== null) {
+        if (deps.tokenProbe === undefined) throw new Error('connection token checks are not wired');
+        const got = await deps.tokenProbe(current.config, clientSecret);
+        if (got.kind === 'token') value = `Bearer ${got.token}`;
+        else error = `token: ${got.error}`;
       }
       // The call: guarded, bounded, no redirects; only its status is kept.
       if (value !== null) {

@@ -31,6 +31,7 @@ export type StepErrorCode =
   | 'wait_timed_out'
   | 'connection_disabled'
   | 'connection_unusable'
+  | 'connection_token_failed'
   | 'ai_input_flagged'
   | 'invalid_email'
   | 'recipient_not_allowed'

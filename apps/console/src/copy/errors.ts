@@ -192,6 +192,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Open the step to see which header and connection type disagree, fix the workflow, then re-run.',
     action: 'workflow',
   },
+  connection_token_failed: {
+    title: "A step's OAuth2 connection couldn't get an access token from its provider.",
+    safe: "Nothing was sent to the step's own address.",
+    next: "Check the connection's client id, secret and token URL, or wait for the provider, then re-run.",
+    action: 'none',
+  },
   approval_rejected: {
     title: 'Someone rejected the approval, so the run stopped.',
     safe: 'Steps after the approval did not run. The decision is recorded with who made it.',

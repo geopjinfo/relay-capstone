@@ -674,7 +674,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     // Connection credentials go in the same way, after any secrets (REQ-460).
     let signing: RequestSigning | undefined;
     if (deps.connections !== undefined) {
-      const materialized = await deps.connections.materialize(p.run, toRun);
+      const materialized = await deps.connections.materialize(p.run, toRun, ctx.signal);
       if (!materialized.ok)
         return {
           result: materialized.result,

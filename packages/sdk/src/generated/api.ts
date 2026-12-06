@@ -18087,7 +18087,7 @@ export interface paths {
                 /** @enum {string} */
                 status: 'unchecked' | 'ok' | 'failing' | 'disabled';
                 /** @enum {string} */
-                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
                 /** Format: date-time */
                 updated_at: string;
               }[];
@@ -18494,7 +18494,7 @@ export interface paths {
               /** @enum {string} */
               status: 'unchecked' | 'ok' | 'failing' | 'disabled';
               /** @enum {string} */
-              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -18512,7 +18512,7 @@ export interface paths {
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
-                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
                 version: number;
               }[];
             };
@@ -19133,6 +19133,32 @@ export interface paths {
                 };
                 /** @enum {string} */
                 type: 'hmac';
+              }
+            | {
+                /** @description Where this credential may be sent: scheme, host and port, set by an admin */
+                allowed_origins: string[];
+                config: {
+                  audience?: string;
+                  /**
+                   * @default basic
+                   * @enum {string}
+                   */
+                  client_auth?: 'basic' | 'body';
+                  client_id: string;
+                  scope?: string;
+                  token_url: string;
+                };
+                /**
+                 * @description Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown
+                 * @enum {string}
+                 */
+                idempotency?: 'honoured' | 'not_honoured' | 'unknown';
+                /** @description Write-only. Omit to keep the current version’s credentials (same type only) */
+                secrets?: {
+                  client_secret: string;
+                };
+                /** @enum {string} */
+                type: 'oauth2_client_credentials';
               };
         };
       };
@@ -19157,7 +19183,7 @@ export interface paths {
               /** @enum {string} */
               status: 'unchecked' | 'ok' | 'failing' | 'disabled';
               /** @enum {string} */
-              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -19175,7 +19201,7 @@ export interface paths {
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
-                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
                 version: number;
               }[];
             };
@@ -20878,7 +20904,7 @@ export interface paths {
               /** @enum {string} */
               status: 'unchecked' | 'ok' | 'failing' | 'disabled';
               /** @enum {string} */
-              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -20896,7 +20922,7 @@ export interface paths {
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
-                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
                 version: number;
               }[];
             };
@@ -21658,7 +21684,7 @@ export interface paths {
               /** @enum {string} */
               status: 'unchecked' | 'ok' | 'failing' | 'disabled';
               /** @enum {string} */
-              type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+              type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
               /** Format: date-time */
               updated_at: string;
               versions: {
@@ -21676,7 +21702,7 @@ export interface paths {
                 /** @description The version whose credentials this one uses; its own number when it set them */
                 secrets_from_version: number;
                 /** @enum {string} */
-                type: 'bearer' | 'api_key' | 'basic' | 'hmac';
+                type: 'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
                 version: number;
               }[];
             };

@@ -27,7 +27,10 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
-import type { ConnectionProbe } from '../../src/services/connection-service.js';
+import type {
+  ConnectionProbe,
+  ConnectionTokenProbe,
+} from '../../src/services/connection-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
 import {
   wireApi,
@@ -85,6 +88,7 @@ export async function startApi(
     readonly logger?: Logger;
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
+    readonly connectionTokenProbe?: ConnectionTokenProbe;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
@@ -158,6 +162,9 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
+    ...(opts.connectionTokenProbe === undefined
+      ? {}
+      : { connectionTokenProbe: opts.connectionTokenProbe }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),

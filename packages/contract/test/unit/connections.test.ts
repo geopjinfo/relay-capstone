@@ -100,3 +100,49 @@ describe('connections contract (REQ-460)', () => {
       expect(put(bad), JSON.stringify(bad)).toBe(false);
   });
 });
+
+describe('oauth2 client-credentials connections (REQ-466)', () => {
+  const base = {
+    type: 'oauth2_client_credentials',
+    config: { token_url: 'https://auth.example.com/oauth/token', client_id: 'relay' },
+    secrets: { client_secret: 'shh' },
+    allowed_origins: ['https://api.example.com'],
+  };
+  const parse = (config: Record<string, unknown>) =>
+    PutConnectionRequest.safeParse({ ...base, config: { ...base.config, ...config } });
+
+  it('REQ-466: takes a token URL, client id, scope and audience, with Basic client auth by default', () => {
+    const ok = parse({ scope: 'a.read b:write', audience: 'https://api.example.com' });
+    expect(ok.success && ok.data.config).toEqual({
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+      scope: 'a.read b:write',
+      audience: 'https://api.example.com',
+      client_auth: 'basic',
+    });
+    expect(parse({ client_auth: 'body' }).success).toBe(true);
+    expect(parse({ token_url: 'http://localhost:9300/token' }).success).toBe(true);
+  });
+
+  it('REQ-466: refuses a token URL off https, with user info, query or fragment, and bad ids or scopes', () => {
+    for (const config of [
+      { token_url: 'http://auth.example.com/token' },
+      { token_url: 'https://u:p@auth.example.com/token' },
+      { token_url: 'https://auth.example.com/token?x=1' },
+      { token_url: 'https://auth.example.com/token#f' },
+      { token_url: 'ftp://auth.example.com/token' },
+      { client_id: 'has space' },
+      { client_id: '' },
+      { scope: 'two  spaces' },
+      { scope: 'quote"d' },
+      { client_auth: 'jwt' },
+      { extra: 'x' },
+    ]) {
+      expect(parse(config).success, JSON.stringify(config)).toBe(false);
+    }
+    expect(
+      PutConnectionRequest.safeParse({ ...base, secrets: { client_secret: 'x', token: 'y' } })
+        .success,
+    ).toBe(false);
+  });
+});

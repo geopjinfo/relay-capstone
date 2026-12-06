@@ -5,6 +5,7 @@ import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
   exchange,
+  fetchClientCredentialsToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
   signedHeaders,
@@ -18,6 +19,7 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createConnectionTokenRepository,
   createSecretReader,
   createUnitOfWork,
   createWebhookSendRepository,
@@ -64,6 +66,7 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
+import { createOAuth2Tokens } from './services/oauth2-tokens.js';
 import {
   createConnectionResolver,
   type ConnectionResolver,
@@ -208,22 +211,6 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           uow: createUnitOfWork(db, (ex) => ({ secretReads: createSecretReader(ex) }), hooks),
           cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
         });
-  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
-  // header values open at step time.
-  const connections: ConnectionResolver | null =
-    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
-      ? null
-      : createConnectionResolver({
-          uow: createUnitOfWork(
-            db,
-            (ex) => ({
-              secretReads: createSecretReader(ex),
-              connectionReads: createConnectionReader(ex),
-            }),
-            hooks,
-          ),
-          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
-        });
 
   const metrics = createWorkerMetrics({
     queueDepth: async () =>
@@ -283,6 +270,39 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     provider,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });
+
+  // REQ-460: with connections on (which the config ties to the store), `{"$connection": ...}`
+  // header values open at step time.
+  const connections: ConnectionResolver | null =
+    config.secrets === null || !flagOn(config.flags, 'RELAY_CONNECTIONS')
+      ? null
+      : createConnectionResolver({
+          uow: createUnitOfWork(
+            db,
+            (ex) => ({
+              secretReads: createSecretReader(ex),
+              connectionReads: createConnectionReader(ex),
+            }),
+            hooks,
+          ),
+          cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+          // REQ-466: client-credentials tokens, fetched through the same guard and timeout.
+          tokens: createOAuth2Tokens({
+            uow: createUnitOfWork(
+              db,
+              (ex) => ({ connectionTokens: createConnectionTokenRepository(ex) }),
+              hooks,
+            ),
+            cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
+            fetchToken: (settings, clientSecret, signal) =>
+              fetchClientCredentialsToken(settings, clientSecret, {
+                timeoutMs: config.mockWorld.timeoutMs,
+                signal,
+                dispatcher: guard ?? undefined,
+              }),
+            owner: config.lease.owner,
+          }),
+        });
 
   const steps = createStepService({
     uow,

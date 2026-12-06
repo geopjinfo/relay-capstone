@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
   exchange,
+  fetchClientCredentialsToken,
   type ExchangeOptions,
   type KekSealer,
 } from '@relay/clients';
@@ -113,7 +114,11 @@ import { workflowRoutes, workflowValidateRoutes } from './routes/workflow-routes
 import { createApiKeyAuth } from './services/api-key-auth-service.js';
 import { createApiKeyService } from './services/api-key-service.js';
 import { createSecretService } from './services/secret-service.js';
-import { createConnectionService, type ConnectionProbe } from './services/connection-service.js';
+import {
+  createConnectionService,
+  type ConnectionProbe,
+  type ConnectionTokenProbe,
+} from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
 import { secretRoutes } from './routes/secret-routes.js';
@@ -266,6 +271,7 @@ export interface Wiring {
    * allowlist, so a check reaches only public addresses; tests pass their own.
    */
   readonly connectionProbe?: ConnectionProbe;
+  readonly connectionTokenProbe?: ConnectionTokenProbe;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
   readonly slack?: {
     readonly signingSecret: string;
@@ -551,6 +557,32 @@ export function createConnectionProbe(
   };
 }
 
+/** A check's token call (REQ-466): the same guard and budget as the check's own GET. */
+export function createConnectionTokenProbe(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): ConnectionTokenProbe {
+  return async (config, clientSecret) => {
+    try {
+      const issued = await fetchClientCredentialsToken(config, clientSecret, {
+        timeoutMs,
+        signal: new AbortController().signal,
+        dispatcher,
+      });
+      return { kind: 'token', token: issued.accessToken };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      return {
+        kind: 'failed',
+        error:
+          err.code === 'upstream_http' && err.status !== undefined
+            ? `HTTP ${String(err.status)}`
+            : err.code,
+      };
+    }
+  };
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -819,6 +851,9 @@ export function wireApi(w: Wiring): WiredApi {
                 workspaceId: DEFAULT_SCOPE.workspaceId,
                 probe:
                   w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
+                tokenProbe:
+                  w.connectionTokenProbe ??
+                  createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
               }),
             ),
           ),

@@ -151,6 +151,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Read only, to resolve a pinned connection version at step time (REQ-460).
     connection_versions: ['SELECT'],
     connections: ['SELECT'],
+    // The OAuth2 token cache (REQ-466): a token and its refresh lease are column grants.
+    connection_tokens: ['INSERT', 'SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).

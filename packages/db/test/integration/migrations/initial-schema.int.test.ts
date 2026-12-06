@@ -104,6 +104,7 @@ describe('initial migration', () => {
       '0063_validate_slack_approvals',
       '0064_integrations',
       '0065_webhook_email_kind',
+      '0066_connection_tokens',
     ]);
   });
 

@@ -317,7 +317,8 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
-export type ConnectionTypeColumn = 'bearer' | 'api_key' | 'basic' | 'hmac';
+export type ConnectionTypeColumn =
+  'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
 export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
 
 /** A connection's current state (REQ-460); its versions hold settings and credentials. */
@@ -355,6 +356,18 @@ export interface ConnectionVersionsTable {
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;
+}
+
+/** One cached OAuth2 access token per connection version, with its refresh lease (REQ-466). */
+export interface ConnectionTokensTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
 }
 
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
@@ -746,6 +759,7 @@ export interface Database {
   secrets: SecretsTable;
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
+  connection_tokens: ConnectionTokensTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   integrations: IntegrationsTable;
