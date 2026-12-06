@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
 
 const failed = runOf('wf_slow_fulfillment', {
   run_id: 'run_failed',
@@ -85,19 +85,12 @@ function open(plan: RecoveryPreview, flags: unknown = recoveryOn) {
   });
 }
 
-// The run page and the Recover button are two lazy chunks, and React holds each Suspense reveal
-// for about 300 ms, so the button lands about 700 ms after render even when idle. Waiting for the
-// page first gives each step its own findBy window instead of one shared second (issue #440).
-async function recoverButton(): Promise<HTMLElement> {
-  await screen.findByRole('heading', { name: 'Run run_failed', level: 1 });
-  return screen.findByRole('button', { name: 'Recover' });
-}
-
 describe('recovery preview (REQ-582)', () => {
   it('REQ-582: lists carried, runs again, gates asked again and blocked steps, each with its badge', async () => {
     const user = userEvent.setup();
     const { calls } = open(eligible);
-    await user.click(await recoverButton());
+    await openRun('run_failed');
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
     const dialogEl = await screen.findByRole('alertdialog');
     const dialog = within(dialogEl);
     expect(await dialog.findByRole('list', { name: "Carried, won't run" })).toHaveTextContent(
@@ -121,7 +114,8 @@ describe('recovery preview (REQ-582)', () => {
   it('REQ-582: a blocked step keeps Recover disabled and says how to resolve it', async () => {
     const user = userEvent.setup();
     const { calls } = open(blocked);
-    await user.click(await recoverButton());
+    await openRun('run_failed');
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
     const dialogEl = await screen.findByRole('alertdialog');
     const dialog = within(dialogEl);
     const alert = await dialog.findByRole('alert');
@@ -147,7 +141,8 @@ describe('recovery preview (REQ-582)', () => {
       status: 'running',
       recovery_of: 'run_failed',
     });
-    await user.click(await recoverButton());
+    await openRun('run_failed');
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(await dialog.findByRole('link', { name: 'Open run run_child' })).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Recover' })).toBeDisabled();
@@ -180,7 +175,8 @@ describe('recovery preview (REQ-582)', () => {
   it('REQ-582: an eligible plan from an api without impact lists still offers Recover', async () => {
     const user = userEvent.setup();
     open({ ...eligible, impact: undefined });
-    await user.click(await recoverButton());
+    await openRun('run_failed');
+    await user.click(await screen.findByRole('button', { name: 'Recover' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(await dialog.findByText(/Restarts at send_email \(step 3\)/)).toBeInTheDocument();
     expect(dialog.queryByRole('list', { name: 'Blocked' })).toBeNull();
