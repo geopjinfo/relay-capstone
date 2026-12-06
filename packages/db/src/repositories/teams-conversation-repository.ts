@@ -25,8 +25,11 @@ export interface TeamsConversation extends TeamsInstall {
  * stopped. Installing again where the bot was removed brings the row back.
  */
 export interface TeamsConversationRepository {
-  /** Records an install, or refreshes the service URL, type and name of one already known. */
-  installed(install: TeamsInstall): Promise<void>;
+  /**
+   * Records an install, or refreshes the service URL, type and name of one already known. False
+   * when the conversation is known under another tenant, which changes nothing.
+   */
+  installed(install: TeamsInstall): Promise<boolean>;
   /** Marks the conversation removed; false when it was never recorded or is already removed. */
   removed(tenantId: string, conversationId: string): Promise<boolean>;
   /** Every recorded conversation, installed first, then by name. */
@@ -40,7 +43,7 @@ export function createTeamsConversationRepository(
   const ws = scope.workspaceId;
   return {
     async installed(install) {
-      await db
+      const res = await db
         .insertInto('teams_conversations')
         .values({
           workspace_id: ws,
@@ -66,7 +69,8 @@ export function createTeamsConversationRepository(
             // A conversation id belongs to one tenant: an install naming another changes nothing.
             .where('teams_conversations.tenant_id', '=', install.tenantId),
         )
-        .execute();
+        .executeTakeFirst();
+      return (res.numInsertedOrUpdatedRows ?? 0n) > 0n;
     },
 
     async removed(tenantId, conversationId) {

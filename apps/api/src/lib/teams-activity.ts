@@ -22,7 +22,8 @@ export const TeamsActivityBody = z.looseObject({
   from: Account,
   recipient: Account,
   conversation: z.looseObject({
-    id: Id,
+    // 255, as the audit trail's target id: an install is audited under its conversation.
+    id: z.string().min(1).max(255),
     conversationType: z.string().max(64).optional(),
     name: z.string().max(1_000).optional(),
     tenantId: z.string().max(64).optional(),

@@ -12,7 +12,7 @@ CREATE TABLE teams_conversations (
   -- Teams' own ids: the Entra tenant (a GUID) and the conversation, as the activity names them.
   tenant_id         text NOT NULL
     CHECK (tenant_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'),
-  conversation_id   text NOT NULL CHECK (char_length(conversation_id) BETWEEN 1 AND 512),
+  conversation_id   text NOT NULL CHECK (char_length(conversation_id) BETWEEN 1 AND 255),
   conversation_type text NOT NULL CHECK (conversation_type IN ('channel', 'groupChat', 'personal')),
   -- Where the Bot Connector takes messages for this conversation; checked against the token's
   -- serviceUrl claim and Microsoft's hosts before it is stored.

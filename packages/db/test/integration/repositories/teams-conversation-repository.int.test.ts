@@ -87,7 +87,9 @@ describe('teams conversation repository', () => {
 
   it('REQ-462: an install naming another tenant for a known conversation changes nothing', async () => {
     await asApi((c) => c.installed(install()));
-    await asApi((c) => c.installed(install({ tenantId: OTHER_TENANT, name: 'Hijack' })));
+    expect(
+      await asApi((c) => c.installed(install({ tenantId: OTHER_TENANT, name: 'Hijack' }))),
+    ).toBe(false);
     expect(await asApi((c) => c.list())).toEqual([
       expect.objectContaining({ tenantId: TENANT, name: 'Finance / General' }),
     ]);
