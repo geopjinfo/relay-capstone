@@ -58,6 +58,7 @@ it('REQ-448: the upgrade backfills every workspace, retains assignments and vali
       '0066_connection_tokens',
       '0067_connection_grants',
       '0068_ai_cost_ledger',
+      '0069_ai_budgets',
     ]);
     expect(await migrate({ databaseUrl: old.url })).toEqual([]);
     expect((await old.pool.query(constraint)).rows).toEqual([{ convalidated: true }]);

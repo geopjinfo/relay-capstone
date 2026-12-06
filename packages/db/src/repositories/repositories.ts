@@ -3,6 +3,7 @@ import type { Database } from '../schema/tables.js';
 import { createApprovalRepository, type ApprovalRepository } from './approval-repository.js';
 import { createAuditRepository, type AuditRepository } from './audit-repository.js';
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
+import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
@@ -24,6 +25,8 @@ import { createWaitpointRepository, type WaitpointRepository } from './waitpoint
 
 /** The repositories one transaction can use; each is built on that transaction. */
 export interface Repositories {
+  /** AI budgets (REQ-417): the api sets them, workers hold spend against them. */
+  readonly aiBudgets: AiBudgetRepository;
   readonly approvals: ApprovalRepository;
   /** The api's audit writer (REQ-215); the worker never appends. */
   readonly audit: AuditRepository;
@@ -61,6 +64,7 @@ export function createRepositories(
   scope?: WorkspaceScope,
 ): Repositories {
   return {
+    aiBudgets: createAiBudgetRepository(executor, scope),
     approvals: createApprovalRepository(executor, scope),
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),

@@ -426,6 +426,16 @@ export interface AiCostLedgerTable {
   created_at: ColumnType<Date, never, never>;
 }
 
+/** A workspace's AI budget in micro-dollars (REQ-417): per month, or a cap per run. */
+export interface AiBudgetsTable {
+  workspace_id: string;
+  scope: 'workspace' | 'workflow' | 'run';
+  workflow_id: ColumnType<string, string | undefined, never>;
+  limit_micros: ColumnType<string, string | bigint, string | bigint>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_by: string | null;
+}
+
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
 export interface SlackUserLinksTable {
   workspace_id: string;
@@ -819,6 +829,7 @@ export interface Database {
   connection_grants: ConnectionGrantsTable;
   ai_prices: AiPricesTable;
   ai_cost_ledger: AiCostLedgerTable;
+  ai_budgets: AiBudgetsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   integrations: IntegrationsTable;

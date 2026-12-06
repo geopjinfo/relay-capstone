@@ -2726,6 +2726,19 @@ Part five, the console page (D-1187):
 
 The admin routes that read and set capture and read a call's content come with REQ-424, which audits them.
 
+### REQ-417 Budgets and limits (v2 Must, G8, size M)
+
+Dependencies REQ-281, REQ-123 and REQ-124. Decisions D-1352 onward. Built in parts: setting and reading budgets; the worker holding spend against them with Prism-lite's reserve-then-settle and the step code `ai_budget_exceeded`; alerts at 80% and 100% through REQ-238; then requests and tokens per minute per workspace and per connection, which needs REQ-411's provider connections.
+
+Part one, budgets (D-1352):
+
+- With `RELAY_AI_BUDGETS` on (production only, off by default, refused under graded and without `RELAY_COST_LEDGER`), a workspace keeps budgets in micro-dollars in `ai_budgets`: one for the workspace and one per workflow, each per calendar month in UTC, and a cap per run, either for every run in the workspace or for one workflow's runs. Each is at most $1,000,000,000.
+- `GET /ai/budgets` answers the month's start and every budget with its limit, who set it and when, and, for the workspace and each workflow, the spend booked in the cost ledger since the month started (a run cap has none). Amounts are strings of digits. It needs `runs:read`: viewers see budgets as they see spend.
+- `PUT /ai/budgets` sets one budget (`{scope, workflow_id?, limit_micros}`) and answers `{before, after}`; `DELETE /ai/budgets?scope=…&workflowId=…` removes one and answers the same, 404 when none is set. A workflow budget needs a `workflow_id` and the workspace budget refuses one (400); a workflow this workspace doesn't have is 404.
+- Budgets stay nested, workspace ⊇ workflow ⊇ run: a workflow budget is at most the workspace's, a run cap for every workflow is at most the workspace's and every workflow budget, and a workflow's run cap at most that workflow's budget. A change that breaks this, in either direction, is 422 `budget_not_nested` naming each pair, and changes nothing. Changes in one workspace are serialized, so two admins can't each pass the check and together break it.
+- Only owners and admins change budgets, from a signed-in session (`ai:manage`; no API key can), and each change is an `ai_budget_changed` audit event with the scope, workflow, and the limit before and after.
+- With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged. Nothing yet stops a call: the worker reads budgets from part two.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

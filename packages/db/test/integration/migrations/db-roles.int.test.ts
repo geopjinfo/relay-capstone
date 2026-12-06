@@ -64,6 +64,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // owner writes prices.
     ai_cost_ledger: ['SELECT'],
     ai_prices: ['SELECT'],
+    // Admins set and remove budgets; changing one is a column grant (checked below; REQ-417).
+    ai_budgets: ['DELETE', 'INSERT', 'SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
     approval_policies: ['INSERT', 'SELECT'],
@@ -153,6 +155,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
     ai_cost_ledger: ['INSERT', 'SELECT'],
     ai_prices: ['SELECT'],
+    // Read to hold spend against them (REQ-417).
+    ai_budgets: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],
@@ -233,10 +237,13 @@ describe('database roles', () => {
     }>(
       `SELECT table_name, column_name, privilege_type FROM information_schema.role_column_grants
        WHERE grantee = 'relay_api' AND table_schema = current_schema() AND privilege_type = 'UPDATE'
-         AND table_name IN ('connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
+         AND table_name IN ('ai_budgets', 'connections', 'integrations', 'project_grants', 'secrets', 'sessions', 'user_credentials', 'workspace_memberships')
        ORDER BY 1, 2`,
     );
     expect(cols.rows).toEqual([
+      { table_name: 'ai_budgets', column_name: 'limit_micros', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_at', privilege_type: 'UPDATE' },
+      { table_name: 'ai_budgets', column_name: 'updated_by', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'current_version', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_checked_at', privilege_type: 'UPDATE' },
       { table_name: 'connections', column_name: 'last_error', privilege_type: 'UPDATE' },

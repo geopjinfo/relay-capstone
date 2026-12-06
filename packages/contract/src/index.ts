@@ -286,6 +286,15 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  AI_BUDGET_MAX_MICROS,
+  AiBudget,
+  AiBudgetChange,
+  AiBudgetKeyQuery,
+  AiBudgets,
+  AiBudgetScope,
+  AiBudgetUpdate,
+} from './ai-budgets.js';
+export {
   AiSpend,
   AiSpendQuery,
   FailureGroup,

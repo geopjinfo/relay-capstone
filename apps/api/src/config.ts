@@ -455,6 +455,12 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // A budget's spend is read from the cost ledger (REQ-417), so without it every budget reads zero.
+    ...(profile.ok &&
+    flagOn(profile.flags, 'RELAY_AI_BUDGETS') &&
+    !flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
+      : []),
     // OAuth2 consent sends the provider back to it (REQ-466); a bad one would refuse every consent.
     ...(parsed.success &&
     profile.ok &&
