@@ -2,6 +2,7 @@ import {
   ErrorBody,
   NoBody,
   SlackLink,
+  SlackLinkConfirm,
   SlackLinkList,
   SlackLinkParams,
   SlackLinkPreview,
@@ -61,7 +62,7 @@ export function slackLinkRoutes(controller: SlackLinkController): RouteRegistrar
           description:
             'Spend the one-time code from the link Relay posted in Slack, so that Slack account ' +
             'approves and rejects as you. A code works once, for 10 minutes.',
-          body: SlackLinkRequest,
+          body: SlackLinkConfirm,
           response: { 201: SlackLink, ...always, 400: ErrorBody, 415: ErrorBody, 422: ErrorBody },
         },
       },
@@ -70,7 +71,7 @@ export function slackLinkRoutes(controller: SlackLinkController): RouteRegistrar
         if (actor?.kind !== 'session') return sendResult(reply, sessionRequired);
         return sendResult(
           reply,
-          await controller.link(actor.userId, req.body.code, req.log, auditSourceFor(req)),
+          await controller.link(actor.userId, req.body, req.log, auditSourceFor(req)),
         );
       },
     );

@@ -71,6 +71,8 @@ export interface WebhookSenderDeps {
       body: string,
     ): Readonly<Record<string, string>>;
   };
+  /** RELAY_SLACK_APPROVALS: Slack channels get Approve and Reject buttons on a pending approval. */
+  readonly slackApprovals?: boolean;
   /** Email channels (REQ-463); without it an email delivery fails as having no transport. */
   readonly email?: WebhookEmail;
   /** This worker's lease owner id. */
@@ -180,7 +182,7 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
     if (key === 'corrupt')
       return { kind: 'failed', status: null, error: 'the signing secret does not open; rotate it' };
     // jsonb hands back the same content each time; this string is what is signed and sent.
-    const body = renderBody(d.kind, d.payload);
+    const body = renderBody(d.kind, d.payload, { slackApprovals: deps.slackApprovals === true });
     try {
       const res = await deps.post({
         url: d.url,
