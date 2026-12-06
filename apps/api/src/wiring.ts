@@ -107,7 +107,12 @@ import { compileRoutes } from './routes/compile-routes.js';
 import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.js';
 import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
-import { failureStatsRoutes, statsRoutes, workflowStatsRoutes } from './routes/stats-routes.js';
+import {
+  aiSpendRoutes,
+  failureStatsRoutes,
+  statsRoutes,
+  workflowStatsRoutes,
+} from './routes/stats-routes.js';
 import { manualTriggerRoutes, webhookRoutes } from './routes/trigger-routes.js';
 import { catalogRoutes, workflowDiscoveryRoutes } from './routes/catalog-routes.js';
 import { sandboxRoutes } from './routes/sandbox-routes.js';
@@ -1169,6 +1174,7 @@ export function wireApi(w: Wiring): WiredApi {
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
+          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER') ? [aiSpendRoutes(statsController)] : []),
           rerunRoutes(
             createRerunController(
               triggerService,
