@@ -31,7 +31,9 @@ import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type WebhookEmail,
   WEBHOOK_BATCH,
+  WEBHOOK_LEASE_SECONDS,
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
@@ -335,7 +337,18 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
           metrics,
         });
   // REQ-237: outbound webhooks, through the same SSRF guard as workflow calls.
-  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics);
+  // REQ-463: email channels send through the same transport send_email steps use.
+  const webhooks = startWebhooks(config, db, hooks, guard, logger, metrics, {
+    transport: emailTransport(config, client),
+    from: config.email.from,
+    credential: config.email.channelCredential,
+    allowedDomains: config.email.allowedDomains,
+    // SMTP's whole-send deadline is three waits; both stay inside the 60 s delivery lease.
+    timeoutMs: Math.min(
+      config.email.transport === 'smtp' ? config.email.smtp.timeoutMs * 3 : WEBHOOK_TIMEOUT_MS,
+      (WEBHOOK_LEASE_SECONDS - 10) * 1_000,
+    ),
+  });
   const sealer = startAuditSealer(config.runner.auditSealMs, {
     seal: () => sealAuditEvents(db),
     ensurePartitions: () => ensureAuditPartitions(db),
@@ -371,6 +384,7 @@ function startWebhooks(
   guard: ReturnType<typeof guardedDispatcher>,
   logger: Logger,
   metrics: WorkerMetrics,
+  email: WebhookEmail,
 ): WebhookLoop | null {
   if (!flagOn(config.flags, 'RELAY_WEBHOOKS') || config.secrets === null) return null;
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
@@ -400,6 +414,7 @@ function startWebhooks(
       return { status: res.status };
     },
     signing: { signingKey, signedHeaders },
+    email: { ...email, shutdown: abort.signal },
     owner: config.lease.owner,
     log: logger.child({ component: 'webhook-sender' }),
     metrics,

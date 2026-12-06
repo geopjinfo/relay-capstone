@@ -1678,7 +1678,7 @@ Decisions D-1266 onward. Builds on REQ-368's preview and REQ-480's badge.
 - `GET /runs/{runId}/rerun/preview` adds `effects`: one row per side-effect node named in "Already happened", "May have happened" or "Could happen", in that order, with the node's REQ-480 badge (`support`, `source`, `by`) from the source snapshot and the connections' current declarations. It also adds `acknowledgement_required`, true when any of the three lists has an entry.
 - A re-run is a new run with a new `run_id`, so every key it sends is new and no target can dedupe it against the source run. The console's preview therefore marks every listed side effect "May repeat on a re-run", whatever its badge, and shows the badge only as how the target behaves within one run.
 - When `acknowledgement_required` is true, the console keeps Re-run disabled until the person ticks an acknowledgement naming how many side effects may repeat. It sends `acknowledge_repeats: true` with the re-run, and the `rerun` audit row records `acknowledged_repeats: true`. The preview links to the integration guide's check-before-send pattern, which is how a workflow avoids repeating a send.
-- The api keeps accepting a re-run without the acknowledgement (bulk re-run and API clients are unchanged); only the console requires it. A reconciliation step that clears the need arrives with REQ-582.
+- The api keeps accepting a re-run without the acknowledgement (bulk re-run and API clients are unchanged); only the console requires it. A reconciliation step that clears the need stays a follow-up (D-1267).
 - Graded serves no re-run routes, so its OpenAPI document is unchanged.
 
 ## v2 G7h landing page
@@ -2393,6 +2393,16 @@ Depends on REQ-267 and REQ-432. Decision D-682.
 - Owners and admins can erase a finished run by ID or erase finished runs that match a subject through the existing routes. Each submission requires typing `ERASE`. Subject erasure shows the erased, held and live counts and whether more work may remain, with confirmation required again for another batch.
 - Show the latest purge pass time and total only if the existing API exposes both. Batch audit events cover batches that deleted runs, so the screen currently omits the pass time and total.
 
+### REQ-582 Recovery preview (v2 Must, G14, size S)
+
+Decision D-1267. Builds on REQ-581's plan and REQ-480's badge, and follows REQ-482's re-run preview.
+
+- `GET /runs/{runId}/recover` adds an optional `impact` object to an eligible plan with four lists, each step with its REQ-480 badge (`support`, `source`, `by`, or null for a step with no side effect) from the source snapshot and the connections' current declarations: `carried` (every prefix step that holds a dispatch key or a carried send; the child never sends it again), `runs_again` (the restart occurrence, under a new key), `gates_asked_again` (the plan's gate) and `blocked` (empty).
+- A plan refused with `unknown_dispatch_outcome` adds `impact` with the failed occurrence under `blocked` (`reason: "unknown_dispatch_outcome"`), whatever its badge, because the child's keys are new. Recovery stays refused: `POST` still answers 409 with no child, and no acknowledgement clears it (D-1267). Other refusals carry no `impact`, and the `POST` bodies are unchanged.
+- In a signed-in console, a failed run shows Recover when the boot flags report production with `RELAY_RECOVERY` on, so no other profile asks for a plan. The dialog reads the plan when it opens and shows the four lists with each badge. Recover is enabled only for an eligible plan with nothing blocked. A blocked step names the step, says the send may have landed, and says how to resolve it (check the target; finish by hand if it landed, otherwise start a new run) with a link to the check-before-send pattern. An already recovered run links to its child.
+- `impact` is optional, so a newer console reads an older api. Graded serves no recovery routes, so its OpenAPI document is unchanged.
+- Out of scope, a follow-up for the project owner: clearing a blocked step through an audited acknowledgement or a reconciliation step. That would let a send that may have landed repeat, which weakens ADR-0009's effectively-once guarantee.
+
 ## v2 G10 integrations
 
 ### REQ-467 Outbound run-event webhooks (v2 Must, G10, size S)
@@ -2458,7 +2468,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
-Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 and D-1331. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
 
 Part one (link and identity):
 
@@ -2469,7 +2479,27 @@ Part one (link and identity):
 - A decision from Slack is recorded as the linked person with `decided_via: slack`, their user id and the role they hold on the workflow, like a signed-in decision. The production approval answers may show `decided_via: slack`; the graded document is unchanged.
 - Deleting a Relay user removes their links. Removing a membership leaves the link, and the decision refuses a non-member.
 
-Part two (interactions) and part three (the message and the console link page) follow on this branch's successors.
+Part two (interactions, D-1332):
+
+- `POST /integrations/slack/interactions` is public, like `/hooks`: Slack's signature is the credential. A request without `X-Slack-Request-Timestamp` and `X-Slack-Signature` is 401 `webhook_signature_missing`; a signature that doesn't match the exact body under the signing secret, or a timestamp more than 5 minutes off, is 403 `webhook_signature_invalid`. The missing headers are refused before the body is read, and a bad signature before the body is parsed. A signed body that isn't a form with a JSON `payload` is 400.
+- Every signed press answers 200 with no body. The answer to the person goes to the press's `response_url`, which must be on `https://hooks.slack.com`; a press with another `response_url`, an unusable button value, or a payload other than an Approve or Reject press is logged and dropped.
+- The button value names the run and the node (`{"r","n"}`), never an approval id; the press decides the run's pending approval at that node.
+- A Slack user with no link gets a private reply with a one-time link code and the console's link address. A linked person who is no longer a member, still has to enrol TOTP, or whose role doesn't allow `approvals:decide` on the workflow gets a private refusal and nothing is decided.
+- Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
+- A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
+
+Part three (the message and the console link page) follows on this branch's successor.
+
+### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
+
+Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (REQ-626) already sends text with Resend or SMTP; part two adds an HTML body and attachments by reference with a size cap.
+
+- An outbound endpoint can have `kind: "email"` (migration 0065). Its `url` is `mailto:` and one plain address, by the rule `send_email` uses: no display name, no list, no whitespace. Create refuses, as 400, an email kind with any other URL, and any other kind with a `mailto:` URL. An edit keeps the kind, so `PATCH` refuses a URL that doesn't fit it.
+- Reads show the address in full. The audit rows for create and update record `mailto:@domain` as the origin, never the person's address.
+- The worker sends an email channel's deliveries through its own `RELAY_EMAIL_TRANSPORT` from `RELAY_EMAIL_FROM`, with `RELAY_EMAIL_CHANNEL_CREDENTIAL` as the Resend api key or the SMTP password. The subject is `Relay: ` and the line chat channels get; the text is that line. The idempotency key (the Message-ID over SMTP) is the delivery id, its redelivery count and a hash of the address, so retries keep it and a redelivery or a changed address gets a new one. Resend with no `RELAY_EMAIL_CHANNEL_CREDENTIAL` fails as `email_unavailable` naming that setting. A shutdown cuts a send short and gives the delivery back uncounted. `RELAY_EMAIL_ALLOWED_DOMAINS` applies.
+- No transport, a refused domain or a transport error is a failed attempt with the reason on the delivery (`email_unavailable`, `recipient_not_allowed`, or the transport's code). It retries on the webhook schedule, and an endpoint failing for the whole window is disabled, as for any endpoint. Nothing is posted over HTTP for an email channel.
+- The console's create form offers "Send as: Email", asks for an email address, refuses anything but one plain address before sending, and sends `mailto:` and the address. An edit shows the address without `mailto:`, and the list labels the row "Email channel".
+- Graded serves no webhook routes, so its OpenAPI document is unchanged.
 
 ## v2 G12 developer experience
 

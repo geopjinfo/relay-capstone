@@ -493,11 +493,14 @@ With `RELAY_CONNECTIONS=true` (production profile only, needs `RELAY_SECRETS`) a
 
 ## Slack approvals
 
-With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Slack account so that Slack clicks act as them; approving and rejecting from Slack itself arrives with REQ-461 part two (D-1330). It needs a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`), `RELAY_WEBHOOKS`, the Slack app's signing secret in `RELAY_SLACK_SIGNING_SECRET` (or `RELAY_SLACK_SIGNING_SECRET_FILE`) and the console's address in `RELAY_PUBLIC_URL`; the api refuses to start without them.
+With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Slack account so that their Approve and Reject presses in Slack decide as them (REQ-461, D-1330, D-1332). It needs a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`), `RELAY_WEBHOOKS`, the Slack app's signing secret in `RELAY_SLACK_SIGNING_SECRET` (or `RELAY_SLACK_SIGNING_SECRET_FILE`) and the console's address in `RELAY_PUBLIC_URL`; the api refuses to start without them.
 
 - **Link a Slack account.** Each person links once, by spending a one-time code while signed in: `POST /slack/links/preview` shows whose Slack account the code is for without using it, and `POST /slack/links` links it. Only link a code that names your own Slack account; a link someone else sent you would let their Slack account approve as you. A code works once and for 10 minutes, and a new one replaces the unspent one. `GET /slack/links` lists your links and `DELETE /slack/links/{teamId}/{slackUserId}` removes one. Link changes are in the audit trail under `auth` (`slack_linked`, `slack_unlinked`, including a link that moved to someone else).
 - **Who decided.** A Slack decision is recorded as the linked person, with their role on the workflow and `decided_via: slack`. Deleting a user deletes their links; removing a membership leaves the link but not the right to decide.
-- **Not built yet.** The Slack buttons, the signed interaction endpoint and the console's link page come with REQ-461 parts two and three; until then there is no way to be offered a code.
+- **Slack app setup.** In the Slack app, turn on Interactivity and set the Request URL to `https://<api host>/integrations/slack/interactions`; copy the app's Signing Secret into `RELAY_SLACK_SIGNING_SECRET`. The api must reach `https://hooks.slack.com` to answer presses.
+- **A press.** An unlinked person gets a private note with a link code (`<RELAY_PUBLIC_URL>/#/link/slack/<code>`). A linked approver's press decides and replaces the message with who decided; Reject needs a reason typed in the box. A viewer, an ex-member or someone who still has to enrol TOTP gets a private refusal.
+- **Presses do nothing.** A 401 or 403 in the api log for `/integrations/slack/interactions` means the signing secret is wrong or the api's clock is more than 5 minutes off. `slack press with an unusable payload` means the button wasn't Relay's or `response_url` wasn't on `hooks.slack.com`. `slack reply failed` means the decision was made but the reply didn't reach Slack; the next press shows the final state.
+- **Not built yet.** The buttons on the approval message and the console's link page come with REQ-461 part three; until then a press can only come from a message posted by hand.
 
 ## OpenAPI integrations
 
@@ -563,9 +566,11 @@ or a live worker has a different or unknown ceiling. Each child records the admi
 its claim requirements. Before changing the ceiling or rolling back admission, turn off
 `RELAY_RECOVERY` and keep workers with the original ceiling until their recovery jobs finish.
 
-1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`. Review the
-   failed occurrence, carried steps, skipped sensitive effects, any gate to ask again and the
-   remaining step budget.
+1. With `runs:trigger` on the source workflow, call `GET /runs/{id}/recover`, or press
+   **Recover** on the failed run in a signed-in console. Review the failed occurrence, carried
+   steps, skipped sensitive effects, any gate to ask again and the remaining step budget. The
+   `impact` lists (REQ-582) name each carried send, the step that runs again, the gates asked
+   again and any blocked send, each with its idempotency badge.
 2. Send `POST /runs/{id}/recover` with `{"confirm":true}`. A new child returns 202. Retrying
    after a timeout returns 200 with the same child and its current status. A 503 `queue_full`
    includes `Retry-After: 30`.
@@ -574,9 +579,11 @@ its claim requirements. Before changing the ceiling or rolling back admission, t
    configured self-approval policy applies to the operator who recovered it.
 
 A 409 with `unknown_dispatch_outcome` means the recorded dispatch cannot prove that no
-upstream effect landed. Reconcile that effect externally before considering a deliberate
-re-run. A missing boundary, exhausted step budget, missing pin, draft workflow or purged
-recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
+upstream effect landed. The preview lists that step under `blocked`, and the console keeps
+Recover disabled: the child's keys are new, so even a target that dedupes would act again
+(D-1267). Check the target for the send. If it landed, finish the remaining work by hand; if
+not, start a deliberate re-run. A missing boundary, exhausted step budget, missing pin, draft
+workflow or purged recovery child also blocks admission. [ADR-0009](adr/0009-failed-run-recovery.md)
 
 ## Run retention
 
@@ -770,6 +777,7 @@ With `RELAY_SCHEDULES` on (production profile, on by default) every api replica 
 - **Duplicate email over SMTP.** SMTP has no idempotency key, so a worker killed, or a timeout or dropped connection after DATA, can leave a message the server accepted but the step never recorded; the next attempt sends it again. Both copies carry Message-ID `<{run_id}.{step_seq}@…>`; count copies by Message-ID when checking a drill. Resend doesn't have this gap.
 - **SMTP `upstream_http` 5xx, `upstream_network` or `upstream_timeout`.** A 5yz reply other than 503 is permanent, and the step's message carries the server's own reply. A 535 at AUTH: check the user and the password version. A 550 or 554 at RCPT TO: the recipient or relay permission. A 502 at STARTTLS: the server offers no TLS, so use `smtps://` or a server that does. A certificate the worker can't verify is permanent too. A 4yz reply, a dropped connection or a timeout (the whole-send deadline of three `RELAY_SMTP_TIMEOUT_MS` included) retries with backoff. A drain or a lost lease records nothing; the run is picked up again as it was.
 - **Limit who a workflow can mail.** Set `RELAY_EMAIL_ALLOWED_DOMAINS` on the workers when every recipient should be in known domains. A workflow that emails an address from a public form needs rate limits and a bot check in front of it.
+- **Email notification channels.** In **Settings → Outbound webhooks**, choose **Send as: Email** and enter one address (REQ-463, D-1340). Failed runs and approvals waiting then arrive as a one-line email from `RELAY_EMAIL_FROM`, through the workers' `RELAY_EMAIL_TRANSPORT`, sent with `RELAY_EMAIL_CHANNEL_CREDENTIAL` (the Resend api key, or the SMTP password). `RELAY_EMAIL_ALLOWED_DOMAINS` applies too. Delivery uses the webhook queue: a refusal shows on the delivery as `email_unavailable`, `recipient_not_allowed` or the transport's error, retries on the webhook schedule, and an endpoint failing for five days is disabled. Resend dedupes a retry on the delivery's key; a redelivery or a changed address gets a new key and sends again. Over SMTP a lost answer can send the email twice. Roll out in this order: run migration 0065, upgrade the workers, then the api and console. A worker from before it reads an email channel as a signed webhook, can't post to a `mailto:` URL, and fails the attempt with `invalid_request`; an api from before it lists the channel as a signed webhook.
 
 ## Signed webhooks
 

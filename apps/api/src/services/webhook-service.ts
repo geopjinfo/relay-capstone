@@ -1,5 +1,10 @@
 import { randomBytes, randomInt } from 'node:crypto';
-import { TEST_EVENT_TYPE, WebhookEventType, type WebhookTestPayload } from '@relay/contract';
+import {
+  isMailtoUrl,
+  TEST_EVENT_TYPE,
+  WebhookEventType,
+  type WebhookTestPayload,
+} from '@relay/contract';
 import type {
   AuditRepository,
   SecretRepository,
@@ -198,10 +203,19 @@ export function createWebhookService(deps: {
           !(await repos.webhooks.workflowExists(changes.workflowId))
         )
           return fail('not_found', `workflow ${changes.workflowId} not found`);
-        if (changes.url !== undefined && !changes.url.startsWith('https://')) {
+        if (changes.url !== undefined) {
           const current = await repos.webhooks.get(id);
           if (current === null) return notFound(id);
-          if (current.kind !== 'standard')
+          // The kind can't change, so the URL must keep fitting it (REQ-463).
+          const mailto = isMailtoUrl(changes.url);
+          if (current.kind === 'email' && !mailto)
+            return fail('invalid_request', 'an email channel takes a mailto: address');
+          if (current.kind !== 'email' && mailto)
+            return fail('invalid_request', 'only an email channel takes a mailto: address');
+          if (
+            (current.kind === 'slack' || current.kind === 'teams') &&
+            !changes.url.startsWith('https://')
+          )
             return fail('invalid_request', `a ${current.kind} URL must use https`);
         }
         const updated = await repos.webhooks.update(id, changes);
@@ -350,5 +364,7 @@ function maskedUrl(): Result<never> {
 }
 
 function originOf(url: string): string {
+  // An email channel's audit row names the domain only, not the person (REQ-463).
+  if (isMailtoUrl(url)) return `mailto:${url.slice(url.lastIndexOf('@'))}`;
   return URL.parse(url)?.origin ?? '';
 }

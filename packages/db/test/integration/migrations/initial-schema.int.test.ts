@@ -103,7 +103,8 @@ describe('initial migration', () => {
       '0062_slack_approvals',
       '0063_validate_slack_approvals',
       '0064_integrations',
-      '0065_integration_source_url',
+      '0065_webhook_email_kind',
+      '0066_integration_source_url',
     ]);
   });
 

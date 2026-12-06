@@ -288,15 +288,6 @@ export const LAYER_BASELINE = [
     waive: [UP.domain],
     fix: 'A5',
   })),
-  ...[
-    'apps/console/src/builder/idempotency-badge.tsx',
-    'apps/console/src/builder/publish-dialog.tsx',
-  ].map((file) => ({
-    file,
-    layer: file.split('/')[3],
-    waive: [CONSOLE_API],
-    fix: file.includes('/routes/') ? 'B1' : 'B2',
-  })),
 ];
 
 // One row per workspace: the bans that apply to every file in its src.

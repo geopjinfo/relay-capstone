@@ -21,10 +21,31 @@ it('REQ-440: endpoints from before kinds existed read standard, and unknown kind
     expect((await old.pool.query('SELECT kind FROM webhook_endpoints')).rows).toEqual([
       { kind: 'standard' },
     ]);
-    await expect(old.pool.query(`UPDATE webhook_endpoints SET kind = 'email'`)).rejects.toThrow(
+    await expect(old.pool.query(`UPDATE webhook_endpoints SET kind = 'discord'`)).rejects.toThrow(
       /check constraint/,
     );
   } finally {
     await old.drop();
+  }
+});
+
+it('REQ-463: the email kind is accepted after its migration, and other unknown kinds stay refused', async () => {
+  const db = await createTestDatabase({ empty: true });
+  try {
+    await migrate({ databaseUrl: db.url });
+    await db.pool.query(
+      `INSERT INTO workspace_keys (workspace_id, kek_id, wrapped_key)
+       VALUES ('ws_default', '0123456789abcdef', '\\x00');
+       INSERT INTO webhook_endpoints (id, workspace_id, kind, url, event_types, secret_ciphertext)
+       VALUES ('whk_${'b'.repeat(24)}', 'ws_default', 'email', 'mailto:ops@example.com', '{run.failed}', '\\x00')`,
+    );
+    expect((await db.pool.query('SELECT kind FROM webhook_endpoints')).rows).toEqual([
+      { kind: 'email' },
+    ]);
+    await expect(db.pool.query(`UPDATE webhook_endpoints SET kind = 'sms'`)).rejects.toThrow(
+      /check constraint/,
+    );
+  } finally {
+    await db.drop();
   }
 });

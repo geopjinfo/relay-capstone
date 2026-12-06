@@ -31,7 +31,8 @@ const fail = (
   message: string,
 ) => ({ kind: 'failed', class: 'permanent', error: { code, message } }) as const;
 
-function address(raw: unknown): string | null {
+/** One plain address, trimmed, or null (REQ-626; email channels use it too, REQ-463). */
+export function plainEmailAddress(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const value = raw.trim();
   return value.length <= ADDRESS_MAX && ADDRESS.test(value) ? value : null;
@@ -60,14 +61,14 @@ export function sendEmailExecutor(deps: SendEmailDeps): NodeExecutor {
           'this worker has no email transport: set RELAY_EMAIL_TRANSPORT and RELAY_EMAIL_FROM',
         );
       }
-      const to = address(step.input['to']);
+      const to = plainEmailAddress(step.input['to']);
       if (to === null) return fail('invalid_email', 'to must be one email address');
       const domain = to.slice(to.lastIndexOf('@') + 1).toLowerCase();
       if (allowed.size > 0 && !allowed.has(domain)) {
         return fail('recipient_not_allowed', `${domain} is not in RELAY_EMAIL_ALLOWED_DOMAINS`);
       }
       const replyRaw = step.input['reply_to'];
-      const replyTo = replyRaw === undefined ? undefined : address(replyRaw);
+      const replyTo = replyRaw === undefined ? undefined : plainEmailAddress(replyRaw);
       if (replyTo === null) return fail('invalid_email', 'reply_to must be one email address');
       const subject = String(step.input['subject'])
         .replace(/\s+/g, ' ')

@@ -327,6 +327,7 @@ export {
   CreateWebhookRequest,
   eventTypeOf,
   isChatKind,
+  isMailtoUrl,
   TEST_EVENT_TYPE,
   UpdateWebhookRequest,
   Webhook,
@@ -379,6 +380,7 @@ export {
   RecoveryChild,
   RecoveryCreated,
   RecoveryConflict,
+  RecoveryImpact,
   RecoveryPreview,
 } from './recovery.js';
 export {

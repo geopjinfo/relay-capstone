@@ -28030,6 +28030,482 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/integrations/slack/interactions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** @description Slack's interactivity endpoint for Approve and Reject presses, signed with the Slack app's signing secret. Answers 200 with no body; the reply goes to the press's response_url. */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': Record<string, never> | null;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              error: {
+                /** @enum {string} */
+                code:
+                  | 'unauthorized'
+                  | 'forbidden'
+                  | 'webhook_secret_missing'
+                  | 'webhook_secret_invalid'
+                  | 'not_found'
+                  | 'invalid_request'
+                  | 'payload_too_large'
+                  | 'unsupported_media_type'
+                  | 'invalid_trigger_type'
+                  | 'missing_trigger_config'
+                  | 'unknown_trigger_config'
+                  | 'invalid_cron'
+                  | 'dangling_entry'
+                  | 'duplicate_node_id'
+                  | 'invalid_node_type'
+                  | 'missing_required_param'
+                  | 'unknown_param'
+                  | 'invalid_param_type'
+                  | 'invalid_enum_value'
+                  | 'invalid_output_schema'
+                  | 'invalid_edge'
+                  | 'dangling_reference'
+                  | 'invalid_template'
+                  | 'invalid_secret_ref'
+                  | 'invalid_usage'
+                  | 'invalid_input_schema'
+                  | 'invalid_on_failure'
+                  | 'invalid_guards'
+                  | 'invalid_redaction'
+                  | 'invalid_connection_ref'
+                  | 'workflow_already_exists'
+                  | 'workflow_changed'
+                  | 'workflow_not_published'
+                  | 'idempotency_key_reused'
+                  | 'approval_already_decided'
+                  | 'waitpoint_not_pending'
+                  | 'run_already_terminal'
+                  | 'run_not_finished'
+                  | 'revision_conflict'
+                  | 'sample_limit_reached'
+                  | 'bulk_action_active'
+                  | 'bulk_count_changed'
+                  | 'retention_unavailable'
+                  | 'webhook_limit_reached'
+                  | 'delivery_in_flight'
+                  | 'project_not_deletable'
+                  | 'project_move_invalid'
+                  | 'project_grant_invalid'
+                  | 'feature_disabled'
+                  | 'rate_limited'
+                  | 'queue_full'
+                  | 'range_too_large'
+                  | 'compile_failed'
+                  | 'compile_upstream_failed'
+                  | 'secrets_unavailable'
+                  | 'secret_missing'
+                  | 'connection_secrets_required'
+                  | 'input_invalid'
+                  | 'connection_missing'
+                  | 'connection_check_refused'
+                  | 'slack_link_invalid'
+                  | 'spec_refused'
+                  | 'webhook_signature_missing'
+                  | 'webhook_signature_invalid'
+                  | 'database_unavailable'
+                  | 'database_busy'
+                  | 'draining'
+                  | 'internal_error';
+                details?: {
+                  code: string;
+                  message: string;
+                  path: string;
+                }[];
+                message: string;
+              };
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/ops/flags': {
     parameters: {
       query?: never;
@@ -38020,6 +38496,55 @@ export interface paths {
                     node_id: string;
                     step_seq: number;
                   } | null;
+                  impact?: {
+                    /** @description Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009) */
+                    blocked: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      /** @enum {string} */
+                      reason: 'unknown_dispatch_outcome';
+                      step_seq: number;
+                    }[];
+                    /** @description Sends the source already made. The new run carries them and never sends them again */
+                    carried: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    gates_asked_again: {
+                      /** @enum {string} */
+                      action: 'reask' | 'restart';
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    /** @description The failed step, which runs again in the new run under a new key */
+                    runs_again: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                  };
                   /** @enum {string} */
                   outcome: 'eligible';
                   remaining_steps: number;
@@ -38033,6 +38558,56 @@ export interface paths {
                   }[];
                 }
               | {
+                  /** @description Sent only when the refusal comes from a blocked step (REQ-582) */
+                  impact?: {
+                    /** @description Sends that may have landed without a recorded result. Recovery stays refused while any is listed, honoured badge or not, because the new run's keys are new (ADR-0009) */
+                    blocked: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      /** @enum {string} */
+                      reason: 'unknown_dispatch_outcome';
+                      step_seq: number;
+                    }[];
+                    /** @description Sends the source already made. The new run carries them and never sends them again */
+                    carried: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    gates_asked_again: {
+                      /** @enum {string} */
+                      action: 'reask' | 'restart';
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                    /** @description The failed step, which runs again in the new run under a new key */
+                    runs_again: {
+                      /** @description The step's idempotency badge within one run (REQ-480); null for a step with no side effect */
+                      badge: {
+                        by: string | null;
+                        /** @enum {string} */
+                        source: 'node_type' | 'vendor' | 'connection' | 'default';
+                        /** @enum {string} */
+                        support: 'honoured' | 'not_honoured' | 'unknown';
+                      } | null;
+                      node_id: string;
+                      step_seq: number;
+                    }[];
+                  };
                   /** @enum {string} */
                   outcome: 'ineligible';
                   reason: string;
@@ -56373,11 +56948,11 @@ export interface paths {
                 failing_since: string | null;
                 id: string;
                 /** @enum {string} */
-                kind: 'standard' | 'slack' | 'teams';
+                kind: 'standard' | 'slack' | 'teams' | 'email';
                 secret_version: number;
                 /** Format: date-time */
                 updated_at: string;
-                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+                /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
                 url: string;
                 workflow_id: string | null;
               }[];
@@ -56759,11 +57334,10 @@ export interface paths {
               | 'run.cancelled'
             )[];
             /**
-             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL
+             * @description standard (default): signed Standard Webhooks JSON. slack or teams: a chat message to that incoming webhook URL. email: the same message as an email to a mailto: address
              * @enum {string}
              */
-            kind?: 'standard' | 'slack' | 'teams';
-            /** Format: uri */
+            kind?: 'standard' | 'slack' | 'teams' | 'email';
             url: string;
             /** @description Only runs of this workflow */
             workflow_id?: string | null;
@@ -56795,12 +57369,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -57560,11 +58134,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -58676,7 +59250,6 @@ export interface paths {
               | 'run.failed'
               | 'run.cancelled'
             )[];
-            /** Format: uri */
             url?: string;
             workflow_id?: string | null;
           };
@@ -58707,11 +59280,11 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -59466,7 +60039,7 @@ export interface paths {
                 id: string;
                 last_attempt_at: string | null;
                 last_error: string | null;
-                /** @description The HTTP status of the last attempt, if one came back */
+                /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
                 last_status: number | null;
                 /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
                 next_attempt_at: string | null;
@@ -60058,7 +60631,7 @@ export interface paths {
               id: string;
               last_attempt_at: string | null;
               last_error: string | null;
-              /** @description The HTTP status of the last attempt, if one came back */
+              /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
               last_status: number | null;
               /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
               next_attempt_at: string | null;
@@ -60827,12 +61400,12 @@ export interface paths {
               failing_since: string | null;
               id: string;
               /** @enum {string} */
-              kind: 'standard' | 'slack' | 'teams';
+              kind: 'standard' | 'slack' | 'teams' | 'email';
               secret: string;
               secret_version: number;
               /** Format: date-time */
               updated_at: string;
-              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential */
+              /** @description For slack and teams, only the origin and `/…`: the full URL is the credential. For email, the mailto: address */
               url: string;
               workflow_id: string | null;
             };
@@ -61594,7 +62167,7 @@ export interface paths {
               id: string;
               last_attempt_at: string | null;
               last_error: string | null;
-              /** @description The HTTP status of the last attempt, if one came back */
+              /** @description The HTTP status of the last attempt, if one came back; for an email channel, the transport status (an HTTP status for Resend, an SMTP reply code for SMTP) */
               last_status: number | null;
               /** @description Null once it succeeded or gave up, and while its endpoint is disabled */
               next_attempt_at: string | null;

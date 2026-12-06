@@ -15,6 +15,7 @@ import {
 import { loadCatalogs } from '@relay/engine';
 import { flagOn } from '@relay/contract';
 import { buildApi, type RelayFastify } from '../../src/app.js';
+import type { SlackResponder } from '../../src/routes/slack-interaction-routes.js';
 import { loadApiConfig } from '../../src/config.js';
 import { catalogFilesFor } from '../../src/lib/catalog-files.js';
 import { createGatewayAdmin } from '../../src/lib/gateway-admin-client.js';
@@ -99,6 +100,8 @@ export async function startApi(
     readonly consoleDir?: string;
     /** `GET /events` timings, shortened by the stream tests (REQ-235). */
     readonly eventStream?: Partial<EventStreamTuning>;
+    /** Where Slack replies go (REQ-461); by default they are dropped. */
+    readonly slackRespond?: SlackResponder;
     /** false leaves DATABASE_PURGE_URL unset; by default the test login acts as relay_purge. */
     readonly purgeLogin?: boolean;
   } = {},
@@ -163,6 +166,14 @@ export async function startApi(
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
+    ...(config.slack === null
+      ? {}
+      : {
+          slack: {
+            ...config.slack,
+            respond: opts.slackRespond ?? (() => Promise.resolve()),
+          },
+        }),
     ...(config.secrets === null
       ? {}
       : {
