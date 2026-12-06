@@ -96,3 +96,19 @@ export function cutLists(spend: AiSpend): 'workflows' | 'runs' | 'workflows and 
   if (workflows) return 'workflows';
   return runs ? 'runs' : null;
 }
+
+const DAY_MS = 86_400_000;
+
+/**
+ * One run's spend window (REQ-418 part two): from its creation, so every call it made is in.
+ * Past 30 days the api's 31-day cap would refuse an open end, so the window stops 31 days on.
+ */
+export function runSpendParams(
+  run: { run_id: string; created_at: string },
+  now: number,
+): URLSearchParams {
+  const params = new URLSearchParams({ runId: run.run_id, from: run.created_at });
+  const created = Date.parse(run.created_at);
+  if (now - created >= 30 * DAY_MS) params.set('to', new Date(created + 31 * DAY_MS).toISOString());
+  return params;
+}

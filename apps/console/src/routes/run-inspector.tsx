@@ -19,6 +19,11 @@ import { StepInspector } from '../components/step-inspector.js';
 import { TechnicalDetails } from '../components/technical-details.js';
 import { useView } from '../app/view.js';
 import { useRun } from '../hooks/use-runs.js';
+import { useAiUsageNav } from '../hooks/use-profile.js';
+import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
+import { useSignedIn } from '../app/use-signed-in.js';
+import { formatMicros } from '../app/ai-request-filter.js';
+import { runSpendParams } from '../app/ai-usage.js';
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
 const RunGraph = lazy(async () => {
@@ -28,6 +33,40 @@ const RunGraph = lazy(async () => {
 
 const TERM = 'text-fg-muted';
 const VALUE = 'm-0';
+
+/**
+ * What the run's model calls cost, beside its tokens (REQ-418 part two): only where the api
+ * books spend, and only once the run has used tokens, so other runs make no call.
+ */
+function RunAiCost(props: { run: Run }): JSX.Element | null {
+  const { run } = props;
+  const shown = useAiUsageNav(useSignedIn()) && run.ai_tokens_used > 0;
+  const spend = useRunAiCost(run, shown);
+  if (!shown) return null;
+  const total = spend.data?.total;
+  // The read's own time, so render stays pure.
+  const capped = spend.data !== undefined && runSpendParams(run, spend.dataUpdatedAt).has('to');
+  let text: string;
+  if (total !== undefined) {
+    text =
+      total.calls === 0
+        ? 'not booked'
+        : `${formatMicros(total.cost_micros)}${
+            total.unpriced_calls > 0 ? ` (${String(total.unpriced_calls)} unpriced)` : ''
+          }`;
+  } else {
+    text = spend.isError ? 'unknown' : '…';
+  }
+  return (
+    <div className="flex gap-2">
+      <dt className={TERM}>AI cost</dt>
+      <dd className={VALUE}>
+        {text}
+        {capped && total !== undefined && ', first 31 days'}
+      </dd>
+    </div>
+  );
+}
 
 /** Two rows: what ran and where it stands, then the numbers (REQ-245). */
 function Summary(props: { run: Run; now: number }): JSX.Element {
@@ -72,6 +111,7 @@ function Summary(props: { run: Run; now: number }): JSX.Element {
           <dt className={TERM}>AI tokens</dt>
           <dd className={VALUE}>{run.ai_tokens_used}</dd>
         </div>
+        <RunAiCost run={run} />
       </dl>
     </div>
   );
