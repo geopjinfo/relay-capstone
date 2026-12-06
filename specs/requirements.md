@@ -2525,7 +2525,7 @@ Depends on REQ-207, REQ-268 and REQ-460. Decisions D-1277 (part one: signing and
 - With connections off nothing changes, and the graded `http_request` is unchanged.
 ### REQ-461 Slack interactive approvals (v2 Must, G10, size M, GR)
 
-Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
+Depends on REQ-214, REQ-238, REQ-440 and REQ-460. Decisions D-1330 to D-1332 and D-1354. Production profile only, behind `RELAY_SLACK_APPROVALS` (off by default, refused under graded), which needs `RELAY_SLACK_SIGNING_SECRET`, an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in (`RELAY_LOCAL_LOGIN` or `RELAY_OIDC_LOGIN`) and `RELAY_WEBHOOKS`.
 
 Part one (link and identity):
 
@@ -2545,7 +2545,12 @@ Part two (interactions, D-1332):
 - Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
 - A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
 
-Part three (the message and the console link page) follows on this branch's successor.
+Part three (the message and the console link page, D-1354):
+
+- With the flag on, the worker posts a Slack endpoint's `run.waiting_approval` event as a message people can act on: the event's line, an optional reason box (`relay_reason`, up to 1,000 characters) and Approve (`relay_approve`) and Reject (`relay_reject`) buttons whose value is `{"r","n"}` for the run and the gate node. All text is `plain_text`. With the flag off, for any other event, for the test message, or when the run or node id can't be a button value, the endpoint gets the plain `{text}` as before. The body is signed like any delivery.
+- The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
+- `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
+- `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
@@ -2738,6 +2743,16 @@ Part one, budgets (D-1352):
 - Budgets stay nested, workspace ⊇ workflow ⊇ run: a workflow budget is at most the workspace's, a run cap for every workflow is at most the workspace's and every workflow budget, and a workflow's run cap at most that workflow's budget. A change that breaks this, in either direction, is 422 `budget_not_nested` naming each pair, and changes nothing. Changes in one workspace are serialized, so two admins can't each pass the check and together break it.
 - Only owners and admins change budgets, from a signed-in session (`ai:manage`; no API key can), and each change is an `ai_budget_changed` audit event with the scope, workflow, and the limit before and after.
 - With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged. Nothing yet stops a call: the worker reads budgets from part two.
+
+Part two, holds in the worker (D-1353):
+
+- With `RELAY_AI_BUDGETS` on the workers too (they refuse it without `RELAY_COST_LEDGER`), every `ai` step attempt, before it calls the model and after its cancel check, holds the most it can cost in `ai_budget_holds` (migration 0070) in its own fenced transaction: both of its calls, the repair resending the prompt with a full reply and the errors, priced at `AI_MODEL`'s price in force. The prompt is counted at three characters a token, as Prism-lite does.
+- The hold fits when, for every budget covering the run (the workspace's, its workflow's, and the run caps for every workflow and for its own), spend booked this UTC month (for a run cap, this run's) plus live holds of other attempts plus this hold is at most the limit. A model with no price holds nothing, but a budget already spent still stops it.
+- If it doesn't fit, the step fails permanent `ai_budget_exceeded` without calling the model, and the run ends `failed`. The message names the budget, its limit, what is spent and held, and what the step could cost.
+- Holds in one workspace are taken one at a time, so two workers can't both fit into the last of a budget. A retry of the same attempt replaces its own hold.
+- The attempt's result checkpoint books the real cost in the ledger and drops the hold in the same transaction, on every outcome, cancel included. A hold left by a crash or a lost lease stops counting after both calls' timeouts plus a lease, and is cleared by the next hold in that workspace.
+- A gateway's 402 (budget) stays a permanent failure and its 429 (rate limit) a retried one, as REQ-054 classifies them.
+- With the flag off, and always under graded, nothing is held and no step is refused.
 
 ### REQ-418 Cost and usage page (v2 Must, G8, size M)
 

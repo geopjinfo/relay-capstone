@@ -1,4 +1,10 @@
-import type { ErrorBody, SlackLink, SlackLinkList, SlackLinkPreview } from '@relay/contract';
+import type {
+  ErrorBody,
+  SlackLink,
+  SlackLinkConfirm,
+  SlackLinkList,
+  SlackLinkPreview,
+} from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
 import type { SlackLinkService, SlackLinkView } from '../services/slack-link-service.js';
@@ -8,7 +14,7 @@ export interface SlackLinkController {
   preview(code: string): Promise<HttpResult<SlackLinkPreview | ErrorBody>>;
   link(
     userId: string,
-    code: string,
+    body: SlackLinkConfirm,
     log: Logger,
     source: AuditSource,
   ): Promise<HttpResult<SlackLink | ErrorBody>>;
@@ -45,8 +51,12 @@ export function createSlackLinkController(service: SlackLinkService): SlackLinkC
         },
       };
     },
-    async link(userId, code, log, source) {
-      const res = await service.link(userId, code, log, source);
+    async link(userId, body, log, source) {
+      const expected =
+        body.slack_team_id === undefined || body.slack_user_id === undefined
+          ? null
+          : { teamId: body.slack_team_id, userId: body.slack_user_id };
+      const res = await service.link(userId, body.code, expected, log, source);
       if (!res.ok) return toErrorResult(res.error);
       return { status: SUCCESS_STATUS.linkSlack, body: toWire(res.value) };
     },

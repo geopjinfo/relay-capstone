@@ -88,12 +88,16 @@ async function offer(teamId: string, userId: string): Promise<string> {
   return res.value.code;
 }
 
-const link = (headers: Record<string, string>, code: string) =>
+const link = (
+  headers: Record<string, string>,
+  code: string,
+  shown: { slack_team_id?: string; slack_user_id?: string } = {},
+) =>
   h.app.inject({
     method: 'POST',
     url: '/slack/links',
     headers: { ...headers, ...JSON_TYPE },
-    payload: JSON.stringify({ code }),
+    payload: JSON.stringify({ code, ...shown }),
   });
 
 beforeAll(async () => {
@@ -176,6 +180,32 @@ describe('/slack/links (production, RELAY_SLACK_APPROVALS on)', () => {
     // Still unspent.
     expect((await link(m.headers, code)).statusCode).toBe(201);
     expect((await preview(m.headers)).statusCode).toBe(422);
+  });
+
+  it('REQ-461: a link names the account the preview showed; another account is refused and the code stays unspent', async () => {
+    const m = await member();
+    const code = await offer('T0TEAM', 'U0SHOWN');
+    for (const shown of [
+      { slack_team_id: 'T0TEAM', slack_user_id: 'U0OTHER' },
+      { slack_team_id: 'T0ELSE', slack_user_id: 'U0SHOWN' },
+    ]) {
+      const res = await link(m.headers, code, shown);
+      expect(res.statusCode).toBe(422);
+      expect(errorOf(res.body).code).toBe('slack_link_invalid');
+      expect(errorOf(res.body).message).toContain('another Slack account');
+    }
+    // One without the other is malformed.
+    expect((await link(m.headers, code, { slack_user_id: 'U0SHOWN' })).statusCode).toBe(400);
+    expect((await link(m.headers, code, { slack_team_id: 'T0TEAM' })).statusCode).toBe(400);
+    const ok = await link(m.headers, code, { slack_team_id: 'T0TEAM', slack_user_id: 'U0SHOWN' });
+    expect(ok.statusCode).toBe(201);
+    // A spent code is refused the same way with or without the account.
+    const spent = await link(m.headers, code, {
+      slack_team_id: 'T0TEAM',
+      slack_user_id: 'U0SHOWN',
+    });
+    expect(spent.statusCode).toBe(422);
+    expect(errorOf(spent.body).message).not.toContain('another Slack account');
   });
 
   it('REQ-461: an expired code is a 422 over the API too', async () => {

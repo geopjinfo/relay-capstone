@@ -408,6 +408,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    ...(config.aiBudgets
+      ? {
+          aiBudgets: {
+            model: config.ai.model,
+            maxTokens: config.ai.maxTokens,
+            timeoutMs: config.ai.timeoutMs,
+          },
+        }
+      : {}),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'
@@ -504,6 +513,7 @@ function startWebhooks(
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
   const sender = createWebhookSender({
+    slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
     uow: createUnitOfWork(
       db,
       (ex) => ({

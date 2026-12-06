@@ -95,7 +95,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
           };
         }
         log.info(ctx, 'slack press from an unlinked account; link offered');
-        const url = `${deps.publicUrl}/#/link/slack/${offer.value.code}`;
+        const url = `${deps.publicUrl}/console/#/link/slack/${offer.value.code}`;
         return {
           kind: 'private',
           text:
@@ -194,7 +194,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps): Slack
         if (res.error.code === 'input_invalid' || res.error.code === 'invalid_request') {
           return {
             kind: 'private',
-            text: `This approval needs more than a button; decide it in Relay: <${deps.publicUrl}/#/approvals|open approvals>.`,
+            text: `This approval needs more than a button; decide it in Relay: <${deps.publicUrl}/console/#/approvals|open approvals>.`,
           };
         }
         // Policy, self-approval and role refusals: the service's own words, as the console shows.

@@ -202,7 +202,10 @@ beforeEach(() => {
 });
 
 /** Sets how many approvals the finance gate needs; a run keeps the policy it started under. */
-async function requireApprovals(required: number): Promise<void> {
+async function requireApprovals(
+  required: number,
+  formSchema: Record<string, unknown> | null = null,
+): Promise<void> {
   const listed = await h.app.inject({
     method: 'GET',
     url: `/workflows/${EXPENSE}/approval-policies`,
@@ -219,7 +222,7 @@ async function requireApprovals(required: number): Promise<void> {
       version,
       required_approvals: required,
       approver_user_ids: [],
-      form_schema: null,
+      form_schema: formSchema,
       expires_after_seconds: null,
     }),
   });
@@ -249,7 +252,7 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
     const { url, reply } = await lastReply();
     expect(url).toBe(RESPONSE_URL);
     expect(reply.kind).toBe('private');
-    expect(reply.text).toContain('https://relay.example.com/#/link/slack/');
+    expect(reply.text).toContain('https://relay.example.com/console/#/link/slack/');
     const code = /#\/link\/slack\/([A-Za-z0-9_-]{43})\|/.exec(reply.text)?.[1] ?? '';
     const m = await member('viewer');
     const preview = await h.app.inject({
@@ -445,6 +448,23 @@ describe('/integrations/slack/interactions (production, RELAY_SLACK_APPROVALS on
       decided_via: 'slack',
       decided_by_user_id: second.id,
     });
+  });
+
+  it('REQ-461: a gate with a form sends the approver to the console, and nothing is decided', async () => {
+    await linked('approver', 'U0FORM');
+    await requireApprovals(1, {
+      type: 'object',
+      properties: { cost_center: { type: 'string' } },
+      required: ['cost_center'],
+    });
+    const { runId, approvalId } = await pending();
+    await requireApprovals(1);
+    await press({ slackUser: 'U0FORM', action: 'relay_approve', runId });
+    expect((await lastReply()).reply).toEqual({
+      kind: 'private',
+      text: 'This approval needs more than a button; decide it in Relay: <https://relay.example.com/console/#/approvals|open approvals>.',
+    });
+    expect((await approval(approvalId)).status).toBe('pending');
   });
 
   it('REQ-461: a press on an approval decided in the console replaces the message with where it ended', async () => {

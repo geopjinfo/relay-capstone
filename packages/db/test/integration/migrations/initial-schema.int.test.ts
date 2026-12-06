@@ -108,6 +108,7 @@ describe('initial migration', () => {
       '0067_connection_grants',
       '0068_ai_cost_ledger',
       '0069_ai_budgets',
+      '0070_ai_budget_holds',
     ]);
   });
 
