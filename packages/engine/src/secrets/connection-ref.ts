@@ -105,3 +105,13 @@ export const connectionSecretRef = (
   name: string,
   version: number,
 ): SecretRef => ({ workspaceId, name: `connection:${name}`, version });
+
+/**
+ * The sealing context of a version's cached OAuth2 access token (REQ-466). Its own prefix, so a
+ * token never opens as the version's credentials or a secret, nor those as a token.
+ */
+export const connectionTokenRef = (
+  workspaceId: string,
+  name: string,
+  version: number,
+): SecretRef => ({ workspaceId, name: `connection-token:${name}`, version });

@@ -316,6 +316,14 @@ export {
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
 export {
+  TOKEN_LEASE_SECONDS,
+  TOKEN_MIN_REMAINING_SECONDS,
+  refreshMarginSeconds,
+  createConnectionTokenRepository,
+  type CachedToken,
+  type ConnectionTokenRepository,
+} from './repositories/connection-token-repository.js';
+export {
   createConnectionReader,
   createConnectionRepository,
   type ConnectionReader,

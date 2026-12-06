@@ -45,6 +45,15 @@ describe('declared engine features', () => {
     );
   });
 
+  it('REQ-466: oauth2_connections is declared with the connection resolver, which gets the tokens', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toContain(
+      'oauth2_connections',
+    );
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
+      'oauth2_connections',
+    );
+  });
+
   it('REQ-499: every worker declares ai_input_guard, since every ai executor applies the guard', () => {
     for (const secrets of [false, true]) {
       expect(declaredFeatures({ secrets, enforceLimits: false })).toContain('ai_input_guard');

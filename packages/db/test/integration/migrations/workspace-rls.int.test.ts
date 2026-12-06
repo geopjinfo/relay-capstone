@@ -56,6 +56,8 @@ const TENANT_TABLES = [
   // Connections (REQ-460).
   'connections',
   'connection_versions',
+  // The workers' OAuth2 token cache (REQ-466): policy only, no api grant.
+  'connection_tokens',
   // Integrations imported from OpenAPI specs (REQ-493).
   'integrations',
   'integration_versions',
@@ -72,7 +74,7 @@ const TENANT_TABLES = [
   'slack_link_codes',
 ];
 /** The tenant tables the api role holds a grant on. */
-const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events');
+const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events' && t !== 'connection_tokens');
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -284,6 +286,11 @@ beforeAll(async () => {
        INSERT INTO connection_versions
          (workspace_id, name, version, type, config, allowed_origins, secrets_from, ciphertext)
        VALUES ($1, 'CRM', 1, 'bearer', '{}', ARRAY['https://crm.example:443'], 1, '\\x00')`,
+      [ws],
+    );
+    // Its token cache row (REQ-466), which only workers read.
+    await db.pool.query(
+      `INSERT INTO connection_tokens (workspace_id, name, version) VALUES ($1, 'CRM', 1)`,
       [ws],
     );
     // One imported integration with one def and one operation in each workspace (REQ-493).

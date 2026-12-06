@@ -8,6 +8,7 @@ import { createLocalSecretCipher, HttpSideEffectClient } from '@relay/clients';
 import {
   createConnectionReader,
   createConnectionRepository,
+  createConnectionTokenRepository,
   createDb,
   createPool,
   createRepositories,
@@ -22,6 +23,7 @@ import {
   connectionSecretRef,
   httpRequestExecutor,
   loadCatalog,
+  UpstreamError,
   retryPolicy,
   validateDefinition,
   type Lease,
@@ -34,6 +36,7 @@ import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createConnectionResolver } from '../../src/services/connection-resolver.js';
+import { createOAuth2Tokens, type FetchToken } from '../../src/services/oauth2-tokens.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 
@@ -238,7 +241,7 @@ beforeAll(async () => {
       leaseMs: 30_000,
       heartbeatMs: 5_000,
       maxReclaims: 10,
-      features: ['secret_refs', 'connection_refs', 'http_request_params'],
+      features: ['secret_refs', 'connection_refs', 'http_request_params', 'oauth2_connections'],
     },
     { log },
   );
@@ -791,5 +794,300 @@ describe('authenticated http_request (REQ-465)', () => {
     } finally {
       await close(api.server);
     }
+  });
+});
+
+const OAUTH_CONFIG = {
+  token_url: 'https://auth.example.test/oauth/token',
+  client_id: 'relay',
+  client_auth: 'basic',
+};
+
+/** A step service whose resolver gets OAuth2 tokens through `fetchToken`, as worker `owner`. */
+function oauthService(fetchToken: FetchToken, owner: string) {
+  const cipher = createLocalSecretCipher(KEK);
+  return createStepService({
+    uow,
+    catalog,
+    stepCeiling: 1_000,
+    retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
+    random: () => 0.5,
+    executors: { http_request: httpRequestExecutor({ client }) },
+    connections: createConnectionResolver({
+      uow: createUnitOfWork(kysely, (ex) => ({
+        secretReads: createSecretReader(ex),
+        connectionReads: createConnectionReader(ex),
+      })),
+      cipher,
+      tokens: createOAuth2Tokens({
+        uow: createUnitOfWork(kysely, (ex) => ({
+          connectionTokens: createConnectionTokenRepository(ex),
+        })),
+        cipher,
+        fetchToken,
+        owner,
+        pollMs: 20,
+      }),
+    }),
+  });
+}
+
+/** Counts token calls; each answers after `delayMs` with a numbered token. */
+function tokenEndpoint(delayMs = 0, answer?: () => never) {
+  const calls: { config: Readonly<Record<string, string>>; secret: string }[] = [];
+  const fetchToken: FetchToken = async (config, secret) => {
+    calls.push({ config, secret });
+    await new Promise((r) => setTimeout(r, delayMs));
+    if (answer !== undefined) answer();
+    return { accessToken: `at-${String(calls.length)}`, expiresInSeconds: 3_600 };
+  };
+  return { calls, fetchToken };
+}
+
+async function oauthConnection(name: string, secret = 'client-secret-1'): Promise<number> {
+  return put(name, {
+    type: 'oauth2_client_credentials',
+    config: OAUTH_CONFIG,
+    secrets: { client_secret: secret },
+  });
+}
+
+describe('oauth2 client-credentials connections (REQ-466)', () => {
+  it('REQ-466: a step sends the access token as a bearer header, and the next run reuses the cached token', async () => {
+    const v1 = await oauthConnection('crm_oauth');
+    const endpoint = tokenEndpoint();
+    const svc = oauthService(endpoint.fetchToken, 'w1');
+    for (let i = 0; i < 2; i += 1) {
+      const runId = await trigger(callWith({ Authorization: { $connection: 'crm_oauth' } }), {
+        crm_oauth: v1,
+      });
+      await svc.runHandler(await claim(runId), ctx());
+      const { run, step } = await stepOf(runId);
+      expect(run?.status).toBe('succeeded');
+      expect(JSON.stringify(step)).not.toContain('at-1');
+    }
+    expect(endpoint.calls).toEqual([{ config: OAUTH_CONFIG, secret: 'client-secret-1' }]);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer at-1', 'Bearer at-1']);
+    // Stored sealed: neither the token nor the client secret is readable anywhere in the database.
+    const dump = await db.pool.query<{ t: string }>(
+      `SELECT string_agg(t::text, ' ') AS t FROM (
+         SELECT encode(ciphertext, 'escape') AS t FROM connection_tokens
+         UNION ALL SELECT s::text FROM steps s UNION ALL SELECT r::text FROM runs r) x`,
+    );
+    expect(dump.rows[0]?.t).not.toContain('at-1');
+    expect(dump.rows[0]?.t).not.toContain('client-secret-1');
+  });
+
+  it('REQ-466: two workers needing a token at once make one token call and send the same token', async () => {
+    const v1 = await oauthConnection('crm_pair');
+    const endpoint = tokenEndpoint(300);
+    const def = callWith({ Authorization: { $connection: 'crm_pair' } });
+    const a = await trigger(def, { crm_pair: v1 });
+    const b = await trigger(callWith({ Authorization: { $connection: 'crm_pair' } }), {
+      crm_pair: v1,
+    });
+    const first = await leases.claim();
+    const second = await leases.claim();
+    if (first === null || second === null) throw new Error('both runs should be claimable');
+    expect(new Set([first.runId, second.runId])).toEqual(new Set([a, b]));
+    await Promise.all([
+      oauthService(endpoint.fetchToken, 'w1').runHandler(first, ctx()),
+      oauthService(endpoint.fetchToken, 'w2').runHandler(second, ctx()),
+    ]);
+    expect(endpoint.calls).toHaveLength(1);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer at-1', 'Bearer at-1']);
+    expect((await stepOf(a)).run?.status).toBe('succeeded');
+    expect((await stepOf(b)).run?.status).toBe('succeeded');
+  });
+
+  it('REQ-466: a new version gets its own token, so a rotated secret takes effect for new runs', async () => {
+    await oauthConnection('crm_rotate', 'old-secret');
+    const v2 = await oauthConnection('crm_rotate', 'new-secret');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_rotate' } }), {
+      crm_rotate: v2,
+    });
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    expect(endpoint.calls.map((c) => c.secret)).toEqual(['new-secret']);
+  });
+
+  it('REQ-466: a refused token call fails the step permanently and nothing reaches the step URL', async () => {
+    const v1 = await oauthConnection('crm_refused');
+    const endpoint = tokenEndpoint(0, () => {
+      throw new UpstreamError(
+        'upstream_http',
+        'permanent',
+        'token endpoint answered 401 (invalid_client)',
+        {
+          status: 401,
+        },
+      );
+    });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_refused' } }), {
+      crm_refused: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    const { run, step } = await stepOf(runId);
+    expect(sent).toEqual([]);
+    expect(run?.status).toBe('failed');
+    expect(step?.error).toEqual({
+      code: 'connection_token_failed',
+      message: 'connection crm_refused: token endpoint answered 401 (invalid_client)',
+    });
+    // The lease went back, so the next try needn't wait it out.
+    const lease = await db.pool.query<{ lease_owner: string | null }>(
+      `SELECT lease_owner FROM connection_tokens WHERE name = 'crm_refused'`,
+    );
+    expect(lease.rows[0]?.lease_owner).toBeNull();
+  });
+
+  it('REQ-466: a token endpoint that is down fails the step as retryable and sends nothing', async () => {
+    const v1 = await oauthConnection('crm_down');
+    const endpoint = tokenEndpoint(0, () => {
+      throw new UpstreamError('upstream_http', 'transient', 'token endpoint answered 503', {
+        status: 503,
+      });
+    });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_down' } }), {
+      crm_down: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    const { run, step } = await stepOf(runId);
+    expect(sent).toEqual([]);
+    expect(run?.status).toBe('running');
+    expect(step).toMatchObject({
+      status: 'retry_wait',
+      error: { code: 'connection_token_failed' },
+    });
+  });
+
+  it('REQ-466: a worker that finds another holding the refresh lease waits, then retries rather than calling too', async () => {
+    const v1 = await oauthConnection('crm_held');
+    await db.pool.query(
+      `INSERT INTO connection_tokens (workspace_id, name, version, lease_owner, lease_expires_at)
+       VALUES ($1, 'crm_held', $2, 'other-worker', now() + interval '30 seconds')`,
+      [WS, v1],
+    );
+    const endpoint = tokenEndpoint();
+    const tokens = createOAuth2Tokens({
+      uow: createUnitOfWork(kysely, (ex) => ({
+        connectionTokens: createConnectionTokenRepository(ex),
+      })),
+      cipher: createLocalSecretCipher(KEK),
+      fetchToken: endpoint.fetchToken,
+      owner: 'w1',
+      waitMs: 100,
+      pollMs: 20,
+    });
+    const got = await tokens.token(
+      WS,
+      'crm_held',
+      v1,
+      { type: 'oauth2_client_credentials', config: OAUTH_CONFIG, secrets: { client_secret: 'x' } },
+      Buffer.alloc(32),
+      new AbortController().signal,
+    );
+    expect(got).toEqual({
+      ok: false,
+      result: {
+        kind: 'failed',
+        class: 'transient',
+        error: {
+          code: 'connection_token_failed',
+          message: 'connection crm_held is still getting a token on another worker',
+        },
+      },
+    });
+    expect(endpoint.calls).toEqual([]);
+  });
+
+  it('REQ-466: an oauth2 connection in any header but Authorization fails as connection_unusable', async () => {
+    const v1 = await oauthConnection('crm_header');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(
+      callWith({ 'X-Api-Key': { $connection: 'crm_header' } }, undefined, false),
+      { crm_header: v1 },
+    );
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    const { step } = await stepOf(runId);
+    expect(step?.error?.code).toBe('connection_unusable');
+    expect(endpoint.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-466: a run that pins an oauth2 version needs oauth2_connections, so an older worker never claims it', async () => {
+    const v1 = await oauthConnection('crm_needs');
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_needs' } }), {
+      crm_needs: v1,
+    });
+    const needs = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(needs.rows[0]?.required_features).toEqual(['connection_refs', 'oauth2_connections']);
+    const older = createLeaseService(
+      uow,
+      {
+        owner: 'w-pre-oauth2',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: ['secret_refs', 'connection_refs', 'http_request_params'],
+      },
+      { log },
+    );
+    expect(await older.claim()).toBeNull();
+    expect((await claim(runId)).runId).toBe(runId);
+  });
+
+  it('REQ-466: a disabled oauth2 connection fails as connection_disabled with no token call', async () => {
+    const v1 = await oauthConnection('crm_off');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_off' } }), {
+      crm_off: v1,
+    });
+    await db.pool.query(`UPDATE connections SET status = 'disabled' WHERE name = 'crm_off'`);
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    const { run } = await stepOf(runId);
+    expect(run).toMatchObject({ status: 'failed', error: { code: 'connection_disabled' } });
+    expect(endpoint.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-466: a step URL the version does not allow fails as destination_blocked before any token call', async () => {
+    const v1 = await put('crm_narrow', {
+      type: 'oauth2_client_credentials',
+      config: OAUTH_CONFIG,
+      secrets: { client_secret: 'client-secret-1' },
+      origins: ['https://only.example.test:443'],
+    });
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_narrow' } }), {
+      crm_narrow: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), ctx());
+    const { run } = await stepOf(runId);
+    expect(run).toMatchObject({ status: 'failed', error: { code: 'destination_blocked' } });
+    expect(endpoint.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-466: neither the access token nor the client secret appears in any log line, at trace level', async () => {
+    const v1 = await oauthConnection('crm_logged', 'client-secret-logged');
+    const endpoint = tokenEndpoint();
+    const lines: string[] = [];
+    const captured = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_logged' } }), {
+      crm_logged: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1').runHandler(await claim(runId), {
+      ...ctx(),
+      log: captured,
+    });
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(lines.length).toBeGreaterThan(0);
+    const logged = lines.join('');
+    expect(logged).not.toMatch(/\bat-1\b/);
+    expect(logged).not.toContain('client-secret-logged');
   });
 });

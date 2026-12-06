@@ -89,6 +89,7 @@ export {
 export {
   CONNECTION_REF_KEY,
   connectionSecretRef,
+  connectionTokenRef,
   connectionKeySites,
   connectionRefAllowedAt,
   definitionConnectionNames,

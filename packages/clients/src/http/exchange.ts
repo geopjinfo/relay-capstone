@@ -22,6 +22,8 @@ export interface ExchangeRequest {
   readonly rawJson?: string;
   /** A 2xx's body comes back as its bytes, whatever its content type (REQ-463). */
   readonly binary?: boolean;
+  /** Sent as application/x-www-form-urlencoded, as an OAuth2 token request is (REQ-466). */
+  readonly form?: Readonly<Record<string, string>>;
 }
 
 export interface ExchangeResponse {
@@ -180,7 +182,11 @@ export async function exchange(
   if (req.json !== undefined || req.rawJson !== undefined) {
     headers['content-type'] = 'application/json';
   }
-  const body = req.rawJson ?? (req.json === undefined ? undefined : JSON.stringify(req.json));
+  if (req.form !== undefined) headers['content-type'] = 'application/x-www-form-urlencoded';
+  const body =
+    req.form !== undefined
+      ? new URLSearchParams(Object.entries(req.form)).toString()
+      : (req.rawJson ?? (req.json === undefined ? undefined : JSON.stringify(req.json)));
   try {
     const res = await request(req.url, {
       method: req.method,

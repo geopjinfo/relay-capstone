@@ -94476,6 +94476,66 @@
                     },
                     "required": ["type", "config", "allowed_origins"],
                     "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": { "type": "string", "enum": ["oauth2_client_credentials"] },
+                      "config": {
+                        "type": "object",
+                        "properties": {
+                          "token_url": { "type": "string", "maxLength": 2048 },
+                          "client_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 256,
+                            "pattern": "^[\\x21-\\x7e](?:[\\x20-\\x7e]*[\\x21-\\x7e])?$"
+                          },
+                          "scope": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 1000,
+                            "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+( [\\x21\\x23-\\x5b\\x5d-\\x7e]+)*$"
+                          },
+                          "audience": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 500,
+                            "pattern": "^[\\x20-\\x7e]+$"
+                          },
+                          "client_auth": {
+                            "default": "basic",
+                            "type": "string",
+                            "enum": ["basic", "body"]
+                          }
+                        },
+                        "required": ["token_url", "client_id"],
+                        "additionalProperties": false
+                      },
+                      "secrets": {
+                        "description": "Write-only. Omit to keep the current version’s credentials (same type only)",
+                        "type": "object",
+                        "properties": {
+                          "client_secret": { "type": "string", "minLength": 1, "maxLength": 8192 }
+                        },
+                        "required": ["client_secret"],
+                        "additionalProperties": false
+                      },
+                      "allowed_origins": {
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": { "type": "string", "maxLength": 300 },
+                        "description": "Where this credential may be sent: scheme, host and port, set by an admin"
+                      },
+                      "idempotency": {
+                        "description": "Whether the target dedupes a repeated Idempotency-Key. Omit to keep the current version's; a first version is unknown",
+                        "type": "string",
+                        "enum": ["honoured", "not_honoured", "unknown"]
+                      }
+                    },
+                    "required": ["type", "config", "allowed_origins"],
+                    "additionalProperties": false
                   }
                 ]
               }
@@ -94500,7 +94560,10 @@
                   "type": "object",
                   "properties": {
                     "name": { "type": "string" },
-                    "type": { "type": "string", "enum": ["bearer", "api_key", "basic", "hmac"] },
+                    "type": {
+                      "type": "string",
+                      "enum": ["bearer", "api_key", "basic", "hmac", "oauth2_client_credentials"]
+                    },
                     "status": {
                       "type": "string",
                       "enum": ["unchecked", "ok", "failing", "disabled"]
@@ -94544,7 +94607,13 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["bearer", "api_key", "basic", "hmac"]
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials"
+                            ]
                           },
                           "config": {
                             "type": "object",
@@ -95593,7 +95662,10 @@
                   "type": "object",
                   "properties": {
                     "name": { "type": "string" },
-                    "type": { "type": "string", "enum": ["bearer", "api_key", "basic", "hmac"] },
+                    "type": {
+                      "type": "string",
+                      "enum": ["bearer", "api_key", "basic", "hmac", "oauth2_client_credentials"]
+                    },
                     "status": {
                       "type": "string",
                       "enum": ["unchecked", "ok", "failing", "disabled"]
@@ -95637,7 +95709,13 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["bearer", "api_key", "basic", "hmac"]
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials"
+                            ]
                           },
                           "config": {
                             "type": "object",
@@ -96834,7 +96912,13 @@
                           "name": { "type": "string" },
                           "type": {
                             "type": "string",
-                            "enum": ["bearer", "api_key", "basic", "hmac"]
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials"
+                            ]
                           },
                           "status": {
                             "type": "string",
@@ -99116,7 +99200,10 @@
                   "type": "object",
                   "properties": {
                     "name": { "type": "string" },
-                    "type": { "type": "string", "enum": ["bearer", "api_key", "basic", "hmac"] },
+                    "type": {
+                      "type": "string",
+                      "enum": ["bearer", "api_key", "basic", "hmac", "oauth2_client_credentials"]
+                    },
                     "status": {
                       "type": "string",
                       "enum": ["unchecked", "ok", "failing", "disabled"]
@@ -99160,7 +99247,13 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["bearer", "api_key", "basic", "hmac"]
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials"
+                            ]
                           },
                           "config": {
                             "type": "object",
@@ -100116,7 +100209,10 @@
                   "type": "object",
                   "properties": {
                     "name": { "type": "string" },
-                    "type": { "type": "string", "enum": ["bearer", "api_key", "basic", "hmac"] },
+                    "type": {
+                      "type": "string",
+                      "enum": ["bearer", "api_key", "basic", "hmac", "oauth2_client_credentials"]
+                    },
                     "status": {
                       "type": "string",
                       "enum": ["unchecked", "ok", "failing", "disabled"]
@@ -100160,7 +100256,13 @@
                           },
                           "type": {
                             "type": "string",
-                            "enum": ["bearer", "api_key", "basic", "hmac"]
+                            "enum": [
+                              "bearer",
+                              "api_key",
+                              "basic",
+                              "hmac",
+                              "oauth2_client_credentials"
+                            ]
                           },
                           "config": {
                             "type": "object",

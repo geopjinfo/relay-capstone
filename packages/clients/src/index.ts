@@ -6,6 +6,11 @@ export {
 } from './ai/openai-compatible-provider.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
+  fetchClientCredentialsToken,
+  type ClientCredentialsConfig,
+  type IssuedToken,
+} from './oauth/client-credentials.js';
+export {
   smtpFailure,
   SmtpTransport,
   type SmtpConnection,

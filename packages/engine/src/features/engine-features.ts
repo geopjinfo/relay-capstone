@@ -34,6 +34,9 @@ import type { WorkflowDefinition } from '../definition/definition.js';
  * `response`, `timeout_ms` or `max_response_bytes` (REQ-465): an older worker would drop them.
  * `send_email_rich` is needed by a run whose snapshot has a `send_email` with `html` or
  * `attachments` (REQ-463, D-1342), for the same reason.
+ * `oauth2_connections` is needed by a run that pinned an `oauth2_client_credentials` connection
+ * version (REQ-466): an older worker fails the step as `connection_unusable`. The insert derives
+ * it from the pinned versions' types, since the pin map alone doesn't carry them.
  */
 export const ENGINE_FEATURES = [
   'secret_refs',
@@ -50,6 +53,7 @@ export const ENGINE_FEATURES = [
   'ai_input_guard_approval',
   'http_request_params',
   'send_email_rich',
+  'oauth2_connections',
 ] as const;
 
 /** How often a worker refreshes its presence row (REQ-223b). */

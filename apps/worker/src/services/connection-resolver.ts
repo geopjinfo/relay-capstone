@@ -16,11 +16,13 @@ import {
   type StepErrorCode,
   type StepResult,
 } from '@relay/engine';
+import type { OAuth2Tokens } from './oauth2-tokens.js';
 import type { Materialized } from './secret-resolver.js';
 
 /** Fills `{"$connection": ...}` header values just before a step runs (REQ-460 part two). */
 export interface ConnectionResolver {
-  materialize(run: RunState, planned: PlannedStep): Promise<Materialized>;
+  /** `signal` ends a wait on, or a call to, an OAuth2 token endpoint (REQ-466). */
+  materialize(run: RunState, planned: PlannedStep, signal?: AbortSignal): Promise<Materialized>;
 }
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
@@ -54,9 +56,11 @@ export function createConnectionResolver(deps: {
     readonly connectionReads: ConnectionReader;
   }>;
   readonly cipher: SecretCipher;
+  /** Access tokens for oauth2_client_credentials connections (REQ-466). */
+  readonly tokens?: OAuth2Tokens;
 }): ConnectionResolver {
   return {
-    async materialize(run, planned) {
+    async materialize(run, planned, signal = new AbortController().signal) {
       const sites = nodeConnectionRefs(planned.node);
       if (sites.length === 0) return { ok: true, input: planned.input };
       // Publish already refuses a templated origin; this holds even for a snapshot it never saw.
@@ -119,6 +123,7 @@ export function createConnectionResolver(deps: {
       }
       try {
         const opened = new Map<string, OpenedConnection>();
+        const versions = new Map(read.rows.map(({ name, version }) => [name, version]));
         for (const { name, row } of read.rows) {
           if (row === null) continue;
           const secrets = parseCredentials(
@@ -143,6 +148,21 @@ export function createConnectionResolver(deps: {
         for (const { header, name } of sites) {
           const c = opened.get(name);
           if (c === undefined) continue;
+          if (c.type === 'oauth2_client_credentials') {
+            // REQ-466: the access token goes where a bearer token does, and nowhere else.
+            if (header.toLowerCase() !== 'authorization')
+              return failed(
+                'connection_unusable',
+                `connection ${name} is a ${c.type} credential for the Authorization header, not ${header}`,
+              );
+            const version = versions.get(name);
+            if (deps.tokens === undefined || version === undefined)
+              return failed('connection_unusable', 'this worker can’t get OAuth2 tokens');
+            const got = await deps.tokens.token(run.workspaceId, name, version, c, dataKey, signal);
+            if (!got.ok) return { ok: false, result: got.result };
+            values.set(header, `Bearer ${got.token}`);
+            continue;
+          }
           if (c.type === 'hmac') {
             const sign = signingFor(name, header, c);
             if (!sign.ok) return failed('connection_unusable', sign.message);
