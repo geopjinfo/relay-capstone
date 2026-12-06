@@ -380,6 +380,9 @@ describe('/integrations by URL (REQ-493 part three)', () => {
       { code: 'fetch_failed', path: 'url', message: 'the spec URL answered 404' },
     ]);
     expect(await count(h, 'integrations', 'Missing')).toBe(0);
+    // A failed fetch frees its slot: the next ones still run.
+    for (const name of ['After1', 'After2', 'After3'])
+      expect((await putUrl(name, 'https://specs.example.com/pets.json')).statusCode).toBe(201);
   });
 
   it.each([
@@ -395,6 +398,24 @@ describe('/integrations by URL (REQ-493 part three)', () => {
     expect(fetched).toHaveLength(before);
   });
 
+  it('REQ-493: a URL over 2,048 characters, as sent or once normalised, is refused before anything is fetched', async () => {
+    const before = fetched.length;
+    const long = await putUrl('Long', `https://specs.example.com/${'a'.repeat(2_048)}`);
+    expect(long.statusCode).toBe(400);
+    // 1,514 characters as sent; percent-encoding makes the stored form about 9,000.
+    const expands = await putUrl('Wide', `https://specs.example.com/${'\u00e9'.repeat(1_500)}`);
+    expect(expands.statusCode, expands.body).toBe(400);
+    expect(errorOf(expands.body).message).toContain('once normalised');
+    expect(fetched).toHaveLength(before);
+  });
+
+  it('REQ-493: fetched text the importer refuses names url as the path', async () => {
+    bodies.set('https://specs.example.com/page.html', '<html>not a spec</html>');
+    const res = await putUrl('Html', 'https://specs.example.com/page.html');
+    expect(res.statusCode).toBe(422);
+    expect(errorOf(res.body).details?.[0]).toMatchObject({ path: 'url' });
+  });
+
   it('REQ-493: a body with both spec and url is refused', async () => {
     const res = await h.app.inject({
       method: 'PUT',
@@ -403,6 +424,7 @@ describe('/integrations by URL (REQ-493 part three)', () => {
       payload: JSON.stringify({ spec: PETS_JSON, url: 'https://specs.example.com/pets.json' }),
     });
     expect(res.statusCode).toBe(400);
+    expect(errorOf(res.body).message).toContain('exactly one of spec');
   });
 
   it('REQ-493: past two fetches at once a URL import answers 429 with Retry-After', async () => {
@@ -432,6 +454,12 @@ describe('/integrations by URL (REQ-493 part three)', () => {
       for (const release of releases) release();
       expect((await first).statusCode).toBe(201);
       expect((await second).statusCode).toBe(201);
+      // Both slots are free again, so a fourth fetch starts.
+      const fourth = send('D');
+      for (let i = 0; i < 100 && releases.length < 3; i += 1)
+        await new Promise((r) => setTimeout(r, 10));
+      releases[2]?.();
+      expect((await fourth).statusCode).toBe(201);
     } finally {
       await busy.close();
     }

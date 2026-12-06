@@ -115,4 +115,20 @@ describe('integration repository', () => {
     expect(versions).toHaveLength(INTEGRATION_VERSIONS_LISTED);
     expect(versions[0]?.version).toBe(INTEGRATION_VERSIONS_LISTED + 2);
   });
+
+  it('REQ-493: the database refuses a source URL that is not https or keeps a query or fragment', async () => {
+    for (const bad of [
+      'http://specs.example.com/a.json',
+      'https://specs.example.com/a.json?sig=x',
+      'https://specs.example.com/a.json#f',
+    ]) {
+      await expect(
+        uow.transaction(async ({ integrations }) => {
+          const r = await integrations.reserve('Url');
+          await integrations.addVersion({ ...version('Url', r.version, 'e'), sourceUrl: bad });
+          return { ok: true as const };
+        }),
+      ).rejects.toThrow(/integration_versions_source_url_check/);
+    }
+  });
 });

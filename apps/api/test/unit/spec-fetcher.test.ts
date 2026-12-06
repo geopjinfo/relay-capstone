@@ -1,8 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createSsrfGuardedAgent } from '@relay/clients';
+import { allowKey, createSsrfGuardedAgent } from '@relay/clients';
 import { OPENAPI_IMPORT_LIMITS } from '@relay/openapi-import';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { SpecFetcher } from '../../src/services/integration-service.js';
 import { createSpecFetcher } from '../../src/spec-fetcher.js';
 
 // A real socket on loopback; the fetcher under test gets no guard except where a test adds it.
@@ -40,7 +41,12 @@ function route(path: string, handler: Handler): string {
   return `${base}${path}?token=never-echo-this`;
 }
 
-const fetcher = createSpecFetcher(undefined, 500);
+/** Allowed through the guard to this test's own loopback port only, as a stand-in for a public host. */
+const fetcher: SpecFetcher = (url) =>
+  createSpecFetcher(
+    createSsrfGuardedAgent({ allow: [allowKey('127.0.0.1', new URL(base).port, 'http:')] }),
+    500,
+  )(url);
 
 describe('spec URL fetcher', () => {
   it('REQ-493: hands back the body text as sent, even when it is JSON', async () => {
@@ -106,5 +112,17 @@ describe('spec URL fetcher', () => {
     expect(result).toMatchObject({ ok: false, code: 'destination_blocked' });
     expect(reached).toBe(false);
     expect(JSON.stringify(result)).not.toContain('never-echo-this');
+  });
+
+  it('REQ-493: a host name that resolves to loopback is blocked at the lookup, not only an IP literal', async () => {
+    let reached = false;
+    route('/by-name', (_req, res) => {
+      reached = true;
+      res.writeHead(200).end('{}');
+    });
+    const guarded = createSpecFetcher(createSsrfGuardedAgent({ allow: [] }), 500);
+    const url = `http://localhost:${new URL(base).port}/by-name`;
+    expect(await guarded(url)).toMatchObject({ ok: false, code: 'destination_blocked' });
+    expect(reached).toBe(false);
   });
 });

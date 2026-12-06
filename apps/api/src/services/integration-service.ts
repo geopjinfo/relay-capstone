@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  integrationSourceUrl,
   INTEGRATION_METHODS,
   JsonObject,
   SkippedOperation,
@@ -178,27 +179,20 @@ function toOperations(spec: ImportedSpec): NewIntegrationOperation[] {
   }));
 }
 
-/**
- * Integrations imported from OpenAPI specs (REQ-493 part two, D-1293). The import runs on a
- * worker thread before any transaction opens; the write then locks the integration row, numbers
- * the version and stores it with its audit row in one transaction.
- */
-/** The URL as stored and audited: scheme, host and path only, so a signed link's token stays out. */
-export function sourceUrlOf(url: string): string {
-  const u = new URL(url);
-  return `${u.origin}${u.pathname}`;
-}
-
 const busy = (message: string): Result<never> => ({
   ok: false,
   error: { code: 'rate_limited', message, retryAfterSeconds: BUSY_RETRY_SECONDS },
 });
 
+/**
+ * Integrations imported from OpenAPI specs (REQ-493 part two, D-1293). The import runs on a
+ * worker thread before any transaction opens; the write then locks the integration row, numbers
+ * the version and stores it with its audit row in one transaction.
+ */
 export function createIntegrationService(deps: {
   readonly uow: UnitOfWork<IntegrationRepositories>;
   readonly importer: SpecImporter;
-  /** Required for a put with `url`; without it such a put is a bug in the wiring. */
-  readonly fetcher?: SpecFetcher;
+  readonly fetcher: SpecFetcher;
 }): IntegrationService {
   const notFound = (what: string) => fail('not_found', `${what} not found`);
   let fetching = 0;
@@ -208,20 +202,21 @@ export function createIntegrationService(deps: {
     body: PutIntegrationRequest,
   ): Promise<Result<{ readonly text: string; readonly sourceUrl: string | null }>> {
     if ('spec' in body) return ok({ text: body.spec, sourceUrl: null });
-    const fetcher = deps.fetcher;
-    if (fetcher === undefined) throw new Error('spec URL imports are not wired');
+    // The contract checked this; null here would mean a body that skipped it.
+    const sourceUrl = integrationSourceUrl(body.url);
+    if (sourceUrl === null) throw new Error('a spec URL reached the service unchecked');
     if (fetching >= MAX_CONCURRENT_FETCHES)
       return busy(
         `${String(MAX_CONCURRENT_FETCHES)} spec fetches are already running; try again shortly`,
       );
     fetching += 1;
     try {
-      const fetched = await fetcher(body.url);
+      const fetched = await deps.fetcher(body.url);
       if (!fetched.ok)
         return fail('spec_refused', fetched.message, [
           { code: fetched.code, path: 'url', message: fetched.message },
         ]);
-      return ok({ text: fetched.text, sourceUrl: sourceUrlOf(body.url) });
+      return ok({ text: fetched.text, sourceUrl });
     } finally {
       fetching -= 1;
     }
@@ -232,24 +227,24 @@ export function createIntegrationService(deps: {
       const got = await specText(body);
       if (!got.ok) return got;
       const { text: spec, sourceUrl } = got.value;
+      // A refusal of fetched text names the field the caller sent.
+      const path = sourceUrl === null ? 'spec' : 'url';
       const outcome = await deps.importer(spec);
       if (!outcome.ok) {
         if (outcome.code === 'import_busy') return busy(outcome.message);
         return fail('spec_refused', outcome.message, [
-          { code: outcome.code, path: 'spec', message: outcome.message },
+          { code: outcome.code, path, message: outcome.message },
         ]);
       }
       const imported = outcome.spec;
       if (imported.openapi.length > MAX_OPENAPI_LABEL) {
         const message = `openapi ${imported.openapi.slice(0, MAX_OPENAPI_LABEL)}… is not a version this importer reads`;
-        return fail('spec_refused', message, [
-          { code: 'unsupported_version', path: 'spec', message },
-        ]);
+        return fail('spec_refused', message, [{ code: 'unsupported_version', path, message }]);
       }
       if (holdsUnstorable(imported)) {
         const message =
           'the spec holds a NUL character or an unpaired surrogate, which an integration cannot store';
-        return fail('spec_refused', message, [{ code: 'invalid_document', path: 'spec', message }]);
+        return fail('spec_refused', message, [{ code: 'invalid_document', path, message }]);
       }
       const sha = createHash('sha256').update(spec, 'utf8').digest('hex');
       const defs = new Map(

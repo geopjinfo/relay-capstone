@@ -8,4 +8,5 @@ SET lock_timeout = '5s';
 ALTER TABLE integration_versions
   ADD COLUMN source_url text
     CONSTRAINT integration_versions_source_url_check
-      CHECK (source_url IS NULL OR (char_length(source_url) <= 2048 AND source_url LIKE 'https://%'));
+      CHECK (source_url IS NULL OR (char_length(source_url) <= 2048 AND source_url LIKE 'https://%'
+        AND strpos(source_url, '?') = 0 AND strpos(source_url, '#') = 0));

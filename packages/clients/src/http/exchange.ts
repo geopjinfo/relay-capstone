@@ -219,14 +219,16 @@ export interface FetchTextResponse {
   readonly status: number;
   /** The media type without parameters, lowercased; empty when the response named none. */
   readonly mediaType: string;
-  /** The body as UTF-8 text; null when it passed maxResponseBytes and was discarded unread. */
+  /** The body as UTF-8 text; null for a non-2xx answer or one past maxResponseBytes. */
   readonly text: string | null;
+  /** The 2xx body passed maxResponseBytes and was discarded. */
+  readonly tooLarge: boolean;
 }
 
 /**
- * One GET whose body comes back as text, never parsed, so a caller can hash or hand on the exact
- * bytes (an OpenAPI spec, REQ-493). Same timeout, cap and no-redirect rules as `exchange`;
- * transport failures throw UpstreamError with their class.
+ * One GET whose 2xx body comes back as text, never parsed, so a caller can hash or hand on what
+ * was served (an OpenAPI spec, REQ-493). Any other status's body is dropped unread. Same timeout,
+ * cap and no-redirect rules as `exchange`; transport failures throw UpstreamError with their class.
  */
 export async function fetchText(
   url: string,
@@ -250,13 +252,18 @@ export async function fetchText(
     });
     const headers = flatHeaders(res.headers);
     const mediaType = headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? '';
+    const status = res.statusCode;
+    if (status < 200 || status >= 300) {
+      discard(res.body);
+      return { status, mediaType, text: null, tooLarge: false };
+    }
     const declared = Number(headers['content-length']);
     if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
       discard(res.body);
-      return { status: res.statusCode, mediaType, text: null };
+      return { status, mediaType, text: null, tooLarge: true };
     }
     const text = await readCapped(res.body, opts.maxResponseBytes);
-    return { status: res.statusCode, mediaType, text: text ?? null };
+    return { status, mediaType, text: text ?? null, tooLarge: text === undefined };
   } catch (err) {
     throw transportError(err, timeout, opts.signal);
   }

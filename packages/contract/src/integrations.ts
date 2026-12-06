@@ -18,35 +18,48 @@ export const IntegrationOperationParams = z.strictObject({
   operation_id: z.string().regex(/^[A-Za-z0-9_]{1,120}$/, 'must be an imported operation id'),
 });
 
-/** The longest spec URL a put takes; the stored source URL drops the query, so it is never longer. */
+/** The longest spec URL a put takes, both as sent and as stored once normalised. */
 export const INTEGRATION_URL_MAX_CHARS = 2048;
+
+/**
+ * The URL as a version stores and audits it: scheme, host and path after WHATWG normalisation, so
+ * a signed link's query or fragment never is; null when it isn't an https URL without credentials.
+ */
+export function integrationSourceUrl(url: string): string | null {
+  const u = URL.parse(url);
+  if (u === null || u.protocol !== 'https:' || u.username !== '' || u.password !== '') return null;
+  return `${u.origin}${u.pathname}`;
+}
 
 /** An https URL without credentials in it; the api fetches it once, through the SSRF guard. */
 export const IntegrationSpecUrl = z
   .string()
   .max(INTEGRATION_URL_MAX_CHARS)
-  .refine(
-    (v) => {
-      const u = URL.parse(v);
-      return u !== null && u.protocol === 'https:' && u.username === '' && u.password === '';
-    },
-    { error: 'must be an https URL with no user name or password in it' },
-  );
+  .refine((v) => integrationSourceUrl(v) !== null, {
+    error: 'must be an https URL with no user name or password in it',
+  })
+  // Percent-encoding can make the stored form several times longer than what was sent.
+  .refine((v) => (integrationSourceUrl(v)?.length ?? 0) <= INTEGRATION_URL_MAX_CHARS, {
+    error: `must be at most ${String(INTEGRATION_URL_MAX_CHARS)} characters once normalised`,
+  });
 
-export const PutIntegrationRequest = z.union([
-  z.strictObject({
-    spec: z
-      .string()
-      .min(1)
-      .max(INTEGRATION_SPEC_MAX_CHARS)
-      .describe('The OpenAPI 3.0 or 3.1 document, as JSON or YAML text'),
-  }),
-  z.strictObject({
-    url: IntegrationSpecUrl.describe(
-      'Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only',
-    ),
-  }),
-]);
+export const PutIntegrationRequest = z.union(
+  [
+    z.strictObject({
+      spec: z
+        .string()
+        .min(1)
+        .max(INTEGRATION_SPEC_MAX_CHARS)
+        .describe('The OpenAPI 3.0 or 3.1 document, as JSON or YAML text'),
+    }),
+    z.strictObject({
+      url: IntegrationSpecUrl.describe(
+        'Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only',
+      ),
+    }),
+  ],
+  { error: 'send exactly one of spec (the text) or url' },
+);
 export type PutIntegrationRequest = z.infer<typeof PutIntegrationRequest>;
 
 export const INTEGRATION_METHODS = [

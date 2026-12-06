@@ -15,7 +15,8 @@ const ACCEPT =
  * the failure class, never the URL, so a signed link's token stays out of answers and logs.
  */
 export function createSpecFetcher(
-  dispatcher: ExchangeOptions['dispatcher'],
+  // Required: without one, undici's global dispatcher would fetch with no SSRF check at all.
+  dispatcher: NonNullable<ExchangeOptions['dispatcher']>,
   timeoutMs = SPEC_FETCH_TIMEOUT_MS,
 ): SpecFetcher {
   return async (url) => {
@@ -38,7 +39,7 @@ export function createSpecFetcher(
           code: 'fetch_failed',
           message: `the spec URL answered ${String(res.status)}`,
         };
-      if (res.text === null)
+      if (res.tooLarge || res.text === null)
         return {
           ok: false,
           code: 'too_large',

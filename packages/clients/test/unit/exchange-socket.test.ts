@@ -197,6 +197,7 @@ describe('fetchText over a real socket', () => {
       status: 200,
       mediaType: 'application/json',
       text: '{ "a": 1 }',
+      tooLarge: false,
     });
     expect(accept).toBe('application/yaml');
   });
@@ -206,7 +207,24 @@ describe('fetchText over a real socket', () => {
       res.writeHead(200);
       res.end('x'.repeat(4096));
     });
-    expect(await fetchText(url, '*/*', opts)).toMatchObject({ status: 200, text: null });
+    expect(await fetchText(url, '*/*', opts)).toMatchObject({
+      status: 200,
+      text: null,
+      tooLarge: true,
+    });
+    await settle();
+  });
+
+  it('REQ-493: a non-2xx body is dropped unread', async () => {
+    const url = route('/text-404', (_req, res) => {
+      res.writeHead(404);
+      res.end('x'.repeat(4096));
+    });
+    expect(await fetchText(url, '*/*', opts)).toMatchObject({
+      status: 404,
+      text: null,
+      tooLarge: false,
+    });
     await settle();
   });
 
