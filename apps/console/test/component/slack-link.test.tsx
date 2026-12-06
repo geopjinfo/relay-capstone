@@ -45,6 +45,7 @@ it('REQ-461: the link page shows whose Slack account the code is for, warns, and
   expect(account.textContent).toContain('U0ANA');
   expect(account.textContent).toContain('acme');
   expect(account.textContent).toContain('T0TEAM');
+  expect(account.querySelector('time')).toHaveAttribute('datetime', PREVIEW.expires_at);
   expect(screen.getByText(/Only link your own Slack account/)).toBeVisible();
   await waitFor(() => {
     expect(heading).toHaveFocus();

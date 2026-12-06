@@ -102,22 +102,28 @@ describe('notification text', () => {
     });
   });
 
-  it('REQ-461: plain text when the flag is off, for other statuses, unusable ids and the test message', () => {
-    const waiting = event({ to_status: 'waiting_approval', current_node_id: 'gate' });
+  it('REQ-461: plain text when the flag is off, for other events, unusable ids and the test message', () => {
+    const W = 'run.waiting_approval';
+    const waiting = event({ to_status: 'waiting_approval', current_node_id: 'gate' }, W);
     const plain = (payload: unknown, on = true): string[] => {
       const body: unknown = JSON.parse(renderBody('slack', payload, { slackApprovals: on }));
       return typeof body === 'object' && body !== null ? Object.keys(body) : [];
     };
+    expect(plain(waiting)).toEqual(['text', 'blocks']);
     expect(plain(waiting, false)).toEqual(['text']);
-    expect(plain(event({ to_status: 'failed', current_node_id: 'gate' }))).toEqual(['text']);
-    expect(plain(event({ to_status: 'waiting_approval', current_node_id: null }))).toEqual([
+    // Another event type gets no buttons, even if it carries the waiting status.
+    expect(plain(event({ to_status: 'waiting_approval', current_node_id: 'gate' }))).toEqual([
+      'text',
+    ]);
+    expect(plain(event({ to_status: 'failed', current_node_id: 'gate' }, W))).toEqual(['text']);
+    expect(plain(event({ to_status: 'waiting_approval', current_node_id: null }, W))).toEqual([
       'text',
     ]);
     expect(
-      plain(event({ to_status: 'waiting_approval', current_node_id: 'gate', run_id: 'bad id' })),
+      plain(event({ to_status: 'waiting_approval', current_node_id: 'gate', run_id: 'bad id' }, W)),
     ).toEqual(['text']);
     expect(
-      plain(event({ to_status: 'waiting_approval', current_node_id: 'x'.repeat(201) })),
+      plain(event({ to_status: 'waiting_approval', current_node_id: 'x'.repeat(201) }, W)),
     ).toEqual(['text']);
     expect(plain({ type: 'notification.test', data: { to_status: 'waiting_approval' } })).toEqual([
       'text',

@@ -46,7 +46,8 @@ export function notificationText(payload: unknown): string {
 /** The run and gate a waiting-for-approval event names, when both are usable as a button value. */
 function gateOf(payload: unknown): SlackButtonValue | null {
   const body = record(payload);
-  if (body.type === 'notification.test') return null;
+  // The event type, not only the status, so no other event that carries the status gets buttons.
+  if (body.type !== 'run.waiting_approval') return null;
   const data = record(body.data);
   if (data.to_status !== 'waiting_approval') return null;
   const value = SlackButtonValue.safeParse({ r: data.run_id, n: data.current_node_id });
