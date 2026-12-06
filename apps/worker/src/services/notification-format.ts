@@ -1,3 +1,9 @@
+import {
+  SLACK_APPROVE_ACTION,
+  SLACK_REASON_ACTION,
+  SLACK_REJECT_ACTION,
+  SlackButtonValue,
+} from '@relay/contract';
 import type { ClaimedDelivery } from '@relay/db';
 
 type Kind = ClaimedDelivery['kind'];
@@ -37,16 +43,81 @@ export function notificationText(payload: unknown): string {
   }
 }
 
+/** The run and gate a waiting-for-approval event names, when both are usable as a button value. */
+function gateOf(payload: unknown): SlackButtonValue | null {
+  const body = record(payload);
+  if (body.type === 'notification.test') return null;
+  const data = record(body.data);
+  if (data.to_status !== 'waiting_approval') return null;
+  const value = SlackButtonValue.safeParse({ r: data.run_id, n: data.current_node_id });
+  return value.success ? value.data : null;
+}
+
+/**
+ * A pending approval as a Slack message people can act on (REQ-461 part three, D-1354): the
+ * line, a reason box and Approve and Reject buttons. A press goes to the Slack app's
+ * interactivity URL, which the api checks and decides as the person's linked Relay user. All
+ * text is plain_text, so nothing from run data is read as markup.
+ */
+function slackApproval(text: string, gate: SlackButtonValue): Record<string, unknown> {
+  const value = JSON.stringify(gate);
+  return {
+    text,
+    blocks: [
+      { type: 'section', text: { type: 'plain_text', text } },
+      {
+        type: 'input',
+        optional: true,
+        label: { type: 'plain_text', text: 'Reason (needed to reject)' },
+        element: {
+          type: 'plain_text_input',
+          action_id: SLACK_REASON_ACTION,
+          multiline: true,
+          max_length: 1_000,
+        },
+      },
+      {
+        type: 'actions',
+        elements: [
+          {
+            type: 'button',
+            action_id: SLACK_APPROVE_ACTION,
+            style: 'primary',
+            text: { type: 'plain_text', text: 'Approve' },
+            value,
+          },
+          {
+            type: 'button',
+            action_id: SLACK_REJECT_ACTION,
+            style: 'danger',
+            text: { type: 'plain_text', text: 'Reject' },
+            value,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+export interface RenderOptions {
+  /** RELAY_SLACK_APPROVALS: a Slack channel's pending approval comes with buttons (REQ-461). */
+  readonly slackApprovals?: boolean;
+}
+
 /**
  * The bytes an endpoint gets: the stored Standard Webhooks body as is, or a chat message. Slack
- * incoming webhooks take `{text}`; Teams workflow webhooks take a message with one Adaptive Card.
+ * incoming webhooks take `{text}`, or Block Kit with buttons for a pending approval when Slack
+ * approvals are on; Teams workflow webhooks take a message with one Adaptive Card.
  */
-export function renderBody(kind: Kind, payload: unknown): string {
+export function renderBody(kind: Kind, payload: unknown, opts: RenderOptions = {}): string {
   switch (kind) {
     case 'standard':
       return JSON.stringify(payload);
-    case 'slack':
-      return JSON.stringify({ text: notificationText(payload) });
+    case 'slack': {
+      const text = notificationText(payload);
+      const gate = opts.slackApprovals === true ? gateOf(payload) : null;
+      return JSON.stringify(gate === null ? { text } : slackApproval(text, gate));
+    }
     // The sender emails the plain line itself (REQ-463); this is never posted anywhere.
     case 'email':
       return notificationText(payload);
