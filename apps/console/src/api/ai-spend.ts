@@ -2,8 +2,8 @@ import type { AiSpend } from '@relay/contract';
 import type { ApiClient } from './api-fetch.js';
 
 /**
- * AI spend over one window from the cost ledger (REQ-281), for the usage page (REQ-418). Its own
- * module so it loads with the page's lazy chunk; the page is a signed-in session's only.
+ * AI spend over one window from the cost ledger (REQ-281), for the usage page and the run page's
+ * cost line (REQ-418). Both are a signed-in session's only, so it never sends a bearer token.
  */
 export async function getAiSpend(
   client: ApiClient,
