@@ -60,6 +60,10 @@ const INSERT_APPROVAL = `INSERT INTO approvals (id, run_id, node_id, step_seq, m
 // migration grants what it needs, so nothing is reachable by accident.
 const EXPECTED: Record<Role, Record<string, string[]>> = {
   relay_api: {
+    // The cost ledger and its prices are read only (REQ-281): workers write the ledger, the
+    // owner writes prices.
+    ai_cost_ledger: ['SELECT'],
+    ai_prices: ['SELECT'],
     api_keys: ['INSERT', 'SELECT', 'UPDATE'],
     // Append-only versions and votes (REQ-287): nothing changes or deletes a row.
     approval_policies: ['INSERT', 'SELECT'],
@@ -146,6 +150,9 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     workspaces: ['SELECT'],
   },
   relay_worker: {
+    // Appends a row per model call in the result checkpoint (REQ-281); never changes one.
+    ai_cost_ledger: ['INSERT', 'SELECT'],
+    ai_prices: ['SELECT'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],

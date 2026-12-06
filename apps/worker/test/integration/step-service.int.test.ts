@@ -22,6 +22,7 @@ import {
   retryPolicy,
   UpstreamError,
   validateDefinition,
+  type AiProvider,
   type AttemptRecord,
   type Lease,
   type NodeExecutor,
@@ -84,9 +85,15 @@ function messageOf(req: OutboundRequest): unknown {
   return typeof body === 'object' && body !== null && 'message' in body ? body.message : undefined;
 }
 
-function service(retries = 2, overrides: ExecutorRegistry = {}, enforceLimits = false) {
+function service(
+  retries = 2,
+  overrides: ExecutorRegistry = {},
+  enforceLimits = false,
+  costLedger = false,
+) {
   return createStepService({
     enforceLimits,
+    costLedger,
     uow,
     catalog,
     stepCeiling: 1_000,
@@ -955,7 +962,7 @@ describe('step attempts and tokens', () => {
     },
   } as const;
 
-  const ai = (provider: FakeAiProvider) =>
+  const ai = (provider: AiProvider) =>
     aiExecutor({ provider, model: 'alpha-small', maxTokens: 512, timeoutMs: 15_000 });
 
   async function usage(runId: string) {
@@ -1053,6 +1060,64 @@ describe('step attempts and tokens', () => {
     await service(2, { ai: ai(provider) }).runHandler(await claim(runId), ctx());
     expect(provider.calls).toHaveLength(2);
     expect((await readState(runId)).run?.status).toBe('succeeded');
+  });
+
+  async function ledger(runId: string) {
+    const res = await db.pool.query<{
+      call_no: number;
+      prompt_tokens: number;
+      completion_tokens: number;
+      cost_micros: string | null;
+      cost_source: string;
+    }>(
+      `SELECT call_no, prompt_tokens, completion_tokens, cost_micros, cost_source
+       FROM ai_cost_ledger WHERE run_id = $1 ORDER BY step_seq, attempt, call_no`,
+      [runId],
+    );
+    return res.rows;
+  }
+
+  it('REQ-281: with the cost ledger on, each model call goes on the books with the tokens the run counted', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(
+      2,
+      { ai: ai(new FakeAiProvider({ mode: 'malformed', malformedCalls: 1 })) },
+      false,
+      true,
+    ).runHandler(await claim(runId), ctx());
+    const rows = await ledger(runId);
+    // The first call and its repair; the mock model is priced at zero, not left unpriced.
+    expect(rows.map((r) => [r.call_no, r.cost_micros, r.cost_source])).toEqual([
+      [1, '0', 'price_table'],
+      [2, '0', 'price_table'],
+    ]);
+    const booked = rows.reduce((n, r) => n + r.prompt_tokens + r.completion_tokens, 0);
+    expect((await usage(runId)).run).toMatchObject({ status: 'succeeded', ai_tokens_used: booked });
+  });
+
+  it("REQ-281: a provider's reported cost is booked as the provider's, rounded up to a micro-dollar", async () => {
+    const fake = new FakeAiProvider({ mode: 'canned' });
+    const priced: AiProvider = {
+      complete: async (req, signal) => ({
+        ...(await fake.complete(req, signal)),
+        meta: { usage_cost_usd: '0.0000421' },
+      }),
+    };
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: ai(priced) }, false, true).runHandler(await claim(runId), ctx());
+    expect((await ledger(runId)).map((r) => [r.cost_micros, r.cost_source])).toEqual([
+      ['43', 'provider'],
+    ]);
+  });
+
+  it('REQ-281: with the flag off (its default, and forced off under graded), nothing is booked', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: ai(new FakeAiProvider({ mode: 'canned' })) }).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await usage(runId)).run?.status).toBe('succeeded');
+    expect(await ledger(runId)).toEqual([]);
   });
 
   it('REQ-014: an ai step that fails after its repair still counts the tokens of both calls', async () => {

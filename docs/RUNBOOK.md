@@ -461,6 +461,15 @@ The AI gateway is Prism-lite run as a product service under `RELAY_PROFILE=produ
 - **A host run of the gateway exits naming `RELAY_PROFILE`.** `.env.example` sets `RELAY_PROFILE=graded`. Start the local add-on with `RELAY_PROFILE= node --env-file=.env dist/main.js` (the same for `migrate-main.js`); an empty value counts as unset.
 - **Turning it off.** On every worker set `RELAY_AI_GATEWAY=false`, `AI_PROVIDER=direct` (or `mock`), and move `AI_BASE_URL`, `AI_MODEL` (a dated model id under `direct`) and `AI_API_KEY` off the gateway, then restart them and stop the gateway. `AI_PROVIDER` alone changes no URL. Steps waiting in `retry_wait` retry with the new settings and the same step key.
 
+## AI cost ledger
+
+With `RELAY_COST_LEDGER=true` on the workers (production profile only), every model call an `ai` step makes is booked in `ai_cost_ledger` with its tokens and its cost in micro-dollars (REQ-281, D-1349). Mixed fleets book only the calls the flagged workers ran, so turn it on for every worker at once.
+
+- **Where a cost comes from.** `cost_source` says: `provider` (OpenRouter's `usage.cost` or the gateway's `x-prism-cost-usd`), `price_table` (`price_id` names the `ai_prices` row) or `unpriced` (no price for that model, so no cost). Many `unpriced` rows mean the model has no price yet: add one.
+- **Add or change a price.** Prices are versioned: never update a row, insert a new one, as the database owner, with the date it starts: `INSERT INTO ai_prices (model, effective_from, input_per_million_micros, output_per_million_micros, source) VALUES ('gpt-6-luna', '2027-02-01T00:00:00Z', 100000, 500000, 'model page, checked 2027-01-20');`. Prices are micro-dollars per million tokens ($0.10 is 100000). Calls from that time on use it; earlier rows keep the price they were booked at. Use the model id the provider answers with; a call whose answering model has no price falls back to the model asked for.
+- **Spend for a run, a workflow or a workspace.** `SELECT sum(cost_micros), count(*) FILTER (WHERE cost_source = 'unpriced') FROM ai_cost_ledger WHERE workspace_id = $1 AND created_at >= date_trunc('month', now());` and narrow by `workflow_id` or `run_id`. Rows stay after retention deletes their run.
+- **A step can't commit and the worker log names `ai_cost_ledger`.** The insert fails with the checkpoint, so the step retries from its last commit. Check that migration 0068 ran and that `relay_worker` holds INSERT on the table (`\dp ai_cost_ledger`). To stop booking while you fix it, set `RELAY_COST_LEDGER=false` and restart the workers.
+
 ## Secrets store
 
 With `RELAY_SECRETS=true` (production profile only, on the api and the worker) the api keeps per-workspace secrets, sealed under a data key that the KEK wraps (REQ-223, D-310). The KEK is the one thing that must never be lost.

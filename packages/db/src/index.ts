@@ -292,6 +292,11 @@ export {
   type NewBulkAction,
 } from './repositories/bulk-action-repository.js';
 export {
+  createCostLedgerRepository,
+  type CostLedgerRepository,
+  type LedgerCall,
+} from './repositories/cost-ledger-repository.js';
+export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,

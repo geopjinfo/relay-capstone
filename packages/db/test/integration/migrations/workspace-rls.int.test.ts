@@ -74,6 +74,8 @@ const TENANT_TABLES = [
   // Slack interactive approvals (REQ-461).
   'slack_user_links',
   'slack_link_codes',
+  // The AI cost ledger (REQ-281): workers book it, the api reads it.
+  'ai_cost_ledger',
 ];
 /** The tenant tables the api role holds a grant on. */
 const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events' && t !== 'connection_tokens');
@@ -363,6 +365,13 @@ beforeAll(async () => {
      VALUES ($1, 'ws_default', 'T1', 'U2', 'u', 't', now() + interval '10 minutes'),
             ($2, 'ws_other', 'T1', 'U2', 'u', 't', now() + interval '10 minutes')`,
     [Buffer.alloc(32, 7), Buffer.alloc(32, 8)],
+  );
+  // A booked model call in each workspace (REQ-281); the ledger has no key to runs.
+  await db.pool.query(
+    `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+       node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_source)
+     VALUES ('ws_default', 'wf_home', 'run_rls_home', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced'),
+            ('ws_other', 'wf_other', 'run_rls_other', 1, 1, 1, 'ai', 'm', 'm', 1, 1, 'unpriced')`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(

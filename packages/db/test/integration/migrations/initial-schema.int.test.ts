@@ -106,6 +106,7 @@ describe('initial migration', () => {
       '0065_webhook_email_kind',
       '0066_connection_tokens',
       '0067_connection_grants',
+      '0068_ai_cost_ledger',
     ]);
   });
 
