@@ -45,9 +45,9 @@ describe('declared engine features', () => {
     );
   });
 
-  it('REQ-466: oauth2_connections is declared with the connection resolver, which gets the tokens', () => {
-    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toContain(
-      'oauth2_connections',
+  it('REQ-466: oauth2_connections and oauth2_consent are declared with the connection resolver, which gets the tokens', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toEqual(
+      expect.arrayContaining(['oauth2_connections', 'oauth2_consent']),
     );
     expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
       'oauth2_connections',

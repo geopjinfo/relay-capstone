@@ -77,6 +77,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     // through column grants (checked below).
     connection_versions: ['INSERT', 'SELECT'],
     connections: ['INSERT', 'SELECT'],
+    // Consent and disconnect write the grant (REQ-466 part two); nothing deletes one.
+    connection_grants: ['INSERT', 'SELECT'],
     // Integrations (REQ-493): versions, defs and operations are added, never rewritten.
     integration_defs: ['INSERT', 'SELECT'],
     integration_operations: ['INSERT', 'SELECT'],
@@ -153,6 +155,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     connections: ['SELECT'],
     // The OAuth2 token cache (REQ-466): a token and its refresh lease are column grants.
     connection_tokens: ['INSERT', 'SELECT'],
+    // OAuth2 consents (REQ-466 part two): refreshing and revoking are column grants.
+    connection_grants: ['SELECT'],
     jobs: ['SELECT', 'UPDATE'],
     runs: ['SELECT', 'UPDATE'],
     // Read only, to resolve a pinned secret version at step time (REQ-223).

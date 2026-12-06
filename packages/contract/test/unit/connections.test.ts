@@ -154,3 +154,44 @@ describe('oauth2 client-credentials connections (REQ-466)', () => {
     ).toBe(false);
   });
 });
+
+describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
+  const base = {
+    type: 'oauth2_authorization_code',
+    config: {
+      authorize_url: 'https://auth.example.com/oauth/authorize',
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+    },
+    secrets: { client_secret: 'shh' },
+    allowed_origins: ['https://api.example.com'],
+  };
+  const parse = (config: Record<string, unknown>, rest: Record<string, unknown> = {}) =>
+    PutConnectionRequest.safeParse({ ...base, ...rest, config: { ...base.config, ...config } });
+
+  it('REQ-466: takes an authorize URL beside the client-credentials settings', () => {
+    const ok = parse({ scope: 'mail.send offline_access', audience: 'https://api.example.com' });
+    expect(ok.success && ok.data.config).toMatchObject({
+      authorize_url: 'https://auth.example.com/oauth/authorize',
+      token_url: 'https://auth.example.com/oauth/token',
+      client_id: 'relay',
+      scope: 'mail.send offline_access',
+    });
+    expect(parse({ authorize_url: 'http://127.0.0.1:9300/authorize' }).success).toBe(true);
+  });
+
+  it('REQ-466: refuses a missing or unsafe authorize URL, and a secret other than client_secret', () => {
+    const noAuthorize = { token_url: base.config.token_url, client_id: base.config.client_id };
+    expect(PutConnectionRequest.safeParse({ ...base, config: noAuthorize }).success).toBe(false);
+    for (const authorize_url of [
+      'http://auth.example.com/authorize',
+      'https://u:p@auth.example.com/authorize',
+      'https://auth.example.com/authorize?prompt=consent',
+      'https://auth.example.com/authorize#f',
+      'javascript:alert(1)',
+    ]) {
+      expect(parse({ authorize_url }).success, authorize_url).toBe(false);
+    }
+    expect(parse({}, { secrets: { token: 'shh' } }).success).toBe(false);
+  });
+});

@@ -58,6 +58,8 @@ const TENANT_TABLES = [
   'connection_versions',
   // The workers' OAuth2 token cache (REQ-466): policy only, no api grant.
   'connection_tokens',
+  // OAuth2 consents (REQ-466 part two): the api writes them, workers refresh them.
+  'connection_grants',
   // Integrations imported from OpenAPI specs (REQ-493).
   'integrations',
   'integration_versions',
@@ -291,6 +293,13 @@ beforeAll(async () => {
     // Its token cache row (REQ-466), which only workers read.
     await db.pool.query(
       `INSERT INTO connection_tokens (workspace_id, name, version) VALUES ($1, 'CRM', 1)`,
+      [ws],
+    );
+    // Its consent row (REQ-466 part two), revoked so it holds no token.
+    await db.pool.query(
+      `INSERT INTO connection_grants (workspace_id, name, client_id, token_url, granted_version,
+         status, revoked_reason, revoked_at)
+       VALUES ($1, 'CRM', 'relay', 'https://auth.example/token', 1, 'revoked', 'disconnected', now())`,
       [ws],
     );
     // One imported integration with one def and one operation in each workspace (REQ-493).

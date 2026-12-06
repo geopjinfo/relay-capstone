@@ -14,6 +14,14 @@ export interface ClientCredentialsConfig {
 export interface IssuedToken {
   readonly accessToken: string;
   readonly expiresInSeconds: number;
+  /** A refresh token, when the grant returns one (authorization code and rotating refresh). */
+  readonly refreshToken?: string;
+}
+
+export interface TokenCallOptions {
+  readonly timeoutMs: number;
+  readonly signal: AbortSignal;
+  readonly dispatcher?: Dispatcher | undefined;
 }
 
 /** Read at most this much of a token answer: a token is a few KiB at most. */
@@ -31,14 +39,20 @@ const formEncode = (v: string): string =>
     .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /** The answer's `error` code only, printable and short: its description could echo anything. */
-function errorCode(body: unknown): string {
+function errorCodeOf(body: unknown): string {
   const code = isRecord(body) ? body['error'] : undefined;
   if (typeof code !== 'string') return '';
-  const clean = code
+  return code
     .replace(/[^\x20-\x7e]/g, '')
     .trim()
     .slice(0, 100);
-  return clean === '' ? '' : ` (${clean})`;
+}
+
+/** The OAuth2 `error` code a token endpoint answered with (`invalid_grant`, ...), or null. */
+export function oauthErrorOf(err: unknown): string | null {
+  if (!(err instanceof UpstreamError) || !isRecord(err.body)) return null;
+  const code = err.body['oauth_error'];
+  return typeof code === 'string' && code !== '' ? code : null;
 }
 
 /** A value an HTTP header can carry as is: printable Latin-1, no outer whitespace. */
@@ -56,14 +70,58 @@ function headerSafe(v: string): boolean {
  * or a 200 without a usable bearer token, is permanent. Messages name the status and the
  * answer's `error` code, never the rest of the answer or anything sent.
  */
-export async function fetchClientCredentialsToken(
+export function fetchClientCredentialsToken(
   config: ClientCredentialsConfig,
   clientSecret: string,
-  opts: {
-    readonly timeoutMs: number;
-    readonly signal: AbortSignal;
-    readonly dispatcher?: Dispatcher | undefined;
-  },
+  opts: TokenCallOptions,
+): Promise<IssuedToken> {
+  return requestToken(config, clientSecret, { grant_type: 'client_credentials' }, opts, true);
+}
+
+/** Trades a consent's code for tokens (RFC 6749 section 4.1.3, PKCE RFC 7636), part two. */
+export function exchangeAuthorizationCode(
+  config: ClientCredentialsConfig,
+  clientSecret: string,
+  grant: { readonly code: string; readonly redirectUri: string; readonly codeVerifier: string },
+  opts: TokenCallOptions,
+): Promise<IssuedToken> {
+  return requestToken(
+    config,
+    clientSecret,
+    {
+      grant_type: 'authorization_code',
+      code: grant.code,
+      redirect_uri: grant.redirectUri,
+      code_verifier: grant.codeVerifier,
+    },
+    opts,
+    false,
+  );
+}
+
+/** Uses a refresh token for a new access token (RFC 6749 section 6); `invalid_grant` is permanent. */
+export function refreshAccessToken(
+  config: ClientCredentialsConfig,
+  clientSecret: string,
+  refreshToken: string,
+  opts: TokenCallOptions,
+): Promise<IssuedToken> {
+  return requestToken(
+    config,
+    clientSecret,
+    { grant_type: 'refresh_token', refresh_token: refreshToken },
+    opts,
+    false,
+  );
+}
+
+async function requestToken(
+  config: ClientCredentialsConfig,
+  clientSecret: string,
+  grant: Readonly<Record<string, string>>,
+  opts: TokenCallOptions,
+  /** Client credentials send scope and audience on every call; the other grants carry the consent's. */
+  withScope: boolean,
 ): Promise<IssuedToken> {
   const url = config.token_url;
   const clientId = config.client_id;
@@ -74,9 +132,9 @@ export async function fetchClientCredentialsToken(
       'the connection has no token_url or client_id',
     );
   }
-  const form: Record<string, string> = { grant_type: 'client_credentials' };
-  if (config.scope !== undefined) form['scope'] = config.scope;
-  if (config.audience !== undefined) form['audience'] = config.audience;
+  const form: Record<string, string> = { ...grant };
+  if (withScope && config.scope !== undefined) form['scope'] = config.scope;
+  if (withScope && config.audience !== undefined) form['audience'] = config.audience;
   const headers: Record<string, string> = {};
   if (config.client_auth === 'body') {
     form['client_id'] = clientId;
@@ -95,12 +153,14 @@ export async function fetchClientCredentialsToken(
     },
   );
   if (res.status !== 200) {
+    const code = errorCodeOf(res.body);
     throw new UpstreamError(
       'upstream_http',
       // Only a 5xx or 429 is worth retrying; a 408 or any other answer means the request is wrong.
       res.status >= 500 || res.status === 429 ? 'transient' : 'permanent',
-      `token endpoint answered ${String(res.status)}${errorCode(res.body)}`,
-      { status: res.status },
+      `token endpoint answered ${String(res.status)}${code === '' ? '' : ` (${code})`}`,
+      // Only the error code is kept, so a caller can tell invalid_grant apart.
+      { status: res.status, body: { oauth_error: code } },
     );
   }
   const body = res.body;
@@ -143,5 +203,18 @@ export async function fetchClientCredentialsToken(
       { status: 200 },
     );
   }
-  return { accessToken: token, expiresInSeconds: expiresIn };
+  const refresh = isRecord(body) ? body['refresh_token'] : undefined;
+  if (refresh !== undefined && (typeof refresh !== 'string' || refresh === '')) {
+    throw new UpstreamError(
+      'upstream_invalid_response',
+      'permanent',
+      'token endpoint answered with a refresh_token that is not a string',
+      { status: 200 },
+    );
+  }
+  return {
+    accessToken: token,
+    expiresInSeconds: expiresIn,
+    ...(refresh === undefined ? {} : { refreshToken: refresh }),
+  };
 }

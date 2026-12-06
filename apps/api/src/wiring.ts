@@ -2,6 +2,7 @@ import { readdirSync } from 'node:fs';
 import {
   createSsrfGuardedAgent,
   exchange,
+  exchangeAuthorizationCode,
   fetchClientCredentialsToken,
   type ExchangeOptions,
   type KekSealer,
@@ -18,6 +19,7 @@ import {
   createApprovalPolicyRepository,
   createApprovalRepository,
   createSecretRepository,
+  createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
   createIntegrationRepository,
@@ -121,6 +123,11 @@ import {
 } from './services/connection-service.js';
 import { createSecretController } from './controllers/secret-controller.js';
 import { createConnectionController } from './controllers/connection-controller.js';
+import { createConnectionConsentController } from './controllers/connection-consent-controller.js';
+import {
+  createConnectionConsentService,
+  type CodeExchange,
+} from './services/connection-consent-service.js';
 import { secretRoutes } from './routes/secret-routes.js';
 import { connectionRoutes } from './routes/connection-routes.js';
 import { createSlackLinkService } from './services/slack-link-service.js';
@@ -272,6 +279,9 @@ export interface Wiring {
    */
   readonly connectionProbe?: ConnectionProbe;
   readonly connectionTokenProbe?: ConnectionTokenProbe;
+  /** OAuth2 consent (REQ-466 part two): RELAY_PUBLIC_URL, and the code exchange tests replace. */
+  readonly publicUrl?: string | null;
+  readonly connectionCodeExchange?: CodeExchange;
   /** Slack approvals' settings (REQ-461), from the config; `respond` is replaced in tests. */
   readonly slack?: {
     readonly signingSecret: string;
@@ -583,6 +593,75 @@ export function createConnectionTokenProbe(
   };
 }
 
+function connectionRoutesFor(
+  w: Wiring,
+  cipher: SecretCipher,
+  hooks: ReturnType<typeof apiHooks>,
+): RouteRegistrar {
+  const uow = createUnitOfWork(
+    w.db,
+    (ex) => ({
+      connections: createConnectionRepository(ex, DEFAULT_SCOPE),
+      secrets: createSecretRepository(ex, DEFAULT_SCOPE),
+      audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      grants: createConnectionGrantRepository(ex),
+    }),
+    hooks,
+  );
+  const service = createConnectionService({
+    uow,
+    cipher,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    probe: w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
+    tokenProbe:
+      w.connectionTokenProbe ?? createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
+  });
+  const consent = createConnectionConsentService({
+    uow,
+    cipher,
+    workspaceId: DEFAULT_SCOPE.workspaceId,
+    publicUrl: w.publicUrl ?? null,
+    exchange:
+      w.connectionCodeExchange ??
+      createConnectionCodeExchange(createSsrfGuardedAgent({ allow: [] })),
+  });
+  return connectionRoutes(
+    createConnectionController(service),
+    createConnectionConsentController(consent, service, w.publicUrl ?? null),
+  );
+}
+
+/** The consent callback's code exchange, through the SSRF guard with the check's budget. */
+export function createConnectionCodeExchange(
+  dispatcher: ExchangeOptions['dispatcher'],
+  timeoutMs = CONNECTION_CHECK_TIMEOUT_MS,
+): CodeExchange {
+  return async (config, clientSecret, grant) => {
+    try {
+      const issued = await exchangeAuthorizationCode(config, clientSecret, grant, {
+        timeoutMs,
+        signal: new AbortController().signal,
+        dispatcher,
+      });
+      return {
+        kind: 'tokens',
+        accessToken: issued.accessToken,
+        expiresInSeconds: issued.expiresInSeconds,
+        refreshToken: issued.refreshToken ?? null,
+      };
+    } catch (err) {
+      if (!(err instanceof UpstreamError)) throw err;
+      return {
+        kind: 'failed',
+        error:
+          err.code === 'upstream_http' && err.status !== undefined
+            ? `HTTP ${String(err.status)}`
+            : err.code,
+      };
+    }
+  };
+}
+
 export function wireApi(w: Wiring): WiredApi {
   const hooks = apiHooks(w.logger);
   const uow = createUnitOfWork(w.db, (ex) => createRepositories(ex, DEFAULT_SCOPE), hooks);
@@ -834,30 +913,7 @@ export function wireApi(w: Wiring): WiredApi {
   }
   const connectionsRoutes =
     flagOn(flags.flags, 'RELAY_CONNECTIONS') && w.secretCipher !== undefined
-      ? [
-          connectionRoutes(
-            createConnectionController(
-              createConnectionService({
-                uow: createUnitOfWork(
-                  w.db,
-                  (ex) => ({
-                    connections: createConnectionRepository(ex, DEFAULT_SCOPE),
-                    secrets: createSecretRepository(ex, DEFAULT_SCOPE),
-                    audit: createAuditRepository(ex, DEFAULT_SCOPE),
-                  }),
-                  hooks,
-                ),
-                cipher: w.secretCipher,
-                workspaceId: DEFAULT_SCOPE.workspaceId,
-                probe:
-                  w.connectionProbe ?? createConnectionProbe(createSsrfGuardedAgent({ allow: [] })),
-                tokenProbe:
-                  w.connectionTokenProbe ??
-                  createConnectionTokenProbe(createSsrfGuardedAgent({ allow: [] })),
-              }),
-            ),
-          ),
-        ]
+      ? [connectionRoutesFor(w, w.secretCipher, hooks)]
       : [];
   // Integrations imported from OpenAPI specs (REQ-493 part two).
   const integrationsRoutes = flagOn(flags.flags, 'RELAY_OPENAPI_IMPORT')

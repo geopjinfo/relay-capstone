@@ -148,7 +148,7 @@ export function createConnectionResolver(deps: {
         for (const { header, name } of sites) {
           const c = opened.get(name);
           if (c === undefined) continue;
-          if (c.type === 'oauth2_client_credentials') {
+          if (c.type === 'oauth2_client_credentials' || c.type === 'oauth2_authorization_code') {
             // REQ-466: the access token goes where a bearer token does, and nowhere else.
             if (header.toLowerCase() !== 'authorization')
               return failed(
@@ -158,7 +158,10 @@ export function createConnectionResolver(deps: {
             const version = versions.get(name);
             if (deps.tokens === undefined || version === undefined)
               return failed('connection_unusable', 'this worker can’t get OAuth2 tokens');
-            const got = await deps.tokens.token(run.workspaceId, name, version, c, dataKey, signal);
+            const got =
+              c.type === 'oauth2_client_credentials'
+                ? await deps.tokens.token(run.workspaceId, name, version, c, dataKey, signal)
+                : await deps.tokens.grantToken(run.workspaceId, name, c, dataKey, signal);
             if (!got.ok) return { ok: false, result: got.result };
             values.set(header, `Bearer ${got.token}`);
             continue;

@@ -56,6 +56,8 @@ const CODE_CLASS: Readonly<Record<StepErrorCode, 'permanent' | 'caller'>> = {
   connection_unusable: 'permanent',
   // REQ-466: a token endpoint that is down or busy may answer next time; a refusal won't.
   connection_token_failed: 'caller',
+  // REQ-466 part two: only a person consenting again fixes a missing or refused grant.
+  connection_consent_required: 'permanent',
   // REQ-497: the same program on the same input fails the same way.
   code_error: 'permanent',
   // REQ-623: the same value and routing give the same answer on every try.

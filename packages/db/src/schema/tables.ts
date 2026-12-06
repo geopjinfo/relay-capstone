@@ -318,7 +318,12 @@ export interface SecretsTable {
 }
 
 export type ConnectionTypeColumn =
-  'bearer' | 'api_key' | 'basic' | 'hmac' | 'oauth2_client_credentials';
+  | 'bearer'
+  | 'api_key'
+  | 'basic'
+  | 'hmac'
+  | 'oauth2_client_credentials'
+  | 'oauth2_authorization_code';
 export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
 
 /** A connection's current state (REQ-460); its versions hold settings and credentials. */
@@ -364,6 +369,27 @@ export interface ConnectionTokensTable {
   name: string;
   version: number;
   ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One person's OAuth2 consent for a connection (REQ-466 part two, D-1345). */
+export interface ConnectionGrantsTable {
+  workspace_id: string;
+  name: string;
+  client_id: string;
+  token_url: string;
+  granted_version: number;
+  granted_by: string | null;
+  granted_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  status: 'granted' | 'revoked';
+  revoked_reason: 'disconnected' | 'invalid_grant' | 'expired' | null;
+  revoked_at: Timestamp | null;
+  access_ciphertext: Buffer | null;
+  refresh_ciphertext: Buffer | null;
   expires_at: Timestamp | null;
   refresh_at: Timestamp | null;
   lease_owner: string | null;
@@ -761,6 +787,7 @@ export interface Database {
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
   connection_tokens: ConnectionTokensTable;
+  connection_grants: ConnectionGrantsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   integrations: IntegrationsTable;

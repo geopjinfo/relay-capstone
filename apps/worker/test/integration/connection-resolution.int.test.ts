@@ -6,6 +6,7 @@ import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createLocalSecretCipher, HttpSideEffectClient } from '@relay/clients';
 import {
+  createConnectionGrantRepository,
   createConnectionReader,
   createConnectionRepository,
   createConnectionTokenRepository,
@@ -20,6 +21,7 @@ import {
   type UnitOfWork,
 } from '@relay/db';
 import {
+  connectionGrantRef,
   connectionSecretRef,
   httpRequestExecutor,
   loadCatalog,
@@ -36,7 +38,11 @@ import { newRunId } from '../../../../test/harness/builders.js';
 import { createTestDatabase, type TestDatabase } from '../../../../test/harness/test-db.js';
 import type { RunHandlerContext } from '../../src/services/run-handler.js';
 import { createConnectionResolver } from '../../src/services/connection-resolver.js';
-import { createOAuth2Tokens, type FetchToken } from '../../src/services/oauth2-tokens.js';
+import {
+  createOAuth2Tokens,
+  type FetchToken,
+  type RefreshToken,
+} from '../../src/services/oauth2-tokens.js';
 import { createLeaseService, type LeaseService } from '../../src/services/lease-service.js';
 import { createStepService } from '../../src/services/step-service.js';
 
@@ -241,7 +247,13 @@ beforeAll(async () => {
       leaseMs: 30_000,
       heartbeatMs: 5_000,
       maxReclaims: 10,
-      features: ['secret_refs', 'connection_refs', 'http_request_params', 'oauth2_connections'],
+      features: [
+        'secret_refs',
+        'connection_refs',
+        'http_request_params',
+        'oauth2_connections',
+        'oauth2_consent',
+      ],
     },
     { log },
   );
@@ -804,7 +816,7 @@ const OAUTH_CONFIG = {
 };
 
 /** A step service whose resolver gets OAuth2 tokens through `fetchToken`, as worker `owner`. */
-function oauthService(fetchToken: FetchToken, owner: string) {
+function oauthService(fetchToken: FetchToken, owner: string, refresh?: RefreshToken) {
   const cipher = createLocalSecretCipher(KEK);
   return createStepService({
     uow,
@@ -827,6 +839,16 @@ function oauthService(fetchToken: FetchToken, owner: string) {
         fetchToken,
         owner,
         pollMs: 20,
+        ...(refresh === undefined
+          ? {}
+          : {
+              grants: {
+                uow: createUnitOfWork(kysely, (ex) => ({
+                  connectionGrants: createConnectionGrantRepository(ex),
+                })),
+                refresh,
+              },
+            }),
       }),
     }),
   });
@@ -1089,5 +1111,414 @@ describe('oauth2 client-credentials connections (REQ-466)', () => {
     const logged = lines.join('');
     expect(logged).not.toMatch(/\bat-1\b/);
     expect(logged).not.toContain('client-secret-logged');
+  });
+});
+
+const CONSENT_CONFIG = {
+  ...OAUTH_CONFIG,
+  authorize_url: 'https://auth.example.test/oauth/authorize',
+};
+
+async function consentConnection(
+  name: string,
+  secret = 'client-secret-1',
+  config: Record<string, string> = CONSENT_CONFIG,
+): Promise<number> {
+  return put(name, {
+    type: 'oauth2_authorization_code',
+    config,
+    secrets: { client_secret: secret },
+  });
+}
+
+/** Stores a consent as the api's callback does, sealed under the workspace key. */
+async function consent(
+  name: string,
+  opts: { access?: string; refresh?: string | null; due?: boolean; clientId?: string } = {},
+): Promise<void> {
+  const cipher = createLocalSecretCipher(KEK);
+  const work = createUnitOfWork(kysely, (ex) => ({
+    secrets: createSecretRepository(ex, { workspaceId: WS }),
+  }));
+  const dataKey = await work.transaction(async ({ secrets }) => {
+    const stored = await secrets.lockKey();
+    if (stored === null) throw new Error('no workspace key');
+    return { ok: true, key: await cipher.unwrap(WS, stored) };
+  });
+  const refresh = opts.refresh === undefined ? 'rt-1' : opts.refresh;
+  await createConnectionGrantRepository(kysely).grant(WS, {
+    name,
+    clientId: opts.clientId ?? CONSENT_CONFIG.client_id,
+    tokenUrl: CONSENT_CONFIG.token_url,
+    version: 1,
+    grantedBy: null,
+    access: cipher.seal(
+      dataKey.key,
+      connectionGrantRef(WS, name, 'access'),
+      opts.access ?? 'gat-0',
+    ),
+    expiresInSeconds: 3_600,
+    refresh:
+      refresh === null
+        ? null
+        : cipher.seal(dataKey.key, connectionGrantRef(WS, name, 'refresh'), refresh),
+  });
+  if (opts.due === true) {
+    await db.pool.query(
+      `UPDATE connection_grants SET refresh_at = now() - interval '1 second' WHERE name = $1`,
+      [name],
+    );
+  }
+}
+
+/** Counts refresh calls; answers with numbered tokens, rotating the refresh token when asked. */
+function refreshEndpoint(
+  opts: { delayMs?: number; rotate?: boolean; refuse?: boolean; fail?: UpstreamError } = {},
+) {
+  const calls: { secret: string; refreshToken: string }[] = [];
+  const refresh: RefreshToken = async (_config, secret, refreshToken) => {
+    calls.push({ secret, refreshToken });
+    await new Promise((r) => setTimeout(r, opts.delayMs ?? 0));
+    if (opts.fail !== undefined) throw opts.fail;
+    if (opts.refuse === true) return { kind: 'invalid_grant' };
+    const n = String(calls.length);
+    return {
+      kind: 'issued',
+      token: {
+        accessToken: `gat-${n}`,
+        expiresInSeconds: 3_600,
+        ...(opts.rotate === true ? { refreshToken: `rt-rotated-${n}` } : {}),
+      },
+    };
+  };
+  return { calls, refresh };
+}
+
+async function grantRow(name: string) {
+  const res = await db.pool.query<{
+    status: string;
+    revoked_reason: string | null;
+    lease_owner: string | null;
+  }>('SELECT status, revoked_reason, lease_owner FROM connection_grants WHERE name = $1', [name]);
+  return res.rows[0];
+}
+
+describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
+  const noFetch = tokenEndpoint();
+
+  it('REQ-466: a step sends the consent access token as a bearer, with no refresh while it is fresh', async () => {
+    const v1 = await consentConnection('mail_fresh');
+    await consent('mail_fresh');
+    const endpoint = refreshEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_fresh' } }), {
+      mail_fresh: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer gat-0']);
+    expect(endpoint.calls).toEqual([]);
+    expect(noFetch.calls).toEqual([]);
+  });
+
+  it('REQ-466: a run that pins a consent connection needs oauth2_consent, so a part-one worker never claims it', async () => {
+    const v1 = await consentConnection('mail_needs');
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_needs' } }), {
+      mail_needs: v1,
+    });
+    const needs = await db.pool.query<{ required_features: string[] }>(
+      'SELECT required_features FROM runs WHERE id = $1',
+      [runId],
+    );
+    expect(needs.rows[0]?.required_features).toEqual(['connection_refs', 'oauth2_consent']);
+    const partOne = createLeaseService(
+      uow,
+      {
+        owner: 'w-part-one',
+        leaseMs: 30_000,
+        heartbeatMs: 5_000,
+        maxReclaims: 10,
+        features: ['secret_refs', 'connection_refs', 'http_request_params', 'oauth2_connections'],
+      },
+      { log },
+    );
+    expect(await partOne.claim()).toBeNull();
+    expect((await claim(runId)).runId).toBe(runId);
+  });
+
+  it('REQ-466: two workers finding the token due make one refresh call, and a rotated refresh token is kept', async () => {
+    const v1 = await consentConnection('mail_due');
+    await consent('mail_due', { due: true });
+    const endpoint = refreshEndpoint({ delayMs: 100, rotate: true });
+    const a = await trigger(callWith({ Authorization: { $connection: 'mail_due' } }), {
+      mail_due: v1,
+    });
+    const b = await trigger(callWith({ Authorization: { $connection: 'mail_due' } }), {
+      mail_due: v1,
+    });
+    const [la, lb] = [await claim(a), await claim(b)];
+    await Promise.all([
+      oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(la, ctx()),
+      oauthService(noFetch.fetchToken, 'w2', endpoint.refresh).runHandler(lb, ctx()),
+    ]);
+    expect(endpoint.calls).toEqual([{ secret: 'client-secret-1', refreshToken: 'rt-1' }]);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer gat-1', 'Bearer gat-1']);
+    // The next refresh uses the rotated token, so the provider's old one is never sent again.
+    await db.pool.query(
+      `UPDATE connection_grants SET refresh_at = now() - interval '1 second' WHERE name = 'mail_due'`,
+    );
+    const c = await trigger(callWith({ Authorization: { $connection: 'mail_due' } }), {
+      mail_due: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(c),
+      ctx(),
+    );
+    expect(endpoint.calls.at(-1)).toEqual({
+      secret: 'client-secret-1',
+      refreshToken: 'rt-rotated-1',
+    });
+    const dump = await db.pool.query<{ t: string }>(
+      `SELECT concat(encode(access_ciphertext, 'escape'), encode(refresh_ciphertext, 'escape')) AS t
+       FROM connection_grants WHERE name = 'mail_due'`,
+    );
+    expect(dump.rows[0]?.t).not.toContain('gat-');
+    expect(dump.rows[0]?.t).not.toContain('rt-rotated');
+  });
+
+  it('REQ-466: a refused refresh token revokes the grant and fails the step as connection_consent_required', async () => {
+    const v1 = await consentConnection('mail_refused');
+    await consent('mail_refused', { due: true });
+    const endpoint = refreshEndpoint({ refuse: true });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_refused' } }), {
+      mail_refused: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { run, step } = await stepOf(runId);
+    expect(sent).toEqual([]);
+    expect(run?.status).toBe('failed');
+    expect(step?.error?.code).toBe('connection_consent_required');
+    expect(await grantRow('mail_refused')).toEqual({
+      status: 'revoked',
+      revoked_reason: 'invalid_grant',
+      lease_owner: null,
+    });
+  });
+
+  it('REQ-466: an access token that ran out with no refresh token marks the grant expired', async () => {
+    const v1 = await consentConnection('mail_norefresh');
+    await consent('mail_norefresh', { due: true, refresh: null });
+    const endpoint = refreshEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_norefresh' } }), {
+      mail_norefresh: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).step?.error?.code).toBe('connection_consent_required');
+    expect(endpoint.calls).toEqual([]);
+    expect(await grantRow('mail_norefresh')).toEqual({
+      status: 'revoked',
+      revoked_reason: 'expired',
+      lease_owner: null,
+    });
+  });
+
+  it('REQ-466: no consent, or one for another client id, fails as connection_consent_required with no call', async () => {
+    const endpoint = refreshEndpoint();
+    const none = await consentConnection('mail_none');
+    const other = await consentConnection('mail_other');
+    await consent('mail_other', { clientId: 'someone-else' });
+    for (const [name, v] of [
+      ['mail_none', none],
+      ['mail_other', other],
+    ] as const) {
+      const runId = await trigger(callWith({ Authorization: { $connection: name } }), {
+        [name]: v,
+      });
+      await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+        await claim(runId),
+        ctx(),
+      );
+      const { run, step } = await stepOf(runId);
+      expect(run?.status, name).toBe('failed');
+      expect(step?.error?.code, name).toBe('connection_consent_required');
+    }
+    expect(endpoint.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-466: a new version with a rotated secret keeps the consent and refreshes with the new secret', async () => {
+    await consentConnection('mail_rotate', 'old-secret');
+    await consent('mail_rotate', { due: true });
+    const v2 = await consentConnection('mail_rotate', 'new-secret');
+    const endpoint = refreshEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_rotate' } }), {
+      mail_rotate: v2,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(endpoint.calls).toEqual([{ secret: 'new-secret', refreshToken: 'rt-1' }]);
+  });
+  it('REQ-466: a disconnected consent, or one for another token URL, fails as connection_consent_required with no call', async () => {
+    const endpoint = refreshEndpoint();
+    const gone = await consentConnection('mail_gone');
+    await consent('mail_gone');
+    await createConnectionGrantRepository(kysely).disconnect(WS, 'mail_gone');
+    const moved = await consentConnection('mail_moved', 'client-secret-1', {
+      ...CONSENT_CONFIG,
+      token_url: 'https://other-auth.example.test/oauth/token',
+    });
+    await consent('mail_moved');
+    for (const [name, v] of [
+      ['mail_gone', gone],
+      ['mail_moved', moved],
+    ] as const) {
+      const runId = await trigger(callWith({ Authorization: { $connection: name } }), {
+        [name]: v,
+      });
+      await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+        await claim(runId),
+        ctx(),
+      );
+      const { run, step } = await stepOf(runId);
+      expect(run?.status, name).toBe('failed');
+      expect(step?.error?.code, name).toBe('connection_consent_required');
+    }
+    expect(endpoint.calls).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it('REQ-466: a refresh endpoint that is down retries the step and keeps the consent, with the lease given back', async () => {
+    const v1 = await consentConnection('mail_down');
+    await consent('mail_down', { due: true });
+    const endpoint = refreshEndpoint({
+      fail: new UpstreamError('upstream_http', 'transient', 'token endpoint answered 503', {
+        status: 503,
+      }),
+    });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_down' } }), {
+      mail_down: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { run, step } = await stepOf(runId);
+    expect(sent).toEqual([]);
+    expect(run?.status).toBe('running');
+    expect(step).toMatchObject({
+      status: 'retry_wait',
+      error: { code: 'connection_token_failed' },
+    });
+    expect(await grantRow('mail_down')).toEqual({
+      status: 'granted',
+      revoked_reason: null,
+      lease_owner: null,
+    });
+  });
+
+  it('REQ-466: a refresh refused for another reason fails the step permanently but keeps the consent', async () => {
+    const v1 = await consentConnection('mail_badclient');
+    await consent('mail_badclient', { due: true });
+    const endpoint = refreshEndpoint({
+      fail: new UpstreamError(
+        'upstream_http',
+        'permanent',
+        'token endpoint answered 401 (invalid_client)',
+        { status: 401 },
+      ),
+    });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_badclient' } }), {
+      mail_badclient: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { run, step } = await stepOf(runId);
+    expect(run?.status).toBe('failed');
+    expect(step?.error?.code).toBe('connection_token_failed');
+    expect(await grantRow('mail_badclient')).toEqual({
+      status: 'granted',
+      revoked_reason: null,
+      lease_owner: null,
+    });
+  });
+
+  it('REQ-466: a worker that finds another refreshing the consent waits, then retries rather than calling too', async () => {
+    await consentConnection('mail_held');
+    await consent('mail_held', { due: true });
+    await db.pool.query(
+      `UPDATE connection_grants SET lease_owner = 'other-worker', lease_expires_at = now() + interval '30 seconds'
+       WHERE name = 'mail_held'`,
+    );
+    const endpoint = refreshEndpoint();
+    const tokens = createOAuth2Tokens({
+      uow: createUnitOfWork(kysely, (ex) => ({
+        connectionTokens: createConnectionTokenRepository(ex),
+      })),
+      cipher: createLocalSecretCipher(KEK),
+      fetchToken: noFetch.fetchToken,
+      owner: 'w1',
+      waitMs: 100,
+      pollMs: 20,
+      grants: {
+        uow: createUnitOfWork(kysely, (ex) => ({
+          connectionGrants: createConnectionGrantRepository(ex),
+        })),
+        refresh: endpoint.refresh,
+      },
+    });
+    const got = await tokens.grantToken(
+      WS,
+      'mail_held',
+      {
+        type: 'oauth2_authorization_code',
+        config: CONSENT_CONFIG,
+        secrets: { client_secret: 'client-secret-1' },
+      },
+      Buffer.alloc(32),
+      new AbortController().signal,
+    );
+    expect(got).toMatchObject({
+      ok: false,
+      result: { class: 'transient', error: { code: 'connection_token_failed' } },
+    });
+    expect(endpoint.calls).toEqual([]);
+  });
+
+  it('REQ-466: no access or refresh token appears in any log line at trace level, or in the step rows', async () => {
+    const v1 = await consentConnection('mail_logged');
+    await consent('mail_logged', { due: true, access: 'gat-logged', refresh: 'rt-logged' });
+    const endpoint = refreshEndpoint({ rotate: true });
+    const lines: string[] = [];
+    const captured = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_logged' } }), {
+      mail_logged: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh).runHandler(await claim(runId), {
+      ...ctx(),
+      log: captured,
+    });
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(lines.length).toBeGreaterThan(0);
+    const steps = await db.pool.query<{ t: string }>(
+      'SELECT row_to_json(s)::text AS t FROM steps s WHERE run_id = $1',
+      [runId],
+    );
+    const seen = lines.join('') + steps.rows.map((r) => r.t).join('');
+    for (const secret of ['gat-logged', 'rt-logged', 'gat-1', 'rt-rotated-1']) {
+      expect(seen).not.toContain(secret);
+    }
   });
 });

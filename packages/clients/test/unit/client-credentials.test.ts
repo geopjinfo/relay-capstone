@@ -1,6 +1,11 @@
 import { MockAgent } from 'undici';
 import { afterEach, describe, expect, it } from 'vitest';
-import { fetchClientCredentialsToken } from '../../src/oauth/client-credentials.js';
+import {
+  exchangeAuthorizationCode,
+  fetchClientCredentialsToken,
+  oauthErrorOf,
+  refreshAccessToken,
+} from '../../src/oauth/client-credentials.js';
 import { createSsrfGuardedAgent } from '../../src/http/ssrf-guard.js';
 
 const signal = new AbortController().signal;
@@ -183,5 +188,84 @@ describe('client-credentials token (REQ-466)', () => {
       await guarded.close();
     }
     setup();
+  });
+});
+
+describe('authorization code and refresh grants (REQ-466 part two)', () => {
+  const opts = () => ({ timeoutMs: 1_000, signal, dispatcher: agent });
+  const capture = () => {
+    const seen: Record<string, string>[] = [];
+    const pool = setup();
+    return { seen, pool };
+  };
+
+  it('REQ-466: the code exchange sends the code, redirect URI and PKCE verifier, and returns the refresh token', async () => {
+    const { seen, pool } = capture();
+    pool.intercept({ path: '/oauth/token', method: 'POST' }).reply((o) => {
+      seen.push(Object.fromEntries(new URLSearchParams(typeof o.body === 'string' ? o.body : '')));
+      return {
+        statusCode: 200,
+        data: { access_token: 'at', token_type: 'bearer', expires_in: 600, refresh_token: 'rt' },
+        responseOptions: json,
+      };
+    });
+    await expect(
+      exchangeAuthorizationCode(
+        config,
+        's',
+        {
+          code: 'c0de',
+          redirectUri: 'https://relay.test/connections/oauth/callback',
+          codeVerifier: 'v',
+        },
+        opts(),
+      ),
+    ).resolves.toEqual({ accessToken: 'at', expiresInSeconds: 600, refreshToken: 'rt' });
+    // The consent fixed the scope, so the exchange doesn't send it again.
+    expect(seen).toEqual([
+      {
+        grant_type: 'authorization_code',
+        code: 'c0de',
+        redirect_uri: 'https://relay.test/connections/oauth/callback',
+        code_verifier: 'v',
+      },
+    ]);
+  });
+
+  it('REQ-466: a refresh sends the refresh token and returns a rotated one only when given', async () => {
+    const { seen, pool } = capture();
+    pool.intercept({ path: '/oauth/token', method: 'POST' }).reply((o) => {
+      seen.push(Object.fromEntries(new URLSearchParams(typeof o.body === 'string' ? o.body : '')));
+      return {
+        statusCode: 200,
+        data: { access_token: 'at2', token_type: 'bearer' },
+        responseOptions: json,
+      };
+    });
+    await expect(refreshAccessToken(config, 's', 'rt', opts())).resolves.toEqual({
+      accessToken: 'at2',
+      expiresInSeconds: 3600,
+    });
+    expect(seen).toEqual([{ grant_type: 'refresh_token', refresh_token: 'rt' }]);
+  });
+
+  it('REQ-466: a refused refresh token is permanent and names invalid_grant, so the caller can revoke', async () => {
+    setup()
+      .intercept({ path: '/oauth/token', method: 'POST' })
+      .reply(400, { error: 'invalid_grant', error_description: 'rt was revoked' }, json);
+    const err = await refreshAccessToken(config, 's', 'rt', opts()).catch((e: unknown) => e);
+    expect(err).toMatchObject({ class: 'permanent', status: 400 });
+    expect(oauthErrorOf(err)).toBe('invalid_grant');
+    expect(JSON.stringify(err)).not.toContain('revoked');
+    expect(oauthErrorOf(new Error('x'))).toBeNull();
+  });
+
+  it('REQ-466: a refresh_token that is not a string is an unusable answer', async () => {
+    setup()
+      .intercept({ path: '/oauth/token', method: 'POST' })
+      .reply(200, { access_token: 'at', token_type: 'bearer', refresh_token: 7 }, json);
+    await expect(refreshAccessToken(config, 's', 'rt', opts())).rejects.toMatchObject({
+      code: 'upstream_invalid_response',
+    });
   });
 });

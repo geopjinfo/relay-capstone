@@ -17,6 +17,7 @@ export const CONNECTION_TYPES = [
   'basic',
   'hmac',
   'oauth2_client_credentials',
+  'oauth2_authorization_code',
 ] as const;
 export const ConnectionType = z.enum(CONNECTION_TYPES);
 export type ConnectionType = z.infer<typeof ConnectionType>;
@@ -88,6 +89,28 @@ const ClientId = z
     'must be printable ASCII with no leading or trailing space',
   );
 
+/** What both OAuth2 types send to the token endpoint (REQ-466). */
+const oauthClientFields = {
+  token_url: TokenUrl,
+  client_id: ClientId,
+  scope: z
+    .string()
+    .min(1)
+    .max(1000)
+    .regex(
+      /^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/,
+      'must be scope tokens separated by single spaces',
+    )
+    .optional(),
+  audience: z
+    .string()
+    .min(1)
+    .max(500)
+    .regex(/^[\x20-\x7e]+$/, 'must be printable ASCII')
+    .optional(),
+  client_auth: z.enum(['basic', 'body']).default('basic'),
+};
+
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
  * The worker turns bearer, api_key and basic credentials into a request header when a step names
@@ -121,26 +144,12 @@ export const CONNECTION_SHAPES = {
   },
   // REQ-466: the worker gets an access token from token_url and sends it as a bearer token.
   oauth2_client_credentials: {
-    config: z.strictObject({
-      token_url: TokenUrl,
-      client_id: ClientId,
-      scope: z
-        .string()
-        .min(1)
-        .max(1000)
-        .regex(
-          /^[\x21\x23-\x5b\x5d-\x7e]+( [\x21\x23-\x5b\x5d-\x7e]+)*$/,
-          'must be scope tokens separated by single spaces',
-        )
-        .optional(),
-      audience: z
-        .string()
-        .min(1)
-        .max(500)
-        .regex(/^[\x20-\x7e]+$/, 'must be printable ASCII')
-        .optional(),
-      client_auth: z.enum(['basic', 'body']).default('basic'),
-    }),
+    config: z.strictObject(oauthClientFields),
+    secrets: z.strictObject({ client_secret: Credential }),
+  },
+  // REQ-466 part two: a person consents at authorize_url; the worker refreshes the grant.
+  oauth2_authorization_code: {
+    config: z.strictObject({ ...oauthClientFields, authorize_url: TokenUrl }),
     secrets: z.strictObject({ client_secret: Credential }),
   },
 } as const satisfies Record<
@@ -210,6 +219,7 @@ export const PutConnectionRequest = z.discriminatedUnion('type', [
   putVariant('basic'),
   putVariant('hmac'),
   putVariant('oauth2_client_credentials'),
+  putVariant('oauth2_authorization_code'),
 ]);
 export type PutConnectionRequest = z.infer<typeof PutConnectionRequest>;
 
@@ -244,8 +254,27 @@ export const ConnectionSummary = z.strictObject({
 });
 export type ConnectionSummary = z.infer<typeof ConnectionSummary>;
 
+/**
+ * A consent-based connection's grant (REQ-466 part two): whether a person has consented, never a
+ * token. `revoked` says why: a disconnect, the provider refusing the refresh token, or an access
+ * token that ran out with no refresh token.
+ */
+export const ConnectionConsent = z.discriminatedUnion('status', [
+  z.strictObject({ status: z.literal('none') }),
+  z.strictObject({ status: z.literal('granted'), granted_at: Timestamp }),
+  z.strictObject({
+    status: z.literal('revoked'),
+    revoked_at: Timestamp,
+    reason: z.enum(['disconnected', 'invalid_grant', 'expired']),
+  }),
+]);
+export type ConnectionConsent = z.infer<typeof ConnectionConsent>;
+
 /** `GET /connections/{name}`: the summary and every version, newest first. */
-export const Connection = ConnectionSummary.extend({ versions: z.array(ConnectionVersion) });
+export const Connection = ConnectionSummary.extend({
+  versions: z.array(ConnectionVersion),
+  consent: ConnectionConsent.optional().describe('Only on oauth2_authorization_code connections'),
+});
 export type Connection = z.infer<typeof Connection>;
 
 export const ConnectionList = z.strictObject({ connections: z.array(ConnectionSummary) });
@@ -303,3 +332,17 @@ export const CatalogConnections = z.strictObject({
   connections: z.array(z.strictObject({ name: z.string(), idempotency: ConnectionIdempotency })),
 });
 export type CatalogConnections = z.infer<typeof CatalogConnections>;
+
+/** `POST /connections/{name}/consent`: where to send the person's browser next. */
+export const ConnectionConsentStart = z.strictObject({
+  authorize_url: z.string().describe("The provider's consent page, with state and PKCE challenge"),
+});
+export type ConnectionConsentStart = z.infer<typeof ConnectionConsentStart>;
+
+/** The provider's redirect back: a code and the state, or its error. */
+export const ConnectionConsentCallbackQuery = z.object({
+  code: z.string().max(4096).optional(),
+  state: z.string().max(200).optional(),
+  error: z.string().max(200).optional(),
+});
+export type ConnectionConsentCallbackQuery = z.infer<typeof ConnectionConsentCallbackQuery>;

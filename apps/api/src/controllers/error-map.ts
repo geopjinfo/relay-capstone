@@ -65,6 +65,8 @@ export const ERROR_STATUS: Readonly<Record<ApiErrorCode, number>> = {
   connection_secrets_required: 422,
   connection_missing: 422,
   connection_check_refused: 422,
+  connection_consent_refused: 422,
+  consent_unavailable: 503,
   slack_link_invalid: 422,
   spec_refused: 422,
   webhook_signature_missing: 401,
@@ -166,6 +168,10 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
     'Publish: a {"$connection": "NAME"} reference is malformed, outside an http_request header value, or on a node whose url has a templated origin (REQ-460, production profile)',
   connection_check_refused:
     'Connection check: the connection is disabled, its type has no header to send, or the url is not on an allowed origin (REQ-460, production profile)',
+  connection_consent_refused:
+    'Connection consent: the connection is disabled or is not an oauth2_authorization_code connection; disconnect: it is not an oauth2_authorization_code connection (REQ-466, production profile)',
+  consent_unavailable:
+    'Connection consent: RELAY_PUBLIC_URL is not set, so there is no address for the provider to send the person back to (REQ-466, production profile)',
   slack_link_invalid:
     'Slack link: the code is unknown, already used or past its 10 minutes; press a button in Slack again for a new link (REQ-461, production profile)',
   spec_refused:

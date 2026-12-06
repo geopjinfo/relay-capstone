@@ -1,9 +1,11 @@
 import type { PutConnectionRequest } from '@relay/contract';
 import type {
   AuditRepository,
+  ConnectionGrantRepository,
   ConnectionRepository,
   ConnectionSummary,
   ConnectionVersion,
+  ConsentView,
   SecretRepository,
   UnitOfWork,
 } from '@relay/db';
@@ -23,12 +25,15 @@ import { workspaceDataKey } from './workspace-key.js';
 
 export type ConnectionSummaryView = ConnectionSummary;
 export type ConnectionVersionView = ConnectionVersion;
+export type ConnectionConsentView = ConsentView;
 
 export interface ConnectionRepositories {
   readonly connections: ConnectionRepository;
   /** For the workspace data key only: connections are sealed under the secrets store's key. */
   readonly secrets: SecretRepository;
   readonly audit: AuditRepository;
+  /** Consent grants, read for the detail view (REQ-466 part two). */
+  readonly grants: ConnectionGrantRepository;
 }
 
 export interface ConnectionDeclarationView {
@@ -39,6 +44,8 @@ export interface ConnectionDeclarationView {
 export interface ConnectionDetail {
   readonly summary: ConnectionSummaryView;
   readonly versions: readonly ConnectionVersionView[];
+  /** Only on oauth2_authorization_code connections (REQ-466 part two). */
+  readonly consent?: ConsentView;
 }
 
 export interface ConnectionService {
@@ -141,22 +148,27 @@ export function createConnectionService(deps: {
   async function detail(
     connections: ConnectionRepository,
     name: string,
+    grants: ConnectionGrantRepository,
   ): Promise<ConnectionDetail | null> {
     const summary = await connections.get(name);
     if (summary === null) return null;
-    return { summary, versions: await connections.versions(name) };
+    const versions = await connections.versions(name);
+    return summary.type === 'oauth2_authorization_code'
+      ? { summary, versions, consent: await grants.consent(ws, name) }
+      : { summary, versions };
   }
 
   return {
     async put(name, body, source) {
       try {
-        return await deps.uow.transaction(async ({ connections, secrets, audit }) => {
+        return await deps.uow.transaction(async ({ connections, secrets, audit, grants }) => {
           // Checked before the key so a request that can't succeed never waits on the key
           // service; checked again under the lock, as a concurrent write may change the type.
           const missing = secretsRequired(name, body, await connections.get(name));
           if (missing !== null) return missing;
           const { key, keyChange } = await workspaceDataKey(secrets, cipher, ws);
           let added: ConnectionVersionView;
+          let consentRevoked = false;
           try {
             const current = await connections.lock(name);
             const version = current === null ? 1 : current.currentVersion + 1;
@@ -197,6 +209,10 @@ export function createConnectionService(deps: {
                     }
                   : { kind: 'borrow', from: kept },
             });
+            // REQ-466: a type change away from consent drops the tokens, so none outlives the
+            // only route (disconnect) that could drop them.
+            if (current?.type === 'oauth2_authorization_code' && body.type !== current.type)
+              consentRevoked = await grants.disconnect(ws, name);
           } finally {
             key.fill(0);
           }
@@ -212,10 +228,11 @@ export function createConnectionService(deps: {
               allowed_origins: added.allowedOrigins,
               idempotency: added.idempotency,
               secrets_changed: added.secretsFrom === added.version,
+              ...(consentRevoked ? { consent_revoked: true } : {}),
               ...(keyChange === null ? {} : { workspace_key: keyChange }),
             },
           });
-          const after = await detail(connections, name);
+          const after = await detail(connections, name, grants);
           if (after === null) throw new Error(`connection ${name} vanished after its write`);
           return ok(after);
         });
@@ -237,8 +254,8 @@ export function createConnectionService(deps: {
       ),
 
     get: (name) =>
-      deps.uow.transaction(async ({ connections }) => {
-        const found = await detail(connections, name);
+      deps.uow.transaction(async ({ connections, grants }) => {
+        const found = await detail(connections, name, grants);
         return found === null ? notFound(name) : ok(found);
       }),
 
@@ -261,7 +278,12 @@ export function createConnectionService(deps: {
           `connection ${name} version ${String(current.version)} doesn't allow ${URL.parse(url)?.host ?? 'that host'}`,
         );
       const header = current.type === 'api_key' ? current.config['header'] : 'Authorization';
-      if (header === undefined || current.type === 'hmac')
+      // A consent connection's token belongs to the workers' grant; part three checks it.
+      if (
+        header === undefined ||
+        current.type === 'hmac' ||
+        current.type === 'oauth2_authorization_code'
+      )
         return refused(
           `connection ${name} is a ${current.type} connection, which a check can't send`,
         );
@@ -366,12 +388,15 @@ export function createConnectionService(deps: {
       }),
 
     setEnabled: (name, enabled, source) =>
-      deps.uow.transaction(async ({ connections, audit }) => {
+      deps.uow.transaction(async ({ connections, audit, grants }) => {
         const current = await connections.lock(name);
         if (current === null) return notFound(name);
         const disabled = current.status === 'disabled';
-        if (disabled === !enabled)
-          return ok({ summary: current, versions: await connections.versions(name) });
+        if (disabled === !enabled) {
+          const same = await detail(connections, name, grants);
+          if (same === null) throw new Error(`connection ${name} vanished under its lock`);
+          return ok(same);
+        }
         // Enabling asks for a fresh check: the last result predates the pause.
         const status = enabled ? 'unchecked' : 'disabled';
         await connections.setStatus(name, status);
@@ -382,7 +407,7 @@ export function createConnectionService(deps: {
           targetId: name,
           summary: { before: { status: current.status }, after: { status } },
         });
-        const after = await detail(connections, name);
+        const after = await detail(connections, name, grants);
         if (after === null) throw new Error(`connection ${name} vanished after its write`);
         return ok(after);
       }),

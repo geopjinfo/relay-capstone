@@ -198,6 +198,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: "Check the connection's client id, secret and token URL, or wait for the provider, then re-run.",
     action: 'none',
   },
+  connection_consent_required: {
+    title: "A step's OAuth2 connection needs someone to connect it again.",
+    safe: "Nothing was sent to the step's own address.",
+    next: 'Connect the account again from Integrations, then re-run.',
+    action: 'none',
+  },
   approval_rejected: {
     title: 'Someone rejected the approval, so the run stopped.',
     safe: 'Steps after the approval did not run. The decision is recorded with who made it.',

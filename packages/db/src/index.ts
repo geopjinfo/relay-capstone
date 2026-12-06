@@ -324,6 +324,14 @@ export {
   type ConnectionTokenRepository,
 } from './repositories/connection-token-repository.js';
 export {
+  createConnectionGrantRepository,
+  type ConnectionGrantRepository,
+  type ConsentView,
+  type GrantRevokedReason,
+  type NewGrant,
+  type WorkerGrant,
+} from './repositories/connection-grant-repository.js';
+export {
   createConnectionReader,
   createConnectionRepository,
   type ConnectionReader,

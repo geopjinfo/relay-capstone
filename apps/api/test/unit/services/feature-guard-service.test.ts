@@ -154,6 +154,7 @@ describe('feature guard for limits (REQ-234)', () => {
       ['connection_refs', PRESENCE_FRESH_SECONDS],
       ['http_request_params', PRESENCE_FRESH_SECONDS],
       ['oauth2_connections', PRESENCE_FRESH_SECONDS],
+      ['oauth2_consent', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' },
@@ -161,6 +162,8 @@ describe('feature guard for limits (REQ-234)', () => {
       { feature: 'http_request_params', flag: 'RELAY_CONNECTIONS' },
       // REQ-466: and one that can't get OAuth2 tokens would fail those steps for good.
       { feature: 'oauth2_connections', flag: 'RELAY_CONNECTIONS' },
+      // REQ-466 part two: a part-one worker can't use a consent grant.
+      { feature: 'oauth2_consent', flag: 'RELAY_CONNECTIONS' },
     ]);
   });
 

@@ -90,6 +90,7 @@ export {
   CONNECTION_REF_KEY,
   connectionSecretRef,
   connectionTokenRef,
+  connectionGrantRef,
   connectionKeySites,
   connectionRefAllowedAt,
   definitionConnectionNames,

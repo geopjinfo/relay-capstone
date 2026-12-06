@@ -6,9 +6,13 @@ export {
 } from './ai/openai-compatible-provider.js';
 export { ResendTransport, type ResendTransportConfig } from './email/resend-transport.js';
 export {
+  exchangeAuthorizationCode,
   fetchClientCredentialsToken,
+  oauthErrorOf,
+  refreshAccessToken,
   type ClientCredentialsConfig,
   type IssuedToken,
+  type TokenCallOptions,
 } from './oauth/client-credentials.js';
 export {
   smtpFailure,

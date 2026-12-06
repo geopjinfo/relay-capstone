@@ -282,6 +282,11 @@ export interface ApiConfig {
   };
   /** Set only when RELAY_OIDC_LOGIN is on (REQ-211). */
   readonly oidc: OidcSettings | null;
+  /**
+   * RELAY_PUBLIC_URL without a trailing slash, when it is https (http only on localhost) with no
+   * query or fragment; OAuth2 consent sends people back to it (REQ-466 part two).
+   */
+  readonly publicUrl: string | null;
   /** Set only when RELAY_SLACK_APPROVALS is on (REQ-461). The secret is never logged. */
   readonly slack: { readonly signingSecret: string; readonly publicUrl: string } | null;
   readonly nlCompilerEnabled: boolean;
@@ -450,6 +455,15 @@ export function loadApiConfig(
     !flagOn(profile.flags, 'RELAY_SECRETS')
       ? [{ path: 'RELAY_CONNECTIONS', message: 'needs RELAY_SECRETS=true' }]
       : []),
+    // OAuth2 consent sends the provider back to it (REQ-466); a bad one would refuse every consent.
+    ...(parsed.success &&
+    profile.ok &&
+    flagOn(profile.flags, 'RELAY_CONNECTIONS') &&
+    !flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
+    parsed.data.RELAY_PUBLIC_URL !== undefined &&
+    publicUrlOf(parsed.data.RELAY_PUBLIC_URL) === null
+      ? [PUBLIC_URL_ISSUE]
+      : []),
     ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_SLACK_APPROVALS')
       ? slackIssues(parsed.data, profile.flags)
       : []),
@@ -547,6 +561,7 @@ export function loadApiConfig(
       previousKeks: keks?.ok === true ? keks.keks.previous.length : 0,
     },
     oidc: flagOn(profile.flags, 'RELAY_OIDC_LOGIN') ? oidcSettings(e) : null,
+    publicUrl: publicUrlOf(e.RELAY_PUBLIC_URL),
     slack:
       flagOn(profile.flags, 'RELAY_SLACK_APPROVALS') &&
       e.RELAY_SLACK_SIGNING_SECRET !== undefined &&
@@ -623,6 +638,21 @@ const OIDC_VARIABLES = [
 export const OIDC_CALLBACK_PATH = '/auth/oidc/callback';
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/**
+ * RELAY_PUBLIC_URL without a trailing slash, or null when unset or unusable. Unusable is refused
+ * at load whenever a feature that needs it is on (PUBLIC_URL_ISSUE), so null means unset there.
+ */
+function publicUrlOf(raw: string | undefined): string | null {
+  const url = raw === undefined ? null : URL.parse(raw);
+  if (url === null || !secureOrLoopback(url) || url.search !== '' || url.hash !== '') return null;
+  return url.href.replace(/\/+$/, '');
+}
+
+const PUBLIC_URL_ISSUE = {
+  path: 'RELAY_PUBLIC_URL',
+  message: 'must be an https URL (http only on localhost), with no query or fragment',
+};
+
 /** https, or http on a loopback host only, for a provider or callback on the same machine. */
 function secureOrLoopback(url: URL): boolean {
   return url.protocol === 'https:' || (url.protocol === 'http:' && LOOPBACK.has(url.hostname));
@@ -641,14 +671,8 @@ function slackIssues(
   )
     .filter((name) => e[name] === undefined)
     .map((name) => ({ path: name, message: 'is required when RELAY_SLACK_APPROVALS=true' }));
-  if (e.RELAY_PUBLIC_URL !== undefined) {
-    const url = new URL(e.RELAY_PUBLIC_URL);
-    if (!secureOrLoopback(url) || url.search !== '' || url.hash !== '') {
-      issues.push({
-        path: 'RELAY_PUBLIC_URL',
-        message: 'must be an https URL (http only on localhost), with no query or fragment',
-      });
-    }
+  if (e.RELAY_PUBLIC_URL !== undefined && publicUrlOf(e.RELAY_PUBLIC_URL) === null) {
+    issues.push(PUBLIC_URL_ISSUE);
   }
   if (!flagOn(flags, 'RELAY_LOCAL_LOGIN') && !flagOn(flags, 'RELAY_OIDC_LOGIN')) {
     issues.push({
