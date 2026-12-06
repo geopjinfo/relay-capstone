@@ -1,5 +1,6 @@
 import {
   AiSpend,
+  AiSpendBreakdown,
   AiSpendQuery,
   ErrorBody,
   FailureStats,
@@ -146,6 +147,32 @@ export function aiSpendRoutes(controller: StatsController): RouteRegistrar {
         return sendResult(
           reply,
           await controller.aiSpend({
+            ...(from === undefined ? {} : { from }),
+            ...(to === undefined ? {} : { to }),
+            ...(workflowId === undefined ? {} : { workflowId }),
+            ...(runId === undefined ? {} : { runId }),
+          }),
+        );
+      },
+    );
+    app.get(
+      '/stats/ai-spend/breakdown',
+      {
+        schema: {
+          tags: ['runs'],
+          description:
+            'AI model calls booked in [from, to), at most 31 days, split by the model that ' +
+            'answered and by step (the dearest 100 of each) and by UTC day, with the total, ' +
+            'from one read-only snapshot.',
+          querystring: AiSpendQuery,
+          response: { 200: AiSpendBreakdown, 400: ErrorBody, ...always },
+        },
+      },
+      async (req, reply) => {
+        const { from, to, workflowId, runId } = req.query;
+        return sendResult(
+          reply,
+          await controller.aiSpendBreakdown({
             ...(from === undefined ? {} : { from }),
             ...(to === undefined ? {} : { to }),
             ...(workflowId === undefined ? {} : { workflowId }),

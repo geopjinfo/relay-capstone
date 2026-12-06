@@ -2771,6 +2771,13 @@ Part two, cost on the run page (D-1381):
 - In production with `RELAY_COST_LEDGER` on, a signed-in session's run page shows "AI cost" beside "AI tokens" for a run that used tokens, read from `GET /stats/ai-spend?runId=…` over a window from the run's creation. The window ends at the api's clock, or 31 days after creation for an older run, which the line then says. Calls with no price show as "N unpriced"; a run with tokens but no booked calls (the ledger was off when it ran) shows "not booked".
 - The cost is read again whenever the run's token count changes while the page polls, and never otherwise. A failed read shows "unknown" without a banner, since the cost is a hint beside the run. A run with no tokens, a token tab, the graded profile and the flag off make no call.
 
+Part three, spend splits in the api (D-1382):
+
+- With `RELAY_COST_LEDGER` on, `GET /stats/ai-spend/breakdown` takes the same query as `GET /stats/ai-spend` (the same window rules, at most 31 days, `workflowId` or `runId` to narrow, `runs:read`) and answers the total with three splits from one snapshot: by the model that answered (`models`), by step (`nodes`, a workflow and node id), and by UTC calendar day (`days`, `YYYY-MM-DD`, oldest first, days with no call left out). Models and steps are the dearest first, at most 100 each; the days are never cut.
+- Each split sums to the total while it isn't cut, in calls, tokens, unpriced calls and cost; cost stays digits in micro-dollars. A call at 23:59:59.999999 UTC counts on its own day.
+- An empty window answers zeros and empty splits. A bad window or run id is 400 `invalid_request`. With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
+- The ledger holds no route, connection, latency or error, so splits by route and connection and the latency and error and fallback rates wait on the provider connections and routes (REQ-411, REQ-415) and the gateway's request log; the console panels for these splits are the next part.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

@@ -301,6 +301,7 @@ export {
 } from './ai-budgets.js';
 export {
   AiSpend,
+  AiSpendBreakdown,
   AiSpendQuery,
   FailureGroup,
   FailureStats,
