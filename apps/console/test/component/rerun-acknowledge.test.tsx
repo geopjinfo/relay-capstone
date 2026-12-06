@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { json, type Recorded } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
-import { renderSignedIn } from '../support/render.js';
+import { openRun, renderSignedIn } from '../support/render.js';
 
 const finished = runOf('wf_slow_fulfillment', {
   run_id: 'run_done',
@@ -57,6 +57,7 @@ describe('re-run preview badges (REQ-482)', () => {
   it('REQ-482: every listed side effect says it may repeat on a re-run, with its within-run badge beside it', async () => {
     const user = userEvent.setup();
     open(withSends);
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(await dialog.findByRole('list', { name: 'Already happened' })).toHaveTextContent(
@@ -79,6 +80,7 @@ describe('re-run preview badges (REQ-482)', () => {
   it('REQ-482: Re-run stays disabled until the person acknowledges the repeats, and the request says so', async () => {
     const user = userEvent.setup();
     const { calls } = open(withSends);
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialogEl = await screen.findByRole('alertdialog');
     const dialog = within(dialogEl);
@@ -107,6 +109,7 @@ describe('re-run preview badges (REQ-482)', () => {
       may_repeat_up_to: 0,
       effects: [{ node_id: 'note', support: 'unknown', source: 'connection', by: 'crm' }],
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     expect(
@@ -119,6 +122,7 @@ describe('re-run preview badges (REQ-482)', () => {
   it('REQ-482: reopening the confirm asks for the acknowledgement again', async () => {
     const user = userEvent.setup();
     open(withSends);
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     let dialog = within(await screen.findByRole('alertdialog'));
     await user.click(await dialog.findByRole('checkbox'));
@@ -140,6 +144,7 @@ describe('re-run preview badges (REQ-482)', () => {
       effects: [],
       acknowledgement_required: false,
     });
+    await openRun('run_done');
     await user.click(await screen.findByRole('button', { name: 'Re-run' }));
     const dialog = within(await screen.findByRole('alertdialog'));
     await dialog.findByText(/May repeat up to 0/);
