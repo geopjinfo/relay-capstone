@@ -29,6 +29,7 @@ import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
 import type { ConnectionProbe } from '../../src/services/connection-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
+import type { SpecFetcher } from '../../src/services/integration-service.js';
 import {
   wireApi,
   wireRetentionJob,
@@ -87,6 +88,8 @@ export async function startApi(
     readonly connectionProbe?: ConnectionProbe;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
+    /** How PUT /integrations fetches a spec URL; the guarded fetcher by default (REQ-493). */
+    readonly specFetcher?: SpecFetcher;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
     readonly env?: Readonly<Record<string, string>>;
     /** The OIDC provider, built from the config like main.ts unless a test passes one. */
@@ -159,6 +162,7 @@ export async function startApi(
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
+    ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),
     ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),

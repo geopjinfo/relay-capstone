@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { Agent } from 'undici';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { exchange } from '../../src/http/exchange.js';
+import { exchange, fetchText } from '../../src/http/exchange.js';
 import { HttpSideEffectClient } from '../../src/http/side-effect-client.js';
 
 // Real sockets: MockAgent sends no content-length and never trips undici's own timeouts.
@@ -181,5 +181,56 @@ describe('exchange over a real socket', () => {
         ),
       ).rejects.toThrow(RangeError);
     }
+  });
+});
+
+describe('fetchText over a real socket', () => {
+  const opts = { timeoutMs: 2000, maxResponseBytes: 1024, signal };
+
+  it('REQ-493: returns the body unparsed with its media type, and sends the accept header given', async () => {
+    let accept: string | undefined;
+    const url = route('/text-json', (req, res) => {
+      accept = req.headers.accept;
+      res.writeHead(200, { 'content-type': 'Application/JSON; charset=utf-8' }).end('{ "a": 1 }');
+    });
+    expect(await fetchText(url, 'application/yaml', opts)).toEqual({
+      status: 200,
+      mediaType: 'application/json',
+      text: '{ "a": 1 }',
+      tooLarge: false,
+    });
+    expect(accept).toBe('application/yaml');
+  });
+
+  it('REQ-493: a body over the cap comes back as null text and leaves no unhandled error', async () => {
+    const url = route('/text-big', (_req, res) => {
+      res.writeHead(200);
+      res.end('x'.repeat(4096));
+    });
+    expect(await fetchText(url, '*/*', opts)).toMatchObject({
+      status: 200,
+      text: null,
+      tooLarge: true,
+    });
+    await settle();
+  });
+
+  it('REQ-493: a non-2xx body is dropped unread', async () => {
+    const url = route('/text-404', (_req, res) => {
+      res.writeHead(404);
+      res.end('x'.repeat(4096));
+    });
+    expect(await fetchText(url, '*/*', opts)).toMatchObject({
+      status: 404,
+      text: null,
+      tooLarge: false,
+    });
+    await settle();
+  });
+
+  it('REQ-493: a refused timeout is a RangeError before anything is sent', async () => {
+    await expect(fetchText(`${base}/x`, '*/*', { ...opts, timeoutMs: 0 })).rejects.toThrow(
+      RangeError,
+    );
   });
 });

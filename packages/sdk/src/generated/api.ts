@@ -25890,6 +25890,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -25897,6 +25898,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];
@@ -26434,7 +26436,7 @@ export interface paths {
         };
       };
     };
-    /** @description Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration. 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed. */
+    /** @description Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration: sent inline as `spec`, or fetched once from an https `url` through the SSRF guard (no redirects, 5 MB, 15 s). 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed. */
     put: {
       parameters: {
         query?: never;
@@ -26446,10 +26448,15 @@ export interface paths {
       };
       requestBody: {
         content: {
-          'application/json': {
-            /** @description The OpenAPI 3.0 or 3.1 document, as JSON or YAML text */
-            spec: string;
-          };
+          'application/json':
+            | {
+                /** @description The OpenAPI 3.0 or 3.1 document, as JSON or YAML text */
+                spec: string;
+              }
+            | {
+                /** @description Where to fetch the spec: https, no redirects followed, at most 5 MB, public addresses only */
+                url: string;
+              };
         };
       };
       responses: {
@@ -26479,6 +26486,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -26486,6 +26494,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];
@@ -26519,6 +26528,7 @@ export interface paths {
                 operation: string;
                 reason: string;
               }[];
+              source_url: string | null;
               title: string;
               /** Format: date-time */
               updated_at: string;
@@ -26526,6 +26536,7 @@ export interface paths {
                 /** Format: date-time */
                 created_at: string;
                 operation_count: number;
+                source_url: string | null;
                 spec_sha256: string;
                 version: number;
               }[];

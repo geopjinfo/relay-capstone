@@ -214,3 +214,57 @@ export async function exchange(
     throw transportError(err, timeout, opts.signal);
   }
 }
+
+export interface FetchTextResponse {
+  readonly status: number;
+  /** The media type without parameters, lowercased; empty when the response named none. */
+  readonly mediaType: string;
+  /** The body as UTF-8 text; null for a non-2xx answer or one past maxResponseBytes. */
+  readonly text: string | null;
+  /** The 2xx body passed maxResponseBytes and was discarded. */
+  readonly tooLarge: boolean;
+}
+
+/**
+ * One GET whose 2xx body comes back as text, never parsed, so a caller can hash or hand on what
+ * was served (an OpenAPI spec, REQ-493). Any other status's body is dropped unread. Same timeout,
+ * cap and no-redirect rules as `exchange`; transport failures throw UpstreamError with their class.
+ */
+export async function fetchText(
+  url: string,
+  accept: string,
+  opts: ExchangeOptions,
+): Promise<FetchTextResponse> {
+  if (!Number.isSafeInteger(opts.timeoutMs) || opts.timeoutMs <= 0 || opts.timeoutMs > MAX_TIMER_MS)
+    throw new RangeError(`timeout must be a whole number of ms, got ${String(opts.timeoutMs)}`);
+  if (!Number.isSafeInteger(opts.maxResponseBytes) || opts.maxResponseBytes <= 0)
+    throw new RangeError(
+      `maxResponseBytes must be a positive whole number, got ${String(opts.maxResponseBytes)}`,
+    );
+  const timeout = AbortSignal.timeout(opts.timeoutMs);
+  const signal = AbortSignal.any([opts.signal, timeout]);
+  try {
+    const res = await request(url, {
+      method: 'GET',
+      headers: { accept },
+      signal,
+      ...(opts.dispatcher === undefined ? {} : { dispatcher: opts.dispatcher }),
+    });
+    const headers = flatHeaders(res.headers);
+    const mediaType = headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? '';
+    const status = res.statusCode;
+    if (status < 200 || status >= 300) {
+      discard(res.body);
+      return { status, mediaType, text: null, tooLarge: false };
+    }
+    const declared = Number(headers['content-length']);
+    if (Number.isFinite(declared) && declared > opts.maxResponseBytes) {
+      discard(res.body);
+      return { status, mediaType, text: null, tooLarge: true };
+    }
+    const text = await readCapped(res.body, opts.maxResponseBytes);
+    return { status, mediaType, text: text ?? null, tooLarge: text === undefined };
+  } catch (err) {
+    throw transportError(err, timeout, opts.signal);
+  }
+}
