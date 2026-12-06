@@ -429,21 +429,26 @@ describe('/integrations by URL (REQ-493 part three)', () => {
 
   it('REQ-493: past two fetches at once a URL import answers 429 with Retry-After', async () => {
     const releases: (() => void)[] = [];
-    const slow: SpecFetcher = () =>
-      new Promise((resolve) => {
-        releases.push(() => {
-          resolve({ ok: true, text: PETS_JSON });
-        });
-      });
+    const slow: SpecFetcher = (url) =>
+      url.endsWith('/fail.json')
+        ? Promise.reject(new Error('the fetcher failed'))
+        : new Promise((resolve) => {
+            releases.push(() => {
+              resolve({ ok: true, text: PETS_JSON });
+            });
+          });
     const busy = await startApi({ env: ENV, specFetcher: slow });
     try {
-      const send = (name: string) =>
+      const send = (name: string, url = 'https://specs.example.com/pets.json') =>
         busy.app.inject({
           method: 'PUT',
           url: `/integrations/${name}`,
           headers: JSON_AUTH,
-          payload: JSON.stringify({ url: 'https://specs.example.com/pets.json' }),
+          payload: JSON.stringify({ url }),
         });
+      // Two fetches that throw first: if either kept its slot, B below could not start.
+      for (const name of ['F1', 'F2'])
+        expect((await send(name, 'https://specs.example.com/fail.json')).statusCode).toBe(500);
       const first = send('A');
       const second = send('B');
       for (let i = 0; i < 100 && releases.length < 2; i += 1)
