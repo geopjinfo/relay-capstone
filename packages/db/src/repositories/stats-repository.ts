@@ -456,7 +456,8 @@ export function createStatsRepository(
       const inRun = runId === undefined ? sql<boolean>`true` : sql<boolean>`run_id = ${runId}`;
       // One statement, so every split reads the same rows as the total. GROUPING's bit mask
       // names the split: 15 the total, 7 a model, 9 a step, 14 a day. Days are UTC dates, so a
-      // call at 23:59:59.999999Z stays on its own day.
+      // call at 23:59:59.999999Z stays on its own day; the label goes through a plain timestamp
+      // so the session's TimeZone can't move it.
       const rows = await sql<
         SpendSums & {
           split: number;
@@ -482,7 +483,7 @@ export function createStatsRepository(
           FROM l
           GROUP BY GROUPING SETS ((), (model_returned), (workflow_id, node_id), (day))
         )
-        SELECT split, model, workflow_id, node_id, to_char(day, 'YYYY-MM-DD') AS day,
+        SELECT split, model, workflow_id, node_id, to_char(day::timestamp, 'YYYY-MM-DD') AS day,
                calls::text, prompt::text, completion::text, cost::text, unpriced::text
         FROM (
           SELECT g.*, row_number() OVER (

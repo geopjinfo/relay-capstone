@@ -178,7 +178,17 @@ describe('AI spend breakdown (REQ-418)', () => {
     ]);
     for (const split of [body.models, body.nodes, body.days]) {
       expect(sum(split)).toBe(body.total.cost_micros);
-      expect(split.reduce((n, x) => n + x.calls, 0)).toBe(body.total.calls);
+      for (const key of [
+        'calls',
+        'prompt_tokens',
+        'completion_tokens',
+        'unpriced_calls',
+      ] as const) {
+        expect(
+          split.reduce((n, x) => n + x[key], 0),
+          key,
+        ).toBe(body.total[key]);
+      }
     }
   });
 
