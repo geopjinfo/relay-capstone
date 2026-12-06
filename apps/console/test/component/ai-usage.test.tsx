@@ -187,14 +187,16 @@ describe('REQ-418: AI usage page', () => {
   it('REQ-418: a cut list says the rows may not add up to the total', async () => {
     const many: AiSpend = {
       ...spend,
+      total: { ...spend.total, calls: 101 },
       workflows: Array.from({ length: 100 }, (_, i) => ({
         ...zero,
         workflow_id: `wf_${String(i)}`,
+        calls: 1,
       })),
     };
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, many) } });
     expect(
-      await screen.findByText(/Only the dearest 100 workflows and runs are listed/),
+      await screen.findByText(/Only the dearest 100 workflows are listed/),
     ).toBeInTheDocument();
   });
 
@@ -250,6 +252,36 @@ describe('REQ-418: AI usage page', () => {
   it('REQ-418: the page passes axe with totals and both tables', async () => {
     renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, spend) } });
     await screen.findByRole('table', { name: 'Dearest runs' });
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it('REQ-418: with the gateway on too, only the page you are on is the current AI link', async () => {
+    const both = (): Response =>
+      json(200, {
+        profile: 'production',
+        flags: ['RELAY_COST_LEDGER', 'RELAY_AI_GATEWAY'].map((name) => ({
+          name,
+          value: true,
+          source: 'env',
+          graded: 'forced_off',
+          description: name,
+        })),
+      });
+    renderSignedIn({
+      hash: '#/ai/usage',
+      routes: { 'GET /ops/flags': both, [MONTH]: () => json(200, spend) },
+    });
+    await pageHeading('AI usage');
+    const usage = await within(mainNav()).findByRole('link', { name: 'AI usage' });
+    expect(usage).toHaveAttribute('aria-current', 'page');
+    expect(within(mainNav()).getByRole('link', { name: 'AI requests' })).not.toHaveAttribute(
+      'aria-current',
+    );
+  });
+
+  it('REQ-418: the empty state passes axe too', async () => {
+    renderSignedIn({ hash: '#/ai/usage', routes: { ...ON, [MONTH]: () => json(200, empty) } });
+    await screen.findByText('No AI spend in this window');
     expect(await axeViolations(document.body)).toEqual([]);
   });
 });

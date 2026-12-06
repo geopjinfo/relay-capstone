@@ -3,6 +3,7 @@ import type { AiSpend } from '@relay/contract';
 import { describe, expect, it } from 'vitest';
 import {
   csvCell,
+  cutLists,
   microsToDollars,
   parseUsageRange,
   shareOf,
@@ -153,5 +154,22 @@ describe('REQ-418: AI usage page helpers', () => {
       "run,'=cmd,run_b,1,10,2,1,0.500000,2026-11-06T12:00:00.000000Z,2026-12-06T12:00:00.000000Z",
       '',
     ]);
+  });
+
+  it('REQ-418: a list counts as cut only when it is full and its calls fall short of the total', () => {
+    const row = (i: number, calls: number) => ({
+      ...totals,
+      workflow_id: `wf_${String(i)}`,
+      calls,
+    });
+    const run = (i: number, calls: number) => ({ ...row(i, calls), run_id: `run_${String(i)}` });
+    const base = { from: 'a', to: 'b', total: { ...totals, calls: 100 } };
+    const full = Array.from({ length: 100 }, (_, i) => row(i, 1));
+    expect(cutLists({ ...base, workflows: full, runs: [] })).toBeNull();
+    const withMore = { ...base, total: { ...totals, calls: 150 } };
+    expect(cutLists({ ...withMore, workflows: full, runs: [] })).toBe('workflows');
+    const runs = Array.from({ length: 100 }, (_, i) => run(i, 1));
+    expect(cutLists({ ...withMore, workflows: [row(0, 150)], runs })).toBe('runs');
+    expect(cutLists({ ...withMore, workflows: full, runs })).toBe('workflows and runs');
   });
 });

@@ -8,7 +8,10 @@ export function parseUsageRange(value: string | undefined): TimeRange {
   return toTimeRange(value) ?? DEFAULT_USAGE_RANGE;
 }
 
-/** Only `from`: the api ends the window at its own clock, so a skewed browser can't cut it short. */
+/**
+ * Only `from`: the api ends the window at its own clock. A browser clock off by hours can still
+ * make the api refuse the window (from after its now, or over 31 days); the error banner shows why.
+ */
 export function usageParams(range: TimeRange, now: number): URLSearchParams {
   return new URLSearchParams({ from: new Date(now - TIME_RANGES[range].ms).toISOString() });
 }
@@ -79,3 +82,17 @@ export function usageCsv(spend: AiSpend): string {
 
 /** The api lists at most 100 of each, dearest first (REQ-281). */
 export const SPEND_LIST_MAX = 100;
+
+/**
+ * Which lists the api cut, if any. It sends no flag, so a full list whose calls fall short of the
+ * total is the sign: a list of exactly 100 that holds every call wasn't cut.
+ */
+export function cutLists(spend: AiSpend): 'workflows' | 'runs' | 'workflows and runs' | null {
+  const cut = (rows: readonly { calls: number }[]): boolean =>
+    rows.length >= SPEND_LIST_MAX && rows.reduce((sum, r) => sum + r.calls, 0) < spend.total.calls;
+  const workflows = cut(spend.workflows);
+  const runs = cut(spend.runs);
+  if (workflows && runs) return 'workflows and runs';
+  if (workflows) return 'workflows';
+  return runs ? 'runs' : null;
+}

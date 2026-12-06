@@ -4,6 +4,7 @@ import { ApiError } from '../api/api-fetch.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import {
   SPEND_LIST_MAX,
+  cutLists,
   parseUsageRange,
   shareOf,
   usageCsv,
@@ -83,7 +84,7 @@ function download(spend: AiSpend, range: TimeRange): void {
 function Usage(props: { spend: AiSpend }): JSX.Element {
   const { spend } = props;
   const { total } = spend;
-  const cut = spend.workflows.length >= SPEND_LIST_MAX || spend.runs.length >= SPEND_LIST_MAX;
+  const cut = cutLists(spend);
   return (
     <>
       <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
@@ -100,10 +101,10 @@ function Usage(props: { spend: AiSpend }): JSX.Element {
           spend.
         </p>
       )}
-      {cut && (
+      {cut !== null && (
         <p className="m-0 text-sm">
-          Only the dearest {SPEND_LIST_MAX} workflows and runs are listed, so the rows may not add
-          up to the total. The total counts every call.
+          Only the dearest {SPEND_LIST_MAX} {cut} are listed, so the rows may not add up to the
+          total. The total counts every call.
         </p>
       )}
       <SpendTable
@@ -215,7 +216,7 @@ export function AiUsage(props: {
       </div>
       {data !== undefined && (
         <p className="m-0 text-sm text-fg-muted">
-          From <Time value={data.from} /> to <Time value={data.to} />, UTC.
+          From <Time value={data.from} /> to <Time value={data.to} />.
         </p>
       )}
       {spend.isPending && <Loading />}
