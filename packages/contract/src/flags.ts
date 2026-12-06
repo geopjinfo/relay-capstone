@@ -343,6 +343,15 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     readBy: ['api'],
     reportInGraded: false,
   },
+  {
+    name: 'RELAY_COST_LEDGER',
+    description:
+      'AI cost ledger: workers record each model call with its tokens and cost in micro-dollars, from the provider when it says, else the versioned price table (REQ-281)',
+    graded: 'forced_off',
+    defaults: { graded: false, production: false },
+    readBy: ['worker'],
+    reportInGraded: false,
+  },
 ];
 
 /** The registry's flag names in order, so a typo in a flagOn call doesn't compile (a test checks they match). */
@@ -384,6 +393,7 @@ export const FLAG_NAMES = [
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
+  'RELAY_COST_LEDGER',
 ] as const;
 export type FlagName = (typeof FLAG_NAMES)[number];
 

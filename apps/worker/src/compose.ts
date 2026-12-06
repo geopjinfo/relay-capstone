@@ -407,6 +407,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(secrets === null ? {} : { secrets }),
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
+    costLedger: config.costLedger,
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

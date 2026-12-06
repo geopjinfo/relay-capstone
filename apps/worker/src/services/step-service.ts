@@ -39,6 +39,7 @@ import type { WorkerMetrics } from '../observability/metrics.js';
 import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tracing.js';
 import type { RunHandler, RunHandlerContext } from './run-handler.js';
 import { redactInput } from './redact-input.js';
+import { ledgerCalls } from './cost-calls.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SentToken } from './oauth2-tokens.js';
 import type { SecretResolver } from './secret-resolver.js';
@@ -67,6 +68,8 @@ export interface StepServiceDeps {
   readonly connections?: ConnectionResolver;
   /** RELAY_ENFORCE_LIMITS: an AI step gets the run's remaining `max_ai_tokens` (REQ-234). */
   readonly enforceLimits?: boolean;
+  /** RELAY_COST_LEDGER: each model call goes on the books in its result checkpoint (REQ-281). */
+  readonly costLedger?: boolean;
 }
 
 export type StepMetrics = Pick<
@@ -580,13 +583,21 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
                     spent,
                   );
 
+    const calls =
+      deps.costLedger === true
+        ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
+        : [];
+
     const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
           // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
           // ends cancelled; a wait never parks and a failure never retries.
-          if (await repos.runs.cancelRequested(lease)) {
+          const cancelled = await repos.runs.cancelRequested(lease);
+          // Booked on both paths, in the transaction that adds the tokens to the run.
+          if (calls.length > 0) await repos.costLedger.record(lease, calls);
+          if (cancelled) {
             const err = await cancelError(repos, lease);
             const outcome = await repos.steps.write(lease, {
               ...base,
