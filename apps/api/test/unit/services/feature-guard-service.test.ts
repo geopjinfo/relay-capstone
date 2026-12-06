@@ -138,7 +138,7 @@ describe('feature guard for limits (REQ-234)', () => {
     ]);
   });
 
-  it('REQ-460: RELAY_CONNECTIONS on while a live worker lacks connection_refs is refused', async () => {
+  it('REQ-460, REQ-466: RELAY_CONNECTIONS on while a live worker lacks connection_refs is refused', async () => {
     const p = presence([{ owner: 'worker-old', workerVersion: 'claim-features/2' }]);
     const connectionsOn: ResolvedFlag[] = [
       {
@@ -153,11 +153,14 @@ describe('feature guard for limits (REQ-234)', () => {
     expect(p.asked).toEqual([
       ['connection_refs', PRESENCE_FRESH_SECONDS],
       ['http_request_params', PRESENCE_FRESH_SECONDS],
+      ['oauth2_connections', PRESENCE_FRESH_SECONDS],
     ]);
     expect(refusals).toMatchObject([
       { feature: 'connection_refs', flag: 'RELAY_CONNECTIONS' },
       // REQ-465: a worker that would drop http_request's query, response or caps is refused too.
       { feature: 'http_request_params', flag: 'RELAY_CONNECTIONS' },
+      // REQ-466: and one that can't get OAuth2 tokens would fail those steps for good.
+      { feature: 'oauth2_connections', flag: 'RELAY_CONNECTIONS' },
     ]);
   });
 

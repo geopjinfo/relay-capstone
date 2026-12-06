@@ -121,6 +121,9 @@ describe('oauth2 client-credentials connections (REQ-466)', () => {
       client_auth: 'basic',
     });
     expect(parse({ client_auth: 'body' }).success).toBe(true);
+    // RFC 6749 VSCHAR: a space inside a client id is allowed.
+    expect(parse({ client_id: 'relay client' }).success).toBe(true);
+    expect(parse({ client_id: 'x'.repeat(256) }).success).toBe(true);
     expect(parse({ token_url: 'http://localhost:9300/token' }).success).toBe(true);
   });
 
@@ -131,8 +134,13 @@ describe('oauth2 client-credentials connections (REQ-466)', () => {
       { token_url: 'https://auth.example.com/token?x=1' },
       { token_url: 'https://auth.example.com/token#f' },
       { token_url: 'ftp://auth.example.com/token' },
-      { client_id: 'has space' },
+      { client_id: ' outer' },
+      { client_id: 'outer ' },
+      { client_id: 'tab\there' },
       { client_id: '' },
+      { client_id: 'x'.repeat(257) },
+      { scope: 'a'.repeat(1001) },
+      { audience: 'a'.repeat(501) },
       { scope: 'two  spaces' },
       { scope: 'quote"d' },
       { client_auth: 'jwt' },

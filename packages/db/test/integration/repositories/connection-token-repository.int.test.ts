@@ -6,6 +6,7 @@ import {
   createDb,
   createPool,
   DEFAULT_WORKSPACE_ID,
+  refreshMarginSeconds,
   type ConnectionTokenRepository,
 } from '@relay/db';
 import { createTestDatabase, type TestDatabase } from '../../../../../test/harness/test-db.js';
@@ -43,9 +44,11 @@ async function row(name: string) {
     lease_owner: string | null;
     has_token: boolean;
     seconds_left: number | null;
+    seconds_to_refresh: number | null;
   }>(
     `SELECT lease_owner, ciphertext IS NOT NULL AS has_token,
-            extract(epoch FROM expires_at - now())::int AS seconds_left
+            extract(epoch FROM expires_at - now())::int AS seconds_left,
+            extract(epoch FROM refresh_at - now())::int AS seconds_to_refresh
      FROM connection_tokens WHERE workspace_id = $1 AND name = $2 AND version = 1`,
     [WS, name],
   );
@@ -102,12 +105,39 @@ describe('connection token cache (REQ-466)', () => {
     expect(await repo().claim(WS, name, 1, 'w2')).toBe(false);
   });
 
-  it('REQ-466: a token with a minute or less left is not fresh, so the next worker refreshes it', async () => {
+  it('REQ-466: a token stops being sent a minute before expiry, or halfway when it lives shorter', async () => {
+    expect([3_600, 120, 60, 10, 1].map(refreshMarginSeconds)).toEqual([60, 60, 30, 5, 0]);
+    const long = await connection();
+    expect(await repo().claim(WS, long, 1, 'w1')).toBe(true);
+    expect(await repo().store(WS, long, 1, 'w1', Buffer.from('long'), 3_600)).toBe(true);
+    expect((await row(long))?.seconds_to_refresh).toBeGreaterThan(3_530);
+    expect((await row(long))?.seconds_to_refresh).toBeLessThanOrEqual(3_540);
+    // A 60-second token is still shared for its first half, not fetched by every step.
+    const short = await connection();
+    expect(await repo().claim(WS, short, 1, 'w1')).toBe(true);
+    expect(await repo().store(WS, short, 1, 'w1', Buffer.from('short'), 60)).toBe(true);
+    expect((await repo().read(WS, short, 1))?.fresh).toEqual(Buffer.from('short'));
+    expect(await repo().claim(WS, short, 1, 'w2')).toBe(false);
+    await db.pool.query(
+      `UPDATE connection_tokens SET refresh_at = now() - interval '1 second' WHERE name = $1`,
+      [short],
+    );
+    expect(await repo().read(WS, short, 1)).toEqual({ fresh: null, leaseHeld: false });
+    expect(await repo().claim(WS, short, 1, 'w2')).toBe(true);
+  });
+
+  it('REQ-466: of many workers claiming an existing stale row at once, exactly one wins', async () => {
     const name = await connection();
-    expect(await repo().claim(WS, name, 1, 'w1')).toBe(true);
-    expect(await repo().store(WS, name, 1, 'w1', Buffer.from('short'), 60)).toBe(true);
-    expect(await repo().read(WS, name, 1)).toEqual({ fresh: null, leaseHeld: false });
-    expect(await repo().claim(WS, name, 1, 'w2')).toBe(true);
+    expect(await repo().claim(WS, name, 1, 'first')).toBe(true);
+    expect(await repo().store(WS, name, 1, 'first', Buffer.from('old'), 3_600)).toBe(true);
+    await db.pool.query(
+      `UPDATE connection_tokens SET refresh_at = now() - interval '1 second' WHERE name = $1`,
+      [name],
+    );
+    const owners = Array.from({ length: 8 }, (_, i) => `w${String(i)}`);
+    const won = await Promise.all(owners.map((o) => repo().claim(WS, name, 1, o)));
+    expect(won.filter(Boolean)).toHaveLength(1);
+    expect((await row(name))?.lease_owner).toBe(owners[won.indexOf(true)]);
   });
 
   it('REQ-466: a holder whose expired lease was taken over stores nothing, and the new holder does', async () => {

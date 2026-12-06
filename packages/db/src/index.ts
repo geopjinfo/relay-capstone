@@ -318,6 +318,7 @@ export {
 export {
   TOKEN_LEASE_SECONDS,
   TOKEN_MIN_REMAINING_SECONDS,
+  refreshMarginSeconds,
   createConnectionTokenRepository,
   type CachedToken,
   type ConnectionTokenRepository,

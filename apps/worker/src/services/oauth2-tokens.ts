@@ -28,8 +28,8 @@ export type FetchToken = (
 
 export interface OAuth2Tokens {
   /**
-   * A bearer token for one pinned version: the cached one while it has over a minute left, or a
-   * new one fetched by whichever worker holds the refresh lease (D-1343).
+   * A bearer token for one pinned version: the cached one until its refresh time, or a new one
+   * fetched by whichever worker holds the refresh lease (D-1343).
    */
   token(
     workspaceId: string,
@@ -60,11 +60,13 @@ export function createOAuth2Tokens(deps: {
   /** How long to wait on another worker's refresh before giving up for this attempt. */
   readonly waitMs?: number;
   readonly pollMs?: number;
-  readonly sleep?: (ms: number) => Promise<void>;
+  readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
 }): OAuth2Tokens {
   const waitMs = deps.waitMs ?? 5_000;
   const pollMs = deps.pollMs ?? 250;
-  const sleep = deps.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = deps.sleep ?? abortableSleep;
+  // The lease_owner column holds 200 characters; the uuid suffix takes 37 of them.
+  const ownerPrefix = deps.owner.slice(0, 160);
   const tx = <T>(fn: (r: ConnectionTokenRepository) => Promise<T>): Promise<T> =>
     deps.uow
       .transaction(async ({ connectionTokens }) => ({
@@ -84,18 +86,21 @@ export function createOAuth2Tokens(deps: {
         }
         if (cached?.leaseHeld !== true) {
           // A unique owner per claim, so a worker's own earlier claim never reads as this one.
-          const owner = `${deps.owner}:${randomUUID()}`;
+          const owner = `${ownerPrefix}:${randomUUID()}`;
           if (await tx((r) => r.claim(workspaceId, name, version, owner))) {
             return refresh(owner);
           }
         }
-        if (Date.now() >= deadline || signal.aborted) {
+        if (signal.aborted) {
+          return failed(`connection ${name}: the step stopped before it got a token`, 'transient');
+        }
+        if (Date.now() >= deadline) {
           return failed(
             `connection ${name} is still getting a token on another worker`,
             'transient',
           );
         }
-        await sleep(pollMs);
+        await sleep(pollMs, signal);
       }
 
       async function refresh(owner: string): Promise<TokenOutcome> {
@@ -108,7 +113,9 @@ export function createOAuth2Tokens(deps: {
         try {
           issued = await deps.fetchToken(connection.config, secret, signal);
         } catch (err) {
-          await tx((r) => r.release(workspaceId, name, version, owner));
+          // If the release fails too, the lease runs out in 30 s on its own; the token error is
+          // the one the step should report.
+          await tx((r) => r.release(workspaceId, name, version, owner)).catch(() => undefined);
           if (err instanceof UpstreamError) {
             return failed(`connection ${name}: ${err.message}`, err.class);
           }
@@ -129,4 +136,16 @@ export function createOAuth2Tokens(deps: {
       }
     },
   };
+}
+
+function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
 }

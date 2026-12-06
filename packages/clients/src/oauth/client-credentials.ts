@@ -1,4 +1,4 @@
-import { classifyHttpStatus, UpstreamError } from '@relay/engine';
+import { UpstreamError } from '@relay/engine';
 import type { Dispatcher } from 'undici';
 import { exchange } from '../http/exchange.js';
 
@@ -97,7 +97,8 @@ export async function fetchClientCredentialsToken(
   if (res.status !== 200) {
     throw new UpstreamError(
       'upstream_http',
-      classifyHttpStatus(res.status),
+      // Only a 5xx or 429 is worth retrying; a 408 or any other answer means the request is wrong.
+      res.status >= 500 || res.status === 429 ? 'transient' : 'permanent',
       `token endpoint answered ${String(res.status)}${errorCode(res.body)}`,
       { status: res.status },
     );

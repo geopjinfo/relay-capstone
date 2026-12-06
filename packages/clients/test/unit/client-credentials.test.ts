@@ -1,6 +1,7 @@
 import { MockAgent } from 'undici';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fetchClientCredentialsToken } from '../../src/oauth/client-credentials.js';
+import { createSsrfGuardedAgent } from '../../src/http/ssrf-guard.js';
 
 const signal = new AbortController().signal;
 const json = { headers: { 'content-type': 'application/json' } };
@@ -129,6 +130,57 @@ describe('client-credentials token (REQ-466)', () => {
         class: 'permanent',
       });
       await agent.close();
+    }
+    setup();
+  });
+
+  it('REQ-466: a 408, a redirect or any other non-200 is permanent, and no redirect is followed', async () => {
+    const pool = setup();
+    pool.intercept({ path: '/oauth/token', method: 'POST' }).reply(408, '');
+    await expect(fetchToken()).rejects.toMatchObject({ class: 'permanent', status: 408 });
+    pool
+      .intercept({ path: '/oauth/token', method: 'POST' })
+      .reply(302, '', { headers: { location: 'https://auth.example.test/elsewhere' } });
+    await expect(fetchToken()).rejects.toMatchObject({ class: 'permanent', status: 302 });
+    // Nothing was asked of /elsewhere: an unmatched call would throw, not answer.
+    agent.assertNoPendingInterceptors();
+  });
+
+  it('REQ-466: an answer over 64 KiB is refused unread, as an unusable answer', async () => {
+    setup()
+      .intercept({ path: '/oauth/token', method: 'POST' })
+      .reply(200, { access_token: 'a'.repeat(65 * 1024), token_type: 'bearer' }, json);
+    await expect(fetchToken()).rejects.toMatchObject({
+      code: 'upstream_invalid_response',
+      class: 'permanent',
+    });
+  });
+
+  it('REQ-466: a timeout or a lost connection is transient', async () => {
+    const pool = setup();
+    pool
+      .intercept({ path: '/oauth/token', method: 'POST' })
+      .reply(200, { access_token: 'at', token_type: 'bearer' }, json)
+      .delay(500);
+    await expect(
+      fetchClientCredentialsToken(config, 's', { timeoutMs: 50, signal, dispatcher: agent }),
+    ).rejects.toMatchObject({ code: 'upstream_timeout', class: 'transient' });
+    pool.intercept({ path: '/oauth/token', method: 'POST' }).replyWithError(new Error('reset'));
+    await expect(fetchToken()).rejects.toMatchObject({ class: 'transient' });
+  });
+
+  it('REQ-466: the SSRF guard blocks a token_url on a private address before anything is sent', async () => {
+    const guarded = createSsrfGuardedAgent({ allow: [] });
+    try {
+      await expect(
+        fetchClientCredentialsToken(
+          { ...config, token_url: 'http://127.0.0.1:9/oauth/token' },
+          's',
+          { timeoutMs: 1_000, signal, dispatcher: guarded },
+        ),
+      ).rejects.toMatchObject({ code: 'destination_blocked', class: 'permanent' });
+    } finally {
+      await guarded.close();
     }
     setup();
   });

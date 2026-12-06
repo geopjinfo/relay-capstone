@@ -365,6 +365,7 @@ export interface ConnectionTokensTable {
   version: number;
   ciphertext: Buffer | null;
   expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
   lease_owner: string | null;
   lease_expires_at: Timestamp | null;
   updated_at: ColumnType<Date, Date | string | undefined, Date | string>;

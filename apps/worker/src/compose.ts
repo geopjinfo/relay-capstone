@@ -27,6 +27,7 @@ import {
   sealAuditEvents,
   createWorkerPresenceRepository,
   createPostgresJobWake,
+  TOKEN_LEASE_SECONDS,
 } from '@relay/db';
 import { startAuditSealer } from './runner/audit-sealer.js';
 import { startJobWake } from './runner/job-wake.js';
@@ -66,7 +67,7 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
-import { createOAuth2Tokens } from './services/oauth2-tokens.js';
+import { createOAuth2Tokens, type FetchToken } from './services/oauth2-tokens.js';
 import {
   createConnectionResolver,
   type ConnectionResolver,
@@ -100,6 +101,24 @@ export function guardedDispatcher(
 }
 
 /**
+ * The token call (REQ-466): through the SSRF guard like every workflow call, with HTTP_TIMEOUT_MS
+ * held under the refresh lease, so a slow token endpoint never outlives the lease and lets a
+ * second worker call too.
+ */
+export function oauth2TokenFetcher(
+  timeoutMs: number,
+  guard: ReturnType<typeof guardedDispatcher>,
+): FetchToken {
+  const capped = Math.min(timeoutMs, (TOKEN_LEASE_SECONDS - 5) * 1_000);
+  return (settings, clientSecret, signal) =>
+    fetchClientCredentialsToken(settings, clientSecret, {
+      timeoutMs: capped,
+      signal,
+      dispatcher: guard ?? undefined,
+    });
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -117,7 +136,8 @@ export function declaredFeatures(on: {
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
-    ...(on.connections === true ? (['connection_refs'] as const) : []),
+    // The connection resolver gets oauth2 tokens from REQ-466 on.
+    ...(on.connections === true ? (['connection_refs', 'oauth2_connections'] as const) : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
@@ -294,12 +314,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
               hooks,
             ),
             cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
-            fetchToken: (settings, clientSecret, signal) =>
-              fetchClientCredentialsToken(settings, clientSecret, {
-                timeoutMs: config.mockWorld.timeoutMs,
-                signal,
-                dispatcher: guard ?? undefined,
-              }),
+            fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
             owner: config.lease.owner,
           }),
         });

@@ -6,9 +6,17 @@ export const TOKEN_LEASE_SECONDS = 30;
 /** A cached token with less than this left is refreshed rather than sent. */
 export const TOKEN_MIN_REMAINING_SECONDS = 60;
 
+/**
+ * How long before expiry a token stops being sent: a minute, or half its life when it lives two
+ * minutes or less, so a short-lived token is still shared rather than fetched by every step.
+ */
+export function refreshMarginSeconds(expiresInSeconds: number): number {
+  return Math.min(TOKEN_MIN_REMAINING_SECONDS, Math.floor(expiresInSeconds / 2));
+}
+
 /** The cache row for one connection version, as the worker reads it at step time. */
 export interface CachedToken {
-  /** The sealed access token when one is stored with more than a minute left, else null. */
+  /** The sealed access token while it is before its refresh time, else null. */
   readonly fresh: Buffer | null;
   /** Another refresh holds the lease now. */
   readonly leaseHeld: boolean;
@@ -47,9 +55,7 @@ export function createConnectionTokenRepository(db: Kysely<Database>): Connectio
       const row = await db
         .selectFrom('connection_tokens')
         .select([
-          sql<Buffer | null>`CASE WHEN expires_at > now() + make_interval(secs => ${TOKEN_MIN_REMAINING_SECONDS}) THEN ciphertext END`.as(
-            'fresh',
-          ),
+          sql<Buffer | null>`CASE WHEN refresh_at > now() THEN ciphertext END`.as('fresh'),
           sql<boolean>`coalesce(lease_expires_at > now(), false)`.as('lease_held'),
         ])
         .where('workspace_id', '=', workspaceId)
@@ -87,12 +93,8 @@ export function createConnectionTokenRepository(db: Kysely<Database>): Connectio
             )
             .where((eb) =>
               eb.or([
-                eb('connection_tokens.expires_at', 'is', null),
-                eb(
-                  'connection_tokens.expires_at',
-                  '<=',
-                  sql<Date>`now() + make_interval(secs => ${TOKEN_MIN_REMAINING_SECONDS})`,
-                ),
+                eb('connection_tokens.refresh_at', 'is', null),
+                eb('connection_tokens.refresh_at', '<=', sql<Date>`now()`),
               ]),
             ),
         )
@@ -107,6 +109,7 @@ export function createConnectionTokenRepository(db: Kysely<Database>): Connectio
         .set({
           ciphertext,
           expires_at: sql<Date>`now() + make_interval(secs => ${expiresInSeconds})`,
+          refresh_at: sql<Date>`now() + make_interval(secs => ${expiresInSeconds - refreshMarginSeconds(expiresInSeconds)})`,
           lease_owner: null,
           lease_expires_at: null,
           updated_at: sql<Date>`now()`,

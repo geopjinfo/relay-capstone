@@ -77,12 +77,16 @@ export const TokenUrl = z
     return u.protocol === 'https:' || (u.protocol === 'http:' && LOOPBACK_HOSTS.has(u.hostname));
   }, 'must be an https URL (http only to a loopback host) with no user info, query or fragment');
 
-// Sent in a form body or a Basic header: printable ASCII with no space, as RFC 6749 allows.
+// Sent form-encoded in a body or a Basic header: printable ASCII (RFC 6749 VSCHAR), spaces only
+// inside, since an outer one would be lost or added by someone copying it.
 const ClientId = z
   .string()
   .min(1)
   .max(256)
-  .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII with no spaces');
+  .regex(
+    /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/,
+    'must be printable ASCII with no leading or trailing space',
+  );
 
 /**
  * Each type's plain settings (`config`, shown on read) and credentials (`secrets`, write-only).
