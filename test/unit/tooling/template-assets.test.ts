@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
+import { REDACTED, TemplateManifest, flagOn, resolveProfile } from '@relay/contract';
 import { loadCatalog } from '@relay/engine';
 import { check, resolveConfig } from 'prettier';
 import { describe, expect, it } from 'vitest';
@@ -70,6 +70,39 @@ describe('template assets', () => {
       ).toBe(true);
     },
   );
+
+  it('REQ-340: rejects literal credential headers and accepts redacted headers', () => {
+    const headers = {
+      Authorization: 'example',
+      'Proxy-Authorization': 'example',
+      cOoKiE: 'example',
+      'X-Relay-Secret': 'example',
+      'X-API-Key': 'example',
+      'API-Key': 'example',
+    };
+    const withHeaders = (headers: Record<string, string>) => ({
+      ...manifest,
+      definition: {
+        ...manifest.definition,
+        nodes: [{ id: 'step', type: 'http_request', params: { headers }, next: null }],
+      },
+    });
+    const result = TemplateManifest.safeParse(withHeaders(headers));
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error.issues.map(({ path }) => path)).toEqual(
+        Object.keys(headers).map((name) => ['definition', 'nodes', 0, 'params', 'headers', name]),
+      );
+    }
+    expect(
+      TemplateManifest.safeParse(
+        withHeaders({
+          ...Object.fromEntries(Object.keys(headers).map((name) => [name, REDACTED])),
+          Accept: 'application/json',
+        }),
+      ).success,
+    ).toBe(true);
+  });
 
   it.each([
     '',
@@ -147,6 +180,17 @@ describe('template assets', () => {
       const actual = readFileSync(new URL('thumbnail.svg', url));
       expect(actual.equals(Buffer.from(renderThumbnail(manifest))), directory).toBe(true);
     }
+  });
+
+  it('REQ-340: overlapping support triage branches use separate thumbnail lanes', () => {
+    const triage = readTemplates().find(({ directory }) => directory === 'wf_support_triage');
+    if (!triage) throw new Error('Missing support triage template');
+    const thumbnail = renderThumbnail(triage.manifest);
+    const routeToSupport = /<path d="M256 106 H(\d+) V258 H256"\/>/.exec(thumbnail);
+    const refundToCustomer = /<path d="M256 182 H(\d+) V220 H256"\/>/.exec(thumbnail);
+    expect(routeToSupport?.[1]).toBeDefined();
+    expect(refundToCustomer?.[1]).toBeDefined();
+    expect(routeToSupport?.[1]).not.toBe(refundToCustomer?.[1]);
   });
 
   it('REQ-340: templates are opt-in under production and unavailable under graded', () => {

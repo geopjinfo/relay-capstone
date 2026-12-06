@@ -3137,3 +3137,8 @@ The Admin roster has controls for permitted actions and links to member audit hi
 - **Date:** 2026-12-05
 - **Decision:** REQ-340 keeps a strict manifest and a derived SVG in each template directory. Editable fields address existing definition values with JSON pointers. Seed generation replaces pack webhook credentials with the contract's redaction marker. Run `node --conditions=@relay/source --import tsx scripts/template-assets.ts seeds` to regenerate the four seed manifests and their thumbnails, or use `thumbnails` to regenerate thumbnails for all manifests. Unit tests compare generated assets and run samples through REQ-333. REQ-341 and REQ-342 can consume the files under the off-by-default production flag `RELAY_TEMPLATES`.
 - **Why:** reviewing definitions and examples together makes changes visible in git. The same simulator used by the builder checks the declared sample results, including the runaway workflow's intentional failure.
+
+## D-1291 Template credentials, thumbnail lanes and graded coverage
+- **Date:** 2026-12-06
+- **Decision:** Template manifests accept only the contract's redaction marker for credential headers matched by D-132. Thumbnail edges whose vertical spans intersect use separate lanes. The graded test ID list pins the template asset suite.
+- **Why:** Checked-in templates must keep credentials out of source control, and thumbnail branches must be traceable to their destinations. Pinning the suite makes accidental coverage loss visible.

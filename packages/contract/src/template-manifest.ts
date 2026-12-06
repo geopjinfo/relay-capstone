@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CREDENTIAL_HEADER, REDACTED } from './common.js';
 import { SimulateRequest } from './sandbox.js';
 import { RedactedDefinition } from './workflows.js';
 
@@ -43,6 +44,20 @@ export const TemplateManifest = z
     samples: z.array(TemplateSample).min(1),
   })
   .superRefine(({ definition, fields }, ctx) => {
+    for (const [index, { params }] of definition.nodes.entries()) {
+      const headers = params?.['headers'];
+      if (typeof headers !== 'object' || headers === null || Array.isArray(headers)) continue;
+      const entries: [string, unknown][] = Object.entries(headers);
+      for (const [name, value] of entries) {
+        if (CREDENTIAL_HEADER.test(name) && value !== REDACTED) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['definition', 'nodes', index, 'params', 'headers', name],
+            message: 'credential headers must use the redaction marker',
+          });
+        }
+      }
+    }
     for (const [index, { pointer }] of fields.entries()) {
       if (!resolvesEditableField(definition, pointer)) {
         ctx.addIssue({
