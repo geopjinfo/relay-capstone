@@ -335,6 +335,16 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
     reportInGraded: false,
   },
   {
+    name: 'RELAY_TEAMS_APPROVALS',
+    description:
+      'Teams approvals: a registered Teams bot posts pending approvals and takes Approve and Reject from linked people; needs sign-in and RELAY_WEBHOOKS (REQ-462)',
+    graded: 'forced_off',
+    // Off by default: it needs a Bot Framework app registration and the console's public URL.
+    defaults: { graded: false, production: false },
+    readBy: ['api'],
+    reportInGraded: false,
+  },
+  {
     name: 'RELAY_OPENAPI_IMPORT',
     description:
       'Integrations imported from OpenAPI 3.0 or 3.1 specs at /integrations: each operation becomes a typed step with a linear run-time check (REQ-493)',
@@ -401,6 +411,7 @@ export const FLAG_NAMES = [
   'RELAY_CONNECTIONS',
   'RELAY_APPROVAL_POLICIES',
   'RELAY_SLACK_APPROVALS',
+  'RELAY_TEAMS_APPROVALS',
   'RELAY_OPENAPI_IMPORT',
   'RELAY_COST_LEDGER',
   'RELAY_AI_BUDGETS',
