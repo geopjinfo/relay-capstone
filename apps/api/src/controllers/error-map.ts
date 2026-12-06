@@ -178,7 +178,7 @@ export const ERROR_DESCRIPTIONS: Readonly<Record<ApiErrorCode, string>> = {
   spec_refused:
     'Integration import: the OpenAPI spec is refused as a whole (too large, a remote $ref, an unsupported version and the like); the message names the importer code (REQ-493, production profile)',
   budget_not_nested:
-    'AI budget: a workflow budget would exceed the workspace budget, or a run cap the budget of a workflow it applies to; details name the pair (REQ-417, production profile)',
+    'AI budget: the change would leave a budget larger than one it spends inside (a workflow budget or run cap above the workspace budget, or a run cap above the budget of a workflow it applies to), raising the inner one or lowering the outer one alike; details name each pair (REQ-417, production profile)',
   connection_missing:
     'Trigger: the workflow references a connection this workspace does not have, or one that is disabled (REQ-460, production profile)',
   connection_secrets_required:

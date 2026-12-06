@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AiBudgetChange, AiBudgets, ErrorBody, type WorkspaceRole } from '@relay/contract';
+import {
+  AiBudgetChange,
+  AiBudgets,
+  API_KEY_SCOPES,
+  ErrorBody,
+  type WorkspaceRole,
+} from '@relay/contract';
 import {
   createAccessRepository,
+  createApiKeyRepository,
   createAuditRepository,
   createSessionRepository,
   createUnitOfWork,
@@ -11,6 +18,7 @@ import {
   DEFAULT_SCOPE,
   DEFAULT_WORKSPACE_ID,
 } from '@relay/db';
+import { mintApiKey } from '../../../src/lib/api-key.js';
 import { hashSessionToken, mintSessionToken } from '../../../src/lib/session-token.js';
 import { createUserAdminService } from '../../../src/services/user-admin-service.js';
 import { insertWorkflow } from '../../../../../test/harness/builders.js';
@@ -242,6 +250,27 @@ describe('AI budgets (REQ-417)', () => {
       expect((await remove('scope=workspace', who)).statusCode).toBe(403);
       expect((await list(prod, who)).statusCode).toBe(200);
     }
+  });
+
+  it('REQ-417: an owner changes budgets, and an API key holding every scope can not', async () => {
+    const owner = (await member(prod, 'owner')).headers;
+    const set = await put({ scope: 'run', workflow_id: wfA, limit_micros: '100' }, owner);
+    expect(set.statusCode, set.body).toBe(200);
+    expect((await remove(`scope=run&workflowId=${wfA}`, owner)).statusCode).toBe(200);
+    const k = mintApiKey('test');
+    await createApiKeyRepository(prod.db, DEFAULT_SCOPE).create({
+      id: 'key_budget_all',
+      name: 'all scopes',
+      prefix: k.prefix,
+      secretSha256: k.secretSha256,
+      scopes: [...API_KEY_SCOPES],
+      createdByUserId: null,
+      expiresAt: null,
+    });
+    const key = { authorization: `Bearer ${k.key}` };
+    expect((await put({ scope: 'workspace', limit_micros: '1' }, key)).statusCode).toBe(403);
+    expect((await remove('scope=workspace', key)).statusCode).toBe(403);
+    expect((await list(prod, key)).statusCode).toBe(200);
   });
 
   it('REQ-417: the routes are absent without RELAY_AI_BUDGETS and under graded', async () => {

@@ -1,6 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { AiBudgetKeyQuery, AiBudgetUpdate } from '@relay/contract';
-import { nestingIssues } from '../../../src/services/ai-budget-service.js';
+import type { AiBudget, AiBudgetKey, AiBudgetRepository, UnitOfWork } from '@relay/db';
+import {
+  createAiBudgetService,
+  nestingIssues,
+  type AiBudgetRepos,
+} from '../../../src/services/ai-budget-service.js';
+import { fakeAudit, TEST_SOURCE } from '../../support/audit-fakes.js';
+
+/** Budgets in memory, recording the order of calls so the lock can be seen to come first. */
+function fakeRepos() {
+  const calls: string[] = [];
+  const rows = new Map<string, AiBudget>();
+  const id = (k: AiBudgetKey) => `${k.scope}:${k.workflowId}`;
+  const aiBudgets: AiBudgetRepository = {
+    lock: () => {
+      calls.push('lock');
+      return Promise.resolve();
+    },
+    list: () => {
+      calls.push('list');
+      return Promise.resolve([...rows.values()]);
+    },
+    put: (key, limitMicros, by) => {
+      calls.push('put');
+      const before = rows.get(id(key))?.limitMicros ?? null;
+      rows.set(id(key), {
+        ...key,
+        limitMicros,
+        updatedAt: new Date(0),
+        updatedBy: by,
+        spentMicros: null,
+      });
+      return Promise.resolve(before);
+    },
+    remove: (key) => {
+      calls.push('remove');
+      const before = rows.get(id(key))?.limitMicros ?? null;
+      rows.delete(id(key));
+      return Promise.resolve(before);
+    },
+    workflowExists: () => {
+      calls.push('workflowExists');
+      return Promise.resolve(true);
+    },
+    monthStart: () => Promise.resolve(new Date(0)),
+  };
+  const repos: AiBudgetRepos = { aiBudgets, audit: fakeAudit() };
+  const uow: UnitOfWork<AiBudgetRepos> = { transaction: (fn) => fn(repos) };
+  return { calls, uow };
+}
 
 const ws = (limit: string) => ({ scope: 'workspace' as const, workflowId: '', limitMicros: limit });
 const wf = (id: string, limit: string) => ({
@@ -29,7 +78,7 @@ describe('AI budget nesting (REQ-417)', () => {
 
   it('REQ-417: a run cap for every workflow sits inside every workflow budget and the workspace', () => {
     const issues = nestingIssues([ws('100'), wf('a', '50'), wf('b', '20'), run('', '30')]);
-    expect(issues.map((i) => i.path)).toEqual(['run:']);
+    expect(issues.map((i) => i.path)).toEqual(['run:*']);
     expect(issues[0]?.message).toContain('workflow b');
   });
 
@@ -57,5 +106,19 @@ describe('AI budget nesting (REQ-417)', () => {
     }
     expect(AiBudgetKeyQuery.safeParse({ scope: 'workflow' }).success).toBe(false);
     expect(AiBudgetKeyQuery.safeParse({ scope: 'run', workflowId: 'a' }).success).toBe(true);
+  });
+
+  it('REQ-417: a change takes the workspace lock before it reads the budgets it checks', async () => {
+    const { calls, uow } = fakeRepos();
+    const service = createAiBudgetService({ uow });
+    expect((await service.put({ scope: 'workflow', workflowId: 'a' }, '10', TEST_SOURCE)).ok).toBe(
+      true,
+    );
+    expect(calls).toEqual(['lock', 'workflowExists', 'list', 'put']);
+    calls.length = 0;
+    expect((await service.remove({ scope: 'workflow', workflowId: 'a' }, TEST_SOURCE)).ok).toBe(
+      true,
+    );
+    expect(calls).toEqual(['lock', 'remove']);
   });
 });

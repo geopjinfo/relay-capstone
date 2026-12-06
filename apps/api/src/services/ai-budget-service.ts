@@ -75,7 +75,7 @@ export function nestingIssues(budgets: readonly Limit[]): ErrorDetail[] {
       if (within(child, parent) && BigInt(child.limitMicros) > BigInt(parent.limitMicros)) {
         issues.push({
           code: 'budget_not_nested',
-          path: child.scope === 'workspace' ? 'limit_micros' : `${child.scope}:${child.workflowId}`,
+          path: child.workflowId === '' ? `${child.scope}:*` : `${child.scope}:${child.workflowId}`,
           message: `${label(child)} (${child.limitMicros}) is larger than ${label(parent)} (${parent.limitMicros})`,
         });
       }
