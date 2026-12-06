@@ -6,6 +6,8 @@ import {
   createSsrfGuardedAgent,
   exchange,
   fetchClientCredentialsToken,
+  oauthErrorOf,
+  refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
   signedHeaders,
@@ -19,6 +21,7 @@ import {
   createPool,
   createRepositories,
   createConnectionReader,
+  createConnectionGrantRepository,
   createConnectionTokenRepository,
   createSecretReader,
   createUnitOfWork,
@@ -55,6 +58,7 @@ import {
   PRESENCE_INTERVAL_MS,
   extensionStepFeatures,
   recoveryCeilingFeature,
+  UpstreamError,
   waitEventExecutor,
   type AiProvider,
   type EmailTransport,
@@ -68,7 +72,11 @@ import type { ShutdownTarget } from './runner/shutdown.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
-import { createOAuth2Tokens, type FetchToken } from './services/oauth2-tokens.js';
+import {
+  createOAuth2Tokens,
+  type FetchToken,
+  type RefreshToken,
+} from './services/oauth2-tokens.js';
 import {
   createConnectionResolver,
   type ConnectionResolver,
@@ -120,8 +128,36 @@ export function attachmentHttpClient(
 /**
  * The token call (REQ-466): through the SSRF guard like every workflow call, with HTTP_TIMEOUT_MS
  * held under the refresh lease, so a slow token endpoint never outlives the lease and lets a
- * second worker call too.
+ * second worker call too. A consent's refresh (part two) goes the same way.
  */
+export function oauth2Refresher(
+  timeoutMs: number,
+  guard: ReturnType<typeof guardedDispatcher>,
+): RefreshToken {
+  const capped = Math.min(timeoutMs, (TOKEN_LEASE_SECONDS - 5) * 1_000);
+  return async (settings, clientSecret, refreshToken, signal) => {
+    try {
+      const token = await refreshAccessToken(settings, clientSecret, refreshToken, {
+        timeoutMs: capped,
+        signal,
+        dispatcher: guard ?? undefined,
+      });
+      return { kind: 'issued', token };
+    } catch (err) {
+      // RFC 6749 5.2: the refresh token is revoked or expired, so only a new consent helps. Only
+      // a 400 says so; the same word on a 5xx is a provider fault, and revoking would be too much.
+      if (
+        err instanceof UpstreamError &&
+        err.status === 400 &&
+        oauthErrorOf(err) === 'invalid_grant'
+      )
+        return { kind: 'invalid_grant' };
+      throw err;
+    }
+  };
+}
+
+/** The client-credentials token call, on the same guard and capped timeout. */
 export function oauth2TokenFetcher(
   timeoutMs: number,
   guard: ReturnType<typeof guardedDispatcher>,
@@ -153,8 +189,10 @@ export function declaredFeatures(on: {
 }): string[] {
   return [
     ...(on.secrets ? (['secret_refs'] as const) : []),
-    // The connection resolver gets oauth2 tokens from REQ-466 on.
-    ...(on.connections === true ? (['connection_refs', 'oauth2_connections'] as const) : []),
+    // The connection resolver gets oauth2 tokens from REQ-466 on, and consent grants from part two.
+    ...(on.connections === true
+      ? (['connection_refs', 'oauth2_connections', 'oauth2_consent'] as const)
+      : []),
     ...(on.enforceLimits ? (['enforced_limits'] as const) : []),
     'priority_credit',
     'failure_routing',
@@ -346,6 +384,14 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
             ),
             cipher: createLocalSecretCipher(config.secrets.current, config.secrets.previous),
             fetchToken: oauth2TokenFetcher(config.mockWorld.timeoutMs, guard),
+            grants: {
+              uow: createUnitOfWork(
+                db,
+                (ex) => ({ connectionGrants: createConnectionGrantRepository(ex) }),
+                hooks,
+              ),
+              refresh: oauth2Refresher(config.mockWorld.timeoutMs, guard),
+            },
             owner: config.lease.owner,
           }),
         });

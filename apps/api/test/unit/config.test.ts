@@ -689,6 +689,29 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('OAuth2 consent public URL (REQ-466 part two)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    RELAY_CONNECTIONS: 'true',
+  };
+
+  it('REQ-466: with connections on, a public URL is read without its trailing slash, and an unusable one stops the api', () => {
+    expect(
+      loadApiConfig({ ...READY, RELAY_PUBLIC_URL: 'https://relay.example.com/' }).publicUrl,
+    ).toBe('https://relay.example.com');
+    expect(loadApiConfig(READY).publicUrl).toBeNull();
+    for (const bad of ['http://relay.example.com', 'https://relay.example.com/?x=1']) {
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: bad }).variables, bad).toEqual([
+        'RELAY_PUBLIC_URL',
+      ]);
+    }
+  });
+});
+
 describe('api secrets from files (REQ-276)', () => {
   it('REQ-276: the demo token, the OIDC client secret and the model key can each come from a file', () => {
     const files: Record<string, string> = {

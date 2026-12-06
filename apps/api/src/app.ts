@@ -191,9 +191,9 @@ function handleError(err: FastifyError, req: FastifyRequest, reply: FastifyReply
   return send(reply, { code: 'internal_error', message: 'Internal error' });
 }
 
-// The OIDC callback's query is the provider's one-time code and the flow's state (REQ-211):
-// the request line logs the path only, so neither reaches a log.
-const QUERY_NOT_LOGGED = new Set(['/auth/oidc/callback']);
+// The OIDC and connection-consent callbacks' queries are a provider's one-time code and the
+// flow's state (REQ-211, REQ-466): the request line logs the path only, so neither reaches a log.
+const QUERY_NOT_LOGGED = new Set(['/auth/oidc/callback', '/connections/oauth/callback']);
 
 class RelayLogController extends LogController {
   override incomingRequest(

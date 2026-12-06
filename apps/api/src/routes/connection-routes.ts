@@ -3,6 +3,8 @@ import {
   CheckConnectionRequest,
   Connection,
   ConnectionCheck,
+  ConnectionConsentCallbackQuery,
+  ConnectionConsentStart,
   ConnectionList,
   ConnectionUsage,
   ConnectionParams,
@@ -10,9 +12,12 @@ import {
   NoBody,
   PutConnectionRequest,
 } from '@relay/contract';
-import type { RouteRegistrar } from '../app.js';
+import type { RelayFastify, RouteRegistrar } from '../app.js';
+import type { ConnectionConsentController } from '../controllers/connection-consent-controller.js';
 import type { ConnectionController } from '../controllers/connection-controller.js';
+import { toErrorResult } from '../controllers/http-result.js';
 import { auditSourceFor } from './audit-source.js';
+import { actorOf } from './auth-prehandler.js';
 import { sendResult } from './send-result.js';
 
 const always = { 401: ErrorBody, 403: ErrorBody, 500: ErrorBody, 503: ErrorBody };
@@ -23,8 +28,18 @@ const writes = { ...reads, 413: ErrorBody, 415: ErrorBody };
  * Connections (REQ-460). Registered only with `RELAY_CONNECTIONS` on, so the graded route set is
  * the v1 one. Credentials go in and never come out: answers carry settings, origins and versions.
  */
-export function connectionRoutes(controller: ConnectionController): RouteRegistrar {
+const sessionRequired = toErrorResult({
+  code: 'forbidden',
+  message: 'Consenting to a connection requires a signed-in session',
+});
+
+export function connectionRoutes(
+  controller: ConnectionController,
+  /** OAuth2 consent (REQ-466 part two). */
+  consent?: ConnectionConsentController,
+): RouteRegistrar {
   return (app) => {
+    if (consent !== undefined) registerConsent(app, consent);
     app.put(
       '/connections/:name',
       {
@@ -119,4 +134,62 @@ export function connectionRoutes(controller: ConnectionController): RouteRegistr
       );
     }
   };
+}
+
+function registerConsent(app: RelayFastify, consent: ConnectionConsentController): void {
+  app.post(
+    '/connections/:name/consent',
+    {
+      schema: {
+        tags: ['connections'],
+        description:
+          "Starts a person's OAuth2 consent for an oauth2_authorization_code connection: answers the provider's address and sets a short-lived cookie the callback checks (REQ-466).",
+        params: ConnectionParams,
+        body: NoBody,
+        response: { 200: ConnectionConsentStart, ...writes, 422: ErrorBody },
+      },
+    },
+    async (req, reply) => {
+      if (actorOf(req)?.kind !== 'session') return sendResult(reply, sessionRequired);
+      return sendResult(reply, await consent.start(req.params.name, req.log));
+    },
+  );
+  // The provider sends the person's browser here; every outcome redirects to the console.
+  app.get(
+    '/connections/oauth/callback',
+    {
+      schema: {
+        tags: ['connections'],
+        querystring: ConnectionConsentCallbackQuery,
+        response: { 302: NoBody, ...reads },
+      },
+    },
+    async (req, reply) => {
+      const actor = actorOf(req);
+      if (actor?.kind !== 'session') return sendResult(reply, sessionRequired);
+      return sendResult(
+        reply,
+        await consent.callback(
+          req.query,
+          req.headers.cookie,
+          actor.userId,
+          req.log,
+          auditSourceFor(req),
+        ),
+      );
+    },
+  );
+  app.post(
+    '/connections/:name/disconnect',
+    {
+      schema: {
+        tags: ['connections'],
+        params: ConnectionParams,
+        body: NoBody,
+        response: { 200: Connection, ...writes, 422: ErrorBody },
+      },
+    },
+    async (req, reply) =>
+      sendResult(reply, await consent.disconnect(req.params.name, req.log, auditSourceFor(req))),
+  );
 }

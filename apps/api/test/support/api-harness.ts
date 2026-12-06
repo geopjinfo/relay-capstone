@@ -31,6 +31,7 @@ import type {
   ConnectionProbe,
   ConnectionTokenProbe,
 } from '../../src/services/connection-service.js';
+import type { CodeExchange } from '../../src/services/connection-consent-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
 import {
   wireApi,
@@ -89,6 +90,7 @@ export async function startApi(
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
     readonly connectionTokenProbe?: ConnectionTokenProbe;
+    readonly connectionCodeExchange?: CodeExchange;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
     /** Extra env, such as RELAY_PROFILE=production for v2 behaviour. */
@@ -165,6 +167,10 @@ export async function startApi(
     ...(opts.connectionTokenProbe === undefined
       ? {}
       : { connectionTokenProbe: opts.connectionTokenProbe }),
+    ...(opts.connectionCodeExchange === undefined
+      ? {}
+      : { connectionCodeExchange: opts.connectionCodeExchange }),
+    publicUrl: config.publicUrl,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),
     ...(config.oidc === null ? {} : { oidcRequireMfa: config.oidc.mfa === 'amr' }),

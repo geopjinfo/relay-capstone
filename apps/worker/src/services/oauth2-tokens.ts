@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { ConnectionTokenRepository, UnitOfWork } from '@relay/db';
+import type { ConnectionGrantRepository, ConnectionTokenRepository, UnitOfWork } from '@relay/db';
 import {
+  connectionGrantRef,
   connectionTokenRef,
   UpstreamError,
   type OpenedConnection,
@@ -14,7 +15,20 @@ type Failed = Extract<StepResult, { kind: 'failed' }>;
 export interface IssuedToken {
   readonly accessToken: string;
   readonly expiresInSeconds: number;
+  readonly refreshToken?: string;
 }
+
+/** A refresh's answer: new tokens, or the provider refusing the refresh token for good. */
+export type RefreshOutcome =
+  { readonly kind: 'issued'; readonly token: IssuedToken } | { readonly kind: 'invalid_grant' };
+
+/** Uses a consent's refresh token; the clients' refreshAccessToken in production. */
+export type RefreshToken = (
+  config: Readonly<Record<string, string>>,
+  clientSecret: string,
+  refreshToken: string,
+  signal: AbortSignal,
+) => Promise<RefreshOutcome>;
 
 export type TokenOutcome =
   { readonly ok: true; readonly token: string } | { readonly ok: false; readonly result: Failed };
@@ -39,12 +53,29 @@ export interface OAuth2Tokens {
     dataKey: Buffer,
     signal: AbortSignal,
   ): Promise<TokenOutcome>;
+  /**
+   * A bearer token from the connection's consent (REQ-466 part two, D-1345): the grant's access
+   * token until its refresh time, or a refreshed one from whichever worker holds the grant's lease.
+   */
+  grantToken(
+    workspaceId: string,
+    name: string,
+    connection: OpenedConnection,
+    dataKey: Buffer,
+    signal: AbortSignal,
+  ): Promise<TokenOutcome>;
 }
 
-const failed = (message: string, cls: Failed['class']): TokenOutcome => ({
+const failed = (
+  message: string,
+  cls: Failed['class'],
+  code: 'connection_token_failed' | 'connection_consent_required' = 'connection_token_failed',
+): TokenOutcome => ({
   ok: false,
-  result: { kind: 'failed', class: cls, error: { code: 'connection_token_failed', message } },
+  result: { kind: 'failed', class: cls, error: { code, message } },
 });
+const consentRequired = (message: string): TokenOutcome =>
+  failed(message, 'permanent', 'connection_consent_required');
 
 /**
  * The worker's OAuth2 client-credentials tokens (REQ-466). Each cache read, claim and store is its
@@ -61,6 +92,11 @@ export function createOAuth2Tokens(deps: {
   readonly waitMs?: number;
   readonly pollMs?: number;
   readonly sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  /** Consent-based connections (part two); without it they fail as connection_unusable. */
+  readonly grants?: {
+    readonly uow: UnitOfWork<{ readonly connectionGrants: ConnectionGrantRepository }>;
+    readonly refresh: RefreshToken;
+  };
 }): OAuth2Tokens {
   const waitMs = deps.waitMs ?? 5_000;
   const pollMs = deps.pollMs ?? 250;
@@ -74,6 +110,19 @@ export function createOAuth2Tokens(deps: {
         value: await fn(connectionTokens),
       }))
       .then((r) => r.value);
+  const newOwner = () => `${ownerPrefix}:${randomUUID()}`;
+
+  /** Waits out another worker's refresh, or stops: the step's signal, or the wait's end. */
+  async function waitOrStop(name: string, deadline: number, signal: AbortSignal) {
+    if (signal.aborted) {
+      return failed(`connection ${name}: the step stopped before it got a token`, 'transient');
+    }
+    if (Date.now() >= deadline) {
+      return failed(`connection ${name} is still getting a token on another worker`, 'transient');
+    }
+    await sleep(pollMs, signal);
+    return null;
+  }
 
   return {
     async token(workspaceId, name, version, connection, dataKey, signal) {
@@ -86,21 +135,13 @@ export function createOAuth2Tokens(deps: {
         }
         if (cached?.leaseHeld !== true) {
           // A unique owner per claim, so a worker's own earlier claim never reads as this one.
-          const owner = `${ownerPrefix}:${randomUUID()}`;
+          const owner = newOwner();
           if (await tx((r) => r.claim(workspaceId, name, version, owner))) {
             return refresh(owner);
           }
         }
-        if (signal.aborted) {
-          return failed(`connection ${name}: the step stopped before it got a token`, 'transient');
-        }
-        if (Date.now() >= deadline) {
-          return failed(
-            `connection ${name} is still getting a token on another worker`,
-            'transient',
-          );
-        }
-        await sleep(pollMs, signal);
+        const stop = await waitOrStop(name, deadline, signal);
+        if (stop !== null) return stop;
       }
 
       async function refresh(owner: string): Promise<TokenOutcome> {
@@ -130,6 +171,105 @@ export function createOAuth2Tokens(deps: {
             owner,
             deps.cipher.seal(dataKey, ref, issued.accessToken),
             issued.expiresInSeconds,
+          ),
+        );
+        return { ok: true, token: issued.accessToken };
+      }
+    },
+
+    async grantToken(workspaceId, name, connection, dataKey, signal) {
+      const grants = deps.grants;
+      if (grants === undefined) {
+        return failed(`this worker can't use consent for connection ${name}`, 'permanent');
+      }
+      const gtx = <T>(fn: (r: ConnectionGrantRepository) => Promise<T>): Promise<T> =>
+        grants.uow
+          .transaction(async ({ connectionGrants }) => ({
+            ok: true,
+            value: await fn(connectionGrants),
+          }))
+          .then((r) => r.value);
+      const refreshGrant = grants.refresh;
+      const accessRef = connectionGrantRef(workspaceId, name, 'access');
+      const refreshRef = connectionGrantRef(workspaceId, name, 'refresh');
+      const deadline = Date.now() + waitMs;
+      for (;;) {
+        const grant = await gtx((r) => r.read(workspaceId, name));
+        if (grant === null || grant.status === 'revoked') {
+          return consentRequired(`connection ${name} has no consent; connect it again`);
+        }
+        // A token issued to another client or provider is not this version's to send.
+        if (
+          grant.clientId !== connection.config['client_id'] ||
+          grant.tokenUrl !== connection.config['token_url']
+        ) {
+          return consentRequired(
+            `connection ${name} was consented for another client id or token URL; connect it again`,
+          );
+        }
+        if (grant.freshAccess !== null) {
+          return { ok: true, token: deps.cipher.open(dataKey, accessRef, grant.freshAccess) };
+        }
+        if (!grant.leaseHeld) {
+          const owner = newOwner();
+          const claimed = await gtx((r) => r.claim(workspaceId, name, owner));
+          // The claim's own copy: another worker may have rotated it since the read above.
+          if (claimed !== null) {
+            const out = await refresh(owner, claimed.refresh);
+            if (out !== null) return out;
+            // A new consent replaced the grant while we held its lease; read that one next.
+          }
+        }
+        const stop = await waitOrStop(name, deadline, signal);
+        if (stop !== null) return stop;
+      }
+
+      /** The token, why there is none, or null when a new consent replaced the grant meanwhile. */
+      async function refresh(owner: string, sealed: Buffer | null): Promise<TokenOutcome | null> {
+        // The lease is ours; give it back on any way out that stores nothing.
+        const release = () =>
+          gtx((r) => r.release(workspaceId, name, owner)).catch(() => undefined);
+        if (sealed === null) {
+          if (!(await gtx((r) => r.revoke(workspaceId, name, owner, 'expired')))) return null;
+          return consentRequired(
+            `connection ${name}'s access token ran out and the provider gave no refresh token; connect it again`,
+          );
+        }
+        const secret = connection.secrets['client_secret'];
+        if (secret === undefined) {
+          await release();
+          return failed(`connection ${name} is missing its client_secret`, 'permanent');
+        }
+        let outcome: RefreshOutcome;
+        try {
+          const refreshToken = deps.cipher.open(dataKey, refreshRef, sealed);
+          outcome = await refreshGrant(connection.config, secret, refreshToken, signal);
+        } catch (err) {
+          await release();
+          if (err instanceof UpstreamError) {
+            return failed(`connection ${name}: ${err.message}`, err.class);
+          }
+          throw err;
+        }
+        if (outcome.kind === 'invalid_grant') {
+          if (!(await gtx((r) => r.revoke(workspaceId, name, owner, 'invalid_grant')))) return null;
+          return consentRequired(
+            `connection ${name}'s provider refused its refresh token; connect it again`,
+          );
+        }
+        const issued = outcome.token;
+        // A new consent may have replaced the grant meanwhile; then this stores nothing, and the
+        // token it got is still valid for this one step.
+        await gtx((r) =>
+          r.store(
+            workspaceId,
+            name,
+            owner,
+            deps.cipher.seal(dataKey, accessRef, issued.accessToken),
+            issued.expiresInSeconds,
+            issued.refreshToken === undefined
+              ? null
+              : deps.cipher.seal(dataKey, refreshRef, issued.refreshToken),
           ),
         );
         return { ok: true, token: issued.accessToken };

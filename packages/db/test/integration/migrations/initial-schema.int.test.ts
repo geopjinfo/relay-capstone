@@ -105,6 +105,7 @@ describe('initial migration', () => {
       '0064_integrations',
       '0065_webhook_email_kind',
       '0066_connection_tokens',
+      '0067_connection_grants',
     ]);
   });
 
