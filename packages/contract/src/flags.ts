@@ -355,10 +355,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_AI_BUDGETS',
     description:
-      "AI budgets: monthly spend limits per workspace and per workflow and a per-run cap, kept nested, set at /ai/budgets with this month's spend from the cost ledger; needs RELAY_COST_LEDGER (REQ-417)",
+      "AI budgets: monthly spend limits per workspace and per workflow and a per-run cap, kept nested, set at /ai/budgets with this month's spend from the cost ledger; workers hold each AI step's most expensive outcome against them and fail it ai_budget_exceeded when it doesn't fit; needs RELAY_COST_LEDGER (REQ-417)",
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['api'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
 ];

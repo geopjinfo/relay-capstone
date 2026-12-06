@@ -66,6 +66,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Shorten the input the step sends, or raise its token limit.',
     action: 'step',
   },
+  ai_budget_exceeded: {
+    title: 'An AI budget had no room left for this step.',
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: 'Raise the budget the error names in AI budgets, or wait for the next month.',
+    action: 'step',
+  },
   response_too_large: {
     title: "The service's answer was larger than Relay accepts.",
     safe: SENT_SAFE,

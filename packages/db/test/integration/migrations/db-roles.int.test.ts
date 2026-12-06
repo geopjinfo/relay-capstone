@@ -157,6 +157,8 @@ const EXPECTED: Record<Role, Record<string, string[]>> = {
     ai_prices: ['SELECT'],
     // Read to hold spend against them (REQ-417).
     ai_budgets: ['SELECT'],
+    // Holds an AI attempt's most it can cost and drops the hold when it commits (REQ-417).
+    ai_budget_holds: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'],
     approvals: ['INSERT', 'SELECT'],
     // The sealer reads every workspace's events and appends seals (REQ-215).
     audit_events: ['SELECT'],

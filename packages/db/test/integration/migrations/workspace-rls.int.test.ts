@@ -78,9 +78,13 @@ const TENANT_TABLES = [
   'ai_cost_ledger',
   // AI budgets (REQ-417): admins set them, workers read them.
   'ai_budgets',
+  // AI budget holds (REQ-417 part two): only workers hold and drop them.
+  'ai_budget_holds',
 ];
 /** The tenant tables the api role holds a grant on. */
-const GRANTED_TABLES = TENANT_TABLES.filter((t) => t !== 'run_events' && t !== 'connection_tokens');
+const GRANTED_TABLES = TENANT_TABLES.filter(
+  (t) => t !== 'run_events' && t !== 'connection_tokens' && t !== 'ai_budget_holds',
+);
 
 let db: TestDatabase;
 let apiPool: pg.Pool;
@@ -379,6 +383,12 @@ beforeAll(async () => {
   await db.pool.query(
     `INSERT INTO ai_budgets (workspace_id, scope, limit_micros)
      VALUES ('ws_default', 'workspace', 1000000), ('ws_other', 'workspace', 2000000)`,
+  );
+  // A live hold in each workspace (REQ-417 part two).
+  await db.pool.query(
+    `INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id, hold_micros, expires_at)
+     VALUES ('run_rls_home', 1, 1, 'ws_default', 'wf_home', 1, now() + interval '1 hour'),
+            ('run_rls_other', 1, 1, 'ws_other', 'wf_other', 1, now() + interval '1 hour')`,
   );
   // A project grant in each workspace (REQ-451).
   await db.pool.query(

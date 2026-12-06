@@ -608,6 +608,20 @@ describe('worker connections config (REQ-460)', () => {
   });
 });
 
+describe('worker AI budgets config (REQ-417)', () => {
+  it('REQ-417: the worker holds against budgets only with the cost ledger on, and never under graded', () => {
+    const PROD = { ...BASE, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).message).toContain(
+      'needs RELAY_COST_LEDGER=true',
+    );
+    expect(errorFor({ ...BASE, RELAY_AI_BUDGETS: 'true' }).variables).toContain('RELAY_AI_BUDGETS');
+    expect(loadWorkerConfig(PROD).aiBudgets).toBe(false);
+    expect(
+      loadWorkerConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' }).aiBudgets,
+    ).toBe(true);
+  });
+});
+
 describe('worker secrets from files (REQ-276)', () => {
   it('REQ-276: the model key can come from AI_API_KEY_FILE, but not alongside AI_API_KEY', () => {
     const read = (p: string): string => (p === '/run/secrets/ai' ? 'file-key\n' : '');

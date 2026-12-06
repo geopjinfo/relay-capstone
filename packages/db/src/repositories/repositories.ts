@@ -5,6 +5,10 @@ import { createAuditRepository, type AuditRepository } from './audit-repository.
 import { createBulkActionRepository, type BulkActionRepository } from './bulk-action-repository.js';
 import { createAiBudgetRepository, type AiBudgetRepository } from './ai-budget-repository.js';
 import { createCostLedgerRepository, type CostLedgerRepository } from './cost-ledger-repository.js';
+import {
+  createAiBudgetHoldRepository,
+  type AiBudgetHoldRepository,
+} from './ai-budget-hold-repository.js';
 import { createJobRepository, type JobRepository } from './job-repository.js';
 import { createRetentionRepository, type RetentionRepository } from './retention-repository.js';
 import { createRunEventRepository, type RunEventRepository } from './run-event-repository.js';
@@ -34,6 +38,7 @@ export interface Repositories {
   readonly bulkActions: BulkActionRepository;
   /** The AI cost ledger (REQ-281): the worker appends in the result checkpoint. */
   readonly costLedger: CostLedgerRepository;
+  readonly aiBudgetHolds: AiBudgetHoldRepository;
   readonly jobs: JobRepository;
   /** The api's run retention setting (REQ-267); the worker never calls it. */
   readonly retention: RetentionRepository;
@@ -69,6 +74,7 @@ export function createRepositories(
     audit: createAuditRepository(executor, scope),
     bulkActions: createBulkActionRepository(executor, scope),
     costLedger: createCostLedgerRepository(executor),
+    aiBudgetHolds: createAiBudgetHoldRepository(executor),
     jobs: createJobRepository(executor, scope),
     retention: createRetentionRepository(executor, scope),
     runs: createRunRepository(executor, scope),

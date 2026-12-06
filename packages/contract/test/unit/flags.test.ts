@@ -234,6 +234,9 @@ describe('profile and flag registry', () => {
     const enabled = resolveProfile({ ...env, RELAY_AI_BUDGETS: 'true' }, 'api');
     expect(defaults.ok && flagOn(defaults.flags, 'RELAY_AI_BUDGETS')).toBe(false);
     expect(enabled.ok && flagOn(enabled.flags, 'RELAY_AI_BUDGETS')).toBe(true);
+    // Workers read it too: they hold each AI step against the budgets (part two).
+    const worker = resolveProfile({ ...env, RELAY_AI_BUDGETS: 'true' }, 'worker');
+    expect(worker.ok && flagOn(worker.flags, 'RELAY_AI_BUDGETS')).toBe(true);
   });
 
   it('REQ-238: failure routing is opt-in for the production api and forced off under graded', () => {
