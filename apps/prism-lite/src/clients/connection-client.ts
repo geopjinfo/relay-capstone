@@ -3,8 +3,9 @@ import { createSsrfGuardedAgent, exchange } from '../provider-connection-depende
 import type { UpstreamCall, UpstreamResult } from '../services/ports.js';
 import { interpretCompletion } from './upstream-client.js';
 
-const ProbeCompletion = z.object({
-  choices: z.array(z.object({ message: z.object({}) })).min(1),
+const Completion = z.object({
+  error: z.never().optional(),
+  choices: z.array(z.object({ message: z.object({ content: z.string().nullable() }) })).min(1),
 });
 const modelEndpoint = (baseUrl: string, path: string) => `${baseUrl.replace(/\/$/, '')}/${path}`;
 // The API admin proxy times out after five seconds by default.
@@ -43,7 +44,7 @@ export function createConnectionClient(options: {
           Math.min(options.timeoutMs, MAX_PROBE_TIMEOUT_MS),
         );
         if (response.status !== 200 || response.tooLarge || response.unparsedJson) return false;
-        return ProbeCompletion.safeParse(response.body).success;
+        return Completion.safeParse(response.body).success;
       } catch {
         return false;
       }
@@ -74,13 +75,15 @@ export function createConnectionClient(options: {
             : JSON.stringify(response.body);
         const result = interpretCompletion(response.status, text);
         const escapedKey = JSON.stringify(apiKey).slice(1, -1);
-        if (result.kind === 'ok' && JSON.stringify(result.body).includes(escapedKey)) {
-          return {
-            kind: 'failed',
-            failure: 'unavailable',
-            status: response.status,
-            message: 'unsafe upstream response',
-          };
+        if (result.kind === 'ok') {
+          const message = JSON.stringify(result.body).includes(escapedKey)
+            ? 'unsafe upstream response'
+            : Completion.safeParse(result.body).success
+              ? undefined
+              : 'invalid upstream completion';
+          if (message !== undefined) {
+            return { kind: 'failed', failure: 'unavailable', status: response.status, message };
+          }
         }
         return result;
       } catch (err) {

@@ -8,7 +8,7 @@ import { loadPrismConfig } from '../../src/config.js';
 import { createChatController } from '../../src/controllers/chat-controller.js';
 import { ALIASES } from '../../src/domain/aliases.js';
 import { PRICES } from '../../src/domain/prices.js';
-import { createGatewayService } from '../../src/services/gateway-service.js';
+import { createGatewayService, type ChatRequest } from '../../src/services/gateway-service.js';
 import type { UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
@@ -37,7 +37,7 @@ const prices = { 'vendor/chat': { inputPerMillion: 100, outputPerMillion: 200 } 
 const origin = { provider: input.provider, baseUrl: input.baseUrl, prices };
 const env = { PRISM_DATABASE_URL: 'postgres://localhost/prism' };
 
-function fixture() {
+function fixture(allowlist = [origin]) {
   const rows: StoredConnection[] = [];
   const insert = vi.fn((row: StoredConnection) => {
     rows.push(row);
@@ -67,12 +67,43 @@ function fixture() {
   const service = createProviderConnections({
     repo,
     cipher,
-    allowlist: [origin],
+    allowlist,
     probe,
     complete,
     newId: randomUUID,
   });
   return { service, repo, insert, rows, probe, complete, cipher };
+}
+
+function workspaceGateway(
+  connections: ReturnType<typeof createProviderConnections>,
+  model: string,
+  meter = fakeMeter(),
+) {
+  const requests = memoryLog();
+  const gateway = createGatewayService(
+    { attemptTimeoutMs: 1_000, minAttemptMs: 100, defaultMaxTokens: 100, holdGraceMs: 30_000 },
+    {
+      connections,
+      meter,
+      requests,
+      upstream: scriptedUpstream([]),
+      log: pino({ level: 'silent' }),
+      newId: randomUUID,
+      now: () => 0,
+      keys: fakeKeys({ [KEY]: { ...VKEY, workspaceId: workspace, allowedModels: [model] } }),
+    },
+  );
+  const controller = createChatController(gateway);
+  return {
+    meter,
+    requests,
+    chat: (messages: ChatRequest['messages']) =>
+      controller.completions({
+        body: { model, messages },
+        header: (name) => (name === 'authorization' ? `Bearer ${KEY}` : undefined),
+      }),
+  };
 }
 
 describe('provider connections', () => {
@@ -285,6 +316,77 @@ describe('provider connections', () => {
       exchange.mockRestore();
       await client.close();
     }
+  });
+
+  it('REQ-411: HTTP 200 errors and malformed completions fail without a charge', async () => {
+    const { service, complete } = fixture();
+    const connection = await service.register(workspace, input);
+    const id = connection?.id ?? '';
+    await service.setEnabled(workspace, id, true);
+    const provider = createConnectionClient({ timeoutMs: 1_000, maxResponseBytes: 1_024 });
+    complete.mockImplementation(() =>
+      provider.complete(origin.baseUrl, apiKey, {
+        target: { provider: id, model: input.models[0] ?? '' },
+        body: {},
+        timeoutMs: 100,
+      }),
+    );
+    const { requests, chat } = workspaceGateway(service, `${id}/vendor/chat`);
+    const exchange = vi.spyOn(clients, 'exchange');
+    try {
+      for (const body of [
+        { error: { message: 'quota exceeded' } },
+        { error: { message: 'overloaded' }, choices: [{ message: { content: 'partial' } }] },
+        { choices: [{ message: { content: 42 } }] },
+        { choices: [] },
+        {},
+      ]) {
+        exchange.mockResolvedValueOnce({
+          status: 200,
+          headers: {},
+          tooLarge: false,
+          unparsedJson: false,
+          body,
+        });
+        expect((await chat([{ role: 'user', content: 'hello' }])).status).toBe(502);
+        expect(requests.rows.at(-1)).toMatchObject({ costMicros: 0n, chargedMicros: 0n });
+      }
+    } finally {
+      exchange.mockRestore();
+      await provider.close();
+    }
+  });
+
+  it('REQ-411: reserves UTF-8 text and chat framing before calling the provider, then logs full usage', async () => {
+    const unitPrice = { inputPerMillion: 1_000_000, outputPerMillion: 1_000_000 };
+    const { service, complete } = fixture([{ ...origin, prices: { 'vendor/chat': unitPrice } }]);
+    const connection = await service.register(workspace, input);
+    const id = connection?.id ?? '';
+    await service.setEnabled(workspace, id, true);
+    const selector = `${id}/vendor/chat`;
+    const messages = [
+      { role: 'user', content: '🙂🙂' },
+      { role: 'assistant', content: '' },
+    ];
+    const blocked = workspaceGateway(service, selector, fakeMeter('budget_exhausted'));
+    expect((await blocked.chat(messages.slice(0, 1))).status).toBe(402);
+    expect((await blocked.chat(messages)).status).toBe(402);
+    expect(blocked.meter.admits[0]?.holdMicros).toBeGreaterThan(108n);
+    expect(blocked.meter.admits[1]?.holdMicros).toBeGreaterThan(
+      blocked.meter.admits[0]?.holdMicros ?? 0n,
+    );
+    expect(complete).not.toHaveBeenCalled();
+
+    const { chat, meter, requests } = workspaceGateway(service, selector);
+    complete.mockResolvedValueOnce({
+      kind: 'ok',
+      body: {},
+      usage: { prompt: 500, completion: 25 },
+    });
+    expect((await chat(messages)).status).toBe(200);
+    expect(meter.admits[0]?.holdMicros).toBeLessThan(525n);
+    expect(meter.settles[0]?.actualMicros).toBe(525n);
+    expect(requests.rows.at(-1)).toMatchObject({ costMicros: 525n, chargedMicros: 525n });
   });
 
   it('REQ-411: sends credentials only to the guarded upstream and rejects a completion that echoes them', async () => {

@@ -449,7 +449,7 @@ export function loadApiConfig(
       : []),
     ...(parsed.success &&
     profile.ok &&
-    flagOn(profile.flags, 'RELAY_PROVIDER_CONNECTIONS') &&
+    flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
     parsed.data.AI_GATEWAY_ADMIN_URL !== undefined &&
     !secureGatewayAdminUrl(
       new URL(parsed.data.AI_GATEWAY_ADMIN_URL),

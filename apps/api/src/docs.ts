@@ -138,6 +138,8 @@ type TransformInput = Parameters<typeof zodTransform>[0];
 function securityFor(url: string): Record<string, string[]>[] {
   if (
     url === '/admin/features' ||
+    url === '/ai/connections' ||
+    url.startsWith('/ai/connections/') ||
     url === '/organization' ||
     url === '/workspace' ||
     url.startsWith('/workspace/') ||

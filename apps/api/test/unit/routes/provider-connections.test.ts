@@ -1,12 +1,48 @@
 import { randomUUID } from 'node:crypto';
 import * as clients from '@relay/clients';
 import { describe, expect, it, vi } from 'vitest';
+import { pino } from 'pino';
 import { flagOn, resolveProfile } from '@relay/contract';
+import { buildApi } from '../../../src/app.js';
+import { loadApiConfig } from '../../../src/config.js';
 import { can } from '../../../src/lib/permissions.js';
 import { createGatewayAdmin } from '../../../src/lib/gateway-admin-client.js';
+import { providerConnectionRoutes } from '../../../src/routes/provider-connection-routes.js';
 import { permissionFor } from '../../../src/routes/route-scopes.js';
 
 describe('provider connection permission', () => {
+  it('REQ-411: documents session-only security for every provider connection operation', async () => {
+    const app = buildApi(
+      loadApiConfig({
+        NODE_ENV: 'test',
+        DATABASE_URL: 'postgres://relay:relay@localhost:5432/relay',
+        RELAY_PROFILE: 'production',
+        RELAY_API_KEYS: 'false',
+        RELAY_DEMO_TOKEN_DISABLED: 'false',
+        RELAY_DEMO_TOKEN: 't'.repeat(43),
+      }),
+      {
+        logger: pino({ level: 'silent' }),
+        platformRoutes: [providerConnectionRoutes({ connection: vi.fn() })],
+        publicRoutes: [],
+      },
+    );
+    try {
+      await app.ready();
+      const paths = app.swagger().paths;
+      expect(paths?.['/ai/connections']?.get?.security).toEqual([{ session: [] }]);
+      expect(paths?.['/ai/connections']?.post?.security).toEqual([{ session: [] }]);
+      expect(paths?.['/ai/connections/{connectionId}/test']?.post?.security).toEqual([
+        { session: [] },
+      ]);
+      expect(paths?.['/ai/connections/{connectionId}/enabled']?.put?.security).toEqual([
+        { session: [] },
+      ]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('REQ-411: only workspace admins and owners can manage connections and API keys cannot', () => {
     const permission = permissionFor('POST', '/ai/connections');
     expect(permission).toEqual({ action: 'provider_connections:manage', target: 'workspace' });

@@ -95323,7 +95323,7 @@
       "get": {
         "tags": ["ai"],
         "description": "List provider connections for the signed-in workspace.",
-        "security": [{ "bearer": [] }],
+        "security": [{ "session": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -95932,7 +95932,7 @@
             }
           }
         },
-        "security": [{ "bearer": [] }],
+        "security": [{ "session": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -96630,7 +96630,7 @@
             "required": true
           }
         ],
-        "security": [{ "bearer": [] }],
+        "security": [{ "session": [] }],
         "responses": {
           "200": {
             "description": "Default Response",
@@ -97313,7 +97313,7 @@
             "required": true
           }
         ],
-        "security": [{ "bearer": [] }],
+        "security": [{ "session": [] }],
         "responses": {
           "200": {
             "description": "Default Response",

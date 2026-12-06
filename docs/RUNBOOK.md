@@ -462,11 +462,28 @@ The AI gateway is Prism-lite run as a product service under `RELAY_PROFILE=produ
 
 ### Provider connections
 
-1. Apply Prism migrations `0013_provider_connections` and `0014_request_workspaces` before deploying the gateway. If upgrading a gateway that already used provider connections, stop instances of the old version before applying 0014 so every later request records its workspace. With provider connections enabled, startup also checks the provider table grants. If migration 0013 warned that `prism_gateway` was absent, provision that role and run `GRANT SELECT, INSERT ON prism.provider_credentials TO prism_gateway` and `GRANT SELECT, INSERT, UPDATE (enabled) ON prism.provider_connections TO prism_gateway` as the migration owner.
+1. Apply Prism migrations `0013_provider_connections` through `0016_index_request_workspaces` before deploying the gateway. If upgrading a gateway that already used provider connections, stop instances of the old version before applying 0014 so every later request records its workspace. With provider connections enabled, startup also checks the provider table grants. If migration 0013 warned that `prism_gateway` was absent, provision that role and run `GRANT SELECT, INSERT ON prism.provider_credentials TO prism_gateway` and `GRANT SELECT, INSERT, UPDATE (enabled) ON prism.provider_connections TO prism_gateway` as the migration owner.
 2. On the production gateway, set `PRISM_PROVIDER_CONNECTIONS=true`, `PRISM_ADMIN_TOKEN`, and a separate 32-byte base64 `PRISM_PROVIDER_KEK` or `PRISM_PROVIDER_KEK_FILE`. Keep a copy of this wrapping key outside database backups. If you change it, retain the preceding key in `PRISM_PROVIDER_KEK_PREVIOUS` while credentials still use it.
 3. Set `PRISM_PROVIDER_ALLOWLIST` to a JSON array of exact provider and HTTPS base URL pairs. Each entry includes the supported model IDs and prices in micro-dollars per million tokens. For example, `[{"provider":"example","baseUrl":"https://models.example.com/v1","prices":{"chat":{"inputPerMillion":1000000,"outputPerMillion":2000000}}}]`. The gateway uses `/chat/completions` relative to the base URL for both calls and the credential probe. The probe sends a fixed prompt to the first registered model, requests one output token, and times out after at most three seconds. The provider may bill the probe. The gateway blocks private and reserved destinations and refuses redirects.
 4. On the Relay API, configure local sign-in (`RELAY_LOCAL_LOGIN=true`) or OIDC sign-in (`RELAY_OIDC_LOGIN=true`). Set `RELAY_PROVIDER_CONNECTIONS=true` with `RELAY_AI_GATEWAY=true`, `AI_GATEWAY_ADMIN_URL` and the matching `AI_GATEWAY_ADMIN_TOKEN` or `AI_GATEWAY_ADMIN_TOKEN_FILE`. The API checks the admin transport at startup. Use HTTPS, loopback HTTP or the exact trusted same-host origin described above. A workspace admin session can `POST /ai/connections` with `provider`, `baseUrl`, `models` and `apiKey`, then `POST /ai/connections/{connectionId}/test` to check the stored credential. New connections start disabled. Each workspace can register up to 100 connections, including disabled connections. Send `{"enabled":true}` or `{"enabled":false}` to `PUT /ai/connections/{connectionId}/enabled`. `GET /ai/connections` lists the workspace's connections and credential fingerprints and suffixes.
 5. Provision the workspace's virtual key in `prism.keys` as the migration owner. Set `workspace_id` to Relay's workspace ID, `key_hash` to the hex SHA-256 of a newly generated virtual key, and `allowed_models` to the permitted `connectionId/model` values. Keep the virtual key in the caller's secret store and send it as the bearer token. Send the same `connectionId/model` value in the completion's `model` field. Disable the connection to prevent new calls from selecting it.
+
+**On a large request log.** Apply pending Prism migrations through 0015 first. From a database at 0013, run the following as the Prism migration owner with `DATABASE_URL` pointing to the Prism database. Adjust the count if you are starting from another migration.
+
+```sh
+pnpm --filter @relay/prism-lite exec node-pg-migrate up 2 --schema prism --no-single-transaction
+```
+
+Then prebuild the index outside a transaction, following [Indexes on a large table](#indexes-on-a-large-table).
+
+```sql
+SET lock_timeout = '5s';
+CREATE INDEX CONCURRENTLY IF NOT EXISTS requests_workspace_created ON prism.requests
+  ((coalesce(workspace_id, 'ws_default')), created_at DESC, id DESC);
+RESET lock_timeout;
+```
+
+Resume the normal Prism migration command. Migration 0016 verifies that the index is valid and matches the expected definition. A database that already ran the original combined 0014 can reuse its index.
 
 ## Secrets store
 

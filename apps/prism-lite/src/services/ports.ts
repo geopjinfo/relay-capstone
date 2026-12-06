@@ -85,8 +85,8 @@ export interface Meter {
     readonly holdMicros: bigint;
     readonly holdForMs: number;
   }): Promise<Admission>;
-  /** Charges the real cost, capped at the hold. False when the sweeper expired it first. */
-  settle(reservationId: string, actualMicros: bigint): Promise<boolean>;
+  /** Charges the cost once. Workspace provider calls can charge past the hold or its expiry. */
+  settle(reservationId: string, actualMicros: bigint, fullCost?: boolean): Promise<boolean>;
   /**
    * Where a reservation ended up, or undefined when there is no such row. After a settle whose
    * reply was lost, this tells a commit that landed from a hold the sweeper took (REQ-529).
@@ -119,7 +119,7 @@ export interface RequestRow {
   readonly routeReason: string | null;
   /** Upstream calls started, fallbacks included. */
   readonly attempts: number;
-  /** What the ledger took: the cost capped at the hold when settled, else 0 (REQ-529). */
+  /** What the ledger took when settled, else 0 (REQ-529). */
   readonly chargedMicros: bigint;
   readonly chargeStatus: ChargeStatus;
 }

@@ -55,3 +55,10 @@ export function estimatePromptTokens(messages: readonly { readonly content: stri
   const chars = messages.reduce((n, m) => n + m.content.length, 0);
   return Math.max(1, Math.ceil(chars / 3));
 }
+
+/** Allow one token per UTF-8 byte plus room for each role, message framing and reply priming. */
+export function reserveProviderPromptTokens(
+  messages: readonly { readonly content: string }[],
+): number {
+  return messages.reduce((tokens, { content }) => tokens + Buffer.byteLength(content) + 16, 16);
+}

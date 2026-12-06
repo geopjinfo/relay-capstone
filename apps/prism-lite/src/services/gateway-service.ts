@@ -3,7 +3,13 @@ import { chainFor, type Target } from '../domain/aliases.js';
 import { errorBody, PrismError, StreamFailure, type PrismErrorCode } from '../domain/errors.js';
 import { hashKey, type VirtualKey } from '../domain/keys.js';
 import { AUTO_MODEL, routeAuto } from '../domain/router/router.js';
-import { costMicros, estimatePromptTokens, formatUsd, holdMicros } from '../domain/prices.js';
+import {
+  costMicros,
+  estimatePromptTokens,
+  formatUsd,
+  holdMicros,
+  reserveProviderPromptTokens,
+} from '../domain/prices.js';
 import { captureText } from '../domain/secret-refs.js';
 import type {
   CachedReply,
@@ -322,23 +328,23 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     reservationId: string,
     charged: bigint,
     hold: bigint,
+    fullCost = false,
   ): Promise<void> {
     try {
       let settled: boolean;
       let retried = false;
       try {
-        settled = await deps.meter.settle(reservationId, charged);
+        settled = await deps.meter.settle(reservationId, charged, fullCost);
       } catch {
         retried = true;
-        settled = await deps.meter.settle(reservationId, charged);
+        settled = await deps.meter.settle(reservationId, charged, fullCost);
       }
       if (
         settled ||
         (retried && (await deps.meter.reservationStatus(reservationId)) === 'settled')
       ) {
         row.chargeStatus = 'settled';
-        // The meter charges LEAST(actual, hold); the row says the same.
-        row.chargedMicros = charged < hold ? charged : hold;
+        row.chargedMicros = fullCost || charged < hold ? charged : hold;
       } else {
         row.chargeStatus = 'expired';
         deps.log.warn(
@@ -502,7 +508,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     }
     const hold = holdMicros(
       chain,
-      estimatePromptTokens(req.messages),
+      selected === undefined
+        ? estimatePromptTokens(req.messages)
+        : reserveProviderPromptTokens(req.messages),
       maxTokens,
       deps.catalog?.prices,
     );
@@ -620,7 +628,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
     } finally {
       // A failed call costs nothing; either way the hold is released (D-237). An open stream
       // settles when it ends instead.
-      if (!handedOver) await settle(row, reservationId, charged, hold);
+      if (!handedOver) await settle(row, reservationId, charged, hold, selected !== undefined);
     }
   }
 

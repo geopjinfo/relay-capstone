@@ -294,6 +294,8 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- Provider connections (REQ-411, D-910) reserve for UTF-8 input and message framing, settle full reported usage, and reject HTTP 200 upstream error envelopes without a charge. The production OpenAPI document lists session authentication for connection management.
+- Gateway request history (REQ-419, REQ-596, D-910) checks the admin URL transport at API startup, limits default-workspace retention to default and legacy requests, and separates the workspace column, backfill, and index migrations.
 - Outbound webhooks console (REQ-440): a test send is announced through the console's live region every time, even twice on one row, and the "queued" note goes away once the endpoint is disabled, Undo included.
 - Outbound webhooks (REQ-440): the masked read-back URL of a chat channel is refused whatever the case of its escapes or a trailing slash, a PATCH to an unknown endpoint is a 404 before the URL is judged, and the contract publishes `WebhookTestPayload`, the body a test send delivers to a standard endpoint.
 - Runtime limits credits an inherited setting to the org admin who set it (REQ-450, D-1230): setting reads add `org_changed_by` and `org_changed_at`, and the console shows the author and time of the level in effect.
