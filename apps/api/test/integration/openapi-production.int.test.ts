@@ -29,6 +29,7 @@ const FULL_PRODUCTION = {
   RELAY_SLACK_SIGNING_SECRET: 's'.repeat(32),
   RELAY_PUBLIC_URL: 'https://relay.example.com',
   RELAY_OPENAPI_IMPORT: 'true',
+  RELAY_COST_LEDGER: 'true',
   AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
   AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
 };

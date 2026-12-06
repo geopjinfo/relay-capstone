@@ -346,10 +346,10 @@ export const FLAG_REGISTRY: readonly FlagDefinition[] = [
   {
     name: 'RELAY_COST_LEDGER',
     description:
-      'AI cost ledger: workers record each model call with its tokens and cost in micro-dollars, from the provider when it says, else the versioned price table (REQ-281)',
+      'AI cost ledger: workers record each model call with its tokens and cost in micro-dollars, from the provider when it says, else the versioned price table; the api serves the spend at /stats/ai-spend (REQ-281)',
     graded: 'forced_off',
     defaults: { graded: false, production: false },
-    readBy: ['worker'],
+    readBy: ['api', 'worker'],
     reportInGraded: false,
   },
 ];

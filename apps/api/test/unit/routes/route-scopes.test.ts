@@ -338,6 +338,7 @@ describe('route scopes', () => {
       RELAY_AI_GATEWAY: 'true',
       RELAY_APPROVAL_POLICIES: 'true',
       RELAY_OPENAPI_IMPORT: 'true',
+      RELAY_COST_LEDGER: 'true',
       AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
       AI_GATEWAY_ADMIN_TOKEN: 'x'.repeat(32),
       RELAY_EXT_CATALOG: 'true',
@@ -351,7 +352,7 @@ describe('route scopes', () => {
     expect(Object.keys(ROUTE_SCOPES).sort()).toEqual(Object.keys(ROUTE_PERMISSIONS).sort());
   });
 
-  it('REQ-212, REQ-368, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
+  it('REQ-212, REQ-281, REQ-368, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
       'GET /ops/health': 'settings:manage',
@@ -406,6 +407,7 @@ describe('route scopes', () => {
       'GET /runs': 'runs:read',
       'GET /stats': 'runs:read',
       'GET /stats/failures': 'runs:read',
+      'GET /stats/ai-spend': 'runs:read',
       'GET /stats/workflows': 'runs:read',
       'GET /events': 'runs:read',
       'GET /runs/:runId': 'runs:read',

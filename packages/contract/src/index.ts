@@ -286,6 +286,8 @@ export {
   type ProfileResult,
 } from './flags.js';
 export {
+  AiSpend,
+  AiSpendQuery,
   FailureGroup,
   FailureStats,
   FailureStatsQuery,
