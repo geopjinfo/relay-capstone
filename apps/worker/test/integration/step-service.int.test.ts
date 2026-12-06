@@ -1110,7 +1110,39 @@ describe('step attempts and tokens', () => {
     ]);
   });
 
-  it('REQ-281: with the flag off (its default, and forced off under graded), nothing is booked', async () => {
+  it('REQ-281: a step that fails after its repair still books both calls, matching the run tokens', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    await service(2, { ai: ai(new FakeAiProvider({ mode: 'malformed' })) }, false, true).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const rows = await ledger(runId);
+    expect(rows.map((r) => r.call_no)).toEqual([1, 2]);
+    const booked = rows.reduce((n, r) => n + r.prompt_tokens + r.completion_tokens, 0);
+    expect((await usage(runId)).run).toMatchObject({ status: 'failed', ai_tokens_used: booked });
+  });
+
+  it('REQ-281: a run cancelled at the result checkpoint still books the calls it made', async () => {
+    const runId = await trigger(definition([triage]), { message: 'hi' });
+    const lease = await claim(runId);
+    const fake = new FakeAiProvider({ mode: 'canned' });
+    const cancelling: AiProvider = {
+      complete: async (req, signal) => {
+        const res = await fake.complete(req, signal);
+        await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [runId]);
+        return res;
+      },
+    };
+    await service(2, { ai: ai(cancelling) }, false, true).runHandler(lease, ctx());
+    const rows = await ledger(runId);
+    expect(rows).toHaveLength(1);
+    expect((await usage(runId)).run).toMatchObject({
+      status: 'cancelled',
+      ai_tokens_used: (rows[0]?.prompt_tokens ?? 0) + (rows[0]?.completion_tokens ?? 0),
+    });
+  });
+
+  it('REQ-281: with the flag off (its default), nothing is booked', async () => {
     const runId = await trigger(definition([triage]), { message: 'hi' });
     await service(2, { ai: ai(new FakeAiProvider({ mode: 'canned' })) }).runHandler(
       await claim(runId),

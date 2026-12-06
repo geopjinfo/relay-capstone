@@ -37,9 +37,17 @@ describe('cost calls', () => {
     }
   });
 
-  it("REQ-281: OpenRouter's usage.cost wins over the gateway header, and a bad one falls through", () => {
-    expect(providerCostMicros({ usage_cost_usd: '0.002', 'x-prism-cost-usd': '0.5' })).toBe(2_000n);
-    expect(providerCostMicros({ usage_cost_usd: '-3', 'x-prism-cost-usd': '0.000010' })).toBe(10n);
+  it("REQ-281: the gateway's charge wins over the body's usage.cost, and a bad one falls through", () => {
+    // A cache hit: the gateway charged nothing, and the stored body still says what the first call cost.
+    expect(
+      providerCostMicros({
+        usage_cost_usd: '0.002',
+        'x-prism-cost-usd': '0.000000',
+        'x-prism-cache': 'hit',
+      }),
+    ).toBe(0n);
+    expect(providerCostMicros({ usage_cost_usd: '0.002' })).toBe(2_000n);
+    expect(providerCostMicros({ usage_cost_usd: '0.000010', 'x-prism-cost-usd': '-3' })).toBe(10n);
     expect(providerCostMicros({ 'x-prism-cache': 'hit' })).toBeNull();
     expect(providerCostMicros(undefined)).toBeNull();
   });

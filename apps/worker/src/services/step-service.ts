@@ -591,11 +591,12 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
       () =>
         uow.transaction(async (repos) => {
           await repos.jobs.fence(lease);
-          // In the same transaction as the tokens on the run, so spend and tokens never disagree.
-          if (calls.length > 0) await repos.costLedger.record(lease, calls);
           // Read right after the fence (SAD 9h): the attempt is recorded as it ended, then the run
           // ends cancelled; a wait never parks and a failure never retries.
-          if (await repos.runs.cancelRequested(lease)) {
+          const cancelled = await repos.runs.cancelRequested(lease);
+          // Booked on both paths, in the transaction that adds the tokens to the run.
+          if (calls.length > 0) await repos.costLedger.record(lease, calls);
+          if (cancelled) {
             const err = await cancelError(repos, lease);
             const outcome = await repos.steps.write(lease, {
               ...base,

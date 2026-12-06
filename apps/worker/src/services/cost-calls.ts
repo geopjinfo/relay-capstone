@@ -1,8 +1,9 @@
 import type { StepResult } from '@relay/engine';
 import type { LedgerCall } from '@relay/db';
 
-// OpenRouter's `usage.cost` first (REQ-288), then Prism-lite's charge header (REQ-122).
-const COST_KEYS = ['usage_cost_usd', 'x-prism-cost-usd'] as const;
+// The gateway's charge first: on a cache hit it charges nothing but passes the stored body, with
+// its old `usage.cost`, through unchanged (REQ-280). Then OpenRouter's `usage.cost` (REQ-288).
+const COST_KEYS = ['x-prism-cost-usd', 'usage_cost_usd'] as const;
 
 // A plain dollar decimal under $10,000 with at most 12 places: what both sources send. Anything
 // else is a reply we can't trust to price a call, so the price table prices it instead.
