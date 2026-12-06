@@ -436,6 +436,18 @@ export interface AiBudgetsTable {
   updated_by: string | null;
 }
 
+/** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
+export interface AiBudgetHoldsTable {
+  run_id: string;
+  step_seq: number;
+  attempt: number;
+  workspace_id: string;
+  workflow_id: string;
+  hold_micros: ColumnType<string, string | bigint, string | bigint>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  created_at: ColumnType<Date, never, never>;
+}
+
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
 export interface SlackUserLinksTable {
   workspace_id: string;
@@ -830,6 +842,7 @@ export interface Database {
   ai_prices: AiPricesTable;
   ai_cost_ledger: AiCostLedgerTable;
   ai_budgets: AiBudgetsTable;
+  ai_budget_holds: AiBudgetHoldsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   integrations: IntegrationsTable;

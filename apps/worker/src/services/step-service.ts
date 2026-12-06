@@ -40,6 +40,7 @@ import { annotateAttempt, inAttemptSpan, inClaimSpan } from '../observability/tr
 import type { RunHandler, RunHandlerContext } from './run-handler.js';
 import { redactInput } from './redact-input.js';
 import { ledgerCalls } from './cost-calls.js';
+import { attemptHold, budgetExceeded, type AiBudgetHolds } from './budget-hold.js';
 import type { ConnectionResolver } from './connection-resolver.js';
 import type { SecretResolver } from './secret-resolver.js';
 
@@ -69,6 +70,11 @@ export interface StepServiceDeps {
   readonly enforceLimits?: boolean;
   /** RELAY_COST_LEDGER: each model call goes on the books in its result checkpoint (REQ-281). */
   readonly costLedger?: boolean;
+  /**
+   * RELAY_AI_BUDGETS: an AI step holds the most its attempt can cost against the workspace's
+   * budgets before it calls the model, and fails ai_budget_exceeded when that doesn't fit (REQ-417).
+   */
+  readonly aiBudgets?: AiBudgetHolds;
 }
 
 export type StepMetrics = Pick<
@@ -484,6 +490,35 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     return ended;
   }
 
+  /**
+   * Holds the most the AI attempt can cost against the run's budgets, in its own fenced
+   * transaction before the call (REQ-417). The refusal, if any, is the step's result.
+   */
+  async function holdBudget(
+    lease: Lease,
+    ctx: RunHandlerContext,
+    planned: PlannedStep,
+    attempt: number,
+    settings: AiBudgetHolds,
+  ): Promise<StepResult | null> {
+    const req = attemptHold(planned.input, settings, lease.leaseMs, {
+      stepSeq: planned.stepSeq,
+      attempt,
+    });
+    const res = await ctx.exclusive(() =>
+      uow.transaction(async (repos) => {
+        await repos.jobs.fence(lease);
+        return { ok: true, outcome: await repos.aiBudgetHolds.hold(lease, req) };
+      }),
+    );
+    if (res.outcome.kind === 'held') return null;
+    ctx.log.warn(
+      { budget_scope: res.outcome.scope, hold_micros: res.outcome.holdMicros },
+      'ai budget exceeded',
+    );
+    return budgetExceeded(res.outcome);
+  }
+
   /** Checkpoint 1 of a side effect: the dispatching row and its key commit before any call (D-022). */
   function persistDispatch(
     lease: Lease,
@@ -587,6 +622,7 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
         ? ledgerCalls({ stepSeq: planned.stepSeq, nodeId: planned.node.id }, attempt, result)
         : [];
 
+    const holds = deps.aiBudgets !== undefined && planned.nodeType === 'ai';
     const res = await ctx.exclusive(
       () =>
         uow.transaction(async (repos) => {
@@ -596,6 +632,8 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
           const cancelled = await repos.runs.cancelRequested(lease);
           // Booked on both paths, in the transaction that adds the tokens to the run.
           if (calls.length > 0) await repos.costLedger.record(lease, calls);
+          // The real cost is on the books now, so the attempt's hold stops counting (REQ-417).
+          if (holds) await repos.aiBudgetHolds.release(lease, planned.stepSeq, attempt);
           if (cancelled) {
             const err = await cancelError(repos, lease);
             const outcome = await repos.steps.write(lease, {
@@ -925,6 +963,10 @@ export function createStepService(deps: StepServiceDeps): { readonly runHandler:
     } else if (planned.result === undefined) {
       const cancelled = await cancelBeforeExecute(lease, ctx);
       if (cancelled !== null) return cancelled;
+    }
+    if (deps.aiBudgets !== undefined && planned.nodeType === 'ai' && planned.result === undefined) {
+      const refused = await holdBudget(lease, ctx, planned, attempt, deps.aiBudgets);
+      if (refused !== null) return commitResult(lease, ctx, p, planned, refused, attempt, null);
     }
     if (isAborted(ctx)) return { done: true, aborted: true };
     const { result, elapsedMs, blockedBeforeExecutor } = await execute(p, planned, attempt, ctx);

@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { attemptHold, budgetExceeded, usd } from '../../../src/services/budget-hold.js';
+
+const SETTINGS = { model: 'gpt-6-luna', maxTokens: 1_000, timeoutMs: 30_000 };
+
+describe('AI budget holds (REQ-417)', () => {
+  it('REQ-417: holds both calls of an attempt, the repair resending the prompt and a full reply', () => {
+    const input = { prompt: 'x'.repeat(2_999), output_schema: { type: 'object' } };
+    const req = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2 });
+    // First call: (2999 + 17 + 1000) chars / 3 = 1339 tokens. Repair: 1339 + 1000 + 1334.
+    expect(req).toEqual({
+      stepSeq: 3,
+      attempt: 2,
+      model: 'gpt-6-luna',
+      promptTokens: 1_339 + 3_673,
+      completionTokens: 2_000,
+      ttlMs: 80_000,
+    });
+  });
+
+  it('REQ-417: a longer prompt or a larger reply limit holds more', () => {
+    const at = { stepSeq: 1, attempt: 1 };
+    const small = attemptHold({ prompt: 'a' }, SETTINGS, 1, at);
+    const long = attemptHold({ prompt: 'a'.repeat(9_000) }, SETTINGS, 1, at);
+    const wide = attemptHold({ prompt: 'a' }, { ...SETTINGS, maxTokens: 4_000 }, 1, at);
+    expect(long.promptTokens).toBeGreaterThan(small.promptTokens);
+    expect(wide.completionTokens).toBe(8_000);
+  });
+
+  it('REQ-417: amounts are shown as dollars to the micro-dollar, past 2^53 without rounding', () => {
+    expect(usd('0')).toBe('$0.000000');
+    expect(usd('1234567')).toBe('$1.234567');
+    expect(usd('9007199254740993')).toBe('$9007199254.740993');
+  });
+
+  it('REQ-417: the refusal is permanent and names the budget, its spend, holds and the step cost', () => {
+    const result = budgetExceeded({
+      scope: 'workflow',
+      workflowId: 'wf_triage',
+      limitMicros: '5000000',
+      spentMicros: '4900000',
+      heldMicros: '50000',
+      holdMicros: '75000',
+    });
+    expect(result).toEqual({
+      kind: 'failed',
+      class: 'permanent',
+      error: {
+        code: 'ai_budget_exceeded',
+        message:
+          'the monthly AI budget of workflow wf_triage is $5.000000: $4.900000 spent and $0.050000 held by steps running now leave $0.050000, and this step can cost up to $0.075000',
+      },
+    });
+    const over = budgetExceeded({
+      scope: 'run',
+      workflowId: '',
+      limitMicros: '100',
+      spentMicros: '150',
+      heldMicros: '0',
+      holdMicros: '1',
+    });
+    expect(over.kind === 'failed' && over.error.message).toContain('the AI cap on each run');
+    expect(over.kind === 'failed' && over.error.message).toContain('leave $0.000000');
+  });
+});

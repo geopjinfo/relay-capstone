@@ -408,6 +408,15 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(connections === null ? {} : { connections }),
     enforceLimits: config.enforceLimits,
     costLedger: config.costLedger,
+    ...(config.aiBudgets
+      ? {
+          aiBudgets: {
+            model: config.ai.model,
+            maxTokens: config.ai.maxTokens,
+            timeoutMs: config.ai.timeoutMs,
+          },
+        }
+      : {}),
   });
   const features = declaredFeatures({
     ...(config.profile === 'production'

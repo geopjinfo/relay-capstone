@@ -299,6 +299,13 @@ export {
   type AiBudgetScope,
 } from './repositories/ai-budget-repository.js';
 export {
+  createAiBudgetHoldRepository,
+  type AiBudgetHoldRepository,
+  type BudgetShortfall,
+  type HoldOutcome,
+  type HoldRequest,
+} from './repositories/ai-budget-hold-repository.js';
+export {
   createCostLedgerRepository,
   type CostLedgerRepository,
   type LedgerCall,
