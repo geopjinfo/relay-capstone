@@ -2739,6 +2739,18 @@ Part one, budgets (D-1352):
 - Only owners and admins change budgets, from a signed-in session (`ai:manage`; no API key can), and each change is an `ai_budget_changed` audit event with the scope, workflow, and the limit before and after.
 - With the flag off, and always under graded, the routes are 404 and the graded OpenAPI document is unchanged. Nothing yet stops a call: the worker reads budgets from part two.
 
+### REQ-418 Cost and usage page (v2 Must, G8, size M)
+
+Dependencies REQ-126, REQ-281 and REQ-248. Decisions D-1380 onward. Console "AI usage": spend, tokens, calls, error and fallback rates and p50/p95 latency by workspace, workflow, node, route, connection and model over time; per-run cost on run detail; CSV export; panels for the forecast (REQ-429), anomaly flags (REQ-598) and insights (REQ-599). Built in parts: the page over the REQ-281 spend roll-ups; per-run cost on run detail; the api's breakdowns by node, model, route and connection with a daily series, latency and error and fallback rates; then the forecast, flag and insight panels as those REQs land.
+
+Part one, the page (D-1380):
+
+- A signed-in session opens `#/ai/usage`, titled "AI usage". A token tab gets a line asking for a session and makes no call. The main nav shows an "AI usage" link only in production with `RELAY_COST_LEDGER` on, read from the flags the shell already fetched; anywhere else the page says the usage page is off and calls nothing.
+- The page reads `GET /stats/ai-spend` once for the chosen window: the last hour, 24 hours, 7 days or 30 days (30 days by default, inside the api's 31-day cap). The window sits in the URL as `?range=`; an unknown value falls back to the default.
+- It shows the window's total cost, calls, prompt and completion tokens and unpriced calls; a table of workflows, dearest first, with calls, tokens, cost and share of the total, each linking to its workflow; and a table of the dearest runs, each linking to its run. When the api cut a list at 100 the page says the list is cut and the rows may not add up to the total. Costs are shown from the api's micro-dollar digits with no floating point.
+- "Download CSV" saves both tables as one CSV file named for the window, with cost as exact dollars. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a workflow id can't run as a spreadsheet formula.
+- No spend in the window shows an empty state. A 403 says the sign-in can't read usage; any other error shows the api's message and code. The page passes axe.
+
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 
 Connection added, key rotated or revoked, route changed, budget changed, capture toggled and external key minted are all `audit_events`; only owners and admins manage connections and budgets, editors pick routes, viewers see usage. Of those, only prompt capture exists so far (REQ-419); the rest land with REQ-411, REQ-412, REQ-415, REQ-417 and REQ-423, each auditing its own change with an `ai_` action and checking `ai:manage`. Decisions D-1261 onward.

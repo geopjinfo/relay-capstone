@@ -454,6 +454,43 @@ const aiRequestsRoute = createRoute({
   },
 });
 
+const AiUsagePage = lazy(async () => {
+  const module = await import('../routes/ai-usage-page.js');
+  return { default: module.AiUsagePage };
+});
+
+/** `#/ai/usage?range=`: AI spend from the cost ledger (REQ-418), its window in the URL. */
+const aiUsageRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'ai/usage',
+  validateSearch: (search: Record<string, unknown>): { range?: string | undefined } => ({
+    range: text(search['range']),
+  }),
+  component: function AiUsageRoute(): JSX.Element {
+    const search = aiUsageRoute.useSearch();
+    const navigate = aiUsageRoute.useNavigate();
+    const signedIn = useSignedIn();
+    if (!signedIn) {
+      return (
+        <section aria-labelledby="ai-usage-title">
+          <h1 id="ai-usage-title">AI usage</h1>
+          <p>The AI usage page needs a signed-in session. A token tab can&apos;t open it.</p>
+        </section>
+      );
+    }
+    return (
+      <Suspense fallback={<Loading />}>
+        <AiUsagePage
+          search={search}
+          onChange={(next) => {
+            void navigate({ search: next });
+          }}
+        />
+      </Suspense>
+    );
+  },
+});
+
 const AppearancePage = lazy(async () => {
   const module = await import('../routes/settings-page.js');
   return { default: module.AppearancePage };
@@ -552,6 +589,7 @@ export const routeTree = rootRoute.addChildren([
   approvalCardRoute,
   auditRoute,
   aiRequestsRoute,
+  aiUsageRoute,
   integrationsRoute,
   settingsRoute,
   adminRoute,

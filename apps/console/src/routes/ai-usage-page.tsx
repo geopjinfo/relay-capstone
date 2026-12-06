@@ -1,0 +1,273 @@
+import { useState, type JSX, type ReactNode } from 'react';
+import type { AiSpend } from '@relay/contract';
+import { ApiError } from '../api/api-fetch.js';
+import { formatMicros } from '../app/ai-request-filter.js';
+import {
+  SPEND_LIST_MAX,
+  parseUsageRange,
+  shareOf,
+  usageCsv,
+  usageParams,
+} from '../app/ai-usage.js';
+import { TIME_RANGES, toTimeRange, type TimeRange } from '../app/run-filter.js';
+import { hrefFor } from '../app/router.js';
+import { Button } from '../components/button.js';
+import { EmptyState } from '../components/empty-state.js';
+import { ErrorBanner } from '../components/error-banner.js';
+import { Loading } from '../components/loading.js';
+import { Time } from '../components/time.js';
+import { useAiSpend } from '../hooks/use-ai-spend.js';
+import { costLedgerEnabled, useBootFlagsQuery } from '../hooks/use-profile.js';
+
+/** `#/ai/usage?range=`: the window, kept as text so an unknown value falls back, not 404s. */
+export interface AiUsageSearch {
+  range?: string | undefined;
+}
+
+const CELL =
+  'max-md:flex max-md:gap-2 max-md:border-0 max-md:py-0.5 max-md:before:w-24 ' +
+  'max-md:before:shrink-0 max-md:before:text-fg-muted max-md:before:content-[attr(data-label)]';
+const NUM = `${CELL} tabular-nums`;
+
+const count = (n: number): string => n.toLocaleString('en-US');
+
+function Tile(props: { label: string; children: ReactNode }): JSX.Element {
+  return (
+    <div className="grid content-start gap-1 rounded-control border border-border bg-surface p-3">
+      <dt className="text-sm text-fg-muted">{props.label}</dt>
+      <dd className="m-0 text-2xl font-medium tabular-nums">{props.children}</dd>
+    </div>
+  );
+}
+
+function SpendTable(props: {
+  caption: string;
+  headers: readonly string[];
+  children: ReactNode;
+}): JSX.Element {
+  return (
+    <div className="overflow-x-auto">
+      <table role="table" className="max-md:block">
+        <caption className="text-left label-caps text-fg-muted">{props.caption}</caption>
+        <thead role="rowgroup" className="max-md:sr-only">
+          <tr role="row">
+            {props.headers.map((h) => (
+              <th key={h} role="columnheader" scope="col">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup" className="max-md:grid max-md:gap-2">
+          {props.children}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const ROW = 'max-md:block max-md:rounded-control max-md:border max-md:border-border max-md:p-2';
+
+function download(spend: AiSpend, range: TimeRange): void {
+  const url = URL.createObjectURL(new Blob([usageCsv(spend)], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `ai-usage-${range}-${spend.to.slice(0, 10)}.csv`;
+  link.click();
+  // After the click's task, so the browser has started the download before the URL goes.
+  setTimeout(() => {
+    URL.revokeObjectURL(url);
+  }, 0);
+}
+
+function Usage(props: { spend: AiSpend }): JSX.Element {
+  const { spend } = props;
+  const { total } = spend;
+  const cut = spend.workflows.length >= SPEND_LIST_MAX || spend.runs.length >= SPEND_LIST_MAX;
+  return (
+    <>
+      <dl className="m-0 grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2">
+        <Tile label="Spend">{formatMicros(total.cost_micros)}</Tile>
+        <Tile label="Model calls">{count(total.calls)}</Tile>
+        <Tile label="Tokens in / out">
+          {count(total.prompt_tokens)} / {count(total.completion_tokens)}
+        </Tile>
+        <Tile label="Unpriced calls">{count(total.unpriced_calls)}</Tile>
+      </dl>
+      {total.unpriced_calls > 0 && (
+        <p className="m-0 text-sm text-fg-muted">
+          Unpriced calls had no provider cost and no price for their model, so they add nothing to
+          spend.
+        </p>
+      )}
+      {cut && (
+        <p className="m-0 text-sm">
+          Only the dearest {SPEND_LIST_MAX} workflows and runs are listed, so the rows may not add
+          up to the total. The total counts every call.
+        </p>
+      )}
+      <SpendTable
+        caption="Spend by workflow, dearest first"
+        headers={['Workflow', 'Calls', 'Tokens in', 'Tokens out', 'Unpriced', 'Cost', 'Share']}
+      >
+        {spend.workflows.map((w) => (
+          <tr role="row" key={w.workflow_id} className={ROW}>
+            <td role="cell" data-label="Workflow" className={`${CELL} font-mono text-xs`}>
+              <a href={hrefFor({ name: 'workflow', workflowId: w.workflow_id })}>{w.workflow_id}</a>
+            </td>
+            <td role="cell" data-label="Calls" className={NUM}>
+              {count(w.calls)}
+            </td>
+            <td role="cell" data-label="Tokens in" className={NUM}>
+              {count(w.prompt_tokens)}
+            </td>
+            <td role="cell" data-label="Tokens out" className={NUM}>
+              {count(w.completion_tokens)}
+            </td>
+            <td role="cell" data-label="Unpriced" className={NUM}>
+              {count(w.unpriced_calls)}
+            </td>
+            <td role="cell" data-label="Cost" className={NUM}>
+              {formatMicros(w.cost_micros)}
+            </td>
+            <td role="cell" data-label="Share" className={NUM}>
+              {shareOf(w.cost_micros, total.cost_micros)}
+            </td>
+          </tr>
+        ))}
+      </SpendTable>
+      <SpendTable
+        caption="Dearest runs"
+        headers={['Run', 'Workflow', 'Calls', 'Tokens in', 'Tokens out', 'Cost']}
+      >
+        {spend.runs.map((r) => (
+          <tr role="row" key={r.run_id} className={ROW}>
+            <td role="cell" data-label="Run" className={`${CELL} font-mono text-xs`}>
+              <a href={hrefFor({ name: 'run', runId: r.run_id })}>{r.run_id}</a>
+            </td>
+            <td role="cell" data-label="Workflow" className={`${CELL} font-mono text-xs`}>
+              {r.workflow_id}
+            </td>
+            <td role="cell" data-label="Calls" className={NUM}>
+              {count(r.calls)}
+            </td>
+            <td role="cell" data-label="Tokens in" className={NUM}>
+              {count(r.prompt_tokens)}
+            </td>
+            <td role="cell" data-label="Tokens out" className={NUM}>
+              {count(r.completion_tokens)}
+            </td>
+            <td role="cell" data-label="Cost" className={NUM}>
+              {formatMicros(r.cost_micros)}
+            </td>
+          </tr>
+        ))}
+      </SpendTable>
+    </>
+  );
+}
+
+/**
+ * Spend for one window (REQ-418 part one). Remounted per window by the page, so the window's
+ * start belongs to one read and moving between windows never mixes two snapshots.
+ */
+export function AiUsage(props: {
+  range: TimeRange;
+  onRange: (range: TimeRange) => void;
+}): JSX.Element {
+  const { range } = props;
+  const [params] = useState(() => usageParams(range, Date.now()));
+  const spend = useAiSpend(params);
+  if (spend.error instanceof ApiError && spend.error.status === 403) {
+    return <p className="m-0 text-fg-muted">Your sign-in can&apos;t read AI usage.</p>;
+  }
+  const data = spend.data;
+  return (
+    <div className="grid min-w-0 content-start gap-4">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="grid gap-1 label-caps text-fg-muted">
+          Window
+          <select
+            className="font-sans text-sm normal-case tracking-normal text-fg"
+            value={range}
+            onChange={(e) => {
+              const next = toTimeRange(e.currentTarget.value);
+              if (next !== null) props.onRange(next);
+            }}
+          >
+            {Object.entries(TIME_RANGES).map(([key, r]) => (
+              <option key={key} value={key}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {data !== undefined && data.total.calls > 0 && (
+          <Button
+            variant="secondary"
+            onClick={() => {
+              download(data, range);
+            }}
+          >
+            Download CSV
+          </Button>
+        )}
+      </div>
+      {data !== undefined && (
+        <p className="m-0 text-sm text-fg-muted">
+          From <Time value={data.from} /> to <Time value={data.to} />, UTC.
+        </p>
+      )}
+      {spend.isPending && <Loading />}
+      {spend.error !== null && (
+        <ErrorBanner error={spend.error} onRetry={() => void spend.refetch()} />
+      )}
+      {data !== undefined &&
+        (data.total.calls === 0 ? (
+          <EmptyState title="No AI spend in this window">
+            AI steps book each model call here, with its tokens and cost, once they run.
+          </EmptyState>
+        ) : (
+          <Usage spend={data} />
+        ))}
+    </div>
+  );
+}
+
+/**
+ * `#/ai/usage` for a signed-in session (REQ-418): spend when the api serves it, production with
+ * `RELAY_COST_LEDGER` on, and a plain line otherwise, so no call goes to a route that is 404.
+ */
+export function AiUsagePage(props: {
+  search: AiUsageSearch;
+  onChange: (search: AiUsageSearch) => void;
+}): JSX.Element {
+  const flags = useBootFlagsQuery();
+  const range = parseUsageRange(props.search.range);
+  return (
+    <section aria-labelledby="ai-usage-title" className="grid content-start gap-3">
+      <h1 id="ai-usage-title">AI usage</h1>
+      <p className="m-0 max-w-prose text-sm text-fg-muted">
+        What AI steps spent: model calls, tokens and cost from the cost ledger, in total, by
+        workflow and for the dearest runs.
+      </p>
+      {flags.isPending ? (
+        <Loading />
+      ) : flags.isError ? (
+        <ErrorBanner error={flags.error} onRetry={() => void flags.refetch()} />
+      ) : costLedgerEnabled(flags.data) ? (
+        <AiUsage
+          key={range}
+          range={range}
+          onRange={(next) => {
+            props.onChange({ range: next });
+          }}
+        />
+      ) : (
+        <p className="m-0">
+          The AI usage page is off. It needs the production profile with RELAY_COST_LEDGER on.
+        </p>
+      )}
+    </section>
+  );
+}
