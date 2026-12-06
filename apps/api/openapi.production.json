@@ -94489,7 +94489,7 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 256,
-                            "pattern": "^[\\x21-\\x7e]+$"
+                            "pattern": "^[\\x21-\\x7e](?:[\\x20-\\x7e]*[\\x21-\\x7e])?$"
                           },
                           "scope": {
                             "type": "string",
