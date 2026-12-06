@@ -1,0 +1,162 @@
+openapi: 3.1.0
+info:
+  title: Shapes
+  version: '2'
+servers:
+  - url: https://shapes.example.com/v2
+paths:
+  /folders/{folderId}:
+    parameters:
+      - name: folderId
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getFolder
+      summary: Read a folder and everything under it
+      responses:
+        '200':
+          description: The folder
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Folder'
+  /shapes:
+    post:
+      operationId: createShape
+      summary: Create a shape
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Shape'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredShape'
+  /people/{personId}:
+    get:
+      operationId: getPerson
+      parameters:
+        - name: personId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: A person and the team they lead
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Person'
+  /search:
+    get:
+      operationId: search
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: Mixed results
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  anyOf:
+                    - $ref: '#/components/schemas/Folder'
+                    - $ref: '#/components/schemas/Person'
+                    - type: 'null'
+components:
+  schemas:
+    # Direct cycle: a folder holds folders.
+    Folder:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        parent:
+          oneOf:
+            - $ref: '#/components/schemas/Folder'
+            - type: 'null'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/Folder'
+    # Mutual cycle: a person leads a team whose members are people.
+    Person:
+      type: object
+      required: [id]
+      properties:
+        id:
+          type: integer
+        team:
+          $ref: '#/components/schemas/Team'
+    Team:
+      type: object
+      properties:
+        lead:
+          $ref: '#/components/schemas/Person'
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/Person'
+    # oneOf with a discriminator, each branch an allOf over a shared base.
+    Shape:
+      oneOf:
+        - $ref: '#/components/schemas/Circle'
+        - $ref: '#/components/schemas/Square'
+      discriminator:
+        propertyName: kind
+        mapping:
+          circle: '#/components/schemas/Circle'
+          square: '#/components/schemas/Square'
+    ShapeBase:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [circle, square]
+        label:
+          type: [string, 'null']
+    Circle:
+      allOf:
+        - $ref: '#/components/schemas/ShapeBase'
+        - type: object
+          required: [radius]
+          properties:
+            radius:
+              type: number
+              exclusiveMinimum: 0
+    Square:
+      allOf:
+        - $ref: '#/components/schemas/ShapeBase'
+        - type: object
+          required: [side]
+          properties:
+            side:
+              type: number
+              exclusiveMinimum: 0
+    StoredShape:
+      allOf:
+        - $ref: '#/components/schemas/Shape'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string

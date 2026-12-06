@@ -103885,7 +103885,7 @@
                   "spec": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 5242880,
+                    "maxLength": 16777216,
                     "description": "The OpenAPI 3.0 or 3.1 document, as JSON or YAML text"
                   }
                 },

@@ -7,7 +7,7 @@ const pets = readFileSync(
   'utf8',
 );
 
-/** A spec near the importer's 5 MB cap: thousands of operations, each with its own body schema. */
+/** A large spec: thousands of operations, each with its own body schema. */
 function bigSpec(operations: number, fields = 20): string {
   const paths: Record<string, unknown> = {};
   for (let i = 0; i < operations; i += 1) {

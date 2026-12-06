@@ -15,8 +15,9 @@ export interface ImportWorkerLimits {
   /** Imports running at once in this process; more answer `import_busy` straight away. */
   readonly maxConcurrent: number;
   /**
-   * The thread's old-generation heap. A 5 MB spec with a 16 MB result fits well under it. V8
-   * takes `--max-old-space-size` process-wide, so with that in NODE_OPTIONS this cap is ignored.
+   * The thread's old-generation heap. Measured peaks: GitHub's 14 MB JSON spec under 100 MB, a
+   * 5 MB YAML spec about 170 MB (EXPERIMENTS.md). V8 takes `--max-old-space-size` process-wide,
+   * so with that in NODE_OPTIONS this cap is ignored.
    */
   readonly maxHeapMb: number;
 }
@@ -31,13 +32,13 @@ function isImportResult(m: unknown): m is ImportResult {
 export const IMPORT_WORKER_LIMITS: ImportWorkerLimits = {
   timeoutMs: 15_000,
   maxConcurrent: 2,
-  maxHeapMb: 512,
+  maxHeapMb: 256,
 };
 
 /**
  * Runs the importer on its own thread (REQ-493 part two). Its caps keep the work linear, but a
- * 5 MB spec still takes a while to parse and convert: on a thread it neither blocks the api's
- * event loop nor grows its heap, and a stuck or oversized import is cut off rather than waited on.
+ * 14 MB spec still takes about a second to parse and convert: on a thread it neither blocks the
+ * api's event loop nor grows its heap, and a stuck or oversized import is cut off rather than waited on.
  */
 export function createSpecImporter(
   limits: ImportWorkerLimits = IMPORT_WORKER_LIMITS,

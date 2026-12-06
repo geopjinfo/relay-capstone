@@ -205,6 +205,42 @@ describe('/integrations (production profile, RELAY_OPENAPI_IMPORT on)', () => {
     expect(errorOf(huge.body).code).toBe('invalid_request');
   });
 
+  it("REQ-496: a JSON spec the size of GitHub's fits the route body limit and imports on the thread", async () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 13 }, (_, p) => [
+        `field_${String(p)}`,
+        { type: 'string', maxLength: 80, description: 'd'.repeat(120) },
+      ]),
+    );
+    const schema = { type: 'object', properties };
+    const paths = Object.fromEntries(
+      Array.from({ length: 2000 }, (_, i) => [
+        `/things/${String(i)}`,
+        {
+          post: {
+            operationId: `make_${String(i)}`,
+            description: 'x'.repeat(900),
+            requestBody: { content: { 'application/json': { schema } } },
+            responses: {
+              '200': { description: 'ok', content: { 'application/json': { schema } } },
+            },
+          },
+        },
+      ]),
+    );
+    const spec = JSON.stringify(
+      { openapi: '3.1.0', info: { title: 'Big', version: '1' }, paths },
+      null,
+      1,
+    );
+    // GitHub's REST spec is 14.5 MB, and 15.7 MB once escaped into the request body.
+    expect(spec.length).toBeGreaterThan(14_548_958);
+    expect(JSON.stringify({ spec }).length).toBeGreaterThan(15_739_902);
+    const res = await put(h, 'Big', spec);
+    expect(res.statusCode, res.body.slice(0, 300)).toBe(201);
+    expect(await count(h, 'integration_operations', 'Big')).toBe(2000);
+  }, 60_000);
+
   it('REQ-493: a spec holding a NUL character is refused as spec_refused, not a 500', async () => {
     const spec = PETS_JSON.replace('"title": "Pets"', '"title": "Pets\\u0000"');
     expect(spec).not.toBe(PETS_JSON);

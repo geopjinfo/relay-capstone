@@ -9,8 +9,8 @@ export const IntegrationName = z
   .string()
   .regex(SECRET_NAME_PATTERN, 'must be a letter, then letters, digits or _ (at most 64)');
 
-/** The importer's own cap is 5 MB of UTF-8; this bounds the JSON string before it runs. */
-export const INTEGRATION_SPEC_MAX_CHARS = 5 * 1024 * 1024;
+/** The importer's own cap is 16 MB of UTF-8; this bounds the JSON string before it runs. */
+export const INTEGRATION_SPEC_MAX_CHARS = 16 * 1024 * 1024;
 
 export const IntegrationParams = z.strictObject({ name: IntegrationName });
 export const IntegrationOperationParams = z.strictObject({
