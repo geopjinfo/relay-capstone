@@ -113,4 +113,17 @@ describe('declared engine features', () => {
     expect(codeOnly).not.toContain('match_input_step');
     expect(codeOnly).not.toContain('send_email_step');
   });
+
+  it('REQ-463: a worker that runs send_email also declares send_email_rich; one without it does not', () => {
+    expect(
+      declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: ['send_email'],
+      }),
+    ).toEqual(expect.arrayContaining(['send_email_step', 'send_email_rich']));
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: ['code'] }),
+    ).not.toContain('send_email_rich');
+  });
 });

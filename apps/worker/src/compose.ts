@@ -45,6 +45,7 @@ import {
   delayExecutor,
   httpRequestExecutor,
   loadCatalogs,
+  SEND_EMAIL_ATTACHMENT_BYTES_MAX,
   sendEmailExecutor,
   notifyExecutor,
   orderActionExecutor,
@@ -97,6 +98,22 @@ export function guardedDispatcher(
 }
 
 /**
+ * The client send_email fetches attachments with (REQ-463): the same SSRF guard and timeout as
+ * every workflow-driven call. UPSTREAM_MAX_RESPONSE_BYTES only lowers per call, so it gets the
+ * attachment budget as its own cap (D-1342).
+ */
+export function attachmentHttpClient(
+  config: Pick<WorkerConfig, 'mockWorld'>,
+  guard: ReturnType<typeof guardedDispatcher>,
+): HttpSideEffectClient {
+  return new HttpSideEffectClient({
+    timeoutMs: config.mockWorld.timeoutMs,
+    maxResponseBytes: SEND_EMAIL_ATTACHMENT_BYTES_MAX,
+    ...(guard === null ? {} : { dispatcher: guard }),
+  });
+}
+
+/**
  * What a worker declares (REQ-223b, D-313): a feature only when its code is configured, so a
  * worker with the store off never claims a run that pinned secrets, and the api's start guard
  * sees which workers enforce limits (REQ-234). Every worker's claim honours the priority credit,
@@ -126,6 +143,8 @@ export function declaredFeatures(on: {
       ? []
       : ['failed_run_recovery', recoveryCeilingFeature(on.recoveryStepCeiling)]),
     ...extensionStepFeatures(on.extensionNodeTypes ?? []),
+    // Every worker that runs send_email from REQ-463 on sends its html and attachments.
+    ...(on.extensionNodeTypes?.includes('send_email') === true ? ['send_email_rich'] : []),
   ];
 }
 
@@ -134,6 +153,12 @@ export function workerExecutors(
   config: Pick<WorkerConfig, 'mockWorld' | 'ai' | 'email'>,
   deps: {
     readonly client: SideEffectClient;
+    /**
+     * Fetches send_email attachments: the same guard and timeout as `client`, with the 10 MiB
+     * attachment budget as its cap (REQ-463). Without it a step with attachments fails with
+     * email_unavailable, never with a smaller cap than the budget it reports.
+     */
+    readonly attachmentClient?: SideEffectClient;
     readonly provider: AiProvider;
     /** The extension catalog's node types; empty under graded. */
     readonly extensionNodeTypes?: readonly string[];
@@ -176,6 +201,9 @@ export function workerExecutors(
             transport: emailTransport(config, client),
             from: config.email.from,
             allowedDomains: config.email.allowedDomains,
+            ...(deps.attachmentClient === undefined
+              ? {}
+              : { attachmentClient: deps.attachmentClient }),
           }),
         }
       : {}),
@@ -264,6 +292,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
     ...(guard === null ? {} : { dispatcher: guard }),
   });
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
+  const attachmentHttp = attachmentHttpClient(config, guard);
+  const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
   // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
   const provider = tracedAiProvider(
@@ -280,6 +310,7 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   );
   const executors = workerExecutors(config, {
     client,
+    attachmentClient,
     provider,
     extensionNodeTypes: catalogs.extension?.nodeTypes ?? [],
   });

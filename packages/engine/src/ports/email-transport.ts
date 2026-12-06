@@ -1,9 +1,18 @@
+/** A file the worker already fetched (REQ-463); the transport sends these bytes as they are. */
+export interface EmailAttachment {
+  readonly filename: string;
+  readonly content: Uint8Array;
+}
+
 /** One email as a transport sends it (REQ-626). The sender is the worker's, never the run's. */
 export interface EmailMessage {
   readonly from: string;
   readonly to: string;
   readonly subject: string;
   readonly text: string;
+  /** Sent beside text; template values in it are already escaped (REQ-463). */
+  readonly html?: string;
+  readonly attachments?: readonly EmailAttachment[];
   readonly replyTo?: string;
 }
 

@@ -3,6 +3,7 @@ import {
   withHttpRequestParams,
 } from '../executors/http-request-params.js';
 import { MAX_DELAY_SECONDS } from '../executors/delay.js';
+import { sendEmailParamProblems } from '../executors/send-email-params.js';
 import { EVENT_NAME_PATTERN } from '../executors/wait-event.js';
 import type {
   Catalog,
@@ -927,6 +928,9 @@ export function validateDefinition(
             : 'credential is a secret reference, which needs RELAY_SECRETS',
         );
       }
+      if (spec.type === 'send_email')
+        for (const problem of sendEmailParamProblems(node.params ?? {}))
+          issues.error('invalid_param_type', `${base}.params.${problem.path}`, problem.message);
       checkTemplates(node, spec, base, byId, issues);
       checkEdgeShape(node, spec, base, issues);
       if (options.secrets === true) checkSecretRefs(node, base, issues);

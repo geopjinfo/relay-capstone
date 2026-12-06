@@ -129,4 +129,24 @@ describe('Resend transport (REQ-626)', () => {
     expect(JSON.stringify(err)).not.toContain('re_test_key');
     expect(err instanceof Error ? err.message : '').not.toContain('re_test_key');
   });
+
+  it('REQ-463: sends html beside text and each attachment as base64 content with its name', async () => {
+    const client = new Fake(() => ({ status: 200, body: { id: 'em_7' }, replayed: false }));
+    await new ResendTransport({ client }).send(
+      {
+        ...message,
+        html: '<p>Thanks.</p>',
+        attachments: [{ filename: 'invoice.pdf', content: new Uint8Array([0, 255, 37, 80]) }],
+      },
+      options,
+    );
+    expect(client.requests[0]?.body).toEqual({
+      from: 'Support <support@shop.test>',
+      to: ['ana@example.com'],
+      subject: 'Hello',
+      text: 'Thanks.',
+      html: '<p>Thanks.</p>',
+      attachments: [{ filename: 'invoice.pdf', content: 'AP8lUA==' }],
+    });
+  });
 });
