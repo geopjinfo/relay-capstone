@@ -73,6 +73,13 @@ export interface ConnectionGrantRepository {
     reason: GrantRevokedReason,
   ): Promise<boolean>;
   release(workspaceId: string, name: string, owner: string): Promise<void>;
+  /**
+   * Makes the live grant's access token due now, only while it is still `sent` and the grant has
+   * a refresh token: the target refused it (REQ-466 part three). A token another worker already
+   * replaced is left alone, and a grant with no refresh token is never made due early, since a
+   * due grant without one is revoked. True when it changed the row.
+   */
+  expire(workspaceId: string, name: string, sent: Buffer): Promise<boolean>;
 }
 
 const refreshAt = (expiresIn: number) =>
@@ -237,6 +244,17 @@ export function createConnectionGrantRepository(db: Kysely<Database>): Connectio
         .set({ lease_owner: null, lease_expires_at: null, updated_at: sql<Date>`now()` })
         .where('lease_owner', '=', owner)
         .execute();
+    },
+
+    async expire(workspaceId, name, sent) {
+      const res = await row(workspaceId, name)
+        .set({ refresh_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .where('status', '=', 'granted')
+        .where('access_ciphertext', '=', sent)
+        .where('refresh_ciphertext', 'is not', null)
+        .where('refresh_at', '>', sql<Date>`now()`)
+        .executeTakeFirst();
+      return res.numUpdatedRows === 1n;
     },
   };
 }

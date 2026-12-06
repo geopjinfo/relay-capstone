@@ -31,7 +31,23 @@ export type RefreshToken = (
 ) => Promise<RefreshOutcome>;
 
 export type TokenOutcome =
-  { readonly ok: true; readonly token: string } | { readonly ok: false; readonly result: Failed };
+  | {
+      readonly ok: true;
+      readonly token: string;
+      /** The stored copy this token is, so a 401 can expire that copy only; null when not stored. */
+      readonly stored: Buffer | null;
+    }
+  | { readonly ok: false; readonly result: Failed };
+
+/** Which stored token a step sent, so a 401 from its target can make that one due (part three). */
+export type SentToken =
+  | {
+      readonly kind: 'version';
+      readonly name: string;
+      readonly version: number;
+      readonly stored: Buffer;
+    }
+  | { readonly kind: 'grant'; readonly name: string; readonly stored: Buffer };
 
 /** Calls a version's token endpoint; the clients' fetchClientCredentialsToken in production. */
 export type FetchToken = (
@@ -64,6 +80,11 @@ export interface OAuth2Tokens {
     dataKey: Buffer,
     signal: AbortSignal,
   ): Promise<TokenOutcome>;
+  /**
+   * The target answered 401 to this token: make it due, so the next read refreshes. A token
+   * another worker has already replaced is left alone, so one 401 never costs two refreshes.
+   */
+  rejected(workspaceId: string, sent: SentToken): Promise<void>;
 }
 
 const failed = (
@@ -131,7 +152,11 @@ export function createOAuth2Tokens(deps: {
       for (;;) {
         const cached = await tx((r) => r.read(workspaceId, name, version));
         if (cached?.fresh != null) {
-          return { ok: true, token: deps.cipher.open(dataKey, ref, cached.fresh) };
+          return {
+            ok: true,
+            token: deps.cipher.open(dataKey, ref, cached.fresh),
+            stored: cached.fresh,
+          };
         }
         if (cached?.leaseHeld !== true) {
           // A unique owner per claim, so a worker's own earlier claim never reads as this one.
@@ -163,17 +188,11 @@ export function createOAuth2Tokens(deps: {
           throw err;
         }
         // A holder that lost its lease stores nothing, but the token it got is still valid.
-        await tx((r) =>
-          r.store(
-            workspaceId,
-            name,
-            version,
-            owner,
-            deps.cipher.seal(dataKey, ref, issued.accessToken),
-            issued.expiresInSeconds,
-          ),
+        const sealed = deps.cipher.seal(dataKey, ref, issued.accessToken);
+        const stored = await tx((r) =>
+          r.store(workspaceId, name, version, owner, sealed, issued.expiresInSeconds),
         );
-        return { ok: true, token: issued.accessToken };
+        return { ok: true, token: issued.accessToken, stored: stored ? sealed : null };
       }
     },
 
@@ -208,7 +227,11 @@ export function createOAuth2Tokens(deps: {
           );
         }
         if (grant.freshAccess !== null) {
-          return { ok: true, token: deps.cipher.open(dataKey, accessRef, grant.freshAccess) };
+          return {
+            ok: true,
+            token: deps.cipher.open(dataKey, accessRef, grant.freshAccess),
+            stored: grant.freshAccess,
+          };
         }
         if (!grant.leaseHeld) {
           const owner = newOwner();
@@ -260,20 +283,34 @@ export function createOAuth2Tokens(deps: {
         const issued = outcome.token;
         // A new consent may have replaced the grant meanwhile; then this stores nothing, and the
         // token it got is still valid for this one step.
-        await gtx((r) =>
+        const sealedAccess = deps.cipher.seal(dataKey, accessRef, issued.accessToken);
+        const stored = await gtx((r) =>
           r.store(
             workspaceId,
             name,
             owner,
-            deps.cipher.seal(dataKey, accessRef, issued.accessToken),
+            sealedAccess,
             issued.expiresInSeconds,
             issued.refreshToken === undefined
               ? null
               : deps.cipher.seal(dataKey, refreshRef, issued.refreshToken),
           ),
         );
-        return { ok: true, token: issued.accessToken };
+        return { ok: true, token: issued.accessToken, stored: stored ? sealedAccess : null };
       }
+    },
+
+    async rejected(workspaceId, sent) {
+      if (sent.kind === 'version') {
+        await tx((r) => r.expire(workspaceId, sent.name, sent.version, sent.stored));
+        return;
+      }
+      const grants = deps.grants;
+      if (grants === undefined) return;
+      await grants.uow.transaction(async ({ connectionGrants }) => {
+        await connectionGrants.expire(workspaceId, sent.name, sent.stored);
+        return { ok: true };
+      });
     },
   };
 }

@@ -105,6 +105,21 @@ describe('connection token cache (REQ-466)', () => {
     expect(await repo().claim(WS, name, 1, 'w2')).toBe(false);
   });
 
+  it('REQ-466 part three: a token the target refused is made due only while it is still the stored one', async () => {
+    const name = await connection();
+    expect(await repo().claim(WS, name, 1, 'w1')).toBe(true);
+    expect(await repo().store(WS, name, 1, 'w1', Buffer.from('tok-a'), 3_600)).toBe(true);
+    // A refusal of a token already replaced changes nothing.
+    expect(await repo().expire(WS, name, 1, Buffer.from('tok-old'))).toBe(false);
+    expect(await repo().read(WS, name, 1)).toEqual({
+      fresh: Buffer.from('tok-a'),
+      leaseHeld: false,
+    });
+    expect(await repo().expire(WS, name, 1, Buffer.from('tok-a'))).toBe(true);
+    expect(await repo().read(WS, name, 1)).toEqual({ fresh: null, leaseHeld: false });
+    expect(await repo().claim(WS, name, 1, 'w2')).toBe(true);
+  });
+
   it('REQ-466: a token stops being sent a minute before expiry, or halfway when it lives shorter', async () => {
     expect([3_600, 120, 60, 10, 1].map(refreshMarginSeconds)).toEqual([60, 60, 30, 5, 0]);
     const long = await connection();

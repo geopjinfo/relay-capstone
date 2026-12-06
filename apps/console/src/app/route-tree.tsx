@@ -341,16 +341,26 @@ const IntegrationsPage = lazy(async () => {
 const integrationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: 'integrations',
+  // Where an OAuth2 consent lands, with its outcome (REQ-466 part three).
+  validateSearch: (search: Record<string, unknown>): IntegrationsSearch => {
+    return { connection: text(search['connection']), consent: text(search['consent']) };
+  },
   component: function IntegrationsRoute(): JSX.Element {
     const signedIn = useSignedIn();
+    const back = integrationsRoute.useSearch();
     if (!signedIn) return <NotFoundPage />;
     return (
       <Suspense fallback={<Loading />}>
-        <IntegrationsPage />
+        <IntegrationsPage back={back} />
       </Suspense>
     );
   },
 });
+
+export interface IntegrationsSearch {
+  connection?: string | undefined;
+  consent?: string | undefined;
+}
 
 /** `#/settings/audit?…`: the audit log (REQ-257), its filters and open event in the URL. */
 export type AuditSearch = AuditSearchText;

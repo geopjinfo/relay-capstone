@@ -124,6 +124,36 @@ describe('connection grants (REQ-466 part two)', () => {
     expect((await worker().read(WS, name))?.clientId).toBe('other');
   });
 
+  it('REQ-466 part three: a consent token the target refused is made due only while it is still the stored one and the grant is live', async () => {
+    const name = await connection();
+    await admin().grant(WS, consent(name));
+    expect(await worker().expire(WS, name, Buffer.from('access-old'))).toBe(false);
+    expect((await worker().read(WS, name))?.freshAccess).toEqual(Buffer.from('access-1'));
+    expect(await worker().expire(WS, name, Buffer.from('access-1'))).toBe(true);
+    expect((await worker().read(WS, name))?.freshAccess).toBeNull();
+    expect(await worker().claim(WS, name, 'w1')).toEqual({ refresh: Buffer.from('refresh-1') });
+  });
+
+  it('REQ-466 part three: a refusal changes nothing on a revoked grant or one already due and leased', async () => {
+    const revoked = await connection();
+    await admin().grant(WS, consent(revoked));
+    await admin().disconnect(WS, revoked);
+    expect(await worker().expire(WS, revoked, Buffer.from('access-1'))).toBe(false);
+    const leased = await connection();
+    await admin().grant(WS, consent(leased));
+    await due(leased);
+    expect(await worker().claim(WS, leased, 'w1')).not.toBeNull();
+    expect(await worker().expire(WS, leased, Buffer.from('access-1'))).toBe(false);
+    expect((await row(leased))?.lease_owner).toBe('w1');
+  });
+
+  it('REQ-466 part three: a grant with no refresh token is never made due by a refusal, so a 401 can not end the consent', async () => {
+    const name = await connection();
+    await admin().grant(WS, consent(name, { refresh: null }));
+    expect(await worker().expire(WS, name, Buffer.from('access-1'))).toBe(false);
+    expect((await worker().read(WS, name))?.freshAccess).toEqual(Buffer.from('access-1'));
+  });
+
   it('REQ-466: of many workers refreshing a due grant at once, exactly one gets the lease', async () => {
     const name = await connection();
     await due(name);
