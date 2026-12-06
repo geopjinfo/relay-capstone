@@ -70,11 +70,12 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`relay.ai_budget_holds:${ws}`}, 0))`.execute(
         db,
       );
-      await sql`DELETE FROM ai_budget_holds WHERE workspace_id = ${ws} AND expires_at <= now()`.execute(
-        db,
-      );
-      // Spend is what the ledger booked this UTC month (for a run cap, ever for this run); held is
-      // every live hold inside the same budget but this attempt's own, which a retry replaces.
+      await sql`
+        DELETE FROM ai_budget_holds
+        WHERE workspace_id = ${ws} AND expires_at <= now() AND ${leaseHeld(lease)}`.execute(db);
+      // Each sum is read once, on its own index: the workspace and workflow sums over this UTC
+      // month by (workspace_id[, workflow_id], created_at), the run's by the ledger key. Held is
+      // every live hold in the same scope but this attempt's own, which a retry replaces.
       const res = await sql<{
         scope: AiBudgetScope;
         workflow_id: string;
@@ -85,6 +86,25 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
       }>`
         WITH month AS (
           SELECT date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS start
+        ), spent AS (
+          SELECT
+            (SELECT coalesce(sum(cost_micros), 0) FROM ai_cost_ledger
+             WHERE workspace_id = ${ws} AND created_at >= (SELECT start FROM month)) AS ws,
+            (SELECT coalesce(sum(cost_micros), 0) FROM ai_cost_ledger
+             WHERE workspace_id = ${ws} AND workflow_id = ${wf}
+               AND created_at >= (SELECT start FROM month)) AS wf,
+            (SELECT coalesce(sum(cost_micros), 0) FROM ai_cost_ledger
+             WHERE run_id = ${lease.runId}) AS run
+        ), others AS (
+          SELECT workflow_id, run_id, hold_micros FROM ai_budget_holds
+          WHERE workspace_id = ${ws}
+            AND NOT (run_id = ${lease.runId} AND step_seq = ${req.stepSeq}
+                     AND attempt = ${req.attempt})
+        ), held AS (
+          SELECT coalesce(sum(hold_micros), 0) AS ws,
+                 coalesce(sum(hold_micros) FILTER (WHERE workflow_id = ${wf}), 0) AS wf,
+                 coalesce(sum(hold_micros) FILTER (WHERE run_id = ${lease.runId}), 0) AS run
+          FROM others
         ), price AS (
           SELECT ceil((${req.promptTokens}::numeric * input_per_million_micros
                        + ${req.completionTokens}::numeric * output_per_million_micros) / 1000000
@@ -95,24 +115,12 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
           LIMIT 1
         )
         SELECT b.scope, b.workflow_id, b.limit_micros::text,
-          (SELECT coalesce(sum(l.cost_micros), 0) FROM ai_cost_ledger l, month m
-           WHERE l.workspace_id = ${ws}
-             AND CASE b.scope
-                   WHEN 'workspace' THEN l.created_at >= m.start
-                   WHEN 'workflow' THEN l.workflow_id = ${wf} AND l.created_at >= m.start
-                   ELSE l.run_id = ${lease.runId}
-                 END)::text AS spent,
-          (SELECT coalesce(sum(h.hold_micros), 0) FROM ai_budget_holds h
-           WHERE h.workspace_id = ${ws}
-             AND NOT (h.run_id = ${lease.runId} AND h.step_seq = ${req.stepSeq}
-                      AND h.attempt = ${req.attempt})
-             AND CASE b.scope
-                   WHEN 'workspace' THEN true
-                   WHEN 'workflow' THEN h.workflow_id = ${wf}
-                   ELSE h.run_id = ${lease.runId}
-                 END)::text AS held,
+          (CASE b.scope WHEN 'workspace' THEN s.ws WHEN 'workflow' THEN s.wf ELSE s.run END)::text
+            AS spent,
+          (CASE b.scope WHEN 'workspace' THEN h.ws WHEN 'workflow' THEN h.wf ELSE h.run END)::text
+            AS held,
           coalesce((SELECT micros FROM price), 0)::text AS hold
-        FROM ai_budgets b
+        FROM ai_budgets b, spent s, held h
         WHERE b.workspace_id = ${ws}
           AND (b.scope = 'workspace'
                OR (b.scope = 'workflow' AND b.workflow_id = ${wf})
@@ -143,13 +151,15 @@ export function createAiBudgetHoldRepository(db: Kysely<Database>): AiBudgetHold
           holdMicros: hold,
         };
       }
-      await sql`
+      const put = await sql`
         INSERT INTO ai_budget_holds (run_id, step_seq, attempt, workspace_id, workflow_id,
           hold_micros, expires_at)
-        VALUES (${lease.runId}, ${req.stepSeq}, ${req.attempt}, ${ws}, ${wf}, ${hold}::bigint,
-          now() + make_interval(secs => ${req.ttlMs}::double precision / 1000))
+        SELECT ${lease.runId}, ${req.stepSeq}, ${req.attempt}, ${ws}, ${wf}, ${hold}::bigint,
+          now() + make_interval(secs => ${req.ttlMs}::double precision / 1000)
+        WHERE ${leaseHeld(lease)}
         ON CONFLICT (run_id, step_seq, attempt) DO UPDATE
         SET hold_micros = EXCLUDED.hold_micros, expires_at = EXCLUDED.expires_at`.execute(db);
+      if (Number(put.numAffectedRows ?? 0n) === 0) await requireLease(db, lease);
       return { kind: 'held', holdMicros: hold };
     },
 

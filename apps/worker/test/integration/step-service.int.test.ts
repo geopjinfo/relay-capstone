@@ -1255,6 +1255,44 @@ describe('step attempts and tokens', () => {
       expect((await readState(runId)).run?.error).toMatchObject({ code: 'ai_budget_exceeded' });
     });
 
+    it('REQ-417: a run cancelled before its ai step takes no hold and makes no call', async () => {
+      await budget('workspace', '', 1_000_000);
+      const provider = new FakeAiProvider({ mode: 'canned' });
+      const runId = await trigger(definition([triage]), { message: 'hi' });
+      await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [runId]);
+      await run(provider, runId);
+      expect(provider.calls).toHaveLength(0);
+      expect((await readState(runId)).run?.status).toBe('cancelled');
+      expect(await holdsOf(runId)).toBe(0);
+    });
+
+    it('REQ-417: the hold is dropped when the attempt fails after its repair, and when a cancel lands mid-call', async () => {
+      await budget('workspace', '', 1_000_000);
+      const failing = await trigger(definition([triage]), { message: 'hi' });
+      await run(new FakeAiProvider({ mode: 'malformed' }), failing);
+      expect((await readState(failing)).run?.status).toBe('failed');
+      expect(await ledger(failing)).toHaveLength(2);
+      expect(await holdsOf(failing)).toBe(0);
+
+      const cancelled = await trigger(definition([triage]), { message: 'hi' });
+      const fake = new FakeAiProvider({ mode: 'canned' });
+      let heldDuringCall: number | null = null;
+      const cancelling: AiProvider = {
+        complete: async (req, signal) => {
+          heldDuringCall = await holdsOf(cancelled);
+          const res = await fake.complete(req, signal);
+          await db.pool.query('UPDATE runs SET cancel_requested_at = now() WHERE id = $1', [
+            cancelled,
+          ]);
+          return res;
+        },
+      };
+      await run(cancelling, cancelled);
+      expect(heldDuringCall).toBe(1);
+      expect((await readState(cancelled)).run?.status).toBe('cancelled');
+      expect(await holdsOf(cancelled)).toBe(0);
+    });
+
     it('REQ-417: with the flag off (its default), budgets are not enforced', async () => {
       await budget('workspace', '', 0);
       const provider = new FakeAiProvider({ mode: 'canned' });

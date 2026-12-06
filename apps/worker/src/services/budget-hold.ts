@@ -15,8 +15,10 @@ export interface AiBudgetHolds {
 const CHARS_PER_TOKEN = 3;
 // The system message around the schema is a few fixed lines; this is several times their length.
 const WRAPPER_CHARS = 1_000;
-// The repair message lists at most 20 validation errors; each is short, so this bounds it.
-const REPAIR_CHARS = 4_000;
+// The repair message lists at most 20 validation errors. Each can quote the schema keyword it
+// broke (an enum, a pattern), so each is bounded by the schema's length plus its own words.
+const REPAIR_ERRORS = 20;
+const ERROR_CHARS = 200;
 
 const tokens = (chars: number): number => Math.ceil(chars / CHARS_PER_TOKEN);
 
@@ -34,7 +36,7 @@ export function attemptHold(
   const prompt = typeof input['prompt'] === 'string' ? input['prompt'] : '';
   const schema = JSON.stringify(input['output_schema'] ?? null);
   const first = tokens(prompt.length + schema.length + WRAPPER_CHARS);
-  const repair = first + settings.maxTokens + tokens(REPAIR_CHARS);
+  const repair = first + settings.maxTokens + tokens(REPAIR_ERRORS * (schema.length + ERROR_CHARS));
   return {
     stepSeq: at.stepSeq,
     attempt: at.attempt,

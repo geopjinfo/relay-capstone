@@ -7,15 +7,29 @@ describe('AI budget holds (REQ-417)', () => {
   it('REQ-417: holds both calls of an attempt, the repair resending the prompt and a full reply', () => {
     const input = { prompt: 'x'.repeat(2_999), output_schema: { type: 'object' } };
     const req = attemptHold(input, SETTINGS, 20_000, { stepSeq: 3, attempt: 2 });
-    // First call: (2999 + 17 + 1000) chars / 3 = 1339 tokens. Repair: 1339 + 1000 + 1334.
+    // First call: (2999 + 17 + 1000) chars / 3 = 1339 tokens. Repair: 1339 + 1000 + the 20
+    // errors at (17 + 200) chars each, 4340 / 3 = 1447.
     expect(req).toEqual({
       stepSeq: 3,
       attempt: 2,
       model: 'gpt-6-luna',
-      promptTokens: 1_339 + 3_673,
+      promptTokens: 1_339 + 3_786,
       completionTokens: 2_000,
       ttlMs: 80_000,
     });
+  });
+
+  it('REQ-417: a larger schema holds more for the repair, whose errors can quote it', () => {
+    const at = { stepSeq: 1, attempt: 1 };
+    const plain = attemptHold({ prompt: 'a', output_schema: {} }, SETTINGS, 1, at);
+    const wide = attemptHold(
+      { prompt: 'a', output_schema: { enum: ['x'.repeat(2_000)] } },
+      SETTINGS,
+      1,
+      at,
+    );
+    // 20 errors each quoting the 2 KB enum: over 13,000 tokens more than an empty schema.
+    expect(wide.promptTokens - plain.promptTokens).toBeGreaterThan(13_000);
   });
 
   it('REQ-417: a longer prompt or a larger reply limit holds more', () => {
