@@ -11,7 +11,7 @@ import { useLinkSlack, useSlackLinkPreview } from '../hooks/use-slack-link.js';
 const TITLE = 'Link your Slack account';
 const FACT = 'flex flex-wrap items-baseline gap-x-2';
 const TERM = 'text-sm text-fg-muted';
-const NOTE = 'm-0 rounded border-l-4 p-3';
+const NOTE = 'm-0 rounded-control border p-3';
 
 /** A code the api doesn't know, already spent, expired or malformed: the same advice for each. */
 const isDeadCode = (error: unknown): boolean =>
