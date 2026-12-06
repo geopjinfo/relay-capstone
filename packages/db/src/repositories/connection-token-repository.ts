@@ -47,6 +47,12 @@ export interface ConnectionTokenRepository {
   ): Promise<boolean>;
   /** Gives the lease back after a failed token call, so others needn't wait it out. */
   release(workspaceId: string, name: string, version: number, owner: string): Promise<void>;
+  /**
+   * Makes the stored token due now, only while it is still `sent`: the target refused it
+   * (REQ-466 part three). A token another worker already replaced is left alone. True when it
+   * changed the row.
+   */
+  expire(workspaceId: string, name: string, version: number, sent: Buffer): Promise<boolean>;
 }
 
 export function createConnectionTokenRepository(db: Kysely<Database>): ConnectionTokenRepository {
@@ -131,6 +137,19 @@ export function createConnectionTokenRepository(db: Kysely<Database>): Connectio
         .where('version', '=', version)
         .where('lease_owner', '=', owner)
         .execute();
+    },
+
+    async expire(workspaceId, name, version, sent) {
+      const res = await db
+        .updateTable('connection_tokens')
+        .set({ refresh_at: sql<Date>`now()`, updated_at: sql<Date>`now()` })
+        .where('workspace_id', '=', workspaceId)
+        .where('name', '=', name)
+        .where('version', '=', version)
+        .where('ciphertext', '=', sent)
+        .where('refresh_at', '>', sql<Date>`now()`)
+        .executeTakeFirst();
+      return res.numUpdatedRows === 1n;
     },
   };
 }

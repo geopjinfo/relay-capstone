@@ -22,6 +22,7 @@ import {
 } from '@relay/db';
 import {
   connectionGrantRef,
+  connectionTokenRef,
   connectionSecretRef,
   httpRequestExecutor,
   loadCatalog,
@@ -207,7 +208,8 @@ async function stepOf(runId: string) {
     status: string;
     resolved_input: { headers: Record<string, unknown> };
     error: { code: string; message: string } | null;
-  }>('SELECT status, resolved_input, error FROM steps WHERE run_id = $1', [runId]);
+    attempts: unknown[] | null;
+  }>('SELECT status, resolved_input, error, attempts FROM steps WHERE run_id = $1', [runId]);
   const run = await db.pool.query<{ status: string; error: { code: string } | null }>(
     'SELECT status, error FROM runs WHERE id = $1',
     [runId],
@@ -816,7 +818,12 @@ const OAUTH_CONFIG = {
 };
 
 /** A step service whose resolver gets OAuth2 tokens through `fetchToken`, as worker `owner`. */
-function oauthService(fetchToken: FetchToken, owner: string, refresh?: RefreshToken) {
+function oauthService(
+  fetchToken: FetchToken,
+  owner: string,
+  refresh?: RefreshToken,
+  via: SideEffectClient = client,
+) {
   const cipher = createLocalSecretCipher(KEK);
   return createStepService({
     uow,
@@ -824,7 +831,7 @@ function oauthService(fetchToken: FetchToken, owner: string, refresh?: RefreshTo
     stepCeiling: 1_000,
     retry: retryPolicy({ httpMaxRetries: 2, retryBaseMs: 2_000, retryCapMs: 30_000 }),
     random: () => 0.5,
-    executors: { http_request: httpRequestExecutor({ client }) },
+    executors: { http_request: httpRequestExecutor({ client: via }) },
     connections: createConnectionResolver({
       uow: createUnitOfWork(kysely, (ex) => ({
         secretReads: createSecretReader(ex),
@@ -1522,3 +1529,181 @@ describe('oauth2 authorization-code connections (REQ-466 part two)', () => {
     }
   });
 });
+
+/** A target that answers 401 to the first `refusals` calls, then 200; records every call. */
+function refusingTarget(refusals: number): SideEffectClient {
+  let left = refusals;
+  return {
+    send(req) {
+      sent.push(req);
+      if (left > 0) {
+        left -= 1;
+        return Promise.reject(
+          new UpstreamError('upstream_http', 'permanent', 'HTTP 401', { status: 401 }),
+        );
+      }
+      return Promise.resolve({ status: 200, body: { ok: true }, replayed: false });
+    },
+  };
+}
+
+describe('a 401 from the step target (REQ-466 part three)', () => {
+  const noFetch = tokenEndpoint();
+
+  it('REQ-466: a client-credentials token the target refuses is refreshed once and the call sent again with the same key', async () => {
+    const v1 = await oauthConnection('crm_revoked');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_revoked' } }), {
+      crm_revoked: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1', undefined, refusingTarget(1)).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(endpoint.calls).toHaveLength(2);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer at-1', 'Bearer at-2']);
+    expect(new Set(sent.map((r) => r.idempotencyKey)).size).toBe(1);
+    expect(sent[0]?.idempotencyKey).toBe(`${runId}:1`);
+  });
+
+  it('REQ-466: a consent with no refresh token keeps its grant on a 401, and the refused token is not sent again', async () => {
+    const v1 = await consentConnection('mail_once');
+    await consent('mail_once', { refresh: null });
+    const endpoint = refreshEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_once' } }), {
+      mail_once: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh, refusingTarget(5)).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { step } = await stepOf(runId);
+    expect(step?.error).toMatchObject({ code: 'upstream_http', status: 401 });
+    expect(sent).toHaveLength(1);
+    expect(endpoint.calls).toEqual([]);
+    expect(await grantRow('mail_once')).toEqual({
+      status: 'granted',
+      revoked_reason: null,
+      lease_owner: null,
+    });
+  });
+
+  it('REQ-466: both calls stay in the step history, and no token reaches a log line or the step row', async () => {
+    const v1 = await oauthConnection('crm_history');
+    const endpoint = tokenEndpoint();
+    const lines: string[] = [];
+    const captured = pino({ level: 'trace' }, { write: (line: string) => lines.push(line) });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_history' } }), {
+      crm_history: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1', undefined, refusingTarget(1)).runHandler(
+      await claim(runId),
+      { ...ctx(), log: captured },
+    );
+    const { run, step } = await stepOf(runId);
+    expect(run?.status).toBe('succeeded');
+    expect(step?.attempts).toEqual([
+      expect.objectContaining({ kind: 'http_call', status: 401 }),
+      expect.objectContaining({ kind: 'http_call', status: 200 }),
+    ]);
+    expect(lines.join('')).toContain('refreshing it and sending once more');
+    const rows = await db.pool.query<{ t: string }>(
+      'SELECT row_to_json(s)::text AS t FROM steps s WHERE run_id = $1',
+      [runId],
+    );
+    const seen = lines.join('') + rows.rows.map((r) => r.t).join('');
+    for (const token of ['at-1', 'at-2', 'client-secret-1'])
+      expect(seen).not.toMatch(new RegExp(`\\b${token}\\b`));
+  });
+
+  it('REQ-466: a consent token the target refuses is refreshed once with the refresh token', async () => {
+    const v1 = await consentConnection('mail_revoked');
+    await consent('mail_revoked');
+    const endpoint = refreshEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'mail_revoked' } }), {
+      mail_revoked: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', endpoint.refresh, refusingTarget(1)).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(endpoint.calls).toEqual([{ secret: 'client-secret-1', refreshToken: 'rt-1' }]);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer gat-0', 'Bearer gat-1']);
+  });
+
+  it('REQ-466: a second 401 stands: the step fails as the target answered, after one refresh only', async () => {
+    const v1 = await oauthConnection('crm_refusing');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_refusing' } }), {
+      crm_refusing: v1,
+    });
+    await oauthService(endpoint.fetchToken, 'w1', undefined, refusingTarget(5)).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    const { run, step } = await stepOf(runId);
+    expect(run?.status).toBe('failed');
+    expect(step?.error).toMatchObject({ code: 'upstream_http', status: 401 });
+    expect(sent).toHaveLength(2);
+    expect(endpoint.calls).toHaveLength(2);
+  });
+
+  it('REQ-466: a 401 to a plain bearer connection is not sent again', async () => {
+    const v1 = await put('plain_401', { type: 'bearer', secrets: { token: 'tok-plain' } });
+    const runId = await trigger(callWith({ Authorization: { $connection: 'plain_401' } }), {
+      plain_401: v1,
+    });
+    await oauthService(noFetch.fetchToken, 'w1', undefined, refusingTarget(1)).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).step?.error).toMatchObject({ status: 401 });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('REQ-466: a 401 to a token another worker already replaced costs no second refresh', async () => {
+    const v1 = await oauthConnection('crm_replaced');
+    const endpoint = tokenEndpoint();
+    const runId = await trigger(callWith({ Authorization: { $connection: 'crm_replaced' } }), {
+      crm_replaced: v1,
+    });
+    // The target refuses at-1; before this worker reacts, another has stored at-2.
+    let replaced = false;
+    const target: SideEffectClient = {
+      async send(req) {
+        sent.push(req);
+        if (!replaced) {
+          replaced = true;
+          await db.pool.query(
+            `UPDATE connection_tokens SET ciphertext = $1 WHERE name = 'crm_replaced'`,
+            [await sealedToken('crm_replaced', v1, 'at-other')],
+          );
+          throw new UpstreamError('upstream_http', 'permanent', 'HTTP 401', { status: 401 });
+        }
+        return { status: 200, body: { ok: true }, replayed: false };
+      },
+    };
+    await oauthService(endpoint.fetchToken, 'w1', undefined, target).runHandler(
+      await claim(runId),
+      ctx(),
+    );
+    expect((await stepOf(runId)).run?.status).toBe('succeeded');
+    expect(endpoint.calls).toHaveLength(1);
+    expect(sent.map((r) => r.headers['Authorization'])).toEqual(['Bearer at-1', 'Bearer at-other']);
+  });
+});
+
+/** A token sealed as the worker stores it for one version. */
+async function sealedToken(name: string, version: number, token: string): Promise<Buffer> {
+  const cipher = createLocalSecretCipher(KEK);
+  const key = await createUnitOfWork(kysely, (ex) => ({
+    secrets: createSecretRepository(ex, { workspaceId: WS }),
+  })).transaction(async ({ secrets }) => {
+    const stored = await secrets.lockKey();
+    if (stored === null) throw new Error('no workspace key');
+    return { ok: true, key: await cipher.unwrap(WS, stored) };
+  });
+  return cipher.seal(key.key, connectionTokenRef(WS, name, version), token);
+}

@@ -16,13 +16,15 @@ import {
   type StepErrorCode,
   type StepResult,
 } from '@relay/engine';
-import type { OAuth2Tokens } from './oauth2-tokens.js';
+import type { OAuth2Tokens, SentToken } from './oauth2-tokens.js';
 import type { Materialized } from './secret-resolver.js';
 
 /** Fills `{"$connection": ...}` header values just before a step runs (REQ-460 part two). */
 export interface ConnectionResolver {
   /** `signal` ends a wait on, or a call to, an OAuth2 token endpoint (REQ-466). */
   materialize(run: RunState, planned: PlannedStep, signal?: AbortSignal): Promise<Materialized>;
+  /** The target answered 401: make the tokens the step sent due (REQ-466 part three). */
+  rejected(run: RunState, sent: readonly SentToken[]): Promise<void>;
 }
 
 type Failed = Extract<StepResult, { kind: 'failed' }>;
@@ -144,6 +146,7 @@ export function createConnectionResolver(deps: {
         if (spelled.size < sites.length)
           return failed('connection_unusable', 'two connections fill the same header');
         const values = new Map<string, string>();
+        const sent: SentToken[] = [];
         let signing: RequestSigning | undefined;
         for (const { header, name } of sites) {
           const c = opened.get(name);
@@ -164,6 +167,12 @@ export function createConnectionResolver(deps: {
                 : await deps.tokens.grantToken(run.workspaceId, name, c, dataKey, signal);
             if (!got.ok) return { ok: false, result: got.result };
             values.set(header, `Bearer ${got.token}`);
+            if (got.stored !== null)
+              sent.push(
+                c.type === 'oauth2_client_credentials'
+                  ? { kind: 'version', name, version, stored: got.stored }
+                  : { kind: 'grant', name, stored: got.stored },
+              );
             continue;
           }
           if (c.type === 'hmac') {
@@ -182,12 +191,23 @@ export function createConnectionResolver(deps: {
           materializeConnections(planned.input, sites, values),
           sites.map((s) => s.header),
         );
-        return signing === undefined ? { ok: true, input } : { ok: true, input, signing };
+        return {
+          ok: true,
+          input,
+          ...(signing === undefined ? {} : { signing }),
+          ...(sent.length === 0 ? {} : { sent }),
+        };
       } catch (err) {
         return failure(err);
       } finally {
         dataKey.fill(0);
       }
+    },
+
+    async rejected(run, sent) {
+      const tokens = deps.tokens;
+      if (tokens === undefined) return;
+      for (const s of sent) await tokens.rejected(run.workspaceId, s);
     },
   };
 }
