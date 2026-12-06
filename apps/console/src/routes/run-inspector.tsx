@@ -23,7 +23,7 @@ import { useAiUsageNav } from '../hooks/use-profile.js';
 import { useRunAiCost } from '../hooks/use-run-ai-cost.js';
 import { useSignedIn } from '../app/use-signed-in.js';
 import { formatMicros } from '../app/ai-request-filter.js';
-import { runSpendParams } from '../app/ai-usage.js';
+import { runSpendCapped } from '../app/ai-usage.js';
 
 // The graph view (REQ-249) is the builder canvas, so it loads with the lazy builder chunk.
 const RunGraph = lazy(async () => {
@@ -44,8 +44,7 @@ function RunAiCost(props: { run: Run }): JSX.Element | null {
   const spend = useRunAiCost(run, shown);
   if (!shown) return null;
   const total = spend.data?.total;
-  // The read's own time, so render stays pure.
-  const capped = spend.data !== undefined && runSpendParams(run, spend.dataUpdatedAt).has('to');
+  const capped = spend.data !== undefined && runSpendCapped(run, spend.data);
   let text: string;
   if (total !== undefined) {
     text =

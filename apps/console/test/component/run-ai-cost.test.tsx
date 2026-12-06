@@ -3,7 +3,7 @@ import '../support/dom.js';
 import { screen, waitFor } from '@testing-library/react';
 import type { AiSpend } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runSpendParams } from '../../src/app/ai-usage.js';
+import { runSpendCapped, runSpendParams } from '../../src/app/ai-usage.js';
 import { apiError, json, type Responder } from '../support/fake-api.js';
 import { runOf } from '../support/fixtures.js';
 import { openRun, renderConsole, renderSignedIn } from '../support/render.js';
@@ -172,6 +172,33 @@ describe('REQ-418: AI cost on the run page', () => {
     });
   });
 
+  it('REQ-418: the run ending reads the cost once more, for a last call the api clock missed', async () => {
+    let polls = 0;
+    const { calls } = renderSignedIn({
+      hash: '#/runs/run_1',
+      routes: {
+        ...ON,
+        'GET /runs/run_1': () => {
+          polls += 1;
+          return json(
+            200,
+            polls === 1
+              ? { ...run, status: 'running' as const, finished_at: null }
+              : { ...run, finished_at: '2026-12-06T11:30:00.000000Z' },
+          );
+        },
+        [SPEND]: () => json(200, spendOf({ ...zero, calls: 1, cost_micros: '1000' })),
+      },
+    });
+    await openRun('run_1');
+    await waitFor(
+      () => {
+        expect(spendCalls(calls)).toEqual([SPEND.slice(4), SPEND.slice(4)]);
+      },
+      { timeout: 8000 },
+    );
+  }, 10_000);
+
   it.each([
     ['production with the flag off', () => flags('production', false), run],
     ['graded', () => flags('graded', true), run],
@@ -205,5 +232,23 @@ describe('REQ-418: AI cost on the run page', () => {
     const old = runSpendParams({ run_id: 'run_1', created_at: '2026-10-01T00:00:00.123456Z' }, now);
     expect(old.get('from')).toBe('2026-10-01T00:00:00.123456Z');
     expect(old.get('to')).toBe('2026-11-01T00:00:00.123Z');
+  });
+
+  it('REQ-418: a capped window is labelled only when the run went on past it', () => {
+    const created = '2026-10-01T00:00:00.000000Z';
+    const capTo = { to: '2026-11-01T00:00:00.000Z' };
+    expect(runSpendCapped({ created_at: created, finished_at: null }, capTo)).toBe(true);
+    expect(
+      runSpendCapped({ created_at: created, finished_at: '2026-11-05T00:00:00.000000Z' }, capTo),
+    ).toBe(true);
+    expect(
+      runSpendCapped({ created_at: created, finished_at: '2026-10-02T00:00:00.000000Z' }, capTo),
+    ).toBe(false);
+    expect(
+      runSpendCapped(
+        { created_at: created, finished_at: null },
+        { to: '2026-10-20T00:00:00.000Z' },
+      ),
+    ).toBe(false);
   });
 });
