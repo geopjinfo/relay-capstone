@@ -150,6 +150,8 @@ function securityFor(url: string): Record<string, string[]>[] {
     return [{ session: [] }];
   // Slack's request signature is the credential, checked by the route itself (REQ-461).
   if (url === '/integrations/slack/interactions') return [];
+  // The Bot Framework token is the credential, checked by the route itself (REQ-462).
+  if (url === '/integrations/teams/messages') return [];
   if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
     return [{ session: [] }, { bearer: [] }];
   }

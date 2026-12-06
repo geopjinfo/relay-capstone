@@ -526,6 +526,15 @@ With `RELAY_SLACK_APPROVALS=true` (production profile only) people link their Sl
 - **Presses do nothing.** A 401 or 403 in the api log for `/integrations/slack/interactions` means the signing secret is wrong or the api's clock is more than 5 minutes off. `slack press with an unusable payload` means the button wasn't Relay's or `response_url` wasn't on `hooks.slack.com`. `slack reply failed` means the decision was made but the reply didn't reach Slack; the next press shows the final state.
 - **Not built yet.** The buttons on the approval message and the console's link page come with REQ-461 part three; until then a press can only come from a message posted by hand.
 
+## Teams approvals
+
+With `RELAY_TEAMS_APPROVALS=true` (production profile only) a Teams bot will post pending approvals and take Approve and Reject from linked people (REQ-462, D-1355). Part one records where the bot is installed; the card and presses come in parts two and three.
+
+- **Register the bot.** In Azure, create an Azure Bot (single tenant) and note its Microsoft App ID and a client secret; set `RELAY_TEAMS_APP_ID`, `RELAY_TEAMS_APP_PASSWORD` (or `RELAY_TEAMS_APP_PASSWORD_FILE`) and your Entra tenant in `RELAY_TEAMS_TENANT_ID`. Turn on the Microsoft Teams channel and set the messaging endpoint to `https://<api host>/integrations/teams/messages`. It also needs a way to sign in, `RELAY_WEBHOOKS` and `RELAY_PUBLIC_URL`; the api refuses to start without them.
+- **Install it.** Add the bot's Teams app to a team, a group chat or a personal chat. Each install is an audit row (`teams_bot_installed`) and a row in `teams_conversations`: `SELECT conversation_type, name, removed_at FROM teams_conversations;`. Removing the bot marks the row removed.
+- **The api must reach** `https://login.botframework.com` for Microsoft's signing keys. While it can't (and has none cached) every activity gets 503 `teams_unavailable` and the log says `bot framework keys reload failed`; the Bot Connector retries. A key set already loaded keeps working through an outage.
+- **Activities refused.** 403 `webhook_signature_invalid` means the token isn't for this bot (wrong app id), expired, unsigned by an msteams key, or its `serviceUrl` differs from the activity's. 403 `forbidden` with `teams activity refused` in the log means another tenant, a channel other than Teams, or a service host outside Microsoft's Bot Connector hosts.
+
 ## OpenAPI integrations
 
 With `RELAY_OPENAPI_IMPORT=true` (production profile only) admins import a vendor's OpenAPI 3.0 or 3.1 spec as an integration (REQ-493, D-1293).

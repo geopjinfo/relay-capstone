@@ -9,7 +9,8 @@ import { sendResult } from './send-result.js';
 
 /** What a Bot Framework token proves, once its signature, issuer, audience and expiry hold. */
 export type TeamsTokenCheck =
-  { readonly ok: true; readonly serviceUrl: string } | { readonly ok: false };
+  | { readonly ok: true; readonly serviceUrl: string }
+  | { readonly ok: false; readonly reason: 'invalid' | 'unavailable' };
 
 /** Checks the `Authorization` header's Bot Framework token (REQ-462 part one). */
 export interface TeamsTokenVerifier {
@@ -57,6 +58,16 @@ export function teamsActivityRoutes(deps: {
       teams.addHook('preValidation', async (req, reply) => {
         const token = bearerOf(req.headers.authorization);
         const check = token === null ? null : await deps.verifier.verify(token);
+        if (check?.ok === false && check.reason === 'unavailable') {
+          req.log.error('teams activity refused: the Bot Framework keys could not be loaded');
+          return sendResult(
+            reply,
+            toErrorResult({
+              code: 'teams_unavailable',
+              message: 'The Bot Framework signing keys are not available; try again',
+            }),
+          );
+        }
         if (check?.ok !== true) {
           req.log.warn('teams activity with a token that does not check out');
           return sendResult(reply, invalid());
@@ -81,6 +92,7 @@ export function teamsActivityRoutes(deps: {
               403: ErrorBody,
               413: ErrorBody,
               415: ErrorBody,
+              503: ErrorBody,
             },
           },
         },

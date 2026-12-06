@@ -22,6 +22,7 @@ import {
   createConnectionGrantRepository,
   createConnectionRepository,
   createSlackLinkRepository,
+  createTeamsConversationRepository,
   createIntegrationRepository,
   createHierarchyRepository,
   createRepositories,
@@ -144,6 +145,10 @@ import { createSlackLinkController } from './controllers/slack-link-controller.j
 import { slackLinkRoutes } from './routes/slack-link-routes.js';
 import { slackInteractionRoutes, type SlackResponder } from './routes/slack-interaction-routes.js';
 import { createSlackInteractionService } from './services/slack-interaction-service.js';
+import { createTeamsActivityService } from './services/teams-activity-service.js';
+import { createTeamsActivityController } from './controllers/teams-activity-controller.js';
+import { teamsActivityRoutes, type TeamsTokenVerifier } from './routes/teams-activity-routes.js';
+import { createBotFrameworkVerifier } from './lib/bot-framework-token.js';
 import { integrationRoutes } from './routes/integration-routes.js';
 import { createIntegrationController } from './controllers/integration-controller.js';
 import { createIntegrationService } from './services/integration-service.js';
@@ -295,6 +300,12 @@ export interface Wiring {
     readonly signingSecret: string;
     readonly publicUrl: string;
     readonly respond?: SlackResponder;
+  };
+  /** Teams approvals' bot (REQ-462), from the config; `verifier` is replaced in tests. */
+  readonly teams?: {
+    readonly appId: string;
+    readonly tenantId: string;
+    readonly verifier?: TeamsTokenVerifier;
   };
   /** How a PUT /integrations spec is imported (REQ-493); defaults to a worker thread per import. */
   readonly specImporter?: SpecImporter;
@@ -1262,6 +1273,7 @@ export function wireApi(w: Wiring): WiredApi {
           batch: 100,
           log: w.logger,
         });
+  const teams = teamsRoutesFor(w, hooks, flagOn(flags.flags, 'RELAY_TEAMS_APPROVALS'));
   const slack = slackRoutesFor(w, hooks, {
     on: flagOn(flags.flags, 'RELAY_SLACK_APPROVALS'),
     approvals: approvalService,
@@ -1296,6 +1308,7 @@ export function wireApi(w: Wiring): WiredApi {
       ...loginRoutes,
       ...(membersController === undefined ? [] : [inviteAcceptanceRoute(membersController)]),
       ...slack.open,
+      ...teams,
     ],
     platformRoutes: [
       opsFlagsRoutes(ops),
@@ -1491,6 +1504,41 @@ export function createSlackResponder(dispatcher: ExchangeOptions['dispatcher']):
     );
     if (res.status >= 300) throw new Error(`Slack answered ${String(res.status)} to a reply`);
   };
+}
+
+/**
+ * The Teams bot's messaging endpoint (REQ-462 part one), only with RELAY_TEAMS_APPROVALS on. Its
+ * tokens are checked against Microsoft's published Bot Framework keys.
+ */
+function teamsRoutesFor(w: Wiring, hooks: UnitOfWorkHooks, on: boolean): RouteRegistrar[] {
+  if (!on) return [];
+  if (w.teams === undefined) {
+    throw new Error('RELAY_TEAMS_APPROVALS is on but the api was wired without its Teams settings');
+  }
+  const service = createTeamsActivityService({
+    uow: createUnitOfWork(
+      w.db,
+      (ex) => ({
+        teamsConversations: createTeamsConversationRepository(ex, DEFAULT_SCOPE),
+        audit: createAuditRepository(ex, DEFAULT_SCOPE),
+      }),
+      hooks,
+    ),
+  });
+  const logger = w.logger;
+  return [
+    teamsActivityRoutes({
+      controller: createTeamsActivityController(service, w.teams.tenantId),
+      verifier:
+        w.teams.verifier ??
+        createBotFrameworkVerifier({
+          appId: w.teams.appId,
+          onReload: (outcome, err) => {
+            if (outcome === 'failed') logger.error({ err }, 'bot framework keys reload failed');
+          },
+        }),
+    }),
+  ];
 }
 
 /**

@@ -2547,6 +2547,16 @@ Part two (interactions, D-1332):
 
 Part three (the message and the console link page) follows on this branch's successor.
 
+### REQ-462 Microsoft Teams interactive approvals (v2 Must, G10, size M, GR)
+
+Depends on REQ-461. Decisions D-1355 onward. Production profile only, behind `RELAY_TEAMS_APPROVALS` (off by default, refused under graded), which needs `RELAY_TEAMS_APP_ID` and `RELAY_TEAMS_TENANT_ID` (Entra GUIDs), `RELAY_TEAMS_APP_PASSWORD` (or its `_FILE`), an https `RELAY_PUBLIC_URL` (http only on localhost), a way to sign in and `RELAY_WEBHOOKS`. A card posted through a Teams incoming webhook can't send a button press anywhere, so Teams approvals run through a registered Bot Framework bot. Part two posts the approval card from the worker through the bot; part three takes Approve and Reject presses and links Teams users.
+
+Part one (the bot's messaging endpoint and where it is installed):
+
+- `POST /integrations/teams/messages` is public, like `/hooks`: the Bot Framework token is the credential. A request without `Authorization: Bearer <JWT>` is 401 `webhook_signature_missing`, before the body is read. The token must be RS256, signed by a key from Microsoft's published Bot Framework key set that is endorsed for `msteams`, issued by `https://api.botframework.com` for the bot's app id, inside its lifetime with 5 minutes of skew, and carry a `serviceUrl` claim; otherwise 403 `webhook_signature_invalid`, checked before the body is validated. Keys are loaded from `login.botframework.com` only, kept for a day, and reloaded on an unknown key id at most every 5 minutes; when none can be loaded the answer is 503 `teams_unavailable`.
+- The activity's `serviceUrl` must equal the token's claim (403 `webhook_signature_invalid`) and be https on a Bot Connector host (`smba.trafficmanager.net`, `smba.onyx.prod.teams.trafficmanager.net`, `smba.infra.gcc.teams.microsoft.com`); its channel must be `msteams` and its tenant the configured one (403 `forbidden`). A body that isn't an activity, or a conversation of another type than channel, group chat or personal, is 400.
+- The bot added to a conversation (`installationUpdate` add, or `conversationUpdate` with the bot among `membersAdded`) records it in `teams_conversations` (migration 0071) with its tenant, type, service URL and a display name (team / channel, the person, or the group chat's name, without control or bidi characters, at most 200 characters), audited as `webhooks` `teams_bot_installed`. The bot removed, or its team deleted, marks it removed (`teams_bot_removed`); installing again brings it back. A conversation recorded under one tenant never moves to another. Every other activity is answered 200 and changes nothing in part one.
+
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 
 Depends on REQ-440, REQ-626 and REQ-627. Decisions D-1340 onward. `send_email` (REQ-626) already sends text with Resend or SMTP; part two adds an HTML body and attachments by reference with a size cap.
