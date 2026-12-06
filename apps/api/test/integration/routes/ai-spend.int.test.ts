@@ -114,9 +114,30 @@ describe('AI spend (REQ-281)', () => {
     });
   });
 
-  it('REQ-281: refuses a window over 31 days and a malformed run id', async () => {
+  it('REQ-281: lists the dearest 100 runs while the total still counts every one', async () => {
+    // 101 runs of one workflow in a window of their own, run n costing n micro-dollars.
+    await prod.tdb.pool.query(
+      `INSERT INTO ai_cost_ledger (workspace_id, workflow_id, run_id, step_seq, attempt, call_no,
+         node_id, model_requested, model_returned, prompt_tokens, completion_tokens, cost_micros,
+         cost_source, created_at)
+       SELECT 'ws_default', 'wf_many', 'run_many_' || lpad(n::text, 3, '0'), 1, 1, 1, 'ai', 'm',
+              'm', 1, 1, n, 'provider', '2026-09-10T00:00:00Z'
+       FROM generate_series(1, 101) n`,
+    );
+    const res = await get(prod, 'from=2026-09-01T00:00:00Z&to=2026-09-30T00:00:00Z');
+    const body = AiSpend.parse(res.json());
+    expect(body.total).toMatchObject({ calls: 101, cost_micros: String((101 * 102) / 2) });
+    expect(body.workflows).toEqual([expect.objectContaining({ calls: 101 })]);
+    expect(body.runs).toHaveLength(100);
+    expect(body.runs[0]?.run_id).toBe('run_many_101');
+    // The cheapest is the one left out.
+    expect(body.runs.at(-1)?.run_id).toBe('run_many_002');
+  });
+
+  it('REQ-281: refuses a window over 31 days, a to not after from, and a malformed run id', async () => {
     for (const query of [
       'from=2026-10-01T00:00:00Z&to=2026-12-01T00:00:00Z',
+      'from=2026-11-02T00:00:00Z&to=2026-11-01T00:00:00Z',
       `${WINDOW}&runId=not-a-run`,
     ]) {
       const res = await get(prod, query);
