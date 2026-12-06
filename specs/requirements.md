@@ -2545,7 +2545,12 @@ Part two (interactions, D-1332):
 - Reject needs a reason typed in the message's box; without one the reply asks for it and nothing is decided. The reason is stored as the decision's comment.
 - A decision replaces the message with who decided (as a Slack mention), the run, the workflow, the step and the reason, with `&`, `<` and `>` escaped. A press on an approval decided elsewhere, or a second press, replaces it with the approval's final state. A vote that leaves an N-of-M approval pending, and a repeat vote by the same person, are answered privately and keep the buttons.
 
-Part three (the message and the console link page) follows on this branch's successor.
+Part three (the message and the console link page, D-1354):
+
+- With the flag on, the worker posts a Slack endpoint's `run.waiting_approval` event as a message people can act on: the event's line, an optional reason box (`relay_reason`, up to 1,000 characters) and Approve (`relay_approve`) and Reject (`relay_reject`) buttons whose value is `{"r","n"}` for the run and the gate node. All text is `plain_text`. With the flag off, for any other event, for the test message, or when the run or node id can't be a button value, the endpoint gets the plain `{text}` as before. The body is signed like any delivery.
+- The link and approvals addresses in Slack's private replies are `{RELAY_PUBLIC_URL}/console/#/link/slack/{code}` and `{RELAY_PUBLIC_URL}/console/#/approvals`. A press on a gate with a form gets the approvals address and decides nothing.
+- `POST /slack/links` also takes `slack_team_id` and `slack_user_id`, together or not at all (400 otherwise). Given, a code for any other Slack account is 422 `slack_link_invalid` and stays unspent.
+- `#/link/slack/{code}` is a signed-in session's page (a token tab gets Page not found and calls nothing). It previews the code, shows the Slack user and workspace with their ids and the expiry, warns that a link someone else sent would let their Slack presses decide as you, and links only when the person confirms, sending the account it showed. An unknown, spent, expired or refused code says to press in Slack again; with the flag off it says Slack approvals aren't on; another failure shows the error and the confirm can be sent again. The tab title is "Link Slack · Relay", without the code.
 
 ### REQ-463 Email node and channel, part one: email notification channels (v2 Must, G10, size M)
 

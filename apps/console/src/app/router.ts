@@ -17,6 +17,8 @@ export type Route =
   | { name: 'approvals' }
   /** One approval as a card, for a phone (REQ-363); a signed-in session only, so not v1's. */
   | { name: 'approval_card'; approvalId: string }
+  /** Where Relay's Slack link lands (REQ-461); a signed-in session only, so not v1's. */
+  | { name: 'slack_link'; code: string }
   | { name: 'audit' }
   /** The AI gateway's request log (REQ-419); a signed-in session's page, not v1's. */
   | { name: 'ai_requests' }
@@ -108,6 +110,8 @@ export function hrefFor(route: Exclude<Route, { name: 'not_found' }>): string {
       return '#/approvals';
     case 'approval_card':
       return `#/approve/${encodeURIComponent(route.approvalId)}`;
+    case 'slack_link':
+      return `#/link/slack/${encodeURIComponent(route.code)}`;
     case 'settings':
       return route.page === 'appearance' || route.page === 'admin'
         ? `#/settings/${route.page}`

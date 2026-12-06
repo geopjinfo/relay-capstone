@@ -332,6 +332,30 @@ const approvalCardRoute = createRoute({
   },
 });
 
+const SlackLinkPage = lazy(async () => {
+  const module = await import('../routes/slack-link-page.js');
+  return { default: module.SlackLinkPage };
+});
+
+/**
+ * `#/link/slack/{code}`: where Relay's Slack link lands (REQ-461 part three), a signed-in session
+ * only, since a link joins a Slack account to a person.
+ */
+const slackLinkRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: 'link/slack/$code',
+  component: function SlackLinkRoute(): JSX.Element {
+    const { code } = slackLinkRoute.useParams();
+    const signedIn = useSignedIn();
+    if (!signedIn) return <NotFoundPage />;
+    return (
+      <Suspense fallback={<Loading />}>
+        <SlackLinkPage key={code} code={code} />
+      </Suspense>
+    );
+  },
+});
+
 const IntegrationsPage = lazy(async () => {
   const module = await import('../routes/integrations-page.js');
   return { default: module.IntegrationsPage };
@@ -550,6 +574,7 @@ export const routeTree = rootRoute.addChildren([
   runRoute,
   approvalsRoute,
   approvalCardRoute,
+  slackLinkRoute,
   auditRoute,
   aiRequestsRoute,
   integrationsRoute,

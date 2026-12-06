@@ -25,6 +25,8 @@ export function titleFor(route: Route): string {
       return `Approvals · ${PRODUCT}`;
     case 'approval_card':
       return `Approval ${route.approvalId} · ${PRODUCT}`;
+    case 'slack_link':
+      return `Link Slack · ${PRODUCT}`;
     case 'audit':
       return `Audit log · ${PRODUCT}`;
     case 'ai_requests':
@@ -65,6 +67,7 @@ export function sectionOf(route: Route): NavSection | null {
       return 'ai';
     case 'integrations':
       return 'integrations';
+    case 'slack_link':
     case 'support_desk':
     case 'settings':
     case 'not_found':
