@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Run, TriggerResponse } from '@relay/contract';
 import { LOCK_WAIT_MS } from '../harness/mock-world.js';
 import { createTestDatabase, type TestDatabase } from '../harness/test-db.js';
@@ -8,7 +8,7 @@ import {
   startApiStack,
   STACK_STOP_MS,
   STACK_TOKEN,
-  type InProcessStack,
+  type ApiStack,
 } from './support/in-process-stack.js';
 
 // REQ-477 part two: the G10 drills on the production profile. The api runs in this process with
@@ -45,15 +45,18 @@ const vendor = {
   /** Effects that took place: one per first-seen Idempotency-Key on a receiver. */
   effects: new Map<string, string>(),
   tokenCalls: 0,
+  /** When the token endpoint may answer; the race test holds it until both workers are in. */
+  tokenGate: (): Promise<void> => Promise.resolve(),
   reset() {
     this.requests.length = 0;
     this.effects.clear();
     this.tokenCalls = 0;
+    this.tokenGate = () => Promise.resolve();
   },
 };
 
 let db: TestDatabase | undefined;
-let stack: Omit<InProcessStack, 'workerMetricsUrl'> | undefined;
+let stack: ApiStack | undefined;
 let server: Server | undefined;
 let vendorUrl = '';
 let vendorHostPort = '';
@@ -70,8 +73,7 @@ function reply(res: ServerResponse, status: number, body: unknown): void {
 }
 
 /** A receiver that acts once per key and answers a repeat with the first answer. */
-function once(path: string, key: string | undefined, makeId: () => string): unknown {
-  if (key === undefined) return { error: 'missing Idempotency-Key' };
+function once(path: string, key: string, makeId: () => string): unknown {
   const id = vendor.effects.get(`${path}:${key}`) ?? makeId();
   vendor.effects.set(`${path}:${key}`, id);
   return { id };
@@ -89,10 +91,9 @@ function startVendor(): Promise<void> {
       const fresh = () => `id_${String(vendor.effects.size + 1)}`;
       if (path === '/oauth/token') {
         vendor.tokenCalls += 1;
-        // Slow enough that a second worker asking at the same moment overlaps the first call.
-        setTimeout(() => {
+        void vendor.tokenGate().then(() => {
           reply(res, 200, { access_token: ACCESS_TOKEN, token_type: 'Bearer', expires_in: 3600 });
-        }, 300);
+        });
         return;
       }
       const expected =
@@ -198,8 +199,6 @@ beforeAll(async () => {
   await startVendor();
   stack = await startApiStack({
     databaseUrl: db.url,
-    // Nothing here calls the mock world, so none is started and port 9210 stays free.
-    mockWorldUrl: 'http://127.0.0.1:9',
     extensionCatalog: true,
     apiEnv: { ...PRODUCTION, RELAY_DEMO_TOKEN_DISABLED: 'false' },
   });
@@ -251,6 +250,12 @@ beforeAll(async () => {
   });
 }, LOCK_WAIT_MS + 60_000);
 
+beforeEach(async () => {
+  // A run an earlier failed test left open would be claimed here and blur this test's counts.
+  await db?.pool.query(
+    `UPDATE jobs SET state = 'done', lease_owner = NULL, lease_expires_at = NULL`,
+  );
+});
 afterEach(async () => {
   await Promise.all(started.splice(0).map((w) => w.kill()));
   vendor.reset();
@@ -276,11 +281,21 @@ describe(
   { timeout: DRILL_TIMEOUT_MS },
   () => {
     it.each([
-      { what: 'Resend accepted a send_email', workflow: 'wf_drill_email', path: '/emails' },
-      { what: 'an authenticated http_request landed', workflow: 'wf_drill_http', path: '/orders' },
+      {
+        what: 'Resend accepted a send_email',
+        workflow: 'wf_drill_email',
+        path: '/emails',
+        credential: `Bearer ${RESEND_KEY}`,
+      },
+      {
+        what: 'an authenticated http_request landed',
+        workflow: 'wf_drill_http',
+        path: '/orders',
+        credential: `Bearer ${SHOP_TOKEN}`,
+      },
     ])(
       'REQ-477: a worker killed with SIGKILL right after $what is replaced, and the receiver sees one effect',
-      async ({ workflow, path }) => {
+      async ({ workflow, path, credential }) => {
         const runId = await trigger(workflow);
         const crash = start(CRASH_WORKER, `drill-crash-${workflow}`, ['1']);
         const landed = await crash.waitFor(isMsg('crashing after call'), 60_000);
@@ -294,20 +309,36 @@ describe(
         const sent = vendor.requests.filter((r) => r.path === path);
         // Sent twice with one key and the credential both times; done once.
         expect(sent.map((r) => r.key)).toEqual([`${runId}:1`, `${runId}:1`]);
-        expect(new Set(sent.map((r) => r.authorization)).size).toBe(1);
+        expect(new Set(sent.map((r) => r.authorization))).toEqual(new Set([credential]));
         expect([...vendor.effects.keys()]).toEqual([`${path}:${runId}:1`]);
       },
     );
 
     it('REQ-477: two worker processes needing the same OAuth2 token at once make one token call', async () => {
-      const runs = await Promise.all(Array.from({ length: 6 }, () => trigger('wf_drill_oauth')));
       const a = start(PRODUCT_WORKER, 'drill-token-a');
       const b = start(PRODUCT_WORKER, 'drill-token-b');
+      // Both polling before any run exists, so neither can take all six while the other boots.
+      await Promise.all([a, b].map((w) => w.waitFor(isMsg('worker profile and flags'), 30_000)));
+      // The token answer waits until both workers hold a run, so the second asks while the first
+      // call is still out: it must wait on the refresh lease, or it would make a second call.
+      let answeredAt = 0;
+      vendor.tokenGate = async () => {
+        const until = Date.now() + 3_000;
+        while (Date.now() < until && ![a, b].every((w) => w.lines.some(isMsg('run claimed')))) {
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        await new Promise((r) => setTimeout(r, 500));
+        answeredAt = Date.now();
+      };
+      const runs = await Promise.all(Array.from({ length: 6 }, () => trigger('wf_drill_oauth')));
       const ended = await Promise.all(runs.map((id) => waitForRun(id)));
       expect(ended.map((r) => r.status)).toEqual(runs.map(() => 'succeeded'));
-      // Both workers took part, so the single token call was shared, not one worker doing it all.
-      const claimers = [a, b].filter((w) => w.lines.some(isMsg('run claimed')));
-      expect(claimers).toHaveLength(2);
+      // Both claimed a run before the one token answer went out.
+      for (const w of [a, b]) {
+        const claimed = await w.waitFor(isMsg('run claimed'));
+        const at = claimed['time'];
+        expect(typeof at === 'string' ? Date.parse(at) : NaN).toBeLessThan(answeredAt);
+      }
       expect(vendor.tokenCalls).toBe(1);
       const ledger = vendor.requests.filter((r) => r.path === '/ledger');
       expect(ledger).toHaveLength(6);

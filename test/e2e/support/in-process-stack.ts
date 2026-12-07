@@ -22,7 +22,7 @@ import { loadWorkerConfig } from '../../../apps/worker/src/config.js';
 import { startMetricsServer } from '../../../apps/worker/src/observability/metrics-server.js';
 
 // The api and the product worker in this process (one of each unless `apis` or `workers` asks for
-// more, REQ-262), built from the same functions their main.ts files call, on one test database,
+// more, REQ-262, or `startApiStack` asks for the api alone), built from the same functions their main.ts files call, on one test database,
 // so the pack's own scripts can run against a real port (REQ-026, D-134). What differs from
 // main.ts, on purpose:
 // - every replica shares this process's module state, so the stack proves shared database
@@ -227,18 +227,29 @@ async function start(opts: StackOptions): Promise<Omit<InProcessStack, 'workerMe
 }
 
 export async function startStack(opts: StackOptions): Promise<InProcessStack> {
+  if (opts.workers === 0) throw new Error('startStack needs a worker; startApiStack runs none');
   const stack = await start(opts);
   const [workerMetricsUrl] = stack.workerMetricsUrls;
   if (workerMetricsUrl === undefined) {
-    await stack.stop();
+    // Unreachable with a worker asked for; stop what started, and report this, not the stop.
+    await stack.stop().catch(() => undefined);
     throw new Error('a stack needs at least one worker');
   }
   return { ...stack, workerMetricsUrl };
 }
 
+/** What `startApiStack` gives back: the api replicas and a stop, with no worker in process. */
+export interface ApiStack {
+  readonly url: string;
+  readonly urls: readonly string[];
+  stop(): Promise<void>;
+}
+
 /** The api alone, for tests that run their workers as real processes to kill them (REQ-477). */
-export function startApiStack(
-  opts: Omit<StackOptions, 'workers' | 'workerEnv' | 'workerDatabaseUrl'>,
-): Promise<Omit<InProcessStack, 'workerMetricsUrl'>> {
-  return start({ ...opts, workers: 0 });
+export async function startApiStack(
+  opts: Omit<StackOptions, 'workers' | 'workerEnv' | 'workerDatabaseUrl' | 'mockWorldUrl'>,
+): Promise<ApiStack> {
+  // Only a worker reads the mock world's address, and none runs here.
+  const { url, urls, stop } = await start({ ...opts, mockWorldUrl: '', workers: 0 });
+  return { url, urls, stop };
 }
