@@ -2638,6 +2638,17 @@ Part two (api, production profile, `RELAY_OPENAPI_IMPORT`, off by default and fo
 - `GET /integrations` lists each integration's current version (name, version, title, API version, operation count, updated). `GET /integrations/{name}` adds the OpenAPI version, servers, operations in spec order (id, name, description, method, path), skipped operations, warnings, and the newest 50 versions with their spec hash and operation count. `GET /integrations/{name}/operations/{operation_id}` returns one operation of the current version with its full schemas, its `params_check` and `output_check`, and only the defs it reaches. The three reads need `workflows:read`. An unknown name or operation is 404.
 - Storage: `integrations` points at its current version; `integration_versions`, `integration_defs` and `integration_operations` are append-only. The api role may insert and select them and update only the pointer and its time; nothing is deleted. All four hold rows to the api's workspace through row-level security.
 
+### REQ-494 Imported operations in the builder (v2 Must, G10, size M)
+
+Depends on REQ-493, REQ-480, REQ-318, REQ-327 and REQ-460. Decisions D-1440 and D-1441. Built in parts: part one, below, keeps what the builder needs from the spec. Part two adds the `call_operation` step that runs a pinned operation (D-1440). Part three adds the builder's operation picker, form, connection choice, badge and narration.
+
+Part one (`packages/openapi-import`):
+
+- Each operation carries `tags`: its spec tags in order, whitespace folded, exact duplicates dropped, at most 20 of at most 60 characters. A missing or non-array `tags` gives `[]`.
+- The import carries `auth_schemes`, `components.securitySchemes` mapped to the connection types that can carry them (at most 50, in spec order, names up to 100 characters): HTTP `bearer` to `bearer`; HTTP `basic` to `basic`; an `apiKey` in a header to `api_key` with the header name lowercased; `oauth2` with a client-credentials flow to `oauth2_client_credentials` and with an authorization-code flow to `oauth2_authorization_code`, with the token and authorization URLs only when they are https with no user info, and at most 100 scopes of at most 200 characters (a longer one is left out, never cut). Anything else (an API key in the query or a cookie, a header name that isn't a valid header, digest and other HTTP schemes, OpenID Connect, mutual TLS, OAuth2 with only implicit or password flows) is `unsupported` with a reason and no connection type. A scheme that isn't an object or has an unknown type is left out.
+- Each operation carries `security`: its alternatives as lists of scheme names, its own `security` replacing the spec's, `[]` when it needs none and an empty list when auth is optional. An alternative naming a scheme not in `auth_schemes` can't be met and is left out; at most 20 alternatives.
+- Spec text stays data: nothing here is fetched or sent, and a `__proto__` scheme name stays a plain key.
+
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
 
