@@ -1,0 +1,188 @@
+import { randomBytes } from 'node:crypto';
+import {
+  REDACTED,
+  WorkflowDefinition,
+  type TemplateInstantiateRequest,
+  type TemplateListQuery,
+} from '@relay/contract';
+import type { AuditSource } from '../lib/audit-source.js';
+import type { StoredTemplate, TemplateStore } from '../lib/template-store.js';
+import type { Logger } from '../observability/logger.js';
+import { fail, ok, type Result } from './result.js';
+import type { SandboxService } from './sandbox-service.js';
+import type { WorkflowService, WorkflowView } from './workflow-service.js';
+
+/** How many `_n` suffixes instantiate tries before it gives up on a taken id. */
+const MAX_SUFFIX = 50;
+
+export interface InstantiatedView {
+  readonly workflow: WorkflowView;
+  /** Set only when Relay chose the webhook secret, so the caller sees it once. */
+  readonly webhookSecret: string | null;
+}
+
+/** Workflow templates (REQ-341): read the checked-in set, simulate a sample, make a draft. */
+export interface TemplateService {
+  list(query: TemplateListQuery): readonly StoredTemplate[];
+  get(id: string): Result<StoredTemplate>;
+  simulate(id: string, sample: string, log: Logger): ReturnType<SandboxService['simulate']>;
+  instantiate(
+    id: string,
+    req: TemplateInstantiateRequest,
+    log: Logger,
+    source: AuditSource,
+  ): Promise<Result<InstantiatedView>>;
+}
+
+const notFound = (id: string): Result<never> => fail('not_found', `Template ${id} not found`);
+
+function matches(t: StoredTemplate, query: TemplateListQuery): boolean {
+  const { definition } = t.manifest;
+  if (query.trigger !== undefined && definition.trigger.type !== query.trigger) return false;
+  if (query.uses !== undefined && !definition.nodes.some((n) => n.type === query.uses))
+    return false;
+  if (query.q === undefined) return true;
+  const needle = query.q.toLowerCase();
+  return [definition.name, definition.description ?? ''].some((s) =>
+    s.toLowerCase().includes(needle),
+  );
+}
+
+function tokensOf(pointer: string): string[] {
+  return pointer
+    .slice(1)
+    .split('/')
+    .map((token) => token.replaceAll('~1', '/').replaceAll('~0', '~'));
+}
+
+/** Sets a value the manifest already proved exists, on a copy the caller owns. */
+function setAt(target: unknown, pointer: string, value: unknown): void {
+  const tokens = tokensOf(pointer);
+  const last = tokens.pop();
+  let at = target;
+  for (const token of tokens) at = Reflect.get(Object(at), token);
+  if (last !== undefined) Reflect.set(Object(at), last, value);
+}
+
+/** Every pointer under `value` whose string is the redaction marker. */
+function placeholders(value: unknown, path = ''): string[] {
+  if (value === REDACTED) return [path];
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.entries(value).flatMap(([key, child]) =>
+    placeholders(child, `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`),
+  );
+}
+
+type Built = { definition: WorkflowDefinition; webhookSecret: string | null };
+
+/** The template's definition with the caller's values, a webhook secret and the new name. */
+export function buildDraft(
+  t: StoredTemplate,
+  req: TemplateInstantiateRequest,
+  newSecret: () => string,
+): Result<Built> {
+  const draft: unknown = structuredClone(t.manifest.definition);
+  const editable = new Set(t.manifest.fields.map((f) => f.pointer));
+  for (const [pointer, value] of Object.entries(req.values ?? {})) {
+    if (!editable.has(pointer)) {
+      return fail('invalid_request', `Template ${t.manifest.id} has no field at ${pointer}`, [
+        {
+          code: 'invalid_request',
+          path: `body.values.${pointer}`,
+          message: 'must be one of the template fields',
+        },
+      ]);
+    }
+    setAt(draft, pointer, value);
+  }
+  const trigger: unknown = Reflect.get(Object(draft), 'trigger');
+  const webhook = Reflect.get(Object(trigger), 'type') === 'webhook';
+  if (req.webhook_secret !== undefined && !webhook) {
+    return fail('invalid_request', `Template ${t.manifest.id} has no webhook trigger`, [
+      { code: 'invalid_request', path: 'body.webhook_secret', message: 'needs a webhook trigger' },
+    ]);
+  }
+  let webhookSecret: string | null = null;
+  if (
+    webhook &&
+    (req.webhook_secret !== undefined || Reflect.get(Object(trigger), 'secret') === REDACTED)
+  ) {
+    webhookSecret = req.webhook_secret === undefined ? newSecret() : null;
+    Reflect.set(Object(trigger), 'secret', req.webhook_secret ?? webhookSecret);
+  }
+  if (req.name !== undefined) Reflect.set(Object(draft), 'name', req.name);
+  const left = placeholders(draft);
+  if (left.length > 0) {
+    return fail(
+      'invalid_request',
+      `Template ${t.manifest.id} still holds placeholders: set them in values`,
+      left.map((p) => ({
+        code: 'invalid_request',
+        path: `body.values.${p}`,
+        message: 'needs a value',
+      })),
+    );
+  }
+  const parsed = WorkflowDefinition.safeParse(draft);
+  if (!parsed.success) {
+    return fail(
+      'invalid_request',
+      `The values don't fit template ${t.manifest.id}`,
+      parsed.error.issues.map((i) => ({
+        code: 'invalid_request',
+        path: `body.values./${i.path.join('/')}`,
+        message: i.message,
+      })),
+    );
+  }
+  return ok({ definition: parsed.data, webhookSecret });
+}
+
+export function createTemplateService(deps: {
+  readonly store: TemplateStore;
+  readonly sandbox: SandboxService;
+  readonly workflows: Pick<WorkflowService, 'create'>;
+  /** Injected so tests can pin it; 32 random bytes otherwise. */
+  readonly newSecret?: () => string;
+}): TemplateService {
+  const newSecret = deps.newSecret ?? (() => randomBytes(32).toString('base64url'));
+  const get = (id: string): Result<StoredTemplate> => {
+    const t = deps.store.get(id);
+    return t === undefined ? notFound(id) : ok(t);
+  };
+  return {
+    list: (query) => deps.store.list().filter((t) => matches(t, query)),
+    get,
+    async simulate(id, sample, log) {
+      const t = deps.store.get(id);
+      if (t === undefined) return notFound(id);
+      const chosen = t.manifest.samples.find((s) => s.name === sample);
+      if (chosen === undefined)
+        return fail('not_found', `Template ${id} has no sample named ${sample}`);
+      return deps.sandbox.simulate({ ...chosen.fixtures, definition: t.manifest.definition }, log);
+    },
+    async instantiate(id, req, log, source) {
+      const t = deps.store.get(id);
+      if (t === undefined) return notFound(id);
+      const built = buildDraft(t, req, newSecret);
+      if (!built.ok) return built;
+      const base = req.id ?? id;
+      // A taken id moves on to the next suffix, so two people using one template both get a draft.
+      for (let n = 1; n <= MAX_SUFFIX; n++) {
+        const wid = n === 1 ? base : `${base}_${String(n)}`;
+        const created = await deps.workflows.create(
+          { ...built.value.definition, id: wid },
+          log,
+          source,
+        );
+        if (created.ok)
+          return ok({ workflow: created.value, webhookSecret: built.value.webhookSecret });
+        if (created.error.code !== 'workflow_already_exists') return created;
+      }
+      return fail(
+        'workflow_already_exists',
+        `Workflows ${base} to ${base}_${String(MAX_SUFFIX)} all exist; choose another id`,
+      );
+    },
+  };
+}

@@ -390,6 +390,16 @@ export { RuntimeSettingParams, SettingRollback, SettingsRollback } from './setti
 export { SetupResponse, SetupState, SetupWrite, type WorkflowChoice } from './setup.js';
 export { TemplateManifest } from './template-manifest.js';
 export {
+  TemplateDetail,
+  TemplateInstantiateRequest,
+  TemplateInstantiateResponse,
+  TemplateList,
+  TemplateListQuery,
+  TemplateParams,
+  TemplateSimulateRequest,
+  TemplateSummary,
+} from './templates.js';
+export {
   InputGuard,
   ProductionRunResponse,
   ProductionStep,
