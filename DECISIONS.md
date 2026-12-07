@@ -3583,3 +3583,9 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Decision:** `timeout-minutes` on the `check` job in `ci.yml` goes from 20 to 45.
 - **Why:** with lint no longer running out of memory (D-1471), the job reached `pnpm test:coverage`, which ran for almost 16 minutes on the hosted runner and was still passing tests when the 20-minute limit cancelled it. Lint, typecheck and build already take about 4 minutes, and the browser tests and checks after the suite still have to run. Green runs on 2026-12-05 took about 19 minutes in all, so the suite has outgrown the old limit, not hung.
 - **Trade-off:** a run that really hangs now holds a runner for up to 45 minutes. That costs nothing on a public repo, and the per-test timeouts in Vitest still catch a stuck test long before the job limit. If the suite keeps growing, shard it rather than raise the limit again.
+
+## D-1421 REQ-255 is met by the builder, and the JSON editor stays the hidden Developer view
+- **Date:** 2026-12-07
+- **Decision:** REQ-255 is closed by the no-code builder that ADR-0004 made the authoring surface (REQ-310 to REQ-332), not by a separate JSON editor. The workflow page links to `#/workflows/{id}/builder` and offers no textarea for the definition; a component test named for REQ-255 holds both. The JSON textarea the plan listed as REQ-255's first step is REQ-324, a v2 Should, and stays unbuilt here.
+- **Why:** ADR-0004 replaced REQ-255's order (JSON first, canvas later) with visual, form-first authoring, and every piece REQ-255 asked for, server validation and inline errors included, now ships in the builder (REQ-323, REQ-516). Building the textarea only to close a Must would add a second editor the ADR says must stay hidden.
+- **Trade-off:** a power user who wants to paste a whole definition still has only the api (`PUT /workflows/{id}`) until REQ-324 lands.
