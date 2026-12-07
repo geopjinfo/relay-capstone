@@ -3468,3 +3468,8 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Date:** 2026-12-06
 - **Decision:** Template manifests accept only the contract's redaction marker for credential headers matched by D-132. Thumbnail edges whose vertical spans intersect use separate lanes. The graded test ID list pins the template asset suite.
 - **Why:** Checked-in templates must keep credentials out of source control, and thumbnail branches must be traceable to their destinations. Pinning the suite makes accidental coverage loss visible.
+
+## D-1423 Template instantiate makes a draft through the create path
+- **Date:** 2026-12-07
+- **Decision:** REQ-341 serves templates from files loaded once at startup, behind `RELAY_TEMPLATES` in production. Instantiate fills only the manifest's editable fields, then calls the same workflow create the console uses, so it is audited and stays a draft. A taken id tries `_2` up to `_50`. A redacted webhook secret becomes the caller's secret, or 32 random bytes returned once with `no-store`; a leftover redaction marker is refused rather than stored. Reads and simulate need `workflows:read`, instantiate `workflows:write`. Thumbnails are served with a sandboxing CSP.
+- **Why:** one create path keeps validation, audit and publish rules in one place. Refusing leftover markers stops a template placeholder from becoming a live credential. The secret has to be shown once, like API keys, because the workflow read never returns it.
