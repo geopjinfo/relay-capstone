@@ -7,7 +7,6 @@ import type {
   TemplateListQuery,
   TemplateSummary,
 } from '@relay/contract';
-import { templateNeedsFlags } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { StoredTemplate } from '../lib/template-store.js';
 import type { Logger } from '../observability/logger.js';
@@ -31,7 +30,7 @@ export interface TemplateController {
   ): Promise<Res<TemplateInstantiateResponse>>;
 }
 
-function toSummary({ manifest }: StoredTemplate): TemplateSummary {
+function toSummary({ manifest }: StoredTemplate, needsFlags: string[]): TemplateSummary {
   const { definition } = manifest;
   return {
     id: manifest.id,
@@ -43,7 +42,7 @@ function toSummary({ manifest }: StoredTemplate): TemplateSummary {
     fields: manifest.fields.map((f) => ({ label: f.label, pointer: f.pointer })),
     samples: manifest.samples.map((s) => ({ name: s.name, expected_status: s.expected_status })),
     showcase: manifest.showcase ?? null,
-    needs_flags: templateNeedsFlags(definition),
+    needs_flags: needsFlags,
   };
 }
 
@@ -51,14 +50,17 @@ export function createTemplateController(service: TemplateService): TemplateCont
   return {
     list: (query) => ({
       status: SUCCESS_STATUS.listTemplates,
-      body: { templates: service.list(query).map(toSummary) },
+      body: { templates: service.list(query).map((t) => toSummary(t, service.needsFlags(t))) },
     }),
     get(id) {
       const res = service.get(id);
       if (!res.ok) return toErrorResult(res.error);
       return {
         status: SUCCESS_STATUS.getTemplate,
-        body: { ...toSummary(res.value), definition: res.value.manifest.definition },
+        body: {
+          ...toSummary(res.value, service.needsFlags(res.value)),
+          definition: res.value.manifest.definition,
+        },
       };
     },
     thumbnail(id) {

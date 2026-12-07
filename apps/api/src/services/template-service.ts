@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   REDACTED,
+  templateNeedsFlags,
   TemplateWebhookSecret,
   WorkflowDefinition,
   type TemplateInstantiateRequest,
@@ -26,6 +27,8 @@ export interface InstantiatedView {
 export interface TemplateService {
   list(query: TemplateListQuery): readonly StoredTemplate[];
   get(id: string): Result<StoredTemplate>;
+  /** The flags a deployment must turn on before this template simulates or publishes (REQ-507). */
+  needsFlags(t: StoredTemplate): string[];
   simulate(id: string, sample: string, log: Logger): ReturnType<SandboxService['simulate']>;
   instantiate(
     id: string,
@@ -180,6 +183,7 @@ export function createTemplateService(deps: {
   return {
     list: (query) => deps.store.list().filter((t) => matches(t, query)),
     get,
+    needsFlags: (t) => templateNeedsFlags(t.manifest.definition),
     async simulate(id, sample, log) {
       const t = deps.store.get(id);
       if (t === undefined) return notFound(id);
