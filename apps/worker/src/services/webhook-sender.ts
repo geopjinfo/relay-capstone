@@ -9,7 +9,7 @@ import {
   type SecretCipher,
 } from '@relay/engine';
 import type { Logger } from '../observability/logger.js';
-import { notificationText, renderBody } from './notification-format.js';
+import { approvalGateOf, notificationText, renderBody } from './notification-format.js';
 import type { WebhookAttemptOutcome } from '../observability/metrics.js';
 
 /**
@@ -56,6 +56,22 @@ export interface WebhookSenderRepos {
   readonly secretReads: SecretReader;
 }
 
+export interface ApprovalLinks {
+  /** The console's origin, without /console. */
+  readonly publicUrl: string;
+  readonly ttlSeconds: number;
+  sign(claims: {
+    readonly runId: string;
+    readonly nodeId: string;
+    readonly stepSeq: number;
+    readonly decision: 'approve' | 'reject';
+    readonly email: string;
+    readonly expiresAt: number;
+  }): string;
+  /** The pending gate's step_seq, or null once it was decided, closed or never reached. */
+  gateStep(workspaceId: string, runId: string, nodeId: string): Promise<number | null>;
+}
+
 export interface WebhookSenderDeps {
   readonly uow: UnitOfWork<WebhookSenderRepos>;
   readonly cipher: SecretCipher;
@@ -75,6 +91,8 @@ export interface WebhookSenderDeps {
   readonly slackApprovals?: boolean;
   /** Email channels (REQ-463); without it an email delivery fails as having no transport. */
   readonly email?: WebhookEmail;
+  /** RELAY_EMAIL_APPROVALS (REQ-464): an approval email gets signed Approve and Reject links. */
+  readonly approvalLinks?: ApprovalLinks;
   /** This worker's lease owner id. */
   readonly owner: string;
   readonly log: Logger;
@@ -239,9 +257,10 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
         error: 'recipient_not_allowed: the domain is not in RELAY_EMAIL_ALLOWED_DOMAINS',
       };
     const text = notificationText(d.payload);
+    const body = text + (await approvalLinkLines(d, to));
     try {
       const receipt = await email.transport.send(
-        { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text },
+        { from: email.from, to, subject: `Relay: ${text}`.slice(0, 200), text: body },
         {
           idempotencyKey: emailKey(d, to),
           credential: email.credential,
@@ -257,6 +276,33 @@ export function createWebhookSender(deps: WebhookSenderDeps): WebhookSender {
       if (deps.stopping?.() === true) return { kind: 'release' };
       return { kind: 'failed', status: err.status ?? null, error: `${err.code}: ${err.message}` };
     }
+  }
+
+  /**
+   * Approve and Reject links for a pending approval's email (REQ-464, D-1497), signed for this
+   * channel's address and the gate's exact step. A gate decided before the send gets none: the
+   * links would only answer "already decided".
+   */
+  async function approvalLinkLines(d: ClaimedDelivery, to: string): Promise<string> {
+    const links = deps.approvalLinks;
+    const gate = links === undefined ? null : approvalGateOf(d.payload);
+    if (links === undefined || gate === null) return '';
+    const stepSeq = await links.gateStep(d.workspaceId, gate.runId, gate.nodeId);
+    if (stepSeq === null) return '';
+    const expiresAt = Math.floor(now() / 1_000) + links.ttlSeconds;
+    const url = (decision: 'approve' | 'reject') =>
+      `${links.publicUrl}/console/#/approvals/confirm?t=${links.sign({
+        ...gate,
+        stepSeq,
+        decision,
+        email: to,
+        expiresAt,
+      })}`;
+    return (
+      '\n\nOpen a link, sign in and confirm; opening it alone decides nothing.' +
+      `\nApprove: ${url('approve')}\nReject: ${url('reject')}` +
+      `\nThe links work only for ${to} and expire ${new Date(expiresAt * 1_000).toISOString()}.`
+    );
   }
 
   function retryAt(attemptsBefore: number): Date | null {

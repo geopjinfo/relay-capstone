@@ -586,6 +586,20 @@ describe('approval repository', () => {
     expect((await read(lease.runId, 'gate')).id).toBeNull();
   });
 
+  it("REQ-464: pendingStepAt names the pending gate's step, and nothing once decided", async () => {
+    const lease = await claimedRun();
+    const { approvalId } = await pause(lease, 1);
+    const read = (runId: string, nodeId: string) =>
+      uow.transaction(async (r) => ({
+        ok: true,
+        step: await r.approvals.pendingStepAt(runId, nodeId),
+      }));
+    expect((await read(lease.runId, 'gate')).step).toBe(1);
+    expect((await read(lease.runId, 'other')).step).toBeNull();
+    await decide(approvalId, 'approved');
+    expect((await read(lease.runId, 'gate')).step).toBeNull();
+  });
+
   it('REQ-214: a plain string decider is recorded as the demo token, with no identity', async () => {
     const lease = await claimedRun();
     const { approvalId } = await pause(lease, 1);

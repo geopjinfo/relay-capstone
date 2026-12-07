@@ -208,6 +208,8 @@ export const WORKER_ENV_SCHEMA = z
     // REQ-463: the Resend api key or SMTP password email notification channels send with. A
     // channel belongs to the workspace, not to a step, so it has no credential reference of its own.
     RELAY_EMAIL_CHANNEL_CREDENTIAL: optionalBlankIsUnset(z.string().min(1).max(4_096)),
+    RELAY_APPROVAL_LINK_SECRET: z.string().min(32).max(256).optional(),
+    RELAY_PUBLIC_URL: z.url({ protocol: /^https$/ }).optional(),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()
@@ -389,6 +391,8 @@ export interface WorkerConfig {
   readonly ssrf: { readonly enabled: boolean; readonly allow: readonly string[] };
   /** The KEKs, set only when RELAY_SECRETS is on (REQ-223). Never logged. */
   readonly secrets: LocalKeks | null;
+  /** RELAY_EMAIL_APPROVALS (REQ-464): signs Approve and Reject links into approval emails. */
+  readonly approvalLinks: { readonly secret: string; readonly publicUrl: string } | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -433,7 +437,11 @@ export function loadWorkerConfig(
 ): WorkerConfig {
   // The model key and the order_action token may come from files, as AI_API_KEY_FILE and
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
-  const files = resolveSecretFiles(rawEnv, ['AI_API_KEY', 'ORDER_ACTION_TOKEN'], readFile);
+  const files = resolveSecretFiles(
+    rawEnv,
+    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET'],
+    readFile,
+  );
   const env = files.env;
   const parsed = WORKER_ENV_SCHEMA.safeParse(env);
   // The registry reads the raw env, so a flag's source (default or env) is known.
@@ -478,6 +486,12 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
     !flagOn(profile.flags, 'RELAY_SSRF_GUARD')
       ? [{ path: 'RELAY_WEBHOOKS', message: 'needs RELAY_SSRF_GUARD=true' }]
+      : []),
+    // Approval emails carry links only when the worker can sign them and say where they go (REQ-464).
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS')
+      ? (['RELAY_APPROVAL_LINK_SECRET', 'RELAY_PUBLIC_URL'] as const)
+          .filter((name) => parsed.data[name] === undefined)
+          .map((name) => ({ path: name, message: 'is required when RELAY_EMAIL_APPROVALS=true' }))
       : []),
     ...(parsed.success ? otlpIssues(parsed.data) : []),
     // Prism-lite refuses fields it doesn't hold budget for and the mock ignores them, so only the
@@ -603,6 +617,16 @@ export function loadWorkerConfig(
       allowedDomains: e.RELAY_EMAIL_ALLOWED_DOMAINS,
       channelCredential: e.RELAY_EMAIL_CHANNEL_CREDENTIAL ?? null,
     },
+    approvalLinks:
+      flagOn(profile.flags, 'RELAY_EMAIL_APPROVALS') &&
+      e.RELAY_APPROVAL_LINK_SECRET !== undefined &&
+      e.RELAY_PUBLIC_URL !== undefined
+        ? {
+            secret: e.RELAY_APPROVAL_LINK_SECRET,
+            // The console route is appended, so a trailing slash or none reads the same.
+            publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
+          }
+        : null,
   });
 }
 

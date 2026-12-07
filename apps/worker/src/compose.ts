@@ -12,6 +12,7 @@ import {
   OpenAiCompatibleProvider,
   signedHeaders,
   signingKey,
+  signApprovalLink,
   ResendTransport,
   SmtpTransport,
 } from '@relay/clients';
@@ -25,6 +26,7 @@ import {
   createConnectionTokenRepository,
   createSecretReader,
   createUnitOfWork,
+  createApprovalRepository,
   createWebhookSendRepository,
   ensureAuditPartitions,
   sealAuditEvents,
@@ -37,6 +39,7 @@ import { startJobWake } from './runner/job-wake.js';
 import { startWebhookLoop, type WebhookLoop } from './runner/webhook-loop.js';
 import {
   createWebhookSender,
+  type ApprovalLinks,
   type WebhookEmail,
   WEBHOOK_BATCH,
   WEBHOOK_LEASE_SECONDS,
@@ -498,6 +501,33 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
 /** Finished deliveries are kept this long for the delivery log, then deleted (REQ-237). */
 export const WEBHOOK_RETENTION_SECONDS = 30 * 24 * 3_600;
 
+/** How long an emailed approval link stays usable (REQ-464); the verifier caps it at 7 days. */
+const APPROVAL_LINK_TTL_SECONDS = 72 * 3_600;
+
+function approvalLinksFor(
+  links: { readonly secret: string; readonly publicUrl: string },
+  db: ReturnType<typeof createDb>,
+  hooks: Parameters<typeof createUnitOfWork>[2],
+): ApprovalLinks {
+  return {
+    publicUrl: links.publicUrl,
+    ttlSeconds: APPROVAL_LINK_TTL_SECONDS,
+    sign: (claims) => signApprovalLink(links.secret, claims),
+    async gateStep(workspaceId, runId, nodeId) {
+      const uow = createUnitOfWork(
+        db,
+        (ex) => ({ approvals: createApprovalRepository(ex, { workspaceId }) }),
+        hooks,
+      );
+      const { value } = await uow.transaction(async ({ approvals }) => ({
+        ok: true,
+        value: await approvals.pendingStepAt(runId, nodeId),
+      }));
+      return value;
+    },
+  };
+}
+
 /** The outbound webhook sender, with RELAY_WEBHOOKS on (which the config ties to RELAY_SECRETS). */
 function startWebhooks(
   config: WorkerConfig,
@@ -514,6 +544,9 @@ function startWebhooks(
   const abort = new AbortController();
   const sender = createWebhookSender({
     slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
+    ...(config.approvalLinks === null
+      ? {}
+      : { approvalLinks: approvalLinksFor(config.approvalLinks, db, hooks) }),
     uow: createUnitOfWork(
       db,
       (ex) => ({

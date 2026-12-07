@@ -684,3 +684,28 @@ describe('worker OTLP export config (REQ-274)', () => {
     ).toBe(token);
   });
 });
+
+describe('email approval links (REQ-464)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_EMAIL_APPROVALS: 'true',
+    RELAY_APPROVAL_LINK_SECRET: 'k'.repeat(32),
+    RELAY_PUBLIC_URL: 'https://relay.example.com/',
+  };
+
+  it('REQ-464: workers sign links with the shared secret and need the public https URL', () => {
+    expect(loadWorkerConfig(READY).approvalLinks).toEqual({
+      secret: 'k'.repeat(32),
+      publicUrl: 'https://relay.example.com',
+    });
+    expect(loadWorkerConfig({ ...READY, RELAY_EMAIL_APPROVALS: 'false' }).approvalLinks).toBeNull();
+    const without = (name: keyof typeof READY) =>
+      errorFor(Object.fromEntries(Object.entries(READY).filter(([k]) => k !== name))).variables;
+    expect(without('RELAY_APPROVAL_LINK_SECRET')).toEqual(['RELAY_APPROVAL_LINK_SECRET']);
+    expect(without('RELAY_PUBLIC_URL')).toEqual(['RELAY_PUBLIC_URL']);
+    expect(errorFor({ ...READY, RELAY_PUBLIC_URL: 'http://relay.example.com' }).variables).toEqual([
+      'RELAY_PUBLIC_URL',
+    ]);
+  });
+});

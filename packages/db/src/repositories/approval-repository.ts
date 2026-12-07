@@ -127,6 +127,8 @@ export interface ApprovalRepository {
    * `findRunId`: the decision that follows rechecks it is still pending under the job lock.
    */
   pendingAt(runId: string, nodeId: string): Promise<string | null>;
+  /** The gate step_seq of that pending approval, for a link that must name it (REQ-464). */
+  pendingStepAt(runId: string, nodeId: string): Promise<number | null>;
   /** The conditional decision: one row means this call decided it (SAD 9d). */
   decidePending(id: string, decision: Decision, decider: string | Decider): Promise<DecideOutcome>;
   /** Cancel of a `waiting_approval` run; returns how many rows it closed. */
@@ -371,6 +373,17 @@ export function createApprovalRepository(
       return row?.run_id ?? null;
     },
 
+    async pendingStepAt(runId, nodeId) {
+      const row = await db
+        .selectFrom('approvals')
+        .select('step_seq')
+        .where('run_id', '=', runId)
+        .where('node_id', '=', nodeId)
+        .where('status', '=', 'pending')
+        .where(inWorkspace)
+        .executeTakeFirst();
+      return row?.step_seq ?? null;
+    },
     async pendingAt(runId, nodeId) {
       // At most one gate of a run is pending (its job is parked on it), so one row or none.
       const row = await db

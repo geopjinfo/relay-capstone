@@ -8,8 +8,10 @@ import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
   exchange,
+  signApprovalLink,
   signedHeaders,
   signingKey,
+  verifyApprovalLink,
 } from '@relay/clients';
 import {
   createDb,
@@ -31,6 +33,7 @@ import {
   DISABLE_AFTER_SECONDS,
   RETRY_DELAYS_SECONDS,
   emailKey,
+  type ApprovalLinks,
   type WebhookEmail,
   type WebhookPost,
   type WebhookSender,
@@ -186,6 +189,7 @@ function sender(
     abort?: AbortController;
     email?: WebhookEmail;
     slackApprovals?: boolean;
+    approvalLinks?: ApprovalLinks;
   } = {},
 ): WebhookSender {
   const kdb = createDb(workerPool);
@@ -210,6 +214,7 @@ function sender(
     signing: { signingKey, signedHeaders },
     ...(opts.email === undefined ? {} : { email: opts.email }),
     ...(opts.slackApprovals === undefined ? {} : { slackApprovals: opts.slackApprovals }),
+    ...(opts.approvalLinks === undefined ? {} : { approvalLinks: opts.approvalLinks }),
     owner: opts.owner ?? 'worker-a',
     log,
     random: () => 0.5,
@@ -400,6 +405,90 @@ describe('webhook sender', () => {
     ]);
     expect(received).toHaveLength(0);
     expect(await row(id)).toMatchObject({ state: 'succeeded', attempts: 1, last_status: 200 });
+  });
+
+  it('REQ-464: a pending approval email carries signed Approve and Reject links for its address and step; a decided gate gets none', async () => {
+    const LINK_SECRET = 'approval-link-secret-for-worker-tests-0123';
+    const sent: EmailMessage[] = [];
+    const email: WebhookEmail = {
+      transport: {
+        name: 'fake',
+        send: (message) => {
+          sent.push(message);
+          return Promise.resolve({ messageId: 'em_1', status: 200, replayed: false });
+        },
+      },
+      from: 'relay@example.com',
+      credential: 're_test_only',
+      allowedDomains: [],
+      timeoutMs: 2_000,
+    };
+    let pendingStep: number | null = 4;
+    const asked: string[] = [];
+    const approvalLinks: ApprovalLinks = {
+      publicUrl: 'https://relay.example.com',
+      ttlSeconds: 3_600,
+      sign: (claims) => signApprovalLink(LINK_SECRET, claims),
+      gateStep: (workspaceId, runId, nodeId) => {
+        asked.push(`${workspaceId}/${runId}/${nodeId}`);
+        return Promise.resolve(pendingStep);
+      },
+    };
+    const waiting = async () => {
+      const id = await delivery({}, 'run.waiting_approval');
+      await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+        id,
+        {
+          type: 'run.waiting_approval',
+          data: {
+            run_id: 'run_7',
+            workflow_id: 'wf_pay',
+            to_status: 'waiting_approval',
+            current_node_id: 'gate',
+          },
+        },
+      ]);
+      return id;
+    };
+    await db.pool.query(
+      `UPDATE webhook_endpoints SET kind = 'email', url = 'mailto:Ops@Example.com' WHERE id = $1`,
+      [ENDPOINT],
+    );
+    try {
+      await waiting();
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+      pendingStep = null;
+      await waiting();
+      expect(await sender({ email, approvalLinks }).pass()).toBe(1);
+    } finally {
+      await db.pool.query(
+        `UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`,
+        [ENDPOINT, `${base}/hook?token=t`],
+      );
+    }
+    expect(asked).toEqual([`${WS}/run_7/gate`, `${WS}/run_7/gate`]);
+    const [withLinks, without] = sent;
+    const line = 'Run run_7 of workflow wf_pay is waiting for approval at step gate.';
+    expect(without?.text).toBe(line);
+    const text = withLinks?.text ?? '';
+    expect(text.startsWith(line)).toBe(true);
+    expect(text).toContain('opening it alone decides nothing');
+    const tokens = [...text.matchAll(/\/console\/#\/approvals\/confirm\?t=([\w.-]+)/g)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(tokens).toHaveLength(2);
+    const now = Math.floor(Date.now() / 1_000);
+    const claims = tokens.map((t) => verifyApprovalLink(LINK_SECRET, t, now));
+    expect(claims.map((c) => c.ok)).toEqual([true, true]);
+    const [approve, reject] = claims.map((c) => (c.ok ? c.claims : null));
+    expect(approve).toMatchObject({
+      runId: 'run_7',
+      nodeId: 'gate',
+      stepSeq: 4,
+      decision: 'approve',
+      email: 'ops@example.com',
+    });
+    expect(reject).toMatchObject({ decision: 'reject', stepSeq: 4 });
   });
 
   it('REQ-463: a redelivered or readdressed email gets a new key, and a retry keeps it', async () => {
