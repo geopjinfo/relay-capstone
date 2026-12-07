@@ -183,9 +183,9 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
   },
   operation_unavailable: {
     title:
-      'The imported operation this step calls is not in the workspace, or no longer matches it.',
+      "Relay couldn't read the imported operation this step calls, or it isn't in the workspace any more.",
     safe: 'Nothing was sent.',
-    next: 'Pick the operation again in the builder, or import the integration again, then re-run.',
+    next: 'If Relay was briefly unavailable, re-run. Otherwise pick the operation again in the builder.',
     action: 'workflow',
   },
   invalid_params: {

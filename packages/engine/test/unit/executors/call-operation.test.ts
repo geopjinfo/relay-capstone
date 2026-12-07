@@ -236,7 +236,7 @@ describe('call_operation (REQ-494 part three)', () => {
     expect(client.requests).toEqual([]);
   });
 
-  it('REQ-494: each value rule fails invalid_params before sending: GET body, empty or dot path values, non-scalar values, a reserved spec header and a credential named twice', async () => {
+  it('REQ-494: values the check or the executor refuse fail invalid_params before sending: GET body, empty or dot path values, typed values and a credential named twice', async () => {
     const client = new FakeSideEffectClient();
     const exec = callOperationExecutor({ client, operations });
     const file = { integration: 'files', version: 1, operation: 'get_file', method: 'GET' };
@@ -278,6 +278,35 @@ describe('call_operation (REQ-494 part three)', () => {
       expect.stringContaining('payments v2 create_charge: /header/x-request-tag'),
       expect.stringContaining('payments v2 create_charge: /header'),
       'payments v2 create_charge: auth names authorization twice',
+    ]);
+    expect(client.requests).toEqual([]);
+  });
+
+  it('REQ-494: past a loose check the executor itself refuses a body on HEAD, non-scalar path, query and header values, and a header Relay sets', async () => {
+    const loose = new FakeOperations({
+      'files@1#search': { ...lookup, paramsCheck: { type: 'object' } },
+      'files@1#peek': { ...lookup, method: 'HEAD', paramsCheck: { type: 'object' } },
+    });
+    const client = new FakeSideEffectClient();
+    const exec = callOperationExecutor({ client, operations: loose });
+    const search = { integration: 'files', version: 1, operation: 'search', method: 'GET' };
+    const messages = [];
+    for (const params of [
+      { ...search, operation: 'peek', method: 'HEAD', path: { name: 'a' }, body: { x: 1 } },
+      { ...search, path: { name: ['a'] } },
+      { ...search, path: { name: 'a' }, query: { page: { n: 1 } } },
+      { ...search, path: { name: 'a' }, header: { 'x-tag': { n: 1 } } },
+      { ...search, path: { name: 'a' }, header: { Host: 'evil.test' } },
+    ]) {
+      const r = await exec.execute(planned(params), ctx);
+      messages.push(r.kind === 'failed' ? `${r.error.code}: ${r.error.message}` : r.kind);
+    }
+    expect(messages).toEqual([
+      'invalid_params: files v1 peek: a HEAD request sends no body',
+      'invalid_params: files v1 search: path parameter name needs a string, number or boolean other than empty, . or ..',
+      'invalid_params: files v1 search: query parameter page must be a string, number, boolean or a list of them',
+      'invalid_params: files v1 search: header x-tag must be a string, number or boolean',
+      "invalid_params: files v1 search: header can't set the host header",
     ]);
     expect(client.requests).toEqual([]);
   });
