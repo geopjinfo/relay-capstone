@@ -47,6 +47,20 @@ export function costLedgerEnabled(boot: FlagsResponse | undefined): boolean {
   );
 }
 
+/** The api serves templates only in production with `RELAY_TEMPLATES` on (REQ-341). */
+export function templatesEnabled(boot: FlagsResponse | undefined): boolean {
+  return (
+    boot?.profile === 'production' &&
+    boot.flags.some(({ name, value }) => name === 'RELAY_TEMPLATES' && value)
+  );
+}
+
+/** Whether the shell links the template gallery (REQ-342), read from the cache like the others. */
+export function useTemplatesNav(signedIn: boolean): boolean {
+  const boot = useCachedBootFlags();
+  return signedIn && templatesEnabled(boot);
+}
+
 /** Whether the shell links the AI usage page (REQ-418), read from the cache like the log's link. */
 export function useAiUsageNav(signedIn: boolean): boolean {
   const boot = useCachedBootFlags();
