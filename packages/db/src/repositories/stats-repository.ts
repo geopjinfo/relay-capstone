@@ -112,6 +112,32 @@ export interface AiSpendBreakdown {
   readonly days: readonly (SpendTotals & { readonly day: string })[];
 }
 
+/** The forecast's read (REQ-429): the ledger from `from` to `to` by UTC day. */
+export interface AiSpendDaysQuery {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** One UTC day's booked spend; days with no call are left out. */
+export interface SpendDay {
+  readonly day: string;
+  /** Micro-dollars as digits. */
+  readonly costMicros: string;
+}
+
+export interface AiSpendDays {
+  /** The workspace's first ledger day before `to`, or null when it has none. */
+  readonly firstDay: string | null;
+  readonly total: readonly SpendDay[];
+  /** The dearest MAX_SPEND_ROWS workflows in the read, then every other with a budget. */
+  readonly workflows: readonly {
+    readonly workflowId: string;
+    readonly days: readonly SpendDay[];
+  }[];
+  /** The dearest MAX_SPEND_ROWS answering models in the read. */
+  readonly models: readonly { readonly model: string; readonly days: readonly SpendDay[] }[];
+}
+
 interface SpendSums {
   readonly calls: string | null;
   readonly prompt: string | null;
@@ -151,6 +177,8 @@ export interface StatsRepository {
   aiSpend(query: AiSpendQuery): Promise<AiSpend>;
   /** The same window by model, by step and by UTC day (REQ-418). */
   aiSpendBreakdown(query: AiSpendQuery): Promise<AiSpendBreakdown>;
+  /** Daily spend for the forecast (REQ-429): the total, per workflow and per model. */
+  aiSpendDays(query: AiSpendDaysQuery): Promise<AiSpendDays>;
 }
 
 export const RUN_STATUS_COLUMNS: readonly RunStatusColumn[] = [
@@ -511,6 +539,80 @@ export function createStatsRepository(
             r.split === 14 && r.day !== null ? [{ day: r.day, ...spendTotals(r) }] : [],
           )
           .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0)),
+      };
+    },
+    async aiSpendDays(query) {
+      const { from, to } = query;
+      checkBounds(from, to);
+      await sql`SET LOCAL transaction_read_only = on`.execute(db);
+      const inWs = ws === undefined ? sql<boolean>`true` : sql<boolean>`workspace_id = ${ws}`;
+      // One statement, so the first day, the total and both splits share a snapshot. GROUPING's
+      // mask names the split: 3 the total, 1 a workflow, 2 a model. A key is kept when it is
+      // among the dearest in the read, or is a workflow with a budget, so its outlook has days.
+      const rows = await sql<{
+        first_day: string | null;
+        split: number | null;
+        workflow_id: string | null;
+        model: string | null;
+        day: string | null;
+        cost: string | null;
+      }>`
+        WITH l AS (
+          SELECT workflow_id, model_returned, (created_at AT TIME ZONE 'UTC')::date AS day,
+                 cost_micros
+          FROM ai_cost_ledger
+          WHERE created_at >= ${from}::timestamptz AND created_at < ${to}::timestamptz AND ${inWs}
+        ), g AS (
+          SELECT GROUPING(workflow_id, model_returned) AS split, workflow_id,
+                 model_returned AS model, day, coalesce(sum(cost_micros), 0) AS cost
+          FROM l
+          GROUP BY GROUPING SETS ((day), (workflow_id, day), (model_returned, day))
+        ), ranked AS (
+          SELECT split, workflow_id, model, row_number() OVER (
+            PARTITION BY split
+            ORDER BY sum(cost) DESC, workflow_id COLLATE "C", model COLLATE "C"
+          ) AS rn
+          FROM g WHERE split <> 3 GROUP BY split, workflow_id, model
+        ), kept AS (
+          SELECT g.split, g.workflow_id, g.model, to_char(g.day::timestamp, 'YYYY-MM-DD') AS day,
+                 g.cost::text AS cost
+          FROM g LEFT JOIN ranked r ON r.split = g.split
+            AND r.workflow_id IS NOT DISTINCT FROM g.workflow_id
+            AND r.model IS NOT DISTINCT FROM g.model
+          WHERE g.split = 3 OR r.rn <= ${MAX_SPEND_ROWS}
+             OR (g.split = 1 AND EXISTS (
+               SELECT 1 FROM ai_budgets b
+               WHERE b.scope = 'workflow' AND b.workflow_id = g.workflow_id AND ${inWs}))
+        ), f AS (
+          SELECT to_char(((min(created_at) AT TIME ZONE 'UTC')::date)::timestamp, 'YYYY-MM-DD')
+                   AS first_day
+          FROM ai_cost_ledger WHERE created_at < ${to}::timestamptz AND ${inWs}
+        )
+        SELECT f.first_day, kept.split, kept.workflow_id, kept.model, kept.day, kept.cost
+        FROM f LEFT JOIN kept ON true
+        ORDER BY kept.split, kept.workflow_id COLLATE "C", kept.model COLLATE "C", kept.day`.execute(
+        db,
+      );
+      const total: SpendDay[] = [];
+      const workflows = new Map<string, SpendDay[]>();
+      const models = new Map<string, SpendDay[]>();
+      const push = (m: Map<string, SpendDay[]>, key: string, d: SpendDay): void => {
+        const list = m.get(key);
+        if (list === undefined) m.set(key, [d]);
+        else list.push(d);
+      };
+      for (const r of rows.rows) {
+        if (r.day === null || r.cost === null) continue;
+        const d = { day: r.day, costMicros: r.cost };
+        if (r.split === 3) total.push(d);
+        else if (r.split === 1 && r.workflow_id !== null) push(workflows, r.workflow_id, d);
+        else if (r.split === 2 && r.model !== null) push(models, r.model, d);
+      }
+      return {
+        firstDay: rows.rows[0]?.first_day ?? null,
+        total,
+        workflows: [...workflows].map(([workflowId, days]) => ({ workflowId, days })),
+        models: [...models].map(([model, days]) => ({ model, days })),
       };
     },
   };

@@ -93,6 +93,7 @@ import { createRunController } from './controllers/run-controller.js';
 import { createStatsController } from './controllers/stats-controller.js';
 import { createAiBudgetController } from './controllers/ai-budget-controller.js';
 import { aiBudgetRoutes } from './routes/ai-budget-routes.js';
+import { createAiSpendForecastController } from './controllers/ai-spend-forecast-controller.js';
 import { createAiBudgetService } from './services/ai-budget-service.js';
 import { createTriggerController } from './controllers/trigger-controller.js';
 import { createWorkflowController } from './controllers/workflow-controller.js';
@@ -112,6 +113,7 @@ import { opsFlagsRoutes, opsHealthRoutes, opsRoutes } from './routes/ops-routes.
 import { createHealthService } from './services/health-service.js';
 import { runRoutes } from './routes/run-routes.js';
 import {
+  aiSpendForecastRoutes,
   aiSpendRoutes,
   failureStatsRoutes,
   statsRoutes,
@@ -194,6 +196,7 @@ import { createSandboxService } from './services/sandbox-service.js';
 import { connectionDeclarations, createRerunPreviewService } from './services/rerun-preview.js';
 import { createRunService } from './services/run-service.js';
 import { createStatsService } from './services/stats-service.js';
+import { createAiSpendForecastService } from './services/ai-spend-forecast-service.js';
 import { createReadinessService, type DrainState } from './services/readiness-service.js';
 import { createTriggerService } from './services/trigger-service.js';
 import { createWorkflowService } from './services/workflow-service.js';
@@ -1197,7 +1200,14 @@ export function wireApi(w: Wiring): WiredApi {
           versionRoutes(createVersionController(workflows)),
           workflowStatsRoutes(statsController),
           ...(failureRouter === undefined ? [] : [failureStatsRoutes(statsController)]),
-          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER') ? [aiSpendRoutes(statsController)] : []),
+          ...(flagOn(flags.flags, 'RELAY_COST_LEDGER')
+            ? [
+                aiSpendRoutes(statsController),
+                aiSpendForecastRoutes(
+                  createAiSpendForecastController(createAiSpendForecastService({ uow })),
+                ),
+              ]
+            : []),
           ...(flagOn(flags.flags, 'RELAY_AI_BUDGETS')
             ? [aiBudgetRoutes(createAiBudgetController(createAiBudgetService({ uow })))]
             : []),

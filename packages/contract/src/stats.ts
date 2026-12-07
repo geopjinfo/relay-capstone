@@ -194,7 +194,62 @@ export const AiSpendBreakdown = z.strictObject({
     .max(32),
 });
 
+/** `GET /stats/ai-spend/forecast` query (REQ-429): the forecast as of a past instant, default now. */
+export const AiSpendForecastQuery = z.strictObject({
+  asOf: StatsTime.optional().describe('Forecast as of this instant, not after now; default now'),
+});
+
+const Digits = z.string().regex(/^\d{1,30}$/);
+
+const Forecast = {
+  month_to_date_micros: Digits.describe('Booked from the month start through as_of'),
+  projected_micros: Digits.nullable().describe(
+    'Month-end total at the weekday-aware trailing rate; null with under 7 days of history',
+  ),
+  low_micros: Digits.nullable().describe('One standard deviation below, never under month to date'),
+  high_micros: Digits.nullable().describe('One standard deviation above'),
+};
+
+/**
+ * This UTC month's AI spend and its month-end projection (REQ-429), for the workspace, each
+ * workflow and each answering model (the dearest 100 of each by spend in the read window, plus
+ * every workflow with a budget), and when each monthly budget is or will be reached.
+ */
+export const AiSpendForecast = z.strictObject({
+  as_of: Timestamp,
+  month_start: z.iso.date(),
+  month_end: z.iso.date().describe("The month's last day"),
+  history_days: z
+    .int()
+    .min(0)
+    .max(28)
+    .describe('Whole UTC days of history the forecast learned from, at most 28'),
+  total: z.strictObject(Forecast),
+  workflows: z
+    .array(z.strictObject({ workflow_id: z.string(), ...Forecast }))
+    .describe('The dearest 100, then any other workflow with a budget'),
+  models: z
+    .array(z.strictObject({ model: z.string().describe('The model that answered'), ...Forecast }))
+    .max(100),
+  budgets: z.array(
+    z.strictObject({
+      scope: z.enum(['workspace', 'workflow']),
+      workflow_id: z.string().describe("'' for the workspace budget"),
+      limit_micros: Digits,
+      spent_micros: Digits.describe('Booked this month through as_of'),
+      status: z
+        .enum(['hit', 'will_hit', 'within', 'not_enough_history'])
+        .describe(
+          'hit: reached this month; will_hit: projected to be; within: projected not to be',
+        ),
+      hit_on: z.iso.date().nullable().describe('The UTC day it was or is projected to be reached'),
+    }),
+  ),
+});
+
 export type AiSpendQuery = z.infer<typeof AiSpendQuery>;
+export type AiSpendForecastQuery = z.infer<typeof AiSpendForecastQuery>;
+export type AiSpendForecast = z.infer<typeof AiSpendForecast>;
 export type AiSpend = z.infer<typeof AiSpend>;
 export type AiSpendBreakdown = z.infer<typeof AiSpendBreakdown>;
 export type FailureStatsQuery = z.infer<typeof FailureStatsQuery>;
