@@ -9,6 +9,7 @@ import type { StepStatus } from '../state-machine/state-machine.js';
 import { inspectUntrusted } from '../guard/input-guard.js';
 import { redactorFor } from '../templates/redaction.js';
 import { resolveParams, templatedTexts, type TemplateScope } from '../templates/resolve.js';
+import { htmlEncodersFor } from '../templates/html-escape.js';
 import { urlEncodersFor } from '../templates/url-encoding.js';
 import type { InputGuardRecord, StepError, StepResult } from '../types.js';
 
@@ -134,7 +135,7 @@ function buildStep(
     params,
     withHttpRequestParams(spec),
     input.scope,
-    urlEncodersFor(nodeType),
+    { ...urlEncodersFor(nodeType), ...htmlEncodersFor(nodeType) },
     typed,
     redactors,
   );

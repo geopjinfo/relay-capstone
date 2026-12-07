@@ -292,6 +292,25 @@ export {
   type NewBulkAction,
 } from './repositories/bulk-action-repository.js';
 export {
+  createAiBudgetRepository,
+  type AiBudget,
+  type AiBudgetKey,
+  type AiBudgetRepository,
+  type AiBudgetScope,
+} from './repositories/ai-budget-repository.js';
+export {
+  createAiBudgetHoldRepository,
+  type AiBudgetHoldRepository,
+  type BudgetShortfall,
+  type HoldOutcome,
+  type HoldRequest,
+} from './repositories/ai-budget-hold-repository.js';
+export {
+  createCostLedgerRepository,
+  type CostLedgerRepository,
+  type LedgerCall,
+} from './repositories/cost-ledger-repository.js';
+export {
   createSecretReader,
   createSecretRepository,
   createWorkspaceKeyRepository,
@@ -315,6 +334,22 @@ export {
   type SlackLinkRepository,
   type SlackRedeemed,
 } from './repositories/slack-link-repository.js';
+export {
+  TOKEN_LEASE_SECONDS,
+  TOKEN_MIN_REMAINING_SECONDS,
+  refreshMarginSeconds,
+  createConnectionTokenRepository,
+  type CachedToken,
+  type ConnectionTokenRepository,
+} from './repositories/connection-token-repository.js';
+export {
+  createConnectionGrantRepository,
+  type ConnectionGrantRepository,
+  type ConsentView,
+  type GrantRevokedReason,
+  type NewGrant,
+  type WorkerGrant,
+} from './repositories/connection-grant-repository.js';
 export {
   createConnectionReader,
   createConnectionRepository,
@@ -377,8 +412,12 @@ export {
   createStatsRepository,
   FAILURE_GROUP_SAMPLE,
   MAX_FAILURE_GROUPS,
+  MAX_SPEND_ROWS,
   RUN_STATUS_COLUMNS,
+  type AiSpend,
+  type AiSpendQuery,
   type FailureGroup,
+  type SpendTotals,
   type RunStats,
   type StatsBucket,
   type StatsQuery,

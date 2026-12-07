@@ -1,4 +1,5 @@
 import type { RunState, SecretReader, UnitOfWork } from '@relay/db';
+import type { SentToken } from './oauth2-tokens.js';
 import {
   FIXED_DESTINATION_TYPES,
   literalOrigin,
@@ -20,6 +21,8 @@ export type Materialized =
       readonly input: Readonly<Record<string, unknown>>;
       /** An hmac connection's key for this call only (REQ-465); the executor signs with it. */
       readonly signing?: RequestSigning;
+      /** The OAuth2 tokens this input carries, for the refresh after a 401 (REQ-466). */
+      readonly sent?: readonly SentToken[];
     }
   | { readonly ok: false; readonly result: Failed };
 

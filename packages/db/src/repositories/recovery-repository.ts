@@ -20,6 +20,11 @@ export interface RecoveryRepository {
   existing(sourceRunId: string): Promise<{ id: string; status: RunStatus | null } | null>;
   sourceJobState(sourceRunId: string): Promise<JobStateColumn | undefined>;
   workersMatch(ceilingFeature: string, requiredFeatures: string[]): Promise<boolean>;
+  /**
+   * What the source run needed when it was queued. A child runs on the source's pins, and a
+   * pinned oauth2 version is known only from the types the source's insert read (REQ-466).
+   */
+  sourceFeatures(sourceRunId: string): Promise<readonly string[]>;
   isPublished(workflowId: string): Promise<boolean>;
   insertChild(opts: RecoveryChildInsert): Promise<boolean>;
   link(sourceRunId: string, childRunId: string, boundary: number): Promise<void>;
@@ -58,6 +63,16 @@ export function createRecoveryRepository(
         ) AS matches
       `.execute(db);
       return result.rows[0]?.matches === true;
+    },
+
+    async sourceFeatures(sourceRunId: string): Promise<readonly string[]> {
+      const row = await db
+        .selectFrom('runs')
+        .select('required_features')
+        .where('id', '=', sourceRunId)
+        .where('workspace_id', '=', workspaceId)
+        .executeTakeFirst();
+      return row?.required_features ?? [];
     },
 
     async isPublished(workflowId: string): Promise<boolean> {

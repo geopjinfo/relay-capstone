@@ -27,7 +27,11 @@ import type { CompileFn } from '../../src/services/compile-service.js';
 import type { ScheduleService } from '../../src/services/schedule-service.js';
 import type { BulkProcessor } from '../../src/services/bulk-action-service.js';
 import type { RetentionJob } from '../../src/services/retention-service.js';
-import type { ConnectionProbe } from '../../src/services/connection-service.js';
+import type {
+  ConnectionProbe,
+  ConnectionTokenProbe,
+} from '../../src/services/connection-service.js';
+import type { CodeExchange } from '../../src/services/connection-consent-service.js';
 import type { SpecImporter } from '../../src/openapi-import-worker.js';
 import type { SpecFetcher } from '../../src/services/integration-service.js';
 import {
@@ -86,6 +90,8 @@ export async function startApi(
     readonly logger?: Logger;
     readonly compile?: CompileFn;
     readonly connectionProbe?: ConnectionProbe;
+    readonly connectionTokenProbe?: ConnectionTokenProbe;
+    readonly connectionCodeExchange?: CodeExchange;
     /** How PUT /integrations imports a spec; the worker thread main.ts uses by default (REQ-493). */
     readonly specImporter?: SpecImporter;
     /** How PUT /integrations fetches a spec URL; the guarded fetcher by default (REQ-493). */
@@ -161,6 +167,13 @@ export async function startApi(
     ...(opts.eventStream === undefined ? {} : { eventStream: opts.eventStream }),
     ...(opts.compile === undefined ? {} : { compile: opts.compile }),
     ...(opts.connectionProbe === undefined ? {} : { connectionProbe: opts.connectionProbe }),
+    ...(opts.connectionTokenProbe === undefined
+      ? {}
+      : { connectionTokenProbe: opts.connectionTokenProbe }),
+    ...(opts.connectionCodeExchange === undefined
+      ? {}
+      : { connectionCodeExchange: opts.connectionCodeExchange }),
+    publicUrl: config.publicUrl,
     ...(opts.specImporter === undefined ? {} : { specImporter: opts.specImporter }),
     ...(opts.specFetcher === undefined ? {} : { specFetcher: opts.specFetcher }),
     ...oidcDep(opts.oidc ?? (config.oidc === null ? undefined : createOidcProvider(config.oidc))),

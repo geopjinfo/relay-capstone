@@ -689,6 +689,29 @@ describe('slack approvals config (REQ-461)', () => {
   });
 });
 
+describe('OAuth2 consent public URL (REQ-466 part two)', () => {
+  const READY = {
+    ...BASE,
+    RELAY_DEMO_TOKEN: STRONG,
+    RELAY_PROFILE: 'production',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    RELAY_CONNECTIONS: 'true',
+  };
+
+  it('REQ-466: with connections on, a public URL is read without its trailing slash, and an unusable one stops the api', () => {
+    expect(
+      loadApiConfig({ ...READY, RELAY_PUBLIC_URL: 'https://relay.example.com/' }).publicUrl,
+    ).toBe('https://relay.example.com');
+    expect(loadApiConfig(READY).publicUrl).toBeNull();
+    for (const bad of ['http://relay.example.com', 'https://relay.example.com/?x=1']) {
+      expect(errorFor({ ...READY, RELAY_PUBLIC_URL: bad }).variables, bad).toEqual([
+        'RELAY_PUBLIC_URL',
+      ]);
+    }
+  });
+});
+
 describe('api secrets from files (REQ-276)', () => {
   it('REQ-276: the demo token, the OIDC client secret and the model key can each come from a file', () => {
     const files: Record<string, string> = {
@@ -831,5 +854,14 @@ describe('REQ-433: what System health says about the instance', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+  it('REQ-417: AI budgets need the cost ledger for their spend and are refused under graded', () => {
+    const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
+    expect(errorFor({ ...PROD, RELAY_AI_BUDGETS: 'true' }).variables).toEqual(['RELAY_AI_BUDGETS']);
+    expect(
+      errorFor({ ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_AI_BUDGETS: 'true' }).variables,
+    ).toContain('RELAY_AI_BUDGETS');
+    const c = loadApiConfig({ ...PROD, RELAY_COST_LEDGER: 'true', RELAY_AI_BUDGETS: 'true' });
+    expect(c.flags.find((f) => f.name === 'RELAY_AI_BUDGETS')).toMatchObject({ value: true });
   });
 });

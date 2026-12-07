@@ -45,6 +45,15 @@ describe('declared engine features', () => {
     );
   });
 
+  it('REQ-466: oauth2_connections and oauth2_consent are declared with the connection resolver, which gets the tokens', () => {
+    expect(declaredFeatures({ secrets: true, enforceLimits: false, connections: true })).toEqual(
+      expect.arrayContaining(['oauth2_connections', 'oauth2_consent']),
+    );
+    expect(declaredFeatures({ secrets: true, enforceLimits: false })).not.toContain(
+      'oauth2_connections',
+    );
+  });
+
   it('REQ-499: every worker declares ai_input_guard, since every ai executor applies the guard', () => {
     for (const secrets of [false, true]) {
       expect(declaredFeatures({ secrets, enforceLimits: false })).toContain('ai_input_guard');
@@ -112,5 +121,18 @@ describe('declared engine features', () => {
     expect(codeOnly).not.toContain('wait_event_step');
     expect(codeOnly).not.toContain('match_input_step');
     expect(codeOnly).not.toContain('send_email_step');
+  });
+
+  it('REQ-463: a worker that runs send_email also declares send_email_rich; one without it does not', () => {
+    expect(
+      declaredFeatures({
+        secrets: false,
+        enforceLimits: false,
+        extensionNodeTypes: ['send_email'],
+      }),
+    ).toEqual(expect.arrayContaining(['send_email_step', 'send_email_rich']));
+    expect(
+      declaredFeatures({ secrets: false, enforceLimits: false, extensionNodeTypes: ['code'] }),
+    ).not.toContain('send_email_rich');
   });
 });

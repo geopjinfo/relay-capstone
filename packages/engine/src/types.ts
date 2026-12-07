@@ -14,6 +14,7 @@ export type StepErrorCode =
   | 'approval_required'
   | 'ai_output_invalid'
   | 'ai_token_cap'
+  | 'ai_budget_exceeded'
   | 'response_too_large'
   | 'upstream_timeout'
   | 'upstream_network'
@@ -31,10 +32,13 @@ export type StepErrorCode =
   | 'wait_timed_out'
   | 'connection_disabled'
   | 'connection_unusable'
+  | 'connection_token_failed'
+  | 'connection_consent_required'
   | 'ai_input_flagged'
   | 'invalid_email'
   | 'recipient_not_allowed'
-  | 'email_unavailable';
+  | 'email_unavailable'
+  | 'invalid_attachment';
 
 export interface StepError {
   readonly code: StepErrorCode;

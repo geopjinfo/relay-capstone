@@ -66,6 +66,12 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Shorten the input the step sends, or raise its token limit.',
     action: 'step',
   },
+  ai_budget_exceeded: {
+    title: 'An AI budget had no room left for this step.',
+    safe: 'The step stopped before calling the model, so nothing was spent.',
+    next: 'Raise the budget the error names in AI budgets, or wait for the next month.',
+    action: 'step',
+  },
   response_too_large: {
     title: "The service's answer was larger than Relay accepts.",
     safe: SENT_SAFE,
@@ -168,6 +174,13 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     next: 'Ask an operator to set up email on every worker, then re-run.',
     action: 'none',
   },
+  invalid_attachment: {
+    title:
+      "An email step's attachment has a bad name or URL, or the files are over 10 MiB together.",
+    safe: 'Nothing was sent.',
+    next: 'Fix the attachment in the workflow, or send smaller files, then re-run.',
+    action: 'workflow',
+  },
   secret_unavailable: {
     title: 'A step needed a secret that Relay could not read.',
     safe: 'Nothing was sent.',
@@ -191,6 +204,18 @@ export const RUN_ERRORS: Readonly<Record<string, ErrorEntry>> = {
     safe: 'Nothing was sent.',
     next: 'Open the step to see which header and connection type disagree, fix the workflow, then re-run.',
     action: 'workflow',
+  },
+  connection_token_failed: {
+    title: "A step's OAuth2 connection couldn't get an access token from its provider.",
+    safe: "Nothing was sent to the step's own address.",
+    next: "Check the connection's client id, secret and token URL, or wait for the provider, then re-run.",
+    action: 'none',
+  },
+  connection_consent_required: {
+    title: "A step's OAuth2 connection needs someone to connect it again.",
+    safe: "Nothing was sent to the step's own address.",
+    next: 'Connect the account again from Integrations, then re-run.',
+    action: 'none',
   },
   approval_rejected: {
     title: 'Someone rejected the approval, so the run stopped.',

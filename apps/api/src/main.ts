@@ -168,6 +168,7 @@ const wired = wireApi({
     : { oidc: createOidcProvider(config.oidc), oidcRequireMfa: config.oidc.mfa === 'amr' }),
   ...(config.aiGateway === null ? {} : { aiGateway: createGatewayAdmin(config.aiGateway) }),
   ...(config.slack === null ? {} : { slack: config.slack }),
+  publicUrl: config.publicUrl,
   ...(config.secrets === null
     ? {}
     : {

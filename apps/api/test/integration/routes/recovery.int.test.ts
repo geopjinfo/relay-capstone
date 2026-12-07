@@ -736,6 +736,45 @@ describe('failed-run recovery', () => {
     }
   });
 
+  it.each(['oauth2_connections', 'oauth2_consent'])(
+    'REQ-466: a child of a run that pinned an oauth2 version still needs %s',
+    async (feature) => {
+      const h = await startRecoveryApi({ env: environment });
+      try {
+        await h.tdb.pool.query(
+          `UPDATE worker_presence SET features = features || '{connection_refs,${feature}}'`,
+        );
+        const { source } = await failedRecoverySource(h.tdb.pool);
+        await h.tdb.pool.query(
+          `UPDATE runs SET connection_pins = '{"crm":3}',
+             required_features = '{connection_refs,${feature}}', definition_snapshot =
+             jsonb_set(definition_snapshot, '{nodes,1,params,headers}', '{"Authorization":{"$connection":"crm"}}')
+         WHERE id = $1`,
+          [source],
+        );
+        const result = await h.app.inject({
+          method: 'POST',
+          url: `/runs/${source}/recover`,
+          headers: AUTH,
+          payload: { confirm: true },
+        });
+        expect(result.statusCode, result.body).toBe(202);
+        const child = RecoveryChild.parse(result.json()).run_id;
+        const { rows } = await h.tdb.pool.query(
+          'SELECT required_features FROM runs WHERE id = $1',
+          [child],
+        );
+        expect(rows).toEqual([
+          {
+            required_features: ['connection_refs', feature, ...recoveryFeatures].sort(),
+          },
+        ]);
+      } finally {
+        await h.close();
+      }
+    },
+  );
+
   it('REQ-581: the recovering operator cannot approve the child fresh gate', async () => {
     const h = await startRecoveryApi({
       env: { ...environment, RELAY_NO_SELF_APPROVAL: 'true', RELAY_LOCAL_LOGIN: 'true' },

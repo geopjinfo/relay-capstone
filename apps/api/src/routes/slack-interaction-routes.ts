@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { ErrorBody, NoBody, SlackId } from '@relay/contract';
+import {
+  ErrorBody,
+  NoBody,
+  SLACK_APPROVE_ACTION,
+  SLACK_REASON_ACTION,
+  SLACK_REJECT_ACTION,
+  SlackButtonValue,
+  SlackId,
+} from '@relay/contract';
 import type { RelayFastify, RouteRegistrar } from '../app.js';
 import { toErrorResult } from '../controllers/http-result.js';
 import { checkSlackSignature } from '../lib/slack-signature.js';
@@ -16,12 +24,6 @@ export type SlackResponder = (responseUrl: string, reply: SlackReply) => Promise
 /** Slack's interaction payloads carry the whole message; ours are small, so this is roomy. */
 const BODY_LIMIT = 256 * 1024;
 const RESPONSE_ORIGIN = 'https://hooks.slack.com';
-
-/** The button's value, set by the worker when it posts the message (part three). */
-export const SlackButtonValue = z.strictObject({
-  r: z.string().regex(/^run_[A-Za-z0-9_-]{1,100}$/),
-  n: z.string().min(1).max(200),
-});
 
 const Payload = z
   .object({
@@ -59,8 +61,8 @@ const Payload = z
   .loose();
 
 const ACTIONS: Readonly<Record<string, SlackClick['action']>> = {
-  relay_approve: 'approve',
-  relay_reject: 'reject',
+  [SLACK_APPROVE_ACTION]: 'approve',
+  [SLACK_REJECT_ACTION]: 'reject',
 };
 
 const refused = (code: 'webhook_signature_missing' | 'webhook_signature_invalid') =>
@@ -85,7 +87,7 @@ const header = (v: string | string[] | undefined) => (typeof v === 'string' ? v 
 
 function reasonOf(state: z.infer<typeof Payload>['state']): string | undefined {
   for (const block of Object.values(state?.values ?? {})) {
-    const typed = block['relay_reason']?.value?.trim();
+    const typed = block[SLACK_REASON_ACTION]?.value?.trim();
     if (typed !== undefined && typed !== '') return typed;
   }
   return undefined;

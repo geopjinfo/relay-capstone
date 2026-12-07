@@ -317,7 +317,13 @@ export interface SecretsTable {
   revoked_at: Timestamp | null;
 }
 
-export type ConnectionTypeColumn = 'bearer' | 'api_key' | 'basic' | 'hmac';
+export type ConnectionTypeColumn =
+  | 'bearer'
+  | 'api_key'
+  | 'basic'
+  | 'hmac'
+  | 'oauth2_client_credentials'
+  | 'oauth2_authorization_code';
 export type ConnectionStatusColumn = 'unchecked' | 'ok' | 'failing' | 'disabled';
 
 /** A connection's current state (REQ-460); its versions hold settings and credentials. */
@@ -355,6 +361,91 @@ export interface ConnectionVersionsTable {
   sealed: ColumnType<boolean, never, never>;
   borrows_sealed: ColumnType<boolean, never, never>;
   created_at: CreatedAt;
+}
+
+/** One cached OAuth2 access token per connection version, with its refresh lease (REQ-466). */
+export interface ConnectionTokensTable {
+  workspace_id: string;
+  name: string;
+  version: number;
+  ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** One person's OAuth2 consent for a connection (REQ-466 part two, D-1345). */
+export interface ConnectionGrantsTable {
+  workspace_id: string;
+  name: string;
+  client_id: string;
+  token_url: string;
+  granted_version: number;
+  granted_by: string | null;
+  granted_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  status: 'granted' | 'revoked';
+  revoked_reason: 'disconnected' | 'invalid_grant' | 'expired' | null;
+  revoked_at: Timestamp | null;
+  access_ciphertext: Buffer | null;
+  refresh_ciphertext: Buffer | null;
+  expires_at: Timestamp | null;
+  refresh_at: Timestamp | null;
+  lease_owner: string | null;
+  lease_expires_at: Timestamp | null;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+}
+
+/** A versioned model price (REQ-281): rows are never changed, a new price is a new row. */
+export interface AiPricesTable {
+  id: ColumnType<string, never, never>;
+  model: string;
+  effective_from: ColumnType<Date, Date | string, never>;
+  input_per_million_micros: ColumnType<string, number | bigint | string, never>;
+  output_per_million_micros: ColumnType<string, number | bigint | string, never>;
+  source: string;
+}
+
+/** One model call an AI step made, with what it cost (REQ-281). Append-only. */
+export interface AiCostLedgerTable {
+  workspace_id: string;
+  workflow_id: string;
+  run_id: string;
+  step_seq: number;
+  attempt: number;
+  call_no: number;
+  node_id: string;
+  model_requested: string;
+  model_returned: string;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cost_micros: ColumnType<string | null, number | bigint | string | null, never>;
+  cost_source: 'provider' | 'price_table' | 'unpriced';
+  price_id: ColumnType<string | null, number | bigint | string | null, never>;
+  created_at: ColumnType<Date, never, never>;
+}
+
+/** A workspace's AI budget in micro-dollars (REQ-417): per month, or a cap per run. */
+export interface AiBudgetsTable {
+  workspace_id: string;
+  scope: 'workspace' | 'workflow' | 'run';
+  workflow_id: ColumnType<string, string | undefined, never>;
+  limit_micros: ColumnType<string, string | bigint, string | bigint>;
+  updated_at: ColumnType<Date, Date | string | undefined, Date | string>;
+  updated_by: string | null;
+}
+
+/** What an ai step attempt may still spend, held against its budgets until it commits (REQ-417). */
+export interface AiBudgetHoldsTable {
+  run_id: string;
+  step_seq: number;
+  attempt: number;
+  workspace_id: string;
+  workflow_id: string;
+  hold_micros: ColumnType<string, string | bigint, string | bigint>;
+  expires_at: ColumnType<Date, Date | string, Date | string>;
+  created_at: ColumnType<Date, never, never>;
 }
 
 /** The Relay user a Slack user acts as in a workspace (REQ-461). */
@@ -748,6 +839,12 @@ export interface Database {
   secrets: SecretsTable;
   connections: ConnectionsTable;
   connection_versions: ConnectionVersionsTable;
+  connection_tokens: ConnectionTokensTable;
+  connection_grants: ConnectionGrantsTable;
+  ai_prices: AiPricesTable;
+  ai_cost_ledger: AiCostLedgerTable;
+  ai_budgets: AiBudgetsTable;
+  ai_budget_holds: AiBudgetHoldsTable;
   slack_user_links: SlackUserLinksTable;
   slack_link_codes: SlackLinkCodesTable;
   integrations: IntegrationsTable;

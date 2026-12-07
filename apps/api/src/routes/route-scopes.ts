@@ -88,6 +88,12 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'GET /stats': on('runs:read'),
   'GET /stats/workflows': on('runs:read'),
   'GET /stats/failures': on('runs:read'),
+  // AI spend (REQ-281): viewers see usage, as they see runs.
+  'GET /stats/ai-spend': on('runs:read'),
+  // AI budgets (REQ-417): viewers see them beside the spend; owners and admins change them.
+  'GET /ai/budgets': on('runs:read'),
+  'PUT /ai/budgets': on('ai:manage'),
+  'DELETE /ai/budgets': on('ai:manage'),
   // The change feed as SSE (REQ-235): the same reach as reading runs.
   'GET /events': on('runs:read'),
   'GET /runs/:runId': on('runs:read', 'run'),
@@ -150,6 +156,9 @@ export const ROUTE_PERMISSIONS: Readonly<Record<string, RoutePermission>> = {
   'POST /connections/:name/enable': on('secrets:manage'),
   'POST /connections/:name/check': on('secrets:manage'),
   'GET /connections/:name/usage': on('secrets:manage'),
+  'POST /connections/:name/consent': on('secrets:manage'),
+  'GET /connections/oauth/callback': on('secrets:manage'),
+  'POST /connections/:name/disconnect': on('secrets:manage'),
   // Importing is an admin's call; reading the operations is the builder's, like the catalog.
   'PUT /integrations/:name': on('settings:manage'),
   'GET /integrations': on('workflows:read'),

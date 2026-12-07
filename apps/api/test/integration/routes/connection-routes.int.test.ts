@@ -24,7 +24,7 @@ import {
 import { createApiKeyRepository, DEFAULT_SCOPE } from '@relay/db';
 import { mintApiKey } from '../../../src/lib/api-key.js';
 import { createLogger } from '../../../src/observability/logger.js';
-import { createConnectionProbe } from '../../../src/wiring.js';
+import { createConnectionProbe, createConnectionTokenProbe } from '../../../src/wiring.js';
 import { AUTH, startApi, type ApiHarness } from '../../support/api-harness.js';
 
 const JSON_AUTH = { ...AUTH, 'content-type': 'application/json' };
@@ -951,6 +951,76 @@ describe('connection checks and usage (REQ-460 part three)', () => {
       const userinfo = await check(h, 'DONOR', base.replace('http://', 'http://u:p@') + '/x');
       expect(userinfo.statusCode).toBe(400);
     } finally {
+      await h.close();
+    }
+  });
+
+  it('REQ-466: an oauth2 check gets a fresh token, sends it as a bearer, and records a refused token call without a GET', async () => {
+    const tokenProbe = createConnectionTokenProbe(
+      createSsrfGuardedAgent({ allow: [], blocked: () => false }),
+    );
+    const h = await startApi({
+      env: ENV,
+      connectionProbe: reachable,
+      connectionTokenProbe: tokenProbe,
+    });
+    let tokenStatus = 200;
+    try {
+      const created = await put(h, 'OAUTH', {
+        type: 'oauth2_client_credentials',
+        config: { token_url: `${base}/oauth/token`, client_id: 'relay', scope: 'me.read' },
+        secrets: { client_secret: 'cs_never-print-this' },
+        allowed_origins: [base],
+      });
+      expect(created.statusCode, created.body).toBe(201);
+      expect((await get(h, 'OAUTH')).body?.versions[0]?.config).toEqual({
+        token_url: `${base}/oauth/token`,
+        client_id: 'relay',
+        scope: 'me.read',
+        client_auth: 'basic',
+      });
+      seen.length = 0;
+      answer = (res) => {
+        res.setHeader('content-type', 'application/json');
+        if (seen.at(-1)?.url === '/oauth/token') {
+          res.statusCode = tokenStatus;
+          res.end(
+            tokenStatus === 200
+              ? '{"access_token":"at_check","token_type":"bearer","expires_in":60}'
+              : '{"error":"invalid_client","error_description":"cs_never-print-this"}',
+          );
+        } else {
+          res.end('{}');
+        }
+      };
+      const good = await check(h, 'OAUTH', `${base}/v1/me`);
+      expect(ConnectionCheck.parse(JSON.parse(good.body))).toMatchObject({
+        status: 'ok',
+        http_status: 200,
+        error: null,
+      });
+      expect(seen.map((x) => [x.url, x.headers.authorization])).toEqual([
+        ['/oauth/token', `Basic ${Buffer.from('relay:cs_never-print-this').toString('base64')}`],
+        ['/v1/me', 'Bearer at_check'],
+      ]);
+
+      seen.length = 0;
+      tokenStatus = 401;
+      const bad = await check(h, 'OAUTH', `${base}/v1/me`);
+      expect(ConnectionCheck.parse(JSON.parse(bad.body))).toMatchObject({
+        status: 'failing',
+        http_status: null,
+        error: 'token: HTTP 401',
+      });
+      expect(seen.map((x) => x.url)).toEqual(['/oauth/token']);
+      expect((await get(h, 'OAUTH')).body).toMatchObject({ last_error: 'token: HTTP 401' });
+      const audit = await h.tdb.pool.query<{ t: string }>(
+        `SELECT string_agg(summary::text, ' ') AS t FROM audit_events WHERE target_id = 'OAUTH'`,
+      );
+      expect(audit.rows[0]?.t).not.toContain('cs_never-print-this');
+      expect(audit.rows[0]?.t).not.toContain('at_check');
+    } finally {
+      answer = (res) => res.end('{}');
       await h.close();
     }
   });

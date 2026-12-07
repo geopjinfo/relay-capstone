@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded } from '../support/fake-api.js';
 import { runOf, stepOf } from '../support/fixtures.js';
-import { renderConsole, renderSignedIn } from '../support/render.js';
+import { pageHeading, renderConsole, renderSignedIn } from '../support/render.js';
 
 const NOW = new Date('2026-11-30T12:00:00.000Z');
 beforeEach(() => {
@@ -327,6 +327,7 @@ describe('approvals inbox', () => {
         [`GET /approvals?status=pending&limit=50&cursor=c1`]: () => json(200, page([a2])),
       },
     });
+    await pageHeading(/approvals/i);
     await user.click(await screen.findByRole('button', { name: 'Load more' }));
     await waitFor(() => {
       expect(within(list()).getAllByRole('link')).toHaveLength(2);
