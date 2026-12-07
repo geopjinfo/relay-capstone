@@ -1664,6 +1664,13 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - The raw JSON is a Developer tab: the inspector gains a "JSON" tab (input, output and error), and the trigger input has Fields and JSON tabs. The Simple view has neither, and a switch to Simple while the inspector's JSON tab is open lands on "Input and output".
 - The v1 token pages keep their JSON markup.
 
+### REQ-364 Inline help and glossary (v2 Should, G7f, size S)
+Decision D-1484.
+- The Workflows, Runs and Approvals pages have a "?" button beside the h1 (outside it, so the heading's name doesn't change), named "What is “Workflow”?" and so on. Click or Enter opens a popover with the glossary term as its title, the term's one sentence, "For example:" and one worked example from the demo workflows, and in the Developer view only "In the API:" with the developer term in mono. Escape closes it and focus goes back to the "?".
+- Every glossary entry in `copy/copy.ts` has an `example`, a full sentence that passes the REQ-307 voice check like the rest of the catalogue.
+- The signed-in top bar has a "Help" menu: Glossary (a dialog listing every term with its sentence and example, closing back to Help), Keyboard shortcuts (the same list `?` opens, REQ-254), API reference (`/docs`) and the README, both in a new tab. The menu loads after the first paint, like the user menu. A token tab has no Help menu.
+- Hints come from the same glossary as the teaching empty states (REQ-366), so the words never disagree.
+
 ### REQ-366 Teaching empty states (v2 Must, G7f, size S)
 - The signed-in workflows list, runs list (no filters) and approvals inbox (pending and decided tabs) each show a teaching empty state when they have nothing to list: a title, one sentence on the concept, one action and one link.
 - The concept sentence is the glossary entry for the screen's term (Workflow, Run, Approval), so the empty state and the glossary can't say different things.
