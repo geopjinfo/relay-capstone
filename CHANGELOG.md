@@ -362,6 +362,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The TrustDesk tool and guard HTTP integration tests no longer fail the suite with an uncaught `57P01` (admin shutdown): they use the test database's own pool, which listens for the error its `DROP DATABASE ... WITH (FORCE)` can raise on a socket still closing after `pool.end()`. A tooling test now fails any test file that opens a `pg.Pool` without an error listener (D-1551).
 - The GitHub `check` job's time limit goes from 20 to 45 minutes. The full suite now takes over 16 minutes on the hosted runner, so the job was cancelled mid-suite with every test passing so far (D-1550).
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
 - Provider connections (REQ-411, D-910) reserve for UTF-8 input and message framing, settle full reported usage, and reject HTTP 200 upstream error envelopes without a charge. The production OpenAPI document lists session authentication for connection management.
