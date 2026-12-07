@@ -300,16 +300,71 @@ describe('api config', () => {
     ).toEqual(['RELAY_SECRETS']);
   });
 
+  it('REQ-411: requires login and a secure or explicitly trusted local gateway admin URL', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'https://prism.example.com',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(errorFor(env).message).toMatch(/RELAY_LOCAL_LOGIN.*RELAY_OIDC_LOGIN/);
+    const local = { ...env, RELAY_LOCAL_LOGIN: 'true' };
+    expect(loadApiConfig(local).aiGateway?.adminUrl).toBe(env.AI_GATEWAY_ADMIN_URL);
+    const oidc = loadApiConfig({
+      ...env,
+      RELAY_OIDC_LOGIN: 'true',
+      RELAY_OIDC_ISSUER: 'https://idp.example.com',
+      RELAY_OIDC_CLIENT_ID: 'relay',
+      RELAY_OIDC_CLIENT_SECRET: STRONG,
+      RELAY_OIDC_REDIRECT_URL: 'https://relay.example.com/auth/oidc/callback',
+    });
+    expect(oidc.aiGateway?.adminUrl).toBe(env.AI_GATEWAY_ADMIN_URL);
+    for (const url of ['http://localhost:8090', 'http://127.0.0.1:8090', 'http://[::1]:8090']) {
+      expect(loadApiConfig({ ...local, AI_GATEWAY_ADMIN_URL: url }).aiGateway?.adminUrl).toBe(url);
+    }
+    const remote = { ...local, AI_GATEWAY_ADMIN_URL: 'http://prism-lite:8090' };
+    expect(errorFor(remote).variables).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      errorFor({ ...remote, AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: 'http://prism-lite:8091' })
+        .variables,
+    ).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      loadApiConfig({
+        ...remote,
+        AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: remote.AI_GATEWAY_ADMIN_URL,
+      }).aiGateway,
+    ).toMatchObject({ trustedLocalOrigin: remote.AI_GATEWAY_ADMIN_URL });
+  });
+
+  it('REQ-419: validates the gateway admin transport even with provider connections off', () => {
+    const env = {
+      ...BASE,
+      RELAY_DEMO_TOKEN: STRONG,
+      RELAY_PROFILE: 'production',
+      RELAY_AI_GATEWAY: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_TOKEN: STRONG,
+    };
+    expect(errorFor(env).variables).toEqual(['AI_GATEWAY_ADMIN_URL']);
+    expect(
+      loadApiConfig({ ...env, AI_GATEWAY_TRUSTED_LOCAL_ADMIN_ORIGIN: 'http://prism:8080' })
+        .aiGateway?.adminUrl,
+    ).toBe(env.AI_GATEWAY_ADMIN_URL);
+  });
+
   it('REQ-419: the gateway request log needs the admin URL and token when on, never echoes the token, and is refused under graded', () => {
     const PROD = { ...BASE, RELAY_DEMO_TOKEN: STRONG, RELAY_PROFILE: 'production' };
     const token = 'g'.repeat(40);
     const on = loadApiConfig({
       ...PROD,
       RELAY_AI_GATEWAY: 'true',
-      AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+      AI_GATEWAY_ADMIN_URL: 'http://localhost:8080',
       AI_GATEWAY_ADMIN_TOKEN: token,
     }).aiGateway;
-    expect(on).toEqual({ adminUrl: 'http://prism:8080', adminToken: token, timeoutMs: 5_000 });
+    expect(on).toEqual({ adminUrl: 'http://localhost:8080', adminToken: token, timeoutMs: 5_000 });
     // Off, the settings aren't required or used.
     expect(loadApiConfig({ ...PROD, AI_GATEWAY_ADMIN_TOKEN: token }).aiGateway).toBeNull();
     expect(errorFor({ ...PROD, RELAY_AI_GATEWAY: 'true' }).variables).toEqual([
@@ -356,7 +411,7 @@ describe('api config', () => {
       {
         ...PROD,
         RELAY_AI_GATEWAY: 'true',
-        AI_GATEWAY_ADMIN_URL: 'http://prism:8080',
+        AI_GATEWAY_ADMIN_URL: 'http://localhost:8080',
         AI_GATEWAY_ADMIN_TOKEN_FILE: '/run/secrets/prism-admin',
       },
       (p) => (p === '/run/secrets/prism-admin' ? `${token}\n` : ''),
