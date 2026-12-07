@@ -113754,23 +113754,39 @@
     "/integrations/{name}": {
       "put": {
         "tags": ["integrations"],
-        "description": "Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration. 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed.",
+        "description": "Imports an OpenAPI 3.0 or 3.1 spec, JSON or YAML, as the next version of the integration: sent inline as `spec`, or fetched once from an https `url` through the SSRF guard (no redirects, 5 MB, 15 s). 201 when a version was stored; 200 when the spec is byte for byte the current version and nothing changed.",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "spec": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 16777216,
-                    "description": "The OpenAPI 3.0 or 3.1 document, as JSON or YAML text"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "spec": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 16777216,
+                        "description": "The OpenAPI 3.0 or 3.1 document, as JSON or YAML text"
+                      }
+                    },
+                    "required": ["spec"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "Where to fetch the spec: https, no redirects followed, at most 16 MB, public addresses only"
+                      }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
                   }
-                },
-                "required": ["spec"],
-                "additionalProperties": false
+                ]
               }
             }
           }
@@ -113811,6 +113827,7 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
                     "openapi": { "type": "string" },
+                    "source_url": { "type": ["string", "null"] },
                     "servers": { "type": "array", "items": { "type": "string" } },
                     "operations": {
                       "type": "array",
@@ -113864,6 +113881,7 @@
                             "maximum": 9007199254740991
                           },
                           "spec_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                          "source_url": { "type": ["string", "null"] },
                           "operation_count": {
                             "type": "integer",
                             "minimum": 0,
@@ -113875,7 +113893,13 @@
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                           }
                         },
-                        "required": ["version", "spec_sha256", "operation_count", "created_at"],
+                        "required": [
+                          "version",
+                          "spec_sha256",
+                          "source_url",
+                          "operation_count",
+                          "created_at"
+                        ],
                         "additionalProperties": false
                       }
                     }
@@ -113888,6 +113912,7 @@
                     "operation_count",
                     "updated_at",
                     "openapi",
+                    "source_url",
                     "servers",
                     "operations",
                     "skipped",
@@ -113925,6 +113950,7 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
                     "openapi": { "type": "string" },
+                    "source_url": { "type": ["string", "null"] },
                     "servers": { "type": "array", "items": { "type": "string" } },
                     "operations": {
                       "type": "array",
@@ -113978,6 +114004,7 @@
                             "maximum": 9007199254740991
                           },
                           "spec_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                          "source_url": { "type": ["string", "null"] },
                           "operation_count": {
                             "type": "integer",
                             "minimum": 0,
@@ -113989,7 +114016,13 @@
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                           }
                         },
-                        "required": ["version", "spec_sha256", "operation_count", "created_at"],
+                        "required": [
+                          "version",
+                          "spec_sha256",
+                          "source_url",
+                          "operation_count",
+                          "created_at"
+                        ],
                         "additionalProperties": false
                       }
                     }
@@ -114002,6 +114035,7 @@
                     "operation_count",
                     "updated_at",
                     "openapi",
+                    "source_url",
                     "servers",
                     "operations",
                     "skipped",
@@ -115163,6 +115197,7 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                     },
                     "openapi": { "type": "string" },
+                    "source_url": { "type": ["string", "null"] },
                     "servers": { "type": "array", "items": { "type": "string" } },
                     "operations": {
                       "type": "array",
@@ -115216,6 +115251,7 @@
                             "maximum": 9007199254740991
                           },
                           "spec_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                          "source_url": { "type": ["string", "null"] },
                           "operation_count": {
                             "type": "integer",
                             "minimum": 0,
@@ -115227,7 +115263,13 @@
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
                           }
                         },
-                        "required": ["version", "spec_sha256", "operation_count", "created_at"],
+                        "required": [
+                          "version",
+                          "spec_sha256",
+                          "source_url",
+                          "operation_count",
+                          "created_at"
+                        ],
                         "additionalProperties": false
                       }
                     }
@@ -115240,6 +115282,7 @@
                     "operation_count",
                     "updated_at",
                     "openapi",
+                    "source_url",
                     "servers",
                     "operations",
                     "skipped",

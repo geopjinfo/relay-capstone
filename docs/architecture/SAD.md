@@ -338,7 +338,7 @@ flowchart LR
 | Link Slack (`#/link/slack/{code}`, signed-in session only, production with `RELAY_SLACK_APPROVALS` on) | `POST /slack/links/preview`, then `POST /slack/links` with the code and the account shown | no, v2 | REQ-461 |
 | Audit log (`#/settings/audit`, signed-in session only) | `GET /audit-events`, `GET /audit-events/verify`, `GET /audit-events/export` (a link, with the session cookie) | no, v2 | REQ-215b, 257 |
 | AI requests (`#/ai/requests`, signed-in session only, production with `RELAY_AI_GATEWAY` on; a nav link only then) | `GET /ai/requests` with the filters in the URL and `cursor` for Load more, no bearer token; each row links to its run step (`#/runs/{id}?step=N`) | no, v2 | REQ-419 |
-| AI usage (`#/ai/usage`, signed-in session only, production with `RELAY_COST_LEDGER` on; a nav link only then) | `GET /stats/ai-spend?from=…` once per window, the window in the URL as `range`; Download CSV builds the file in the browser from the same answer | no, v2 | REQ-418 |
+| AI usage (`#/ai/usage`, signed-in session only, production with `RELAY_COST_LEDGER` on; a nav link only then) | `GET /stats/ai-spend?from=…` once per window, the window in the URL as `range`, and when it has spend `GET /stats/ai-spend/breakdown` for the day, model and step tables; Download CSV builds the file in the browser from the roll-up | no, v2 | REQ-418 |
 | Settings → Admin → System health (`#/settings/admin/system`, production, owners and admins) | `GET /ops/health` on Check again and once per visit; warnings link to the RUNBOOK | no, v2 | REQ-433 |
 | Settings → Admin (`#/settings/admin`, signed-in session only) | `GET /ops/flags`, `GET /settings/runtime`, `PUT /settings/runtime/{key}`, existing workspace management and workflow APIs | no, v2 | REQ-252, 432, 434 |
 | Members and roles (`#/settings/admin/members`) | `GET /workspace/members`, `PATCH/DELETE /workspace/members/{userId}`, `POST /workspace/invites` | no, v2 | REQ-435 |
@@ -2253,7 +2253,7 @@ Every limit in one place, so API4 and LLM10 have a single answer. Each links to 
 | Webhook request rate | `RELAY_RATE_HOOK_IP` (300) per address and `RELAY_RATE_HOOK_WORKFLOW` (600) accepted per workflow, per `RELAY_RATE_WINDOW_SECONDS` (60) | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` (production, on by default) |
 | API key request rate | `RELAY_RATE_API_KEY` (600) per key per window | Section 11, REQ-260 | Built behind `RELAY_RATE_LIMITS` |
 | Sign-in attempts | `RELAY_LOGIN_MAX_ATTEMPTS` (10) per account per `RELAY_LOGIN_WINDOW_MINUTES` (15); 5 failures lock it for 15 minutes | Section 11, REQ-216 | Built behind `RELAY_LOCAL_LOGIN` |
-| OpenAPI spec import | 32 MiB route body, 16 Mi characters of spec; 1 import per api process (429 past it), 15 s and a 192 MB heap for the import thread; the importer's own caps (16 MB JSON, 5 MB YAML, 2,000 operations, 24 MB output), measured in E-023 | REQ-493, REQ-496, D-1290, D-1293, D-1297 | Built behind `RELAY_OPENAPI_IMPORT` (production) |
+| OpenAPI spec import | 32 MiB route body, 16 Mi characters of spec; a spec URL fetch: 16 MiB, 15 s, no redirects, 2 at once per process; 1 import per api process (429 past it), 15 s and a 192 MB heap for the import thread; the importer's own caps (16 MB JSON, 5 MB YAML, 2,000 operations, 24 MB output), measured in E-023 | REQ-493, REQ-496, D-1290, D-1293, D-1297 | Built behind `RELAY_OPENAPI_IMPORT` (production) |
 
 ## 14. Add-ons
 

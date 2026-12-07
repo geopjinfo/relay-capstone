@@ -14,6 +14,7 @@ export interface IntegrationSummaryRecord {
 export interface IntegrationVersionRecord {
   readonly version: number;
   readonly specSha256: string;
+  readonly sourceUrl: string | null;
   readonly operationCount: number;
   readonly createdAt: Date;
 }
@@ -29,6 +30,8 @@ export interface IntegrationOperationSummaryRecord {
 /** The current version in full, less the operations' schemas. JSON columns come back unparsed. */
 export interface IntegrationDetailRecord extends IntegrationSummaryRecord {
   readonly openapi: string;
+  /** The current version's source URL; null when its spec was sent inline. */
+  readonly sourceUrl: string | null;
   readonly servers: readonly string[];
   readonly skipped: unknown;
   readonly warnings: unknown;
@@ -68,6 +71,8 @@ export interface NewIntegrationVersion {
   readonly apiVersion: string;
   readonly servers: readonly string[];
   readonly specSha256: string;
+  /** Null for a spec sent inline. */
+  readonly sourceUrl: string | null;
   readonly skipped: unknown;
   readonly warnings: unknown;
   readonly defs: ReadonlyMap<string, unknown>;
@@ -134,6 +139,7 @@ export function createIntegrationRepository(
         'v.operation_count',
         'i.updated_at',
         'v.openapi',
+        'v.source_url',
         'v.servers',
         'v.skipped',
         'v.warnings',
@@ -192,6 +198,7 @@ export function createIntegrationRepository(
           api_version: v.apiVersion,
           servers: [...v.servers],
           spec_sha256: v.specSha256,
+          source_url: v.sourceUrl,
           operation_count: v.operations.length,
           skipped: json(v.skipped),
           warnings: json(v.warnings),
@@ -261,7 +268,7 @@ export function createIntegrationRepository(
         .execute();
       const versions = await db
         .selectFrom('integration_versions')
-        .select(['version', 'spec_sha256', 'operation_count', 'created_at'])
+        .select(['version', 'spec_sha256', 'source_url', 'operation_count', 'created_at'])
         .where('workspace_id', '=', ws)
         .where('name', '=', name)
         .orderBy('version', 'desc')
@@ -270,6 +277,7 @@ export function createIntegrationRepository(
       return {
         ...toSummary(row),
         openapi: row.openapi,
+        sourceUrl: row.source_url,
         servers: row.servers,
         skipped: row.skipped,
         warnings: row.warnings,
@@ -283,6 +291,7 @@ export function createIntegrationRepository(
         versions: versions.map((r) => ({
           version: r.version,
           specSha256: r.spec_sha256,
+          sourceUrl: r.source_url,
           operationCount: r.operation_count,
           createdAt: r.created_at,
         })),

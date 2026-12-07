@@ -2611,7 +2611,7 @@ Depends on REQ-210. Decisions D-900, D-901.
 
 ### REQ-493 OpenAPI importer (v2 Must, G10, size L)
 
-Depends on REQ-207, REQ-311 and REQ-460. Decisions D-1290, D-1291, D-1292, D-1293 and D-1294. Built in parts: part one, below, is the importer itself, a pure package that turns spec text into typed operations. Part two stores an import as a workspace integration and adds the api. Part three fetches a spec by URL through the SSRF guard; REQ-494 picks operations in the builder and maps auth to connections; REQ-496 adds the public-spec corpus.
+Depends on REQ-207, REQ-311 and REQ-460. Decisions D-1290 to D-1296. Built in parts: part one, below, is the importer itself, a pure package that turns spec text into typed operations. Part two stores an import as a workspace integration and adds the api. Part three fetches a spec by URL through the SSRF guard; REQ-494 picks operations in the builder and maps auth to connections; REQ-496 adds the public-spec corpus.
 
 Part one (`packages/openapi-import`, `importOpenApi(text)`):
 
@@ -2637,6 +2637,12 @@ Part two (api, production profile, `RELAY_OPENAPI_IMPORT`, off by default and fo
 - Two imports of one name at once are numbered one after the other: the second waits for the first's row lock, so a first import racing another lands as versions 1 and 2.
 - `GET /integrations` lists each integration's current version (name, version, title, API version, operation count, updated). `GET /integrations/{name}` adds the OpenAPI version, servers, operations in spec order (id, name, description, method, path), skipped operations, warnings, and the newest 50 versions with their spec hash and operation count. `GET /integrations/{name}/operations/{operation_id}` returns one operation of the current version with its full schemas, its `params_check` and `output_check`, and only the defs it reaches. The three reads need `workflows:read`. An unknown name or operation is 404.
 - Storage: `integrations` points at its current version; `integration_versions`, `integration_defs` and `integration_operations` are append-only. The api role may insert and select them and update only the pointer and its time; nothing is deleted. All four hold rows to the api's workspace through row-level security.
+
+Part three (fetch by URL, same flag and scopes):
+
+- `PUT /integrations/{name}` also takes `{"url": "https://…"}` instead of `spec` (one or the other; both is 400). The URL must be https with no user name or password and at most 2,048 characters, both as sent and once normalised (percent-encoding can grow it); anything else is 400 before anything is fetched. A body with neither or both fields is 400 "send exactly one of spec (the text) or url".
+- The api fetches it once with one GET through the SSRF guard with no allowlist, so only public addresses are reached (a private, loopback or link-local answer is refused as `destination_blocked` and nothing is sent). No redirect is followed (`fetch_redirected`, give the final URL); a non-2xx answer is `fetch_failed`; no answer within 15 s is `fetch_timeout`; a body over the importer's 16 MB is `too_large`. Each is 422 `spec_refused` with the code as the one detail, at path `url` (as is an importer refusal of fetched text), and its message names the status or class, never the URL. At most 2 fetches run at once per api process; a third answers 429 with `Retry-After: 5`.
+- The fetched text is then imported and stored exactly like an inline spec, including the same-text check. The version records `source_url`: scheme, host and path only, so a signed link's query or fragment is never stored, answered or audited. A spec sent inline records null. `GET /integrations/{name}` shows the current version's `source_url` and each listed version's.
 
 ### REQ-452 Multi-org readiness tests (v2 Should, G9, size S)
 Depends on REQ-448. Decision D-1194.
@@ -2787,6 +2793,11 @@ Part three, spend splits in the api (D-1382):
 - Each split sums to the total while it isn't cut, in calls, tokens, unpriced calls and cost; cost stays digits in micro-dollars. A call at 23:59:59.999999 UTC counts on its own day.
 - An empty window answers zeros and empty splits. A bad window or run id is 400 `invalid_request`. With the flag off, and always under graded, the route is 404 and the graded OpenAPI document is unchanged.
 - The ledger holds no route, connection, latency or error, so splits by route and connection and the latency and error and fallback rates wait on the provider connections and routes (REQ-411, REQ-415) and the gateway's request log; the console panels for these splits are the next part.
+
+Part four, the splits on the page (D-1383):
+
+- Once the window has spend, the `#/ai/usage` page also reads `GET /stats/ai-spend/breakdown` for the same window and shows three more tables: spend by UTC day, with every day the window touches listed oldest first and quiet days as zero, and a bar against the dearest day that is hidden from screen readers since the cost cell says it; spend by the model that answered with calls, tokens, unpriced calls, cost and share; and spend by step (node and workflow, the workflow linking to its page) with calls, cost and share.
+- A failed split read shows its own error with a retry and leaves the totals and the workflow and run tables in place. A window with no spend reads no splits. The bars are SVG, so the console's CSP needs no inline style.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

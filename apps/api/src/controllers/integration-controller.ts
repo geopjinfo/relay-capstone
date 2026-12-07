@@ -3,6 +3,7 @@ import type {
   Integration,
   IntegrationList,
   IntegrationOperation,
+  PutIntegrationRequest,
 } from '@relay/contract';
 import type { AuditSource } from '../lib/audit-source.js';
 import type { Logger } from '../observability/logger.js';
@@ -12,7 +13,12 @@ import { SUCCESS_STATUS, toErrorResult, type HttpResult } from './http-result.js
 type Res<T> = Promise<HttpResult<T | ErrorBody>>;
 
 export interface IntegrationController {
-  put(name: string, spec: string, log: Logger, source: AuditSource): Res<Integration>;
+  put(
+    name: string,
+    body: PutIntegrationRequest,
+    log: Logger,
+    source: AuditSource,
+  ): Res<Integration>;
   list(): Res<IntegrationList>;
   get(name: string): Res<Integration>;
   operation(name: string, operationId: string): Res<IntegrationOperation>;
@@ -20,8 +26,8 @@ export interface IntegrationController {
 
 export function createIntegrationController(service: IntegrationService): IntegrationController {
   return {
-    async put(name, spec, log, source) {
-      const res = await service.put(name, spec, source);
+    async put(name, body, log, source) {
+      const res = await service.put(name, body, source);
       if (!res.ok) {
         if (res.error.code === 'spec_refused')
           // The code only: importer messages can quote spec text, and a spec is not for the log.
