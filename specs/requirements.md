@@ -2333,6 +2333,18 @@ Depends on REQ-340, REQ-313 and REQ-334. Decision D-1423.
 - `POST /templates/{id}/instantiate` (`workflows:write`) makes a draft through the existing create path, so it is audited as `created` and never published. `values` set only the manifest's editable fields (any other pointer is 400 `invalid_request` naming `body.values.<pointer>`), `name` renames it and `id` picks the workflow id (default: the template id). A taken id moves on to `_2`, `_3` and so on.
 - A webhook template's secret is set through `webhook_secret` or its `/trigger/secret` field in `values`, once and 16 to 256 characters either way. It replaces the redacted secret when given, else by 32 random bytes in base64url, which the 201 answer returns once as `webhook_secret` (`null` when the caller chose it); the answer is `Cache-Control: no-store`. A `webhook_secret` for a template without a webhook trigger, a placeholder left unset, or values the definition schema rejects are 400 `invalid_request`, the code every malformed body gets.
 
+### REQ-342 Template gallery (v2 Must, G7d, size M)
+
+Depends on REQ-341, REQ-335 and REQ-327. Decision D-1424.
+
+- `#/templates` is a signed-in session's page. The main nav links it only in production with `RELAY_TEMPLATES` on; elsewhere the page says templates are off and calls nothing. A token tab gets no link and no page.
+- Cards come in categories by how the workflow starts ("Start from a webhook", "Start by hand", "Run on a schedule", then any other trigger), each card showing the template's checked-in SVG thumbnail from `GET /templates/{id}/thumbnail`, its name, description, step count and trigger. The gallery never loads the canvas or React Flow.
+- Search (name or description, case ignored), a "Starts" filter and a "Uses step" filter narrow the cards together, with a live count. When nothing matches, the page says so and offers Clear filters.
+- A card whose trigger or step types are missing from this deployment's `GET /catalog` is disabled: its Preview button is `aria-disabled`, and the card states which types are missing.
+- Preview opens a drawer with the template's plain-English narration (REQ-327), the fields a user can set, and Try it. Try it runs a named sample with `POST /templates/{id}/simulate` and plays the result back one event at a time. Play moves on every 700 ms and stops at the end; Previous, Next and Show the end move by hand; the drawer shows "Showing n of m" and describes each event with the builder's words (REQ-335). A failed try says why. Nothing is stored.
+- Axe finds no violations on the gallery or the open drawer.
+- "Use this template" arrives with REQ-343. Showcases first (REQ-507) waits on REQ-344's templates.
+
 ## v2 G9 administration
 
 ### REQ-431 First-run setup wizard (v2 Must, G9, size M)
