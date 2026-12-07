@@ -2254,6 +2254,15 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
 
+### REQ-324 JSON developer view (v2 Should, G7b, size S)
+Decision D-1482.
+- In the Developer view, the builder's Edit toolbar has a "JSON" toggle (`aria-pressed`). Its state is kept in this browser and stays closed until someone opens it. The Simple view never shows the toggle or the panel.
+- Open, a "Definition JSON" `<textarea>` shows the draft in canonical form: the contract's key order at the top (`id`, `name`, … `entry`, `limits`, `nodes`) and in each step (`id`, `type`, `params`, `next`, `on_true`, `on_false`), params sorted by key at every level, two-space indent.
+- The sync runs both ways. Text the canvas can draw (a JSON object with text `id`, `name` and `entry`, a `trigger` with a `type`, a `limits` object, and `nodes` as a list of steps with unique ids, a `type`, object `params` and string or null edges, no unknown step keys) applies as it is typed. Each visit to the box is one undo step. Everything else is left to the builder's server check. A canvas edit, Undo or a fix rewrites the text.
+- Text the canvas can't draw pauses the sync. An alert says "Canvas paused:" and why, the draft stays as it was, and "Discard my JSON edits" restores the draft's text. If the draft changed elsewhere in the meantime, the panel says so.
+- The webhook secret shows as `[Redacted]`. Leaving it applies the draft's own secret, and a draft with none drops it, so showing the text never changes or reveals a secret.
+- The step names and branch labels the layout sidecar keeps show apart, read-only, under "Names and layout (kept apart from the definition)".
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).
