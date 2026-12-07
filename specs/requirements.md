@@ -1697,6 +1697,13 @@ Part one is the switch, the shortcut and the run pages. Part two adds the role d
 - The link opens the matching README section in a new tab and says so to assistive tech.
 - The words live in `copy/copy.ts` (`EMPTY_STATES`) and pass the REQ-307 voice check. Text first, no illustration. The v1 token pages and the filtered "No matching runs" state keep their copy. A filtered view never shows the teaching state: runs of one workflow say "No runs of this workflow yet" and link that workflow, and a decision facet with no match says "No matching approvals" with an action that clears the facet.
 
+### REQ-361 Run story (v2 Should, G7f, size M)
+Decision D-1486.
+- The run page has a "What happened" section above the timeline: one line per step that ran, in step order, each with its step id linked to that step and one sentence built only from the step's type, status, timing and output (never from model or error free text), with REQ-307's status words. A condition says which branch it took, an approval says it is waiting, was approved or was rejected, a step with a step key says it was sent (and, when the service reported a replay, that it didn't act again), a failure gives the REQ-308 error title, and any other success lists up to two plain output fields.
+- After those, the definition's other steps follow in the narrator's order (REQ-327), muted: "Not yet." and the narrator's sentence while the run can still reach them, "Didn't run." once it has ended. They have no link, since no step exists for them.
+- The story is the same for the same run every time, and output text is made safe as the narrator's is (one line, no control or bidi characters, capped). It doubles as the run graph's text alternative.
+- On a live run the newest step's line is said once through the shared announcer as it lands; the first load says nothing.
+
 ### REQ-362 Undo and safety matrix (v2 Must, G7f, size M)
 - Each console action that changes something gets one safety form, chosen by whether its effect can be taken back:
 

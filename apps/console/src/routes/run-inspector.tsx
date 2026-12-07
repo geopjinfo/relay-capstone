@@ -13,6 +13,7 @@ import { RelativeTime } from '../components/relative-time.js';
 import { RunActions } from '../components/run-actions.js';
 import { RunCallouts } from '../components/run-callouts.js';
 import { SectionBoundary } from '../components/section-boundary.js';
+import { RunStory } from '../components/run-story.js';
 import { RunWaterfall } from '../components/run-waterfall.js';
 import { LiveStatusChip } from '../components/live-status-chip.js';
 import { StepInspector } from '../components/step-inspector.js';
@@ -172,6 +173,7 @@ export function RunInspector(props: { runId: string; step: number | null }): JSX
           <RunCallouts run={run.data} now={now} stepHref={stepHref} />
           <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_28rem]">
             <div className="grid min-w-0 content-start gap-3">
+              <RunStory run={run.data} stepHref={stepHref} fresh={run.isFetchedAfterMount} />
               {run.data.steps.length === 0 ? (
                 <p className="m-0 text-fg-muted">No steps yet.</p>
               ) : (
