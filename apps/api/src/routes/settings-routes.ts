@@ -10,6 +10,7 @@ import {
   SettingRollback,
   SettingsRollback,
   SettingParams,
+  LimitsList,
   SettingsList,
   SettingWrite,
   WorkspaceSetting,
@@ -57,6 +58,18 @@ export function settingsRoutes(
         },
       },
       async (req, reply) => sendResult(reply, await controller.list(actorOf(req))),
+    );
+    app.get(
+      '/settings/limits',
+      {
+        schema: {
+          tags,
+          description:
+            'List every limit the api enforces with its effective value, source and flag. Requires an admin session or an API key with settings:manage.',
+          response: { 200: LimitsList, ...errors },
+        },
+      },
+      async (req, reply) => sendResult(reply, await controller.limits(actorOf(req))),
     );
     app.get(
       '/settings/runtime/:key',

@@ -156,7 +156,11 @@ function securityFor(url: string): Record<string, string[]>[] {
   if (url === '/integrations/slack/interactions') return [];
   // The Bot Framework token is the credential, checked by the route itself (REQ-462).
   if (url === '/integrations/teams/messages') return [];
-  if (url === '/settings/runtime' || url.startsWith('/settings/runtime/')) {
+  if (
+    url === '/settings/runtime' ||
+    url.startsWith('/settings/runtime/') ||
+    url === '/settings/limits'
+  ) {
     return [{ session: [] }, { bearer: [] }];
   }
   if (url.startsWith(WEBHOOK_PREFIX)) return [{ relaySecret: [] }];

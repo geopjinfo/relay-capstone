@@ -1008,6 +1008,8 @@ docker compose exec -T postgres psql -U relay -c \
 
 ## Rate limits
 
+To see every limit in one place, `GET /settings/limits` (admin session or a `settings:manage` key) lists `hook_ip`, `hook_workflow`, `api_key`, `rate_window_seconds`, `max_ready_jobs` and `max_body_bytes` with the effective value, its source, the env variable that sets it, the flag that turns it on and `enforced`. A limit whose flag is off still shows the value it would use. `editable: false` on a rate limit means a write would change nothing: env sets it, the organization binds it, or the profile is graded.
+
 Under `RELAY_PROFILE=production`, `RELAY_RATE_LIMITS` is on by default (REQ-260). Each fixed window of `RELAY_RATE_WINDOW_SECONDS` (60) allows `RELAY_RATE_HOOK_IP` (300) hooks per client address (an IPv6 address counts as its /64), `RELAY_RATE_HOOK_WORKFLOW` (600) accepted hooks per workflow (only requests with the right secret count), and `RELAY_RATE_API_KEY` (600) platform requests per API key. Over a limit is 429 `rate_limited` with `Retry-After`. The demo token and console sessions aren't limited.
 
 For a running production API, use an owner or admin session or a key with `settings:manage` to read and write runtime limits (see [Admin API](#admin-api)). The quota keys are `hook_ip`, `hook_workflow`, and `api_key`. If you get 409, read the current version before retrying. Each successful write records the editor, timestamp, and stored before/after values. Quota changes apply on the writing replica immediately and on other replicas within five seconds while rate limiting is enabled.

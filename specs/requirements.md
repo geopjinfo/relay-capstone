@@ -1826,6 +1826,16 @@ Depends on REQ-211 and REQ-436. Decision D-1492. Production only, with `RELAY_OI
 - `RELAY_OIDC_GROUP_ROLES` maps 1 to 100 group names or ids to `admin`, `editor`, `approver` or `viewer` (never `owner`), read from `RELAY_OIDC_GROUPS_CLAIM` (default `groups`, string members only). At each sign-in an existing member's role becomes the highest role their groups map to, audited as `members` `role_set` with `via: oidc_groups`. The change is written last, after every check that can refuse the sign-in, under the workspace membership lock and only as an update of a non-owner membership; the TOTP-for-admins check uses the role the sign-in will leave. No mapped group leaves the role unchanged; an owner is never changed; a user with no membership is never added. With `okta` the authorization request adds the `groups` scope. It is refused with `google`.
 - Without a preset, sign-in is unchanged.
 
+### REQ-442 Limits, api part (v2 Should, G9, size S)
+
+Depends on REQ-260, REQ-261 and REQ-430. Decision D-1493.
+
+- `GET /settings/limits` (production) lists every limit the api enforces, each with its effective `value`, `unit`, `source` (`env`, `workspace`, `org`, `default`), the env variable that sets it, whether it is `enforced` now and whether it is `editable` through `PUT /settings/runtime/{key}`. It needs the same access as reading settings (an admin session or an API key with `settings:manage`); anyone else gets a 403.
+- The limits are the three rate limits (`hook_ip`, `hook_workflow`, `api_key`, enforced when `RELAY_RATE_LIMITS` is on) with their window `rate_window_seconds`, queue admission `max_ready_jobs` (enforced when `RELAY_QUEUE_ADMISSION` is on), and the pack routes' body size `max_body_bytes` (always enforced, fixed in code). Rate limits resolve exactly as `GET /settings/runtime` does, so the two never disagree.
+- A limit that is off still shows the value it would use, with `enforced: false`, so an operator can see what turning the flag on would do.
+- Per-workflow concurrency caps are not listed: they arrive with REQ-264, which is not built. Worker concurrency (`WORKER_CONCURRENCY`) belongs to each worker process, which the api cannot see.
+- The console Limits screen (`#/settings/limits`) is a separate console part.
+
 ### REQ-436 Sign-in and security policy settings (v2 Must, G9, size M)
 
 Depends on REQ-211, REQ-216 and REQ-430. Decision D-689.

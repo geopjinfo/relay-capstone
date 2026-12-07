@@ -16,6 +16,10 @@ export function createSettingsController(service: ReturnType<typeof createSettin
       if (!service.allows(actor)) return denied;
       return { status: 200, body: await service.list() };
     },
+    async limits(actor: Actor | undefined) {
+      if (!service.allows(actor)) return denied;
+      return { status: 200, body: await service.limits() };
+    },
     async get(key: SettingKey, actor: Actor | undefined) {
       if (!service.allows(actor)) return denied;
       return { status: 200, body: await service.get(key) };

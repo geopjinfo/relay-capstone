@@ -9,6 +9,8 @@ import {
   type SettingHistory,
   type SettingHistoryEntry,
   type BootSetting,
+  type Limit,
+  type LimitsList,
   type RelayProfile,
   type SettingKey,
   type SettingLevel,
@@ -65,7 +67,19 @@ export interface SettingsEnv {
   readonly overrides: Readonly<Partial<Record<RuntimeSettingKey, number>>>;
   readonly profileFromEnv: boolean;
   readonly windowOverride?: number;
+  readonly maxReadyJobsOverride?: number;
 }
+
+/** What the api enforces outside the settings store, for the limits list (REQ-442). */
+export interface LimitsFacts {
+  readonly rateLimitsOn: boolean;
+  readonly admissionOn: boolean;
+  // The cap admission enforces, or would enforce with its flag on.
+  readonly maxReadyJobs: number;
+  readonly maxBodyBytes: number;
+}
+
+const RATE_LIMIT_KEYS = ['hook_ip', 'hook_workflow', 'api_key'] as const;
 
 /** Stored rows at each level; the workspace's own and its org's (REQ-450). */
 export interface SettingRows {
@@ -82,6 +96,7 @@ export function createSettingsService(deps: {
   readonly workspaceId: string;
   readonly env: SettingsEnv;
   readonly windowSeconds: number;
+  readonly limits: LimitsFacts;
   readonly cache: Cache<Promise<SettingRows>>;
   readonly uow: UnitOfWork<{
     settings: SettingsRepository;
@@ -376,6 +391,61 @@ export function createSettingsService(deps: {
     async list() {
       const rows = await readRows();
       return [...Object.values(boot), ...RuntimeSettingKey.options.map((k) => effective(k, rows))];
+    },
+    async limits(): Promise<LimitsList> {
+      const facts = deps.limits;
+      const rows = await readRows();
+      // Rate limits resolve through effective(), so this list never disagrees with GET /settings/runtime.
+      const rate = RATE_LIMIT_KEYS.map((key): Limit => {
+        const setting = effective(key, rows);
+        return {
+          key,
+          value: setting.value,
+          unit: 'requests',
+          source: setting.source,
+          env: RUNTIME_SETTINGS[key].env,
+          flag: 'RELAY_RATE_LIMITS',
+          enforced: facts.rateLimitsOn,
+          // A write under an env override is stored but changes nothing until the env is unset.
+          editable: !setting.readonly && setting.source !== 'env',
+        };
+      });
+      const window = boot.rate_window_seconds;
+      return {
+        limits: [
+          ...rate,
+          {
+            key: 'rate_window_seconds',
+            value: env.windowOverride ?? deps.windowSeconds,
+            unit: 'seconds',
+            source: window.source,
+            env: 'RELAY_RATE_WINDOW_SECONDS',
+            flag: 'RELAY_RATE_LIMITS',
+            enforced: facts.rateLimitsOn,
+            editable: false,
+          },
+          {
+            key: 'max_ready_jobs',
+            value: facts.maxReadyJobs,
+            unit: 'jobs',
+            source: env.maxReadyJobsOverride === undefined ? 'default' : 'env',
+            env: 'RELAY_MAX_READY_JOBS',
+            flag: 'RELAY_QUEUE_ADMISSION',
+            enforced: facts.admissionOn,
+            editable: false,
+          },
+          {
+            key: 'max_body_bytes',
+            value: facts.maxBodyBytes,
+            unit: 'bytes',
+            source: 'default',
+            env: null,
+            flag: null,
+            enforced: true,
+            editable: false,
+          },
+        ],
+      };
     },
     put(key: SettingKey, body: unknown, actor: Actor | undefined, log: Logger, trail: AuthTrail) {
       if (!allows(actor) || key === 'profile' || key === 'rate_window_seconds') {
