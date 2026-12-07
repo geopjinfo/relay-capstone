@@ -1,6 +1,7 @@
 // The worker's object graph (CODING_STANDARDS 1.3), shared by main.ts and the test-only drill
 // entrypoints, so a drill runs the product worker and differs only in what it wraps.
-import { readFileSync } from 'node:fs';
+import { chmodSync, closeSync, openSync, readFileSync, truncateSync } from 'node:fs';
+import { appendFile } from 'node:fs/promises';
 import {
   createLocalSecretCipher,
   createSsrfGuardedAgent,
@@ -10,6 +11,10 @@ import {
   refreshAccessToken,
   HttpSideEffectClient,
   OpenAiCompatibleProvider,
+  parseRecordings,
+  RecordedAiProvider,
+  recordingAiProvider,
+  RecordingsError,
   signedHeaders,
   signingKey,
   ResendTransport,
@@ -43,6 +48,8 @@ import {
   WEBHOOK_TIMEOUT_MS,
 } from './services/webhook-sender.js';
 import {
+  agentExecutor,
+  agentToolExecutor,
   aiExecutor,
   codeExecutor,
   createMatchInputExecutor,
@@ -64,11 +71,16 @@ import {
   type EmailTransport,
   type SideEffectClient,
 } from '@relay/engine';
-import type { WorkerConfig } from './config.js';
+import { ConfigError, type WorkerConfig } from './config.js';
 import { createLogger, type Logger } from './observability/logger.js';
 import { createWorkerMetrics, type WorkerMetrics } from './observability/metrics.js';
 import { traceDbQuery, tracedAiProvider } from './observability/tracing.js';
 import type { ShutdownTarget } from './runner/shutdown.js';
+import {
+  BOT_CONNECTOR_SCOPE,
+  createTeamsBotTokens,
+  teamsTokenUrl,
+} from './services/teams-bot-token.js';
 import { createLeaseService } from './services/lease-service.js';
 import { createPresenceService } from './services/presence-service.js';
 import { withOrderActionCredential } from './services/order-action-credential.js';
@@ -88,6 +100,61 @@ import { startWorker, workerRetryPolicy } from './worker.js';
 
 // Same depth from src/ and dist/, so both resolve to the repo's pack (SAD 6, catalog row).
 const CATALOG_URL = new URL('../../../pack/data/node_catalog.json', import.meta.url);
+
+/**
+ * mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
+ * `recorded` replays a recordings file read once at start, and a direct worker with
+ * AI_RECORD_TO appends each answer to that file (REQ-551). A file that can't be read or written
+ * stops the worker here, naming its variable.
+ */
+export function aiProviderFor(config: WorkerConfig, logger: Logger): AiProvider {
+  const ai = config.ai;
+  if (ai.provider === 'recorded') {
+    const file = ai.recordingsFile;
+    if (file === null)
+      throw new ConfigError(['AI_RECORDINGS_FILE'], 'AI_RECORDINGS_FILE: is required');
+    try {
+      return new RecordedAiProvider(parseRecordings(readFileSync(file, 'utf8')));
+    } catch (err) {
+      const why = err instanceof RecordingsError ? err.message : 'cannot be read';
+      throw new ConfigError(['AI_RECORDINGS_FILE'], `AI_RECORDINGS_FILE: ${why}`, { cause: err });
+    }
+  }
+  const live = new OpenAiCompatibleProvider({
+    baseUrl: ai.baseUrl,
+    apiKey: ai.apiKey,
+    maxResponseBytes: ai.maxResponseBytes,
+    structuredOutput: ai.structuredOutput,
+    stepHeaders: ai.stepHeaders,
+    ...(ai.routing === null ? {} : { routing: ai.routing }),
+    ...(ai.reasoningEffort === null ? {} : { reasoningEffort: ai.reasoningEffort }),
+    ...(ai.seed === null ? {} : { seed: ai.seed }),
+  });
+  const recordTo = ai.recordTo;
+  if (recordTo === null) return live;
+  try {
+    // Model output lands here, so only the worker's user may read it, also in a file made earlier.
+    closeSync(openSync(recordTo, 'a', 0o600));
+    chmodSync(recordTo, 0o600);
+    // A line cut short by a crash would join the next answer into one bad line: drop it, as
+    // the loader would.
+    const text = readFileSync(recordTo, 'utf8');
+    if (text !== '' && !text.endsWith('\n'))
+      truncateSync(recordTo, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
+  } catch (err) {
+    throw new ConfigError(['AI_RECORD_TO'], 'AI_RECORD_TO: cannot be written', { cause: err });
+  }
+  return recordingAiProvider(
+    live,
+    (line) => appendFile(recordTo, line),
+    (err, key) => {
+      logger.error(
+        { err, recording_key: key },
+        'recording an AI answer failed; the answer was still used, record this prompt again',
+      );
+    },
+  );
+}
 
 export interface ComposeOptions {
   /** Test drills wrap the side-effect client; the product passes nothing (SAD 13). */
@@ -226,6 +293,12 @@ export function workerExecutors(
   },
 ): ExecutorRegistry {
   const { client } = deps;
+  const ai = {
+    provider: deps.provider,
+    model: config.ai.model,
+    maxTokens: config.ai.maxTokens,
+    timeoutMs: config.ai.timeoutMs,
+  };
   return {
     http_request: httpRequestExecutor({ client }),
     notify: notifyExecutor({ client, mockWorldUrl: config.mockWorld.baseUrl }),
@@ -239,12 +312,7 @@ export function workerExecutors(
     condition: conditionExecutor,
     delay: delayExecutor,
     approval: approvalExecutor,
-    ai: aiExecutor({
-      provider: deps.provider,
-      model: config.ai.model,
-      maxTokens: config.ai.maxTokens,
-      timeoutMs: config.ai.timeoutMs,
-    }),
+    ai: aiExecutor(ai),
     // Registered only when the extension catalog lists it, so graded never has a code executor.
     ...(deps.extensionNodeTypes?.includes('code') === true
       ? { code: codeExecutor({ runner: sandboxCodeRunner }) }
@@ -254,6 +322,13 @@ export function workerExecutors(
       : {}),
     ...(deps.extensionNodeTypes?.includes('wait_event') === true
       ? { wait_event: waitEventExecutor }
+      : {}),
+    // REQ-286: tool calls go out through the same client as http_request, guard and timeout included.
+    ...(deps.extensionNodeTypes?.includes('agent') === true
+      ? {
+          agent: agentExecutor(ai),
+          agent_tool: agentToolExecutor(httpRequestExecutor({ client })),
+        }
       : {}),
     // REQ-626: the transport is operator config; the client keeps its timeout and SSRF guard.
     ...(deps.extensionNodeTypes?.includes('send_email') === true
@@ -339,20 +414,8 @@ export function composeWorker(config: WorkerConfig, opts: ComposeOptions = {}): 
   const client = opts.wrapClient ? opts.wrapClient(http) : http;
   const attachmentHttp = attachmentHttpClient(config, guard);
   const attachmentClient = opts.wrapClient ? opts.wrapClient(attachmentHttp) : attachmentHttp;
-  // mock, direct and prism all speak the OpenAI chat API; only the base URL and key differ.
   // ai.complete spans; a no-op tracer when OTEL_ENABLED is off (SAD 12).
-  const provider = tracedAiProvider(
-    new OpenAiCompatibleProvider({
-      baseUrl: config.ai.baseUrl,
-      apiKey: config.ai.apiKey,
-      maxResponseBytes: config.ai.maxResponseBytes,
-      structuredOutput: config.ai.structuredOutput,
-      stepHeaders: config.ai.stepHeaders,
-      ...(config.ai.routing === null ? {} : { routing: config.ai.routing }),
-      ...(config.ai.reasoningEffort === null ? {} : { reasoningEffort: config.ai.reasoningEffort }),
-      ...(config.ai.seed === null ? {} : { seed: config.ai.seed }),
-    }),
-  );
+  const provider = tracedAiProvider(aiProviderFor(config, logger));
   const executors = workerExecutors(config, {
     client,
     attachmentClient,
@@ -512,8 +575,30 @@ function startWebhooks(
   // Shutdown aborts sends in flight, so the drain fits the container's grace period; an aborted
   // delivery is given back with no attempt counted and goes out after the restart.
   const abort = new AbortController();
+  const teams = config.teams;
   const sender = createWebhookSender({
     slackApprovals: flagOn(config.flags, 'RELAY_SLACK_APPROVALS'),
+    ...(teams === null
+      ? {}
+      : {
+          teams: {
+            tokens: createTeamsBotTokens({
+              timeoutMs: WEBHOOK_TIMEOUT_MS,
+              fetchToken: (signal) =>
+                fetchClientCredentialsToken(
+                  {
+                    token_url: teamsTokenUrl(teams.tenantId),
+                    client_id: teams.appId,
+                    scope: BOT_CONNECTOR_SCOPE,
+                    client_auth: 'body',
+                  },
+                  teams.appPassword,
+                  { timeoutMs: WEBHOOK_TIMEOUT_MS, signal, dispatcher: guard ?? undefined },
+                ),
+            }),
+            shutdown: abort.signal,
+          },
+        }),
     uow: createUnitOfWork(
       db,
       (ex) => ({
