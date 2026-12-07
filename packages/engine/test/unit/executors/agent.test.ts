@@ -288,7 +288,9 @@ describe('agent node', () => {
       history: [],
     });
     if (planned.kind !== 'step') throw new Error(planned.kind);
-    expect(String(planned.planned.input['prompt'])).not.toContain('ana@example.com');
+    const prompt = planned.planned.input['prompt'];
+    expect(typeof prompt === 'string' && prompt.startsWith('Mail ')).toBe(true);
+    expect(prompt).not.toContain('ana@example.com');
   });
 
   it('REQ-286: an agent turn stops before the model once the run has spent max_ai_tokens', async () => {
