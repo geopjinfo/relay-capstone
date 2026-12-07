@@ -407,10 +407,10 @@ describe('importOpenApi', () => {
     expect(Object.keys(s.defs).sort()).toEqual(['NewPet', 'Pet']);
   });
 
-  it('REQ-493: refuses a spec over 5 MB, as text or once YAML aliases expand', () => {
+  it('REQ-493: refuses a spec over the size cap, as text or once YAML aliases expand', () => {
     const big = spec({ info: { title: 'x'.repeat(OPENAPI_IMPORT_LIMITS.maxBytes), version: '1' } });
     expect(refusal(importOpenApi(big))).toBe('too_large');
-    const chunk = 'y'.repeat(60_000);
+    const chunk = 'y'.repeat(Math.ceil(OPENAPI_IMPORT_LIMITS.maxBytes / 90));
     const yaml = [
       'openapi: 3.1.0',
       `x-big: &big "${chunk}"`,
@@ -418,7 +418,7 @@ describe('importOpenApi', () => {
       ...Array.from({ length: 95 }, () => '  - *big'),
       'paths: {}',
     ].join('\n');
-    expect(Buffer.byteLength(yaml)).toBeLessThan(OPENAPI_IMPORT_LIMITS.maxBytes);
+    expect(Buffer.byteLength(yaml)).toBeLessThan(OPENAPI_IMPORT_LIMITS.maxYamlBytes);
     expect(refusal(importOpenApi(yaml))).toBe('too_large');
   });
 

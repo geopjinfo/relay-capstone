@@ -20,6 +20,7 @@ const bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 const optionalBlankIsUnset = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 const url = z.url();
+const GUID = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
 /** The seeds hard-code http://localhost:9210 (pack/data/seed_workflows.json), so the forwarder listens there. */
 export const SEED_LOOPBACK_PORT = 9210;
@@ -107,7 +108,10 @@ export const WORKER_ENV_SCHEMA = z
     RETRY_BASE_MS: int().default(2_000),
     RETRY_CAP_MS: int().default(30_000),
     UPSTREAM_MAX_RESPONSE_BYTES: int().default(1_048_576),
-    AI_PROVIDER: z.enum(['mock', 'direct', 'prism']).default('mock'),
+    AI_PROVIDER: z.enum(['mock', 'direct', 'prism', 'recorded']).default('mock'),
+    // REQ-551: the answers file `recorded` replays, and the file a direct worker records into.
+    AI_RECORDINGS_FILE: z.preprocess(blankIsUnset, z.string().min(1).optional()),
+    AI_RECORD_TO: z.preprocess(blankIsUnset, z.string().min(1).optional()),
     AI_BASE_URL: url.default('http://localhost:9001/v1'),
     AI_MODEL: z.string().min(1),
     AI_API_KEY: z.string().min(1),
@@ -217,6 +221,11 @@ export const WORKER_ENV_SCHEMA = z
         return u.search === '' && u.hash === '';
       }, 'must have no query or fragment')
       .optional(),
+    // REQ-462: the Teams bot's Entra app registration, which posts approval cards. Required and
+    // used only with RELAY_TEAMS_APPROVALS on.
+    RELAY_TEAMS_APP_ID: z.string().regex(GUID).optional(),
+    RELAY_TEAMS_APP_PASSWORD: z.string().min(16).max(256).optional(),
+    RELAY_TEAMS_TENANT_ID: z.string().regex(GUID).optional(),
     // Recipient domains a step may send to, comma-separated; empty allows any.
     RELAY_EMAIL_ALLOWED_DOMAINS: z
       .string()
@@ -291,6 +300,15 @@ export const WORKER_ENV_SCHEMA = z
         'AI_MODEL',
         'must name one model, not openrouter/auto, a ~ alias or a :free, :nitro or :floor variant',
       );
+    }
+    if (env.AI_PROVIDER === 'recorded' && env.AI_RECORDINGS_FILE === undefined) {
+      issue('AI_RECORDINGS_FILE', 'is required with AI_PROVIDER=recorded');
+    }
+    if (env.AI_PROVIDER !== 'recorded' && env.AI_RECORDINGS_FILE !== undefined) {
+      issue('AI_RECORDINGS_FILE', 'needs AI_PROVIDER=recorded');
+    }
+    if (env.AI_PROVIDER !== 'direct' && env.AI_RECORD_TO !== undefined) {
+      issue('AI_RECORD_TO', 'needs AI_PROVIDER=direct');
     }
     // Prism-lite answers 400 to fields its hold doesn't cover, and the mock ignores them (REQ-288).
     if (env.AI_PROVIDER !== 'direct') {
@@ -370,7 +388,11 @@ export interface WorkerConfig {
     readonly maxResponseBytes: number;
   };
   readonly ai: {
-    readonly provider: 'mock' | 'direct' | 'prism';
+    readonly provider: 'mock' | 'direct' | 'prism' | 'recorded';
+    /** AI_RECORDINGS_FILE (REQ-551): the answers `recorded` replays; null otherwise. */
+    readonly recordingsFile: string | null;
+    /** AI_RECORD_TO (REQ-551): a direct worker appends each answer here; null when unset. */
+    readonly recordTo: string | null;
     readonly baseUrl: string;
     readonly model: string;
     readonly apiKey: string;
@@ -400,6 +422,12 @@ export interface WorkerConfig {
   readonly secrets: LocalKeks | null;
   /** RELAY_EMAIL_APPROVALS (REQ-464): signs Approve and Reject links into approval emails. */
   readonly approvalLinks: { readonly secret: string; readonly publicUrl: string } | null;
+  /** Set only when RELAY_TEAMS_APPROVALS is on (REQ-462). The password is never logged. */
+  readonly teams: {
+    readonly appId: string;
+    readonly appPassword: string;
+    readonly tenantId: string;
+  } | null;
   /** REQ-626: send_email's transport, sender and recipient domains. */
   readonly email: {
     readonly transport: 'none' | 'resend' | 'smtp';
@@ -432,8 +460,9 @@ export class ConfigError extends Error {
   constructor(
     readonly variables: readonly string[],
     message: string,
+    options?: ErrorOptions,
   ) {
-    super(message);
+    super(message, options);
   }
 }
 
@@ -446,7 +475,7 @@ export function loadWorkerConfig(
   // ORDER_ACTION_TOKEN_FILE (REQ-276, D-409).
   const files = resolveSecretFiles(
     rawEnv,
-    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET'],
+    ['AI_API_KEY', 'ORDER_ACTION_TOKEN', 'RELAY_APPROVAL_LINK_SECRET', 'RELAY_TEAMS_APP_PASSWORD'],
     readFile,
   );
   const env = files.env;
@@ -488,6 +517,20 @@ export function loadWorkerConfig(
     !flagOn(profile.flags, 'RELAY_COST_LEDGER')
       ? [{ path: 'RELAY_AI_BUDGETS', message: 'needs RELAY_COST_LEDGER=true' }]
       : []),
+    // The bot posts approval cards as a delivery (REQ-462 part two).
+    ...(parsed.success && profile.ok && flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS')
+      ? [
+          ...(['RELAY_TEAMS_APP_ID', 'RELAY_TEAMS_APP_PASSWORD', 'RELAY_TEAMS_TENANT_ID'] as const)
+            .filter((name) => parsed.data[name] === undefined)
+            .map((name) => ({
+              path: name,
+              message: 'is required when RELAY_TEAMS_APPROVALS=true',
+            })),
+          ...(flagOn(profile.flags, 'RELAY_WEBHOOKS')
+            ? []
+            : [{ path: 'RELAY_TEAMS_APPROVALS', message: 'needs RELAY_WEBHOOKS=true' }]),
+        ]
+      : []),
     // Receivers' URLs are user input: never send to them without the SSRF guard (REQ-268).
     ...(profile.ok &&
     flagOn(profile.flags, 'RELAY_WEBHOOKS') &&
@@ -515,6 +558,26 @@ export function loadWorkerConfig(
     flagOn(profile.flags, 'RELAY_AI_GATEWAY') &&
     parsed.data.AI_PROVIDER !== 'prism'
       ? [{ path: 'RELAY_AI_GATEWAY', message: 'needs AI_PROVIDER=prism' }]
+      : []),
+    // Graded answers come from the pack's mock; replayed answers would change what it grades (REQ-551).
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.AI_PROVIDER === 'recorded'
+      ? [{ path: 'AI_PROVIDER', message: 'recorded is refused under the graded profile' }]
+      : []),
+    ...(parsed.success &&
+    profile.ok &&
+    profile.profile === 'graded' &&
+    parsed.data.AI_RECORD_TO !== undefined
+      ? [{ path: 'AI_RECORD_TO', message: 'is refused under the graded profile' }]
+      : []),
+    // A replay costs nothing, so booking its recorded usage would show spend that never happened.
+    ...(parsed.success &&
+    profile.ok &&
+    parsed.data.AI_PROVIDER === 'recorded' &&
+    flagOn(profile.flags, 'RELAY_COST_LEDGER')
+      ? [{ path: 'RELAY_COST_LEDGER', message: 'is refused with AI_PROVIDER=recorded' }]
       : []),
     ...(parsed.success &&
     profile.ok &&
@@ -585,6 +648,8 @@ export function loadWorkerConfig(
     },
     ai: {
       provider: e.AI_PROVIDER,
+      recordingsFile: e.AI_RECORDINGS_FILE ?? null,
+      recordTo: e.AI_RECORD_TO ?? null,
       baseUrl: e.AI_BASE_URL,
       model: e.AI_MODEL,
       apiKey: e.AI_API_KEY,
@@ -632,6 +697,17 @@ export function loadWorkerConfig(
             secret: e.RELAY_APPROVAL_LINK_SECRET,
             // The console route is appended, so a trailing slash or none reads the same.
             publicUrl: e.RELAY_PUBLIC_URL.replace(/\/+$/, ''),
+          }
+        : null,
+    teams:
+      flagOn(profile.flags, 'RELAY_TEAMS_APPROVALS') &&
+      e.RELAY_TEAMS_APP_ID !== undefined &&
+      e.RELAY_TEAMS_APP_PASSWORD !== undefined &&
+      e.RELAY_TEAMS_TENANT_ID !== undefined
+        ? {
+            appId: e.RELAY_TEAMS_APP_ID.toLowerCase(),
+            appPassword: e.RELAY_TEAMS_APP_PASSWORD,
+            tenantId: e.RELAY_TEAMS_TENANT_ID.toLowerCase(),
           }
         : null,
   });

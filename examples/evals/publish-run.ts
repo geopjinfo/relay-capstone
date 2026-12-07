@@ -1,0 +1,104 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { pageFile, renderPage } from './page.js';
+import { overBudget, readRun, RELEASE_BUDGET_USD } from './run-file.js';
+import { loadRuns } from './runs.js';
+import { foldTrustdeskReports, trustdeskPrompts } from './trustdesk.js';
+
+// `pnpm eval:publish` (REQ-550): three real-model reports from one clean checkout become
+// docs/evals/runs/<id>.json and the page docs/evals/<id>.md. Model, base URL and provider pin
+// come from the same AI_MODEL, AI_BASE_URL and AI_PROVIDER_ROUTING the worker ran with.
+
+export interface PublishInput {
+  /** Arguments after the command: --suite, --release, --cost-usd and three report paths. */
+  readonly args: readonly string[];
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** The repo root, ending in a slash. */
+  readonly root: URL;
+  readonly git: (args: readonly string[]) => string;
+  readonly now: Date;
+}
+
+export type PublishResult =
+  | { readonly code: 0; readonly wrote: readonly string[] }
+  | { readonly code: 2; readonly reason: string };
+
+class Refused extends Error {}
+
+function flag(args: readonly string[], name: string): string {
+  const i = args.indexOf(name);
+  const v = i === -1 ? undefined : args[i + 1];
+  if (v === undefined || v.startsWith('--')) throw new Refused(`${name} is required`);
+  return v;
+}
+
+function publish(input: PublishInput): string[] {
+  const { args, env, root } = input;
+  const suite = flag(args, '--suite');
+  if (suite !== 'trustdesk') throw new Refused(`no publisher for suite ${suite}`);
+  const release = flag(args, '--release');
+  const costText = flag(args, '--cost-usd');
+  if (!/^\d+(\.\d+)?$/.test(costText))
+    throw new Refused('--cost-usd must be a dollar amount such as 1.84');
+  const files = args.filter((a, i) => !a.startsWith('--') && !(args[i - 1] ?? '').startsWith('--'));
+  // The prompt hashes are read from this checkout, so it must be the one the reports ran on.
+  if (input.git(['status', '--porcelain', '--untracked-files=no']) !== '')
+    throw new Refused(
+      'the checkout has uncommitted changes; publish from the commit the evals ran on',
+    );
+  const commit = input.git(['rev-parse', 'HEAD']);
+
+  const folded = foldTrustdeskReports(
+    files.map((f): unknown => JSON.parse(readFileSync(f, 'utf8'))),
+  );
+  const workflow: unknown = JSON.parse(
+    readFileSync(new URL('examples/support-triage/trustdesk-workflow.json', root), 'utf8'),
+  );
+  const routingText = env.AI_PROVIDER_ROUTING ?? '';
+  const routing: unknown = routingText.trim() === '' ? null : JSON.parse(routingText);
+  const runsDir = new URL('docs/evals/runs/', root);
+  const existing = loadRuns(runsDir);
+  const broken = existing.filter((e) => e.problems.length > 0).map((e) => e.file);
+  if (broken.length > 0)
+    throw new Refused(`fix the published run files first: ${broken.join(', ')}`);
+  const date = input.now.toISOString().slice(0, 10);
+  let id = `${suite}-${date}`;
+  for (let n = 2; existing.some((e) => e.run.id === id); n += 1)
+    id = `${suite}-${date}-${String(n)}`;
+  const { run, problems } = readRun({
+    id,
+    suite,
+    release,
+    date,
+    commit,
+    model: { slug: env.AI_MODEL ?? '', base_url: env.AI_BASE_URL ?? '', routing, temperature: 0 },
+    prompts: trustdeskPrompts(workflow),
+    ...folded,
+    cost_usd: Number(costText),
+  });
+  if (problems.length > 0) throw new Refused(problems.join('; '));
+  const over = overBudget([...existing.map((e) => e.run), run]);
+  if (over.length > 0)
+    throw new Refused(
+      over
+        .map(
+          (o) =>
+            `release ${o.release} would spend $${String(o.usd)}, over the $${String(RELEASE_BUDGET_USD)} cap`,
+        )
+        .join('; '),
+    );
+  mkdirSync(runsDir, { recursive: true });
+  const runFile = `docs/evals/runs/${id}.json`;
+  const page = `docs/evals/${pageFile(run)}`;
+  writeFileSync(new URL(runFile, root), `${JSON.stringify(run, null, 2)}\n`);
+  writeFileSync(new URL(page, root), renderPage(run));
+  return [runFile, page];
+}
+
+/** Writes the run file and page, or says why not; every failure, a crash included, is a refusal. */
+export function publishRun(input: PublishInput): PublishResult {
+  try {
+    return { code: 0, wrote: publish(input) };
+  } catch (err) {
+    return { code: 2, reason: err instanceof Error ? err.message : 'unknown error' };
+  }
+}

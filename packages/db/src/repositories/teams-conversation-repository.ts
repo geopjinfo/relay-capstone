@@ -33,6 +33,8 @@ export interface TeamsConversationRepository {
   installed(install: TeamsInstall): Promise<'new' | 'repeat' | 'refused'>;
   /** Marks the conversation removed; false when it was never recorded or is already removed. */
   removed(tenantId: string, conversationId: string): Promise<boolean>;
+  /** The conversation while the bot is installed in it; null when unknown or removed. */
+  findInstalled(conversationId: string): Promise<TeamsConversation | null>;
   /** Every recorded conversation, installed first, then by name. */
   list(): Promise<readonly TeamsConversation[]>;
 }
@@ -89,6 +91,25 @@ export function createTeamsConversationRepository(
       return res.numUpdatedRows > 0n;
     },
 
+    async findInstalled(conversationId) {
+      const r = await db
+        .selectFrom('teams_conversations')
+        .select([
+          'tenant_id',
+          'conversation_id',
+          'conversation_type',
+          'service_url',
+          'name',
+          'installed_at',
+          'removed_at',
+        ])
+        .where('workspace_id', '=', ws)
+        .where('conversation_id', '=', conversationId)
+        .where('removed_at', 'is', null)
+        .executeTakeFirst();
+      return r === undefined ? null : toConversation(r);
+    },
+
     async list() {
       const rows = await db
         .selectFrom('teams_conversations')
@@ -106,15 +127,27 @@ export function createTeamsConversationRepository(
         .orderBy('name')
         .orderBy('conversation_id')
         .execute();
-      return rows.map((r) => ({
-        tenantId: r.tenant_id,
-        conversationId: r.conversation_id,
-        conversationType: r.conversation_type,
-        serviceUrl: r.service_url,
-        name: r.name,
-        installedAt: r.installed_at,
-        removedAt: r.removed_at,
-      }));
+      return rows.map(toConversation);
     },
+  };
+}
+
+function toConversation(r: {
+  tenant_id: string;
+  conversation_id: string;
+  conversation_type: TeamsConversationType;
+  service_url: string;
+  name: string;
+  installed_at: Date;
+  removed_at: Date | null;
+}): TeamsConversation {
+  return {
+    tenantId: r.tenant_id,
+    conversationId: r.conversation_id,
+    conversationType: r.conversation_type,
+    serviceUrl: r.service_url,
+    name: r.name,
+    installedAt: r.installed_at,
+    removedAt: r.removed_at,
   };
 }

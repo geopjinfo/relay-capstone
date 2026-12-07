@@ -622,6 +622,74 @@ describe('worker AI budgets config (REQ-417)', () => {
   });
 });
 
+describe('worker Teams bot config (REQ-462)', () => {
+  const WEBHOOKS = {
+    ...BASE,
+    RELAY_PROFILE: 'production',
+    RELAY_SECRETS: 'true',
+    RELAY_SECRETS_KEK: Buffer.alloc(32, 8).toString('base64'),
+    RELAY_WEBHOOKS: 'true',
+  };
+  const BOT = {
+    RELAY_TEAMS_APP_ID: '0F1E2D3C-4B5A-6978-8796-A5B4C3D2E1F0',
+    RELAY_TEAMS_TENANT_ID: '11111111-2222-3333-4444-555555555555',
+  };
+
+  it('REQ-462: with the flag on, the worker needs the bot registration and webhooks, never under graded', () => {
+    expect(loadWorkerConfig(WEBHOOKS).teams).toBeNull();
+    expect(errorFor({ ...WEBHOOKS, RELAY_TEAMS_APPROVALS: 'true' }).variables).toEqual([
+      'RELAY_TEAMS_APP_ID',
+      'RELAY_TEAMS_APP_PASSWORD',
+      'RELAY_TEAMS_TENANT_ID',
+    ]);
+    const noHooks = errorFor({
+      ...BASE,
+      RELAY_PROFILE: 'production',
+      RELAY_TEAMS_APPROVALS: 'true',
+      RELAY_TEAMS_APP_PASSWORD: 'x'.repeat(20),
+      ...BOT,
+    });
+    expect(noHooks.message).toContain('needs RELAY_WEBHOOKS=true');
+    expect(errorFor({ ...BASE, RELAY_TEAMS_APPROVALS: 'true', ...BOT }).variables).toContain(
+      'RELAY_TEAMS_APPROVALS',
+    );
+    expect(
+      loadWorkerConfig({
+        ...WEBHOOKS,
+        RELAY_TEAMS_APPROVALS: 'true',
+        RELAY_TEAMS_APP_PASSWORD: 'x'.repeat(20),
+        ...BOT,
+      }).teams,
+    ).toEqual({
+      appId: '0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0',
+      appPassword: 'x'.repeat(20),
+      tenantId: '11111111-2222-3333-4444-555555555555',
+    });
+  });
+
+  it('REQ-462: the bot password can come from a file and never shows in an error', () => {
+    const read = (p: string): string => (p === '/run/secrets/teams' ? 'p'.repeat(24) : '');
+    const c = loadWorkerConfig(
+      {
+        ...WEBHOOKS,
+        RELAY_TEAMS_APPROVALS: 'true',
+        RELAY_TEAMS_APP_PASSWORD_FILE: '/run/secrets/teams',
+        ...BOT,
+      },
+      read,
+    );
+    expect(c.teams?.appPassword).toBe('p'.repeat(24));
+    const short = errorFor({
+      ...WEBHOOKS,
+      RELAY_TEAMS_APPROVALS: 'true',
+      RELAY_TEAMS_APP_PASSWORD: 'short-secret',
+      ...BOT,
+    });
+    expect(short.variables).toEqual(['RELAY_TEAMS_APP_PASSWORD']);
+    expect(short.message).not.toContain('short-secret');
+  });
+});
+
 describe('worker secrets from files (REQ-276)', () => {
   it('REQ-276: the model key can come from AI_API_KEY_FILE, but not alongside AI_API_KEY', () => {
     const read = (p: string): string => (p === '/run/secrets/ai' ? 'file-key\n' : '');

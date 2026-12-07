@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
-import type { WebhookEventType } from '@relay/contract';
+import { teamsBotUrl, type WebhookEventType } from '@relay/contract';
 import type pg from 'pg';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -38,6 +38,7 @@ import {
   type WebhookPost,
   type WebhookSender,
 } from '../../src/services/webhook-sender.js';
+import type { TeamsBotTokens } from '../../src/services/teams-bot-token.js';
 
 // REQ-237 part two, D-340: workers drain due deliveries with a lease, sign them (Standard
 // Webhooks), retry with backoff for about three days, give up as `dead`, and disable an endpoint
@@ -190,6 +191,8 @@ function sender(
     email?: WebhookEmail;
     slackApprovals?: boolean;
     approvalLinks?: ApprovalLinks;
+    teams?: { tokens: TeamsBotTokens };
+    post?: (req: WebhookPost) => Promise<{ status: number }>;
   } = {},
 ): WebhookSender {
   const kdb = createDb(workerPool);
@@ -199,27 +202,48 @@ function sender(
       secretReads: createSecretReader(ex),
     })),
     cipher: opts.cipher ?? createLocalSecretCipher(KEK),
-    post: async (req: WebhookPost) => {
-      const res = await exchange(
-        { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },
-        {
-          timeoutMs: opts.timeoutMs ?? 2_000,
-          maxResponseBytes: 65_536,
-          signal: (opts.abort ?? new AbortController()).signal,
-          dispatcher: opts.dispatcher,
-        },
-      );
-      return { status: res.status };
-    },
+    post:
+      opts.post ??
+      (async (req: WebhookPost) => {
+        const res = await exchange(
+          { method: 'POST', url: req.url, headers: req.headers, rawJson: req.body },
+          {
+            timeoutMs: opts.timeoutMs ?? 2_000,
+            maxResponseBytes: 65_536,
+            signal: (opts.abort ?? new AbortController()).signal,
+            dispatcher: opts.dispatcher,
+          },
+        );
+        return { status: res.status };
+      }),
     signing: { signingKey, signedHeaders },
     ...(opts.email === undefined ? {} : { email: opts.email }),
     ...(opts.slackApprovals === undefined ? {} : { slackApprovals: opts.slackApprovals }),
     ...(opts.approvalLinks === undefined ? {} : { approvalLinks: opts.approvalLinks }),
+    ...(opts.teams === undefined ? {} : { teams: opts.teams }),
     owner: opts.owner ?? 'worker-a',
     log,
     random: () => 0.5,
     ...(opts.abort === undefined ? {} : { stopping: () => opts.abort?.signal.aborted === true }),
   });
+}
+
+const TEAMS_URL = teamsBotUrl('https://smba.trafficmanager.net/emea/', '19:ops@thread.tacv2');
+
+/** Runs `fn` with the test endpoint turned into a teams_bot endpoint, then turns it back. */
+async function asTeamsBot(fn: () => Promise<void>, url = TEAMS_URL): Promise<void> {
+  await db.pool.query(`UPDATE webhook_endpoints SET kind = 'teams_bot', url = $2 WHERE id = $1`, [
+    ENDPOINT,
+    url,
+  ]);
+  try {
+    await fn();
+  } finally {
+    await db.pool.query(`UPDATE webhook_endpoints SET kind = 'standard', url = $2 WHERE id = $1`, [
+      ENDPOINT,
+      `${base}/hook?token=t`,
+    ]);
+  }
 }
 
 describe('webhook sender', () => {
@@ -753,6 +777,114 @@ describe('webhook sender', () => {
       );
     }
     expect(received).toHaveLength(0);
+  });
+
+  it("REQ-462: a teams_bot endpoint gets the bot's approval card with its app token, unsigned", async () => {
+    const id = await delivery({}, 'run.waiting_approval');
+    await db.pool.query(`UPDATE webhook_deliveries SET payload = $2 WHERE id = $1`, [
+      id,
+      {
+        type: 'run.waiting_approval',
+        data: {
+          run_id: 'run_1',
+          workflow_id: 'wf_pay',
+          to_status: 'waiting_approval',
+          error_code: null,
+          current_node_id: 'gate',
+        },
+      },
+    ]);
+    const posted: WebhookPost[] = [];
+    const dropped: string[] = [];
+    const tokens: TeamsBotTokens = {
+      get: () => Promise.resolve('bot-token-1'),
+      drop: (t) => {
+        dropped.push(t);
+      },
+    };
+    await asTeamsBot(async () => {
+      expect(
+        await sender({
+          teams: { tokens },
+          post: (req) => {
+            posted.push(req);
+            return Promise.resolve({ status: 201 });
+          },
+        }).pass(),
+      ).toBe(1);
+    });
+    expect(await row(id)).toMatchObject({ state: 'succeeded', last_status: 201 });
+    const got = posted[0];
+    if (got === undefined) throw new Error('nothing posted');
+    expect(got.url).toBe(TEAMS_URL);
+    expect(got.headers).toEqual({
+      authorization: 'Bearer bot-token-1',
+      'user-agent': 'Relay-Webhooks/1',
+    });
+    expect(JSON.parse(got.body)).toMatchObject({
+      type: 'message',
+      attachments: [
+        {
+          content: {
+            actions: [
+              { type: 'Action.Submit', data: { relay: 'approve', r: 'run_1', n: 'gate' } },
+              { type: 'Action.Submit', data: { relay: 'reject', r: 'run_1', n: 'gate' } },
+            ],
+          },
+        },
+      ],
+    });
+    expect(dropped).toEqual([]);
+    expect(received).toHaveLength(0);
+  });
+
+  it("REQ-462: a teams_bot delivery fails without the bot, off Microsoft's hosts, without a token, and a 401 drops the token", async () => {
+    const posted: WebhookPost[] = [];
+    const dropped: string[] = [];
+    const post = (req: WebhookPost) => {
+      posted.push(req);
+      return Promise.resolve({ status: 401 });
+    };
+    const tokens = (get: () => Promise<string>): TeamsBotTokens => ({
+      get,
+      drop: (t) => {
+        dropped.push(t);
+      },
+    });
+    const once = async (
+      opts: Parameters<typeof sender>[0],
+      url = TEAMS_URL,
+    ): Promise<Awaited<ReturnType<typeof row>>> => {
+      const id = await delivery();
+      await asTeamsBot(async () => {
+        expect(await sender(opts).pass()).toBe(1);
+      }, url);
+      const r = await row(id);
+      await db.pool.query(`UPDATE webhook_deliveries SET state = 'dead' WHERE id = $1`, [id]);
+      return r;
+    };
+    const good = tokens(() => Promise.resolve('bot-token-2'));
+    expect((await once({ post })).last_error).toMatch(/^teams_unavailable/);
+    expect(
+      (
+        await once(
+          { post, teams: { tokens: good } },
+          'https://evil.example.com/v3/conversations/x/activities',
+        )
+      ).last_error,
+    ).toMatch(/^invalid_request/);
+    const noToken = tokens(() =>
+      Promise.reject(
+        new UpstreamError('upstream_http', 'permanent', 'token endpoint answered 401'),
+      ),
+    );
+    expect((await once({ post, teams: { tokens: noToken } })).last_error).toMatch(
+      /^teams_token: upstream_http/,
+    );
+    expect(posted).toHaveLength(0);
+    const refused = await once({ post, teams: { tokens: good } });
+    expect(refused).toMatchObject({ state: 'pending', attempts: 1, last_status: 401 });
+    expect(dropped).toEqual(['bot-token-2']);
   });
 
   it('REQ-237: a failed attempt is retried on the backoff schedule and starts the endpoint failure streak; a success ends it', async () => {
