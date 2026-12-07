@@ -3490,3 +3490,9 @@ A grant with no refresh token is never made due by a 401 (a due grant without on
 - **Decision:** the `pnpm lint` step in `ci.yml` sets `NODE_OPTIONS=--max-old-space-size=6144`. Only that step: the rest of the job keeps Node's default.
 - **Why:** ESLint with type-aware rules loads one TypeScript program for every package it lints, and the repo has grown past what Node's default old-space limit holds. On GitHub's runner the step died with "JavaScript heap out of memory" about three minutes in, before reporting a single finding, so `check` was red on every PR whatever the code. 6 GiB leaves headroom on the hosted runner.
 - **Trade-off:** a bigger heap hides growth until it hits the new limit. If lint needs more again, split the run per package or narrow the type-aware rules rather than raising the limit further.
+
+## D-1550 The CI check job gets 45 minutes
+- **Date:** 2026-12-07
+- **Decision:** `timeout-minutes` on the `check` job in `ci.yml` goes from 20 to 45.
+- **Why:** with lint no longer running out of memory (D-1471), the job reached `pnpm test:coverage`, which ran for almost 16 minutes on the hosted runner and was still passing tests when the 20-minute limit cancelled it. Lint, typecheck and build already take about 4 minutes, and the browser tests and checks after the suite still have to run. Green runs on 2026-12-05 took about 19 minutes in all, so the suite has outgrown the old limit, not hung.
+- **Trade-off:** a run that really hangs now holds a runner for up to 45 minutes. That costs nothing on a public repo, and the per-test timeouts in Vitest still catch a stuck test long before the job limit. If the suite keeps growing, shard it rather than raise the limit again.

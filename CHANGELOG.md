@@ -345,6 +345,7 @@ All notable changes are listed here. Format: [Keep a Changelog](https://keepacha
 - CI uses fewer Actions minutes (D-223): `ci.yml` runs on pull requests only and skips docs-only changes, gitleaks runs as a step of the `check` job instead of its own job, and `pack-verification` runs only when started by hand, once before each tag.
 
 ### Fixed
+- The GitHub `check` job's time limit goes from 20 to 45 minutes. The full suite now takes over 16 minutes on the hosted runner, so the job was cancelled mid-suite with every test passing so far (D-1550).
 - The GitHub `check` job's lint step gets a 6 GiB Node heap, so type-aware ESLint over the whole repo no longer runs out of memory before it reports anything (D-1471).
 - A stored password hash check no longer reads every argon2 failure as a wrong password: only a hash the library can't decode does, and anything else answers sign-in with a 500 `internal_error`, an `auth` audit row with reason `hash_check_failed` and no lockout failure (D-1312). Sign-in answers are unchanged for wrong passwords and malformed hashes.
 - The console sign-in test that signs in with email waits for the user menu, which loads after the first paint (D-872), so it passes when its file runs alone as well as in the full suite (REQ-211).
