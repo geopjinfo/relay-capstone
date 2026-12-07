@@ -9,7 +9,7 @@ import { createChatController } from '../../src/controllers/chat-controller.js';
 import { ALIASES } from '../../src/domain/aliases.js';
 import { PRICES } from '../../src/domain/prices.js';
 import { createGatewayService, type ChatRequest } from '../../src/services/gateway-service.js';
-import type { UpstreamResult } from '../../src/services/ports.js';
+import type { CaptureStore, UpstreamResult } from '../../src/services/ports.js';
 import { createProviderConnections } from '../../src/services/provider-connections.js';
 import type {
   ConnectionRepository,
@@ -79,6 +79,7 @@ function workspaceGateway(
   connections: ReturnType<typeof createProviderConnections>,
   model: string,
   meter = fakeMeter(),
+  capture?: CaptureStore,
 ) {
   const requests = memoryLog();
   const gateway = createGatewayService(
@@ -87,6 +88,7 @@ function workspaceGateway(
       connections,
       meter,
       requests,
+      ...(capture === undefined ? {} : { capture }),
       upstream: scriptedUpstream([]),
       log: pino({ level: 'silent' }),
       newId: randomUUID,
@@ -387,6 +389,24 @@ describe('provider connections', () => {
     expect(meter.admits[0]?.holdMicros).toBeLessThan(525n);
     expect(meter.settles[0]?.actualMicros).toBe(525n);
     expect(requests.rows.at(-1)).toMatchObject({ costMicros: 525n, chargedMicros: 525n });
+  });
+
+  it('REQ-411: prompt capture never stores a workspace connection call, so no other workspace can read it', async () => {
+    const { service } = fixture();
+    const connection = await service.register(workspace, input);
+    const id = connection?.id ?? '';
+    await service.setEnabled(workspace, id, true);
+    const selector = `${id}/vendor/chat`;
+    const write = vi.fn<CaptureStore['write']>().mockResolvedValue(undefined);
+    const capture: CaptureStore = {
+      settings: () => Promise.resolve({ enabled: true, retentionDays: 7 }),
+      write,
+      purge: () => Promise.resolve(0),
+    };
+    const { chat, requests } = workspaceGateway(service, selector, fakeMeter(), capture);
+    expect((await chat([{ role: 'user', content: 'private to this workspace' }])).status).toBe(200);
+    expect(requests.rows.at(-1)).toMatchObject({ workspaceId: workspace });
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('REQ-411: sends credentials only to the guarded upstream and rejects a completion that echoes them', async () => {

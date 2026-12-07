@@ -224,7 +224,9 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
 
   /** Only an authenticated caller's call, after its log row: like the row, a loss is logged. */
   async function capture(row: RequestRow, req: ChatRequest, answer: string | null): Promise<void> {
-    if (row.keyId === null || !(await capturing())) return;
+    // Capture is one gateway-wide switch read back through the default workspace, so a
+    // workspace connection's prompts are never stored where another workspace could turn it on.
+    if (row.keyId === null || row.workspaceId !== null || !(await capturing())) return;
     try {
       await deps.capture?.write({
         requestId: row.id,

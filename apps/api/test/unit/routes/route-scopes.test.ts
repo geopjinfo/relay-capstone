@@ -527,6 +527,76 @@ describe('route scopes', () => {
     }
   });
 
+  it('REQ-411, REQ-424: prompt capture and call text stay with the default workspace once logs are per workspace', async () => {
+    const env = {
+      RELAY_PROFILE: 'production',
+      RELAY_LOCAL_LOGIN: 'true',
+      RELAY_AI_GATEWAY: 'true',
+      RELAY_PROVIDER_CONNECTIONS: 'true',
+      AI_GATEWAY_ADMIN_URL: 'http://127.0.0.1:9',
+      AI_GATEWAY_ADMIN_TOKEN: randomUUID(),
+    };
+    const authFor = (workspaceId: string) => ({
+      sessions: {
+        find: () => Promise.resolve({ sessionId: 'session', userId: 'user' }),
+        touch: () => undefined,
+      },
+      access: {
+        workspaceId,
+        accessOf: () =>
+          Promise.resolve({ role: 'owner' as const, grants: new Map(), caps: new Map() }),
+        workflowOf: () => Promise.resolve(null),
+      },
+    });
+    const id = randomUUID();
+    const content = {
+      request_id: id,
+      created_at: '2026-12-05T09:00:00.000001Z',
+      messages: [{ role: 'user', content: 'hi' }],
+      answer: null,
+    };
+    const getCapture = vi.fn<GatewayAdmin['getCapture']>().mockResolvedValue({
+      kind: 'ok',
+      body: { enabled: false, retention_days: 7, updated_at: '2026-12-05T10:00:00.000000Z' },
+    });
+    const setCapture = vi.fn<GatewayAdmin['setCapture']>();
+    const getContent = vi
+      .fn<GatewayAdmin['getContent']>()
+      .mockResolvedValue({ kind: 'ok', body: content });
+    const gateway: GatewayAdmin = {
+      connection: vi.fn(),
+      listRequests: vi.fn(),
+      getCapture,
+      setCapture,
+      getContent,
+    };
+    const other = await platformRoutesFor(env, authFor('ws_provider_test'), gateway);
+    const headers = { cookie: `__Host-relay_session=${'s'.repeat(43)}`, 'x-relay-csrf': '1' };
+    try {
+      for (const req of [
+        { method: 'GET' as const, url: '/ai/capture' },
+        { method: 'PUT' as const, url: '/ai/capture', payload: { enabled: true } },
+        { method: 'GET' as const, url: `/ai/requests/${id}/content` },
+      ]) {
+        const res = await other.inject({ ...req, headers });
+        expect(res.statusCode, `${req.method} ${req.url}`).toBe(404);
+        expect(res.body).not.toContain('hi');
+      }
+      expect(getCapture).not.toHaveBeenCalled();
+      expect(setCapture).not.toHaveBeenCalled();
+      expect(getContent).not.toHaveBeenCalled();
+    } finally {
+      await other.close();
+    }
+    const home = await platformRoutesFor(env, authFor('ws_default'), gateway);
+    try {
+      expect((await home.inject({ url: '/ai/capture', headers })).statusCode).toBe(200);
+      expect(getCapture).toHaveBeenCalledTimes(1);
+    } finally {
+      await home.close();
+    }
+  });
+
   it('REQ-212, REQ-281, REQ-368, REQ-417, REQ-446, REQ-461, REQ-466: every platform route has its expected key scope', () => {
     expect(ROUTE_SCOPES).toEqual({
       'GET /ops/flags': 'any_key',
