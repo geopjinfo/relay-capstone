@@ -6,6 +6,7 @@ import {
   budgetOutlookText,
   budgetsByUrgency,
   formatDay,
+  methodText,
 } from '../app/ai-forecast.js';
 import { formatMicros } from '../app/ai-request-filter.js';
 import { hrefFor } from '../app/router.js';
@@ -27,7 +28,7 @@ function Unavailable(props: { onRetry: () => void }): JSX.Element {
     <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-fg-muted">
       The month&apos;s forecast couldn&apos;t load.
       <Button variant="secondary" onClick={props.onRetry}>
-        Retry
+        Retry the forecast
       </Button>
     </p>
   );
@@ -123,6 +124,7 @@ export function SpendForecast(): JSX.Element {
     const f = q.data;
     body = (
       <>
+        <p className="m-0 max-w-prose text-sm text-fg-muted">{methodText(f.history_days)}</p>
         <Totals forecast={f} />
         <Budgets budgets={f.budgets} />
         <ForecastTable
@@ -147,9 +149,6 @@ export function SpendForecast(): JSX.Element {
       <h2 id="ai-forecast-title" className="m-0 text-base">
         This month, UTC
       </h2>
-      <p className="m-0 max-w-prose text-sm text-fg-muted">
-        Each day left is expected to cost what that weekday averaged over the last 28 days.
-      </p>
       {body}
     </section>
   );

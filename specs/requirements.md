@@ -3011,7 +3011,8 @@ Part two, the panels (D-1507):
 
 - The `#/ai/usage` page opens with "This month, UTC": spent this month, the projection to the month's last day with its likely range, a line saying how many of the 7 days of history there are when there is no projection yet, every monthly budget (reached first, then the soonest to be reached) with spent, limit and what the forecast says, and the month-end forecast of the top 10 workflows, each linking to its workflow, and the top 10 answering models. It reads the forecast once and keeps it for a minute.
 - The overview shows "AI spend this month" with the same totals and only the budgets reached or projected to be reached, and a link to the usage page, for a signed-in session in production with `RELAY_COST_LEDGER` on. Anywhere else it shows nothing and makes no call.
-- A failed forecast read is one line with a retry, not an alert, and leaves the rest of either page in place. Days are named in UTC. The panel passes axe.
+- A line above the numbers says how the projection was made from the api's `history_days` ("over the last N days"), or that it needs 7 days and how many there are.
+- A failed forecast read is one line with a "Retry the forecast" button, not an alert, and leaves the rest of either page in place. Days are named in UTC; a reached or projected budget with no day reads "this month" rather than failing. Both panels pass axe loaded, failed and short of history.
 
 ### REQ-424 Audit and permissions (v2 Must, G8, size S)
 

@@ -39,6 +39,13 @@ describe('REQ-429: forecast wording', () => {
     expect(budgetName(budget({}))).toBe('Budget for wf_a');
   });
 
+  it('REQ-429: a reached or projected budget with no day still reads, rather than throw', () => {
+    expect(budgetOutlookText(budget({ status: 'hit', hit_on: null }))).toBe('Reached this month.');
+    expect(budgetOutlookText(budget({ status: 'will_hit', hit_on: null }))).toBe(
+      'Projected to be reached this month.',
+    );
+  });
+
   it('REQ-429: lists reached budgets first, then the soonest to be reached', () => {
     const order = budgetsByUrgency([
       budget({ workflow_id: 'within' }),

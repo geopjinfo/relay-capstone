@@ -6,7 +6,7 @@ import type { AiSpend, AiSpendForecast } from '@relay/contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { axeViolations } from '../support/axe.js';
 import { apiError, json, type Recorded, type Responder } from '../support/fake-api.js';
-import { renderSignedIn } from '../support/render.js';
+import { renderConsole, renderSignedIn } from '../support/render.js';
 
 const NOW = new Date('2026-11-20T10:00:00.000Z');
 beforeEach(() => {
@@ -158,6 +158,11 @@ describe('REQ-429: spend forecast panels', () => {
     expect(projected.parentElement).toHaveTextContent('Not enough history');
     expect(projected.parentElement).toHaveTextContent('3 of 7 days of history so far.');
     expect(screen.queryByRole('list', { name: 'Budgets this month' })).toBeNull();
+    // The method line matches what the api learned from, not a fixed 28 days.
+    const section = screen.getByRole('region', { name: 'This month, UTC' });
+    expect(section).toHaveTextContent('A projection needs 7 days of history; there are 3 so far.');
+    expect(section).not.toHaveTextContent('28 days');
+    expect(await axeViolations(section)).toEqual([]);
   });
 
   it('REQ-429: a failed forecast read says so with a retry, and leaves the rest of the page', async () => {
@@ -172,8 +177,11 @@ describe('REQ-429: spend forecast panels', () => {
     expect(await screen.findByText("The month's forecast couldn't load.")).toBeInTheDocument();
     expect(await screen.findByText('No AI spend in this window')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+    expect(await axeViolations(screen.getByRole('region', { name: 'This month, UTC' }))).toEqual(
+      [],
+    );
     fail = false;
-    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry the forecast' }));
     expect(await screen.findByText('Spent this month')).toBeInTheDocument();
     expect(forecastCalls(calls).length).toBeGreaterThanOrEqual(2);
   });
@@ -210,6 +218,138 @@ describe('REQ-429: spend forecast panels', () => {
     await waitFor(() => {
       expect(calls.some((c) => c.path === '/ops/flags')).toBe(true);
     });
+    expect(screen.queryByRole('region', { name: 'AI spend this month' })).toBeNull();
+    expect(forecastCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-429: the method line names the days of history the projection used', async () => {
+    const young: AiSpendForecast = { ...forecast, history_days: 10 };
+    renderSignedIn({ hash: '#/ai/usage', routes: usage({ [FORECAST]: () => json(200, young) }) });
+    const section = await screen.findByRole('region', { name: 'This month, UTC' });
+    await within(section).findByText('Spent this month');
+    expect(section).toHaveTextContent(
+      'Each day left is expected to cost what that weekday averaged over the last 10 days.',
+    );
+  });
+
+  it('REQ-429: lists the top 10 workflows and models and leaves the rest to the api', async () => {
+    const many: AiSpendForecast = {
+      ...forecast,
+      workflows: Array.from({ length: 12 }, (_, i) => ({
+        workflow_id: `wf_${String(i).padStart(2, '0')}`,
+        ...series('100', '200', '200', '200'),
+      })),
+      models: Array.from({ length: 11 }, (_, i) => ({
+        model: `model_${String(i).padStart(2, '0')}`,
+        ...series('100', '200', '200', '200'),
+      })),
+    };
+    renderSignedIn({ hash: '#/ai/usage', routes: usage({ [FORECAST]: () => json(200, many) }) });
+    const byWorkflow = await screen.findByRole('table', {
+      name: 'Month-end forecast by workflow, top 10',
+    });
+    // A header row plus ten.
+    expect(within(byWorkflow).getAllByRole('row')).toHaveLength(11);
+    expect(within(byWorkflow).queryByText('wf_10')).toBeNull();
+    const byModel = screen.getByRole('table', {
+      name: 'Month-end forecast by model that answered, top 10',
+    });
+    expect(within(byModel).getAllByRole('row')).toHaveLength(11);
+    expect(within(byModel).queryByText('model_10')).toBeNull();
+  });
+
+  it('REQ-429: reads the forecast once and keeps it when the window changes or the page is left', async () => {
+    const { calls } = renderSignedIn({ hash: '#/ai/usage', routes: usage() });
+    const section = await screen.findByRole('region', { name: 'This month, UTC' });
+    await within(section).findByText('Spent this month');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Window' }), '7d');
+    await waitFor(() => {
+      expect(window.location.hash).toContain('range=7d');
+    });
+    expect(screen.getByRole('region', { name: 'This month, UTC' })).toHaveTextContent(
+      'Spent this month',
+    );
+    // Back to the overview within the minute: it shares the read instead of asking again.
+    window.location.hash = '';
+    const summary = await screen.findByRole('region', { name: 'AI spend this month' });
+    expect(within(summary).getByText('Spent this month')).toBeInTheDocument();
+    window.dispatchEvent(new Event('focus'));
+    expect(forecastCalls(calls)).toHaveLength(1);
+  });
+
+  it('REQ-429: a failed overview read says so with a retry and leaves the overview in place', async () => {
+    let fail = true;
+    const { calls } = renderSignedIn({
+      hash: '',
+      routes: {
+        'GET /ops/flags': () => flags(true),
+        [FORECAST]: () =>
+          fail ? apiError(500, 'internal_error', 'Internal error') : json(200, forecast),
+      },
+    });
+    const section = await screen.findByRole('region', { name: 'AI spend this month' });
+    expect(await within(section).findByText("The month's forecast couldn't load.")).toBeDefined();
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    // The overview's other panels read routes this test doesn't fake; only this one is checked.
+    expect(within(section).queryByRole('alert')).toBeNull();
+    expect(await axeViolations(section)).toEqual([]);
+    fail = false;
+    await userEvent.click(within(section).getByRole('button', { name: 'Retry the forecast' }));
+    expect(await within(section).findByText('Spent this month')).toBeInTheDocument();
+    expect(forecastCalls(calls).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('REQ-429: the overview panel passes axe when loaded', async () => {
+    renderSignedIn({
+      hash: '',
+      routes: { 'GET /ops/flags': () => flags(true), [FORECAST]: () => json(200, forecast) },
+    });
+    const section = await screen.findByRole('region', { name: 'AI spend this month' });
+    await within(section).findByText('Spent this month');
+    expect(await axeViolations(section)).toEqual([]);
+  });
+
+  it('REQ-429: off the production profile the overview neither shows nor reads the forecast', async () => {
+    const { calls } = renderSignedIn({
+      hash: '',
+      routes: {
+        'GET /ops/flags': () =>
+          json(200, {
+            profile: 'graded',
+            flags: [
+              {
+                name: 'RELAY_COST_LEDGER',
+                value: true,
+                source: 'env',
+                graded: 'forced_off',
+                description: 'ledger',
+              },
+            ],
+          }),
+        [FORECAST]: () => json(200, forecast),
+      },
+    });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeDefined();
+    await waitFor(() => {
+      expect(calls.some((c) => c.path === '/ops/flags')).toBe(true);
+    });
+    expect(screen.queryByRole('region', { name: 'AI spend this month' })).toBeNull();
+    expect(forecastCalls(calls)).toEqual([]);
+  });
+
+  it('REQ-429: a token tab never reads the forecast', async () => {
+    const { calls } = renderConsole({
+      hash: '',
+      routes: {
+        'GET /ops/flags': () => flags(true),
+        [FORECAST]: () => json(200, forecast),
+        'GET /workflows': () => json(200, { workflows: [] }),
+        'GET /runs': () => json(200, { runs: [], next_cursor: null }),
+        'GET /approvals': () => json(200, { approvals: [], next_cursor: null }),
+      },
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeDefined();
+    await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByRole('region', { name: 'AI spend this month' })).toBeNull();
     expect(forecastCalls(calls)).toEqual([]);
   });
