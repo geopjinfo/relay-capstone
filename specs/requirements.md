@@ -2254,6 +2254,14 @@ Part two, the workflow (`examples/support-triage/trustdesk-workflow.json`, `wf_t
 Not in part one (D-1160): flows that start from a template and from plain English join this suite with the gallery (REQ-342) and the describe flow (REQ-328).
 
 
+### REQ-515 Zoom, fit and minimap (v2 Should, G7b, size S)
+Decision D-1483.
+- With focus anywhere in a canvas (a card or the canvas toolbar), in the builder and in the read-only graph: `=` or `+` zooms in, `-` zooms out, `0` goes back to actual size (100%) and `F` fits the whole workflow. A key with Ctrl, Cmd or Alt, a key typed in a text field and a key another handler already took are left alone, and the keys don't move focus.
+- Ctrl (or a trackpad pinch) with the mouse wheel zooms the canvas; a plain wheel still scrolls the page.
+- The Zoom in, Zoom out and Fit buttons name their keys (`aria-keyshortcuts`), and each card's help text lists every key. After a key or a button, a polite live region says the new zoom ("Zoom 120%"), read again when it repeats.
+- In the builder, clicking a spot on the minimap centres the canvas there at the same zoom; dragging inside it still pans. On a canvas narrower than 30rem the minimap hides, so it never sits over the toolbar or the attribution link.
+- Zooms, fits and map pans take the "base" motion token (160 ms) and are instant when motion is reduced (REQ-348).
+
 ### REQ-326 Large flows, part one (v2 Should, G7b)
 - An edit that changes no card (a step's settings, most of the time) leaves the canvas's graph the same object, so nothing is laid out or redrawn, and cards dragged by hand keep their places. An edit that changes any card, including a check result that changes a card's count pill, still lays the whole canvas out again and puts dragged cards back, as before.
 - In the builder the canvas is one Tab stop (a roving tabindex): the trigger card at first, then the last card focused while it is still drawn, else the step selected in the Steps list. The arrow keys move focus between cards in reading order (top to bottom, then left to right), Home and End to the first and last. On a selected card the arrow keys still move the card (REQ-315).

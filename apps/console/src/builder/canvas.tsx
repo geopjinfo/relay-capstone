@@ -12,7 +12,6 @@ import {
   applyNodeChanges,
   Background,
   BackgroundVariant,
-  MiniMap,
   Panel,
   ReactFlow,
   type EdgeTypes,
@@ -26,7 +25,7 @@ import { CategoryContext, categoryLabel, type CategoryLookup } from './categorie
 import { IdempotencyContext, idempotencyLabel, type StepBadges } from './idempotency-badge.js';
 import { TEST_STATE_LABELS, type TestRun } from '../simulator/test-run.js';
 import { TestRunContext } from './test-run-overlay.js';
-import { CanvasToolbar } from './canvas-toolbar.js';
+import { CanvasMap, CanvasToolbar } from './canvas-toolbar.js';
 import { collapse, pruneCollapsed } from './collapse.js';
 import { edgeRefOf, InsertEdge } from './insert-edge.js';
 import {
@@ -41,17 +40,21 @@ import { FoldContext, StepCard, StepHrefContext, type FoldControls } from './ste
 
 const NODE_TYPES: NodeTypes = { step: StepCard };
 
+const ZOOM_HELP =
+  'Equals and minus zoom in and out, 0 goes back to actual size and F fits the whole workflow; Ctrl with the mouse wheel zooms too.';
+
 // React Flow's default help says cards can be selected, moved and deleted; here they can't.
 const READ_ONLY_HELP = {
-  'node.a11yDescription.default': 'Press Tab to move to the next card.',
-  'node.a11yDescription.keyboardDisabled': 'Press Tab to move to the next card.',
+  'node.a11yDescription.default': `Press Tab to move to the next card. ${ZOOM_HELP}`,
+  'node.a11yDescription.keyboardDisabled': `Press Tab to move to the next card. ${ZOOM_HELP}`,
   'edge.a11yDescription.default': '',
 };
 
 // In the builder a card can be selected and moved with the arrow keys; the step actions beside
 // the canvas change what's selected (REQ-316).
 const EDIT_HELP_TEXT =
-  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas.';
+  'The arrow keys go to the next or previous card, and Home and End to the first and last. Press Enter or Space to select the card, with Shift to add it to the selection; while it is selected, the arrow keys move it. Tab goes on to any buttons on the card, the Expand buttons of folded branches and the canvas toolbar, then out of the canvas. ' +
+  ZOOM_HELP;
 const EDIT_HELP = {
   'node.a11yDescription.default': EDIT_HELP_TEXT,
   'node.a11yDescription.keyboardDisabled': EDIT_HELP_TEXT,
@@ -431,6 +434,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
             {...(editing && onSelectionChange !== undefined ? { onSelectionChange: onSelect } : {})}
             edgesFocusable={false}
             zoomOnScroll={false}
+            zoomOnPinch
             preventScrolling={false}
             ariaLabelConfig={editing ? EDIT_HELP : READ_ONLY_HELP}
             fitView
@@ -466,9 +470,7 @@ export function Canvas(props: CanvasProps): JSX.Element {
                 </div>
               </Panel>
             )}
-            {editing && (
-              <MiniMap position="bottom-left" pannable ariaLabel="Map of the whole workflow" />
-            )}
+            {editing && <CanvasMap />}
           </ReactFlow>
         </div>
       </FoldContext.Provider>
