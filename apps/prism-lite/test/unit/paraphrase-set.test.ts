@@ -58,9 +58,15 @@ describe('REQ-526: paraphrase cache set', () => {
         group,
       ).toHaveLength(2);
     }
-    // Near misses are most of the misses, so the false-hit rate measures what the brief worries about.
+    // Near misses outnumber unrelated misses, so the false-hit rate measures the hard case.
     const all = [...calibration, ...heldOut];
     expect(new Set(all.map((c) => c.kind))).toEqual(new Set(PARAPHRASE_KINDS));
+    const unrelated = all.filter((c) => c.kind === 'unrelated').length;
+    const near = all.filter((c) => c.label === 'miss').length - unrelated;
+    expect(near).toBeGreaterThan(unrelated);
+    // Ids say their split: pc_ calibrates, ph_ is held out.
+    expect(calibration.every((c) => c.id.startsWith('pc_'))).toBe(true);
+    expect(heldOut.every((c) => c.id.startsWith('ph_'))).toBe(true);
   });
 
   it('REQ-526: a bad line is refused with its line number, and only a paraphrase may be a hit', () => {
@@ -79,8 +85,21 @@ describe('REQ-526: paraphrase cache set', () => {
       JSON.stringify({ ...good, id: 'pc_003', query: 'a' }),
       JSON.stringify(good),
     ].join('\n');
-    expect(() => parseParaphraseCases(lines, 'set')).toThrow(
-      /set:2: not JSON\nset:3: only a paraphrase is labelled hit\nset:4: query repeats the cached prompt\nset:5: duplicate id pc_001/,
+    let message = '';
+    try {
+      parseParaphraseCases(lines, 'set');
+    } catch (err) {
+      message = err instanceof Error ? err.message : '';
+    }
+    expect(message.split('\n')).toEqual([
+      'bad paraphrase cases:',
+      'set:2: not JSON',
+      'set:3: only a paraphrase is labelled hit',
+      'set:4: query repeats the cached prompt',
+      'set:5: duplicate id pc_001',
+    ]);
+    expect(() => parseParaphraseCases(JSON.stringify({ ...good, kind: 'synonym' }), 'set')).toThrow(
+      /^bad paraphrase cases:\nset:1: kind: /,
     );
   });
 });

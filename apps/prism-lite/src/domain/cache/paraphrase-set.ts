@@ -5,11 +5,11 @@ import { z } from 'zod';
 
 /** SHA-256 of `data/cache/calibration.jsonl`: the threshold is picked on this split only. */
 export const CALIBRATION_SHA256 =
-  'c03dc123bcb2905075efa890888e6b41d41ff69e736ee78992566244ead44175';
+  'f45dda2d942a36362b984b7a5f3ece72e60954b74cc09a119283b30921999759';
 
 /** SHA-256 of `data/cache/heldout.jsonl`: the published hit and false-hit numbers come from it. */
 export const CACHE_HELD_OUT_SHA256 =
-  '335206f1828299480d687d6488fbe2e62d8f03885b5bb39c2a33c0006a39556b';
+  '6f2285c7ee1a38e354accc5311f8c366bab7d3aacc14b2304737e12166c2804f';
 
 /**
  * A paraphrase asks for the same answer, so it should hit. Every other kind should miss: a
@@ -59,7 +59,7 @@ export function parseParaphraseCases(jsonl: string, source: string): ParaphraseC
     const parsed = Case.safeParse(raw);
     if (!parsed.success) {
       problems.push(
-        `${at}: ${parsed.error.issues.map((x) => x.path.join('.') || x.message).join(', ')}`,
+        `${at}: ${parsed.error.issues.map((x) => (x.path.length > 0 ? `${x.path.join('.')}: ${x.message}` : x.message)).join(', ')}`,
       );
     } else if (ids.has(parsed.data.id)) {
       problems.push(`${at}: duplicate id ${parsed.data.id}`);

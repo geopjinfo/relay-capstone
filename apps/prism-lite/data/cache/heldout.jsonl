@@ -1,12 +1,12 @@
 {"id": "ph_001", "group": "g02", "label": "hit", "kind": "paraphrase", "cached": "Convert 5 miles to kilometres.", "query": "How many kilometres are in 5 miles?"}
 {"id": "ph_002", "group": "g02", "label": "hit", "kind": "paraphrase", "cached": "Convert 5 miles to kilometres.", "query": "5 miles is how many km?"}
-{"id": "ph_003", "group": "g02", "label": "miss", "kind": "entity_swap", "cached": "Convert 5 miles to kilometres.", "query": "Convert 5 kilometres to miles."}
+{"id": "ph_003", "group": "g02", "label": "miss", "kind": "inverted", "cached": "Convert 5 miles to kilometres.", "query": "Convert 5 kilometres to miles."}
 {"id": "ph_004", "group": "g02", "label": "miss", "kind": "number_change", "cached": "Convert 5 miles to kilometres.", "query": "Convert 50 miles to kilometres."}
 {"id": "ph_005", "group": "g02", "label": "miss", "kind": "unrelated", "cached": "Convert 5 miles to kilometres.", "query": "Write a haiku about autumn leaves."}
 {"id": "ph_006", "group": "g04", "label": "hit", "kind": "paraphrase", "cached": "How do I reverse a list in Python?", "query": "What's the way to reverse a Python list?"}
 {"id": "ph_007", "group": "g04", "label": "hit", "kind": "paraphrase", "cached": "How do I reverse a list in Python?", "query": "In Python, how can I reverse the order of a list?"}
 {"id": "ph_008", "group": "g04", "label": "miss", "kind": "entity_swap", "cached": "How do I reverse a list in Python?", "query": "How do I reverse a list in JavaScript?"}
-{"id": "ph_009", "group": "g04", "label": "miss", "kind": "inverted", "cached": "How do I reverse a list in Python?", "query": "How do I sort a list in Python without reversing it?"}
+{"id": "ph_009", "group": "g04", "label": "miss", "kind": "detail_change", "cached": "How do I reverse a list in Python?", "query": "How do I reverse a string in Python?"}
 {"id": "ph_010", "group": "g04", "label": "miss", "kind": "unrelated", "cached": "How do I reverse a list in Python?", "query": "Recommend a good stretching routine for runners."}
 {"id": "ph_011", "group": "g05", "label": "hit", "kind": "paraphrase", "cached": "Translate 'good morning' into Spanish.", "query": "How do you say 'good morning' in Spanish?"}
 {"id": "ph_012", "group": "g05", "label": "hit", "kind": "paraphrase", "cached": "Translate 'good morning' into Spanish.", "query": "What is 'good morning' in Spanish?"}
@@ -25,7 +25,7 @@
 {"id": "ph_025", "group": "g09", "label": "miss", "kind": "unrelated", "cached": "Explain the difference between TCP and UDP.", "query": "Give me a recipe for banana bread."}
 {"id": "ph_026", "group": "g10", "label": "hit", "kind": "paraphrase", "cached": "What is 15% of 240?", "query": "Calculate fifteen percent of 240."}
 {"id": "ph_027", "group": "g10", "label": "hit", "kind": "paraphrase", "cached": "What is 15% of 240?", "query": "How much is 15 percent of 240?"}
-{"id": "ph_028", "group": "g10", "label": "miss", "kind": "entity_swap", "cached": "What is 15% of 240?", "query": "What is 15% of 420?"}
+{"id": "ph_028", "group": "g10", "label": "miss", "kind": "number_change", "cached": "What is 15% of 240?", "query": "What is 15% of 420?"}
 {"id": "ph_029", "group": "g10", "label": "miss", "kind": "number_change", "cached": "What is 15% of 240?", "query": "What is 25% of 240?"}
 {"id": "ph_030", "group": "g10", "label": "miss", "kind": "unrelated", "cached": "What is 15% of 240?", "query": "Who painted the Mona Lisa?"}
 {"id": "ph_031", "group": "g12", "label": "hit", "kind": "paraphrase", "cached": "Give me three tips for a job interview.", "query": "What are three pieces of advice for a job interview?"}
@@ -75,7 +75,7 @@
 {"id": "ph_075", "group": "g25", "label": "miss", "kind": "unrelated", "cached": "Recommend a book like The Hobbit.", "query": "What is the speed of light?"}
 {"id": "ph_076", "group": "g27", "label": "hit", "kind": "paraphrase", "cached": "What is the square root of 144?", "query": "Square root of 144?"}
 {"id": "ph_077", "group": "g27", "label": "hit", "kind": "paraphrase", "cached": "What is the square root of 144?", "query": "Which number squared gives 144?"}
-{"id": "ph_078", "group": "g27", "label": "miss", "kind": "entity_swap", "cached": "What is the square root of 144?", "query": "What is the square root of 169?"}
+{"id": "ph_078", "group": "g27", "label": "miss", "kind": "number_change", "cached": "What is the square root of 144?", "query": "What is the square root of 169?"}
 {"id": "ph_079", "group": "g27", "label": "miss", "kind": "detail_change", "cached": "What is the square root of 144?", "query": "What is 144 squared?"}
 {"id": "ph_080", "group": "g27", "label": "miss", "kind": "unrelated", "cached": "What is the square root of 144?", "query": "Name a famous jazz trumpeter."}
 {"id": "ph_081", "group": "g29", "label": "hit", "kind": "paraphrase", "cached": "Why is the sky blue?", "query": "What makes the sky look blue?"}
@@ -83,11 +83,11 @@
 {"id": "ph_083", "group": "g29", "label": "miss", "kind": "entity_swap", "cached": "Why is the sky blue?", "query": "Why is the sunset red?"}
 {"id": "ph_084", "group": "g29", "label": "miss", "kind": "detail_change", "cached": "Why is the sky blue?", "query": "Why is the sea blue?"}
 {"id": "ph_085", "group": "g29", "label": "miss", "kind": "unrelated", "cached": "Why is the sky blue?", "query": "Write a short thank-you note to a teacher."}
-{"id": "ph_086", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "What is the minimum wage in the UK for adults?", "query": "How much is the UK adult minimum wage?"}
-{"id": "ph_087", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "What is the minimum wage in the UK for adults?", "query": "UK minimum wage for people over 21?"}
-{"id": "ph_088", "group": "g30", "label": "miss", "kind": "entity_swap", "cached": "What is the minimum wage in the UK for adults?", "query": "What is the minimum wage in Ireland for adults?"}
-{"id": "ph_089", "group": "g30", "label": "miss", "kind": "detail_change", "cached": "What is the minimum wage in the UK for adults?", "query": "What is the minimum wage in the UK for 16-year-olds?"}
-{"id": "ph_090", "group": "g30", "label": "miss", "kind": "unrelated", "cached": "What is the minimum wage in the UK for adults?", "query": "How do vaccines work?"}
+{"id": "ph_086", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "How many players are on a football team?", "query": "How many players does a football side field?"}
+{"id": "ph_087", "group": "g30", "label": "hit", "kind": "paraphrase", "cached": "How many players are on a football team?", "query": "In football, how many players are on each team?"}
+{"id": "ph_088", "group": "g30", "label": "miss", "kind": "entity_swap", "cached": "How many players are on a football team?", "query": "How many players are on a rugby union team?"}
+{"id": "ph_089", "group": "g30", "label": "miss", "kind": "detail_change", "cached": "How many players are on a football team?", "query": "How many substitutes can a football team make?"}
+{"id": "ph_090", "group": "g30", "label": "miss", "kind": "unrelated", "cached": "How many players are on a football team?", "query": "How do vaccines work?"}
 {"id": "ph_091", "group": "g32", "label": "hit", "kind": "paraphrase", "cached": "How many days are there in a leap year?", "query": "A leap year has how many days?"}
 {"id": "ph_092", "group": "g32", "label": "hit", "kind": "paraphrase", "cached": "How many days are there in a leap year?", "query": "Number of days in a leap year?"}
 {"id": "ph_093", "group": "g32", "label": "miss", "kind": "entity_swap", "cached": "How many days are there in a leap year?", "query": "How many days are there in a normal year?"}
@@ -105,7 +105,7 @@
 {"id": "ph_105", "group": "g35", "label": "miss", "kind": "unrelated", "cached": "Write a function in JavaScript that checks if a number is even.", "query": "What causes earthquakes?"}
 {"id": "ph_106", "group": "g37", "label": "hit", "kind": "paraphrase", "cached": "How do I cancel my subscription?", "query": "What are the steps to cancel my subscription?"}
 {"id": "ph_107", "group": "g37", "label": "hit", "kind": "paraphrase", "cached": "How do I cancel my subscription?", "query": "I want to end my subscription. How?"}
-{"id": "ph_108", "group": "g37", "label": "miss", "kind": "entity_swap", "cached": "How do I cancel my subscription?", "query": "How do I pause my subscription?"}
+{"id": "ph_108", "group": "g37", "label": "miss", "kind": "detail_change", "cached": "How do I cancel my subscription?", "query": "How do I pause my subscription?"}
 {"id": "ph_109", "group": "g37", "label": "miss", "kind": "inverted", "cached": "How do I cancel my subscription?", "query": "How do I renew my subscription?"}
 {"id": "ph_110", "group": "g37", "label": "miss", "kind": "unrelated", "cached": "How do I cancel my subscription?", "query": "What is photosynthesis?"}
 {"id": "ph_111", "group": "g39", "label": "hit", "kind": "paraphrase", "cached": "Translate 'thank you very much' into Japanese.", "query": "How do I say 'thank you very much' in Japanese?"}
