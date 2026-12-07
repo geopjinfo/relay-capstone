@@ -104,7 +104,8 @@ export function createChatController(gateway: GatewayService) {
         };
       }
       const pin = input.header('x-prism-route-version');
-      const routeVersion = pin === undefined ? undefined : positiveInt(pin.trim());
+      const routeVersion =
+        pin === undefined || !/^[1-9]\d{0,3}$/.test(pin.trim()) ? undefined : Number(pin.trim());
       // A pin that doesn't parse would silently serve the latest version instead (REQ-415).
       if (
         pin !== undefined &&

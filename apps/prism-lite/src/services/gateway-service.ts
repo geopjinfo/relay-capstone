@@ -109,6 +109,8 @@ interface Leg {
   readonly timeoutMs: number;
   /** Off: a failure here ends the call instead of moving to the next leg (REQ-415). */
   readonly fallback: boolean;
+  /** The step's place in its route, as saved; absent outside routes. */
+  readonly step?: number;
 }
 
 export interface GatewayDeps {
@@ -482,7 +484,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
       }));
     } else if (allowed && isRoute) {
       const route = await deps.routes?.find(workspaceId, alias, req.routeVersion);
-      if (route === undefined || route.retired) {
+      // Retiring stops pinned callers too: an old version is never retired itself.
+      const latest =
+        req.routeVersion === undefined ? route : await deps.routes?.find(workspaceId, alias);
+      if (route === undefined || route.retired || latest === undefined || latest.retired) {
         const which = req.routeVersion === undefined ? '' : ` version ${String(req.routeVersion)}`;
         throw new PrismError('model_not_allowed', `route ${alias}${which} is not live`);
       }
@@ -642,7 +647,7 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
               backoff_ms: backoffMs,
               ...(routeVersion === undefined
                 ? {}
-                : { route: alias, route_version: routeVersion, route_step: i }),
+                : { route: alias, route_version: routeVersion, route_step: leg.step }),
             },
             'upstream attempt',
           );
@@ -747,7 +752,10 @@ export function createGatewayService(config: GatewayConfig, deps: GatewayDeps) {
         upstream: selected,
         timeoutMs: step.timeoutMs,
         fallback: step.fallback,
+        step: index,
       });
+      // Nothing after a step with fallback off can run, so it mustn't count toward the hold.
+      if (!step.fallback) break;
     }
     return legs;
   }

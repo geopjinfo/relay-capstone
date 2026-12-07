@@ -53,9 +53,16 @@ const refused: UpstreamResult = {
   message: 'bad request',
 };
 
-type Step = { connection: 'a' | 'b'; model: string; timeoutMs?: number; fallback?: boolean };
+type Step = {
+  connection: 'a' | 'b' | 'gone';
+  model: string;
+  timeoutMs?: number;
+  fallback?: boolean;
+};
 
-async function setup(opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>> } = {}) {
+async function setup(
+  opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>>; allowed?: string[] } = {},
+) {
   const rows: StoredConnection[] = [];
   const repo: ConnectionRepository = {
     insert: (row) => {
@@ -92,7 +99,7 @@ async function setup(opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>
     newId: randomUUID,
     log: { warn: () => undefined },
   });
-  const ids: Record<'a' | 'b', string> = { a: '', b: '' };
+  const ids: Record<'a' | 'b' | 'gone', string> = { a: '', b: '', gone: randomUUID() };
   for (const [name, apiKey] of [
     ['a', keyA],
     ['b', keyB],
@@ -147,7 +154,7 @@ async function setup(opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>
         [KEY]: {
           ...VKEY,
           workspaceId: workspace,
-          allowedModels: ['smart', `${ids.a}/vendor/smart`],
+          allowedModels: opts.allowed ?? ['smart', `${ids.a}/vendor/smart`],
         },
       }),
     },
@@ -164,7 +171,7 @@ async function setup(opts: { answers?: Partial<Record<'a' | 'b', UpstreamResult>
       model: call.target.model,
       timeoutMs: call.timeoutMs,
     }));
-  return { chat, complete, calledWith, connections, ids, meter, requests, save };
+  return { chat, complete, calledWith, connections, ids, meter, requests, rows, save };
 }
 
 describe('serving workspace routes (REQ-415 part two)', () => {
@@ -202,7 +209,7 @@ describe('serving workspace routes (REQ-415 part two)', () => {
       { connection: 'a', model: 'vendor/smart' },
       { connection: 'b', model: 'vendor/smart' },
     ]);
-    expect((await bad.chat({ model: 'smart', messages })).status).not.toBe(200);
+    expect((await bad.chat({ model: 'smart', messages })).status).toBe(422);
     expect(bad.calledWith().map((c) => c.who)).toEqual(['a']);
   });
 
@@ -250,14 +257,45 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     ).toBe(403);
     s.save([], true);
     expect((await s.chat({ model: 'smart', messages })).status).toBe(403);
+    // Retiring stops a caller pinned to an older, live version too.
+    expect(
+      (await s.chat({ model: 'smart', messages }, { 'x-prism-route-version': '1' })).status,
+    ).toBe(403);
+    expect(
+      (await s.chat({ model: 'smart', messages }, { 'x-prism-route-version': '01' })).status,
+    ).toBe(400);
     expect(s.meter.admits).toHaveLength(admitted);
   });
 
   it('REQ-415: a key must list the route name, and an unknown route is not allowed', async () => {
-    const s = await setup();
+    const s = await setup({ allowed: [] });
     s.save([{ connection: 'a', model: 'vendor/smart' }]);
-    expect((await s.chat({ model: 'other', messages })).status).toBe(403);
+    expect((await s.chat({ model: 'smart', messages })).status).toBe(403);
+    const listed = await setup();
+    expect((await listed.chat({ model: 'smart', messages })).status).toBe(403);
     expect(s.complete).not.toHaveBeenCalled();
+    expect(listed.complete).not.toHaveBeenCalled();
+    expect(s.meter.admits).toHaveLength(0);
+    expect(listed.meter.admits).toHaveLength(0);
+  });
+
+  it('REQ-415: steps on a missing connection, a revoked key or a model the connection dropped are skipped', async () => {
+    const s = await setup();
+    s.save([
+      { connection: 'gone', model: 'vendor/smart' },
+      { connection: 'a', model: 'vendor/smart' },
+      { connection: 'b', model: 'vendor/pricey' },
+      { connection: 'b', model: 'vendor/smart' },
+    ]);
+    const a = s.rows.find((r) => r.id === s.ids.a);
+    const b = s.rows.find((r) => r.id === s.ids.b);
+    if (a === undefined || b === undefined) throw new Error('connections not registered');
+    Object.assign(a, { currentRevoked: true });
+    Object.assign(b, { models: ['vendor/smart'] });
+    const reply = await s.chat({ model: 'smart', messages });
+    expect(reply.status).toBe(200);
+    expect(reply.headers['x-prism-fallback']).toBe('false');
+    expect(s.calledWith()).toEqual([{ who: 'b', model: 'vendor/smart', timeoutMs: 5_000 }]);
   });
 
   it('REQ-415: steps on a disabled connection, or without structured output for a json_schema call, are skipped; none left is a 502 with no hold', async () => {
@@ -292,6 +330,17 @@ describe('serving workspace routes (REQ-415 part two)', () => {
     const cheapHold = cheap.meter.admits[0]?.holdMicros ?? 0n;
     const bothHold = both.meter.admits[0]?.holdMicros ?? 0n;
     expect(bothHold).toBe(cheapHold * 9n);
+
+    // A dearer step that is skipped, or that sits after a step with fallback off, holds nothing.
+    const trimmed = await setup();
+    trimmed.save([
+      { connection: 'b', model: 'vendor/pricey' },
+      { connection: 'a', model: 'vendor/smart', fallback: false },
+      { connection: 'a', model: 'vendor/pricey' },
+    ]);
+    await trimmed.connections.setEnabled(workspace, trimmed.ids.b, false);
+    await trimmed.chat({ model: 'smart', messages });
+    expect(trimmed.meter.admits[0]?.holdMicros).toBe(cheapHold);
     // 15 tokens at a dollar per million, answered by the first, cheaper step.
     expect(both.meter.settles[0]?.actualMicros).toBe(15n);
   });
