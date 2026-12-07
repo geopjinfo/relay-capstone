@@ -164,8 +164,39 @@ export const AiSpend = z.strictObject({
     .max(100),
 });
 
+/**
+ * AI spend in [from, to) split another three ways (REQ-418 part three), from one snapshot: by the
+ * model that answered, by step (workflow and node), and by UTC day. Each split sums to the total
+ * while it isn't cut; models and steps are the dearest first, at most 100, days oldest first.
+ */
+export const AiSpendBreakdown = z.strictObject({
+  from: Timestamp,
+  to: Timestamp,
+  total: z.strictObject(SpendTotals),
+  models: z
+    .array(
+      z.strictObject({ model: z.string().describe('The model that answered'), ...SpendTotals }),
+    )
+    .max(100),
+  nodes: z
+    .array(z.strictObject({ workflow_id: z.string(), node_id: z.string(), ...SpendTotals }))
+    .max(100),
+  days: z
+    .array(
+      z.strictObject({
+        day: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .describe('UTC calendar day; days with no call are left out'),
+        ...SpendTotals,
+      }),
+    )
+    .max(32),
+});
+
 export type AiSpendQuery = z.infer<typeof AiSpendQuery>;
 export type AiSpend = z.infer<typeof AiSpend>;
+export type AiSpendBreakdown = z.infer<typeof AiSpendBreakdown>;
 export type FailureStatsQuery = z.infer<typeof FailureStatsQuery>;
 export type FailureGroup = z.infer<typeof FailureGroup>;
 export type FailureStats = z.infer<typeof FailureStats>;

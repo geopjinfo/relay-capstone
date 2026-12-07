@@ -415,6 +415,7 @@ export {
   MAX_SPEND_ROWS,
   RUN_STATUS_COLUMNS,
   type AiSpend,
+  type AiSpendBreakdown,
   type AiSpendQuery,
   type FailureGroup,
   type SpendTotals,
