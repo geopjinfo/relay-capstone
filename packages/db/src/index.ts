@@ -91,6 +91,7 @@ export {
   type DecisionLogPage,
   type GateApproval,
   type NewApproval,
+  type PendingGate,
   pendingApprovalCount,
 } from './repositories/approval-repository.js';
 export {

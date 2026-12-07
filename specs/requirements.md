@@ -2730,7 +2730,8 @@ Depends on REQ-463 and REQ-214. Decision D-1496. Production only, with `RELAY_EM
 - Only the person whose account email is the link's address may use it (403 otherwise), so a forwarded email decides nothing.
 - The link binds `(run_id, node_id, step_seq)`: an approval at another step or node is a 404, so a link from an earlier loop pass can't decide a later gate.
 - Confirm goes through the same approval service as the console's Approve and Reject: the person needs `approvals:decide` on the run's workflow (403), and policies, self-approval and forms apply (confirm takes `form` answers like the decision API). The row records `decided_via: session` with their user id and role; the audit row adds `link: email`. A link works once: a decided gate answers 409 `approval_already_decided`.
-- Part two sends the links: workers sign them into the email channel's message for `run.waiting_approval`. The console's confirm page (`#/approvals/confirm`) is the console part.
+- Part two (D-1497): with the flag on, workers (which then need the same `RELAY_APPROVAL_LINK_SECRET` and an https `RELAY_PUBLIC_URL`) add Approve and Reject links to an email channel's `run.waiting_approval` message: `{RELAY_PUBLIC_URL}/console/#/approvals/confirm?t={token}`, signed for the channel's address and the pending gate's `step_seq`, valid 72 hours, with a line saying opening a link decides nothing. A gate already decided, closed or not found when the email goes out gets the plain line only. Other channel kinds and events are unchanged.
+- The console's confirm page (`#/approvals/confirm`) is the console part.
 
 ### REQ-572 HTTP status handling (v2 Should, G10, size S)
 
