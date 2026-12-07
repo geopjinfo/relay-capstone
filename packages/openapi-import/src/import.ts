@@ -16,6 +16,7 @@ import {
   type SkipReason,
 } from './problems.js';
 import { checkSchema } from './check.js';
+import { authSchemes, operationSecurity, operationTags, type AuthScheme } from './auth.js';
 import {
   decodePointerToken,
   normalizeSchema,
@@ -59,6 +60,10 @@ export interface ImportedOperation {
   readonly output_check: JsonObject;
   /** Names in `defs` that the two schemas reach, directly or through other defs. */
   readonly defs: readonly string[];
+  /** The spec's tags for the operation, for search in the builder (REQ-494). */
+  readonly tags: readonly string[];
+  /** Security alternatives by scheme name; `[]` needs no auth (REQ-494). */
+  readonly security: readonly (readonly string[])[];
 }
 
 export interface SkippedOperation {
@@ -72,6 +77,8 @@ export interface ImportedSpec {
   readonly title: string;
   readonly version: string;
   readonly servers: readonly string[];
+  /** components.securitySchemes mapped to connection types, by scheme name (REQ-494). */
+  readonly auth_schemes: Readonly<Record<string, AuthScheme>>;
   /** components.schemas as 2020-12 schemas, shared by every operation that refers to them. */
   readonly defs: Readonly<Record<string, Json>>;
   readonly operations: readonly ImportedOperation[];
@@ -164,6 +171,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
   };
 
   const defs = buildDefs(schemas, names, { version, defName, warn, validSchema });
+  const schemes = authSchemes(components);
 
   const paths = isObject(doc['paths']) ? doc['paths'] : {};
   const { candidates, skipped } = collectOperations(paths);
@@ -255,6 +263,8 @@ function importDocument(doc: JsonObject): ImportedSpec {
         params_check: paramsCheck,
         output_check: outCheck,
         defs: [...reached].sort(),
+        tags: operationTags(c.operation['tags']),
+        security: operationSecurity(c.operation['security'], doc['security'], schemes),
       });
     } catch (err) {
       if (!(err instanceof SchemaProblem)) throw err;
@@ -271,6 +281,7 @@ function importDocument(doc: JsonObject): ImportedSpec {
     title: text(info['title'], LIMITS.maxNameLength) ?? 'Untitled API',
     version: text(info['version'], LIMITS.maxNameLength) ?? '',
     servers: servers(doc['servers']),
+    auth_schemes: schemes,
     defs: Object.fromEntries(
       [...defs].filter(([n]) => used.has(n)).map(([n, d]): [string, Json] => [n, d.schema]),
     ),
